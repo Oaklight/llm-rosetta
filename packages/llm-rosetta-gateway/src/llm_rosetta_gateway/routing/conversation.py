@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from .prefix import compute_affinity_identity, extract_prefix_from_ir
@@ -61,6 +62,38 @@ def conversation_id(
     if not seed:
         return None
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+
+
+def declared_session(
+    headers: Mapping[str, str] | None,
+    body: Mapping[str, Any] | None,
+    *,
+    client: str | None = None,
+) -> str | None:
+    """The conversation id a client declared, or ``None`` if it declared none.
+
+    A state key, unlike :func:`conversation_id`: only a carrier the client
+    filled counts.  A derived id names a project — two conversations in one
+    project share an opening — so a request with no carrier gets no session
+    here, and a cache keyed on it must not be shared.
+
+    The header is read first and alone, because it needs no body: the common
+    client sends one on every request, and reading the body then would hash
+    the opening only to throw the guess away.
+
+    Args:
+        headers: The request's headers, any casing.
+        body: The request body as the client sent it, before conversion.
+        client: The authenticated client's key hash, mixed into the derived
+            id only.  A declared carrier is the client's own answer.
+
+    Returns:
+        The 32-character digest, or ``None`` when nothing was declared.
+    """
+    session = identify(headers, client=client)
+    if not session.declared:
+        session = identify(headers, body, client=client)
+    return session.value if session.declared else None
 
 
 class ConversationIdentity(RoutingStage):

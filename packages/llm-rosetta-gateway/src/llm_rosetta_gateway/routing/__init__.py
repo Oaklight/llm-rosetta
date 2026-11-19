@@ -17,7 +17,7 @@ Anything not listed in ``__all__`` is internal.
 from __future__ import annotations
 
 from .context import Identity, SelectionContext
-from .conversation import ConversationIdentity, conversation_id
+from .conversation import ConversationIdentity, conversation_id, declared_session
 from .session_identity import (
     SESSION_HEADERS,
     SESSION_HEADER_PATTERN,
@@ -112,6 +112,7 @@ __all__ = [
     "classify_unavailable",
     "compute_affinity_identity",
     "conversation_id",
+    "declared_session",
     "identify",
     "create_strategy",
     "extract_prefix_from_ir",

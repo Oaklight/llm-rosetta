@@ -561,7 +561,7 @@ class TestGenerationalSet:
 
 
 # ---------------------------------------------------------------------------
-# Epoch guard (_entry_signal + _list_epoch, Layer 3)
+# Epoch guard (_entry_signal + the per-session key chain, Layer 3)
 # ---------------------------------------------------------------------------
 
 
@@ -645,133 +645,291 @@ class TestEntrySignal:
         assert isinstance(sig, int)
 
 
-class TestListEpoch:
-    def test_same_list_same_epoch(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+class TestEpochChain:
+    """The per-session key chain: what may skip verification, and what may not."""
 
-        msgs = [
-            {"role": "user", "content": [{"type": "text", "text": "hi"}]},
-            {"role": "assistant", "content": [{"type": "text", "text": "hello"}]},
+    def _entries(self, texts: list[str]) -> list[dict]:
+        return [
+            {"role": "user", "content": [{"type": "text", "text": t}]} for t in texts
         ]
-        assert _list_epoch(msgs, "ir.message") == _list_epoch(msgs, "ir.message")
 
-    def test_different_content_different_epoch(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_same_list_is_fully_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
 
-        msgs1 = [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
-        msgs2 = [{"role": "user", "content": [{"type": "text", "text": "bye"}]}]
-        assert _list_epoch(msgs1, "ir.message") != _list_epoch(msgs2, "ir.message")
+        msgs = self._entries(["hi", "hello", "again"])
+        record_epoch("s", "messages", "ir.message", msgs)
+        assert epoch_prefix("s", "messages", "ir.message", msgs) == len(msgs)
 
-    def test_different_length_different_epoch(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_an_unknown_session_is_not_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix
 
-        msgs1 = [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
-        msgs2 = msgs1 + [
-            {"role": "assistant", "content": [{"type": "text", "text": "yo"}]}
-        ]
-        assert _list_epoch(msgs1, "ir.message") != _list_epoch(msgs2, "ir.message")
+        msgs = self._entries(["hi"])
+        assert epoch_prefix("nobody", "messages", "ir.message", msgs) == 0
+
+    def test_different_content_is_not_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        record_epoch("s", "messages", "ir.message", self._entries(["hi"]))
+        assert epoch_prefix("s", "messages", "ir.message", self._entries(["bye"])) == 0
+
+    def test_an_append_covers_the_old_prefix(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        old = self._entries(["hi", "hello"])
+        record_epoch("s", "messages", "ir.message", old)
+        grown = self._entries(["hi", "hello", "new"])
+        assert epoch_prefix("s", "messages", "ir.message", grown) == 2
+
+    def test_a_shorter_verified_prefix_is_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        record_epoch("s", "messages", "ir.message", self._entries(["hi", "hello"]))
+        shorter = self._entries(["hi"])
+        assert epoch_prefix("s", "messages", "ir.message", shorter) == 1
 
     def test_empty_list(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix
 
-        assert isinstance(_list_epoch([], "ir.message"), int)
+        assert epoch_prefix("s", "messages", "ir.message", []) == 0
 
-    def test_different_tag_different_epoch(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_different_tag_is_not_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
 
-        msgs = [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
-        assert _list_epoch(msgs, "ir.message") != _list_epoch(msgs, "ir.tool")
+        msgs = self._entries(["hi"])
+        record_epoch("s", "messages", "ir.message", msgs)
+        assert epoch_prefix("s", "messages", "ir.tool", msgs) == 0
 
-    def test_mutation_at_various_positions(self):
-        """Mutations at any position should change the epoch."""
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_different_field_is_not_covered(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
 
-        msgs = [
-            {"role": "user", "content": [{"type": "text", "text": f"msg {i}"}]}
-            for i in range(10)
-        ]
-        baseline = _list_epoch(msgs, "ir.message")
+        msgs = self._entries(["hi"])
+        record_epoch("s", "messages", "ir.message", msgs)
+        assert epoch_prefix("s", "tools", "ir.message", msgs) == 0
+
+    def test_a_mutation_at_any_position_is_detected(self):
+        """The chain stops at the first entry that changed."""
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        msgs = self._entries([f"msg {i}" for i in range(10)])
+        record_epoch("s", "messages", "ir.message", msgs)
 
         for pos in [0, 3, 5, 9]:
-            modified = [m.copy() for m in msgs]
-            modified[pos] = {
-                "role": "user",
-                "content": [{"type": "text", "text": "CHANGED"}],
-            }
-            assert _list_epoch(modified, "ir.message") != baseline, (
+            modified = self._entries([f"msg {i}" for i in range(10)])
+            modified[pos]["content"] = [{"type": "text", "text": "CHANGED"}]
+            assert epoch_prefix("s", "messages", "ir.message", modified) == pos, (
                 f"Mutation at position {pos} not detected"
             )
 
-    def test_insertion_detected(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_a_middle_reorder_is_detected(self):
+        """The old XOR aggregate was order-insensitive; the chain is not."""
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
 
-        msgs = [
-            {"role": "user", "content": [{"type": "text", "text": f"msg {i}"}]}
-            for i in range(5)
-        ]
-        baseline = _list_epoch(msgs, "ir.message")
-        extended = msgs + [
-            {"role": "user", "content": [{"type": "text", "text": "new"}]}
-        ]
-        assert _list_epoch(extended, "ir.message") != baseline
+        record_epoch("s", "messages", "ir.message", self._entries(["a", "b", "c"]))
+        reordered = self._entries(["a", "c", "b"])
+        assert epoch_prefix("s", "messages", "ir.message", reordered) == 1
 
-    def test_removal_detected(self):
-        from llm_rosetta.converters.base.helpers.cache import _list_epoch
+    def test_insertion_is_detected(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
 
-        msgs = [
-            {"role": "user", "content": [{"type": "text", "text": f"msg {i}"}]}
-            for i in range(5)
-        ]
-        baseline = _list_epoch(msgs, "ir.message")
-        shorter = msgs[:4]
-        assert _list_epoch(shorter, "ir.message") != baseline
+        record_epoch("s", "messages", "ir.message", self._entries(["a", "b"]))
+        inserted = self._entries(["a", "x", "b"])
+        assert epoch_prefix("s", "messages", "ir.message", inserted) == 1
+
+    def test_removal_is_detected(self):
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        record_epoch("s", "messages", "ir.message", self._entries(["a", "b", "c"]))
+        removed = self._entries(["a", "c"])
+        assert epoch_prefix("s", "messages", "ir.message", removed) == 1
+
+    def test_two_interleaved_conversations_keep_their_own_chain(self):
+        """Interleaving must not evict either conversation's cursor (#1274 S2)."""
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        a = self._entries(["a1", "a2", "a3"])
+        b = self._entries(["b1", "b2", "b3"])
+        record_epoch("A", "messages", "ir.message", a)
+        record_epoch("B", "messages", "ir.message", b)
+
+        assert epoch_prefix("A", "messages", "ir.message", a) == len(a)
+        assert epoch_prefix("B", "messages", "ir.message", b) == len(b)
+
+    def test_a_reused_id_with_a_different_prefix_misses(self):
+        """A client that reuses an id for another conversation is not believed."""
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        record_epoch("s", "messages", "ir.message", self._entries(["one", "two"]))
+        other = self._entries(["different one", "different two"])
+        assert epoch_prefix("s", "messages", "ir.message", other) == 0
+
+    def test_the_same_length_and_content_boundaries_do_not_fool_it(self):
+        """Equal length, equal first and last, different middle: still a miss."""
+        from llm_rosetta.converters.base.helpers.cache import epoch_prefix, record_epoch
+
+        record_epoch(
+            "s", "messages", "ir.message", self._entries(["same", "old", "same2"])
+        )
+        other = self._entries(["same", "new", "same2"])
+        assert epoch_prefix("s", "messages", "ir.message", other) == 1
+
+    def test_a_chain_is_cut_at_the_cap(self, monkeypatch):
+        """Beyond the cap the prefix is what was stored; the tail is re-checked."""
+        import llm_rosetta.converters.base.helpers.cache as cache_module
+
+        monkeypatch.setattr(cache_module, "_EPOCH_CHAIN_MAX", 2)
+        msgs = self._entries(["a", "b", "c", "d"])
+        cache_module.record_epoch("s", "messages", "ir.message", msgs)
+        assert cache_module.epoch_prefix("s", "messages", "ir.message", msgs) == 2
+
+    def test_the_store_is_bounded(self, monkeypatch):
+        import llm_rosetta.converters.base.helpers.cache as cache_module
+
+        monkeypatch.setattr(cache_module, "_EPOCH_CHAIN_KEYS", 2)
+        msgs = self._entries(["a"])
+        for session in ("s1", "s2", "s3"):
+            cache_module.record_epoch(session, "messages", "ir.message", msgs)
+        assert len(cache_module._epoch_cache) == 2
+        # The oldest session was evicted, so it misses.
+        assert cache_module.epoch_prefix("s1", "messages", "ir.message", msgs) == 0
 
 
 class TestEpochCacheIntegration:
-    """Test that the epoch guard correctly skips per-entry validation."""
+    """Test that the session cursor correctly skips per-entry validation."""
 
     def test_epoch_cache_cleared_on_clear_all(self):
         from llm_rosetta.converters.base.helpers.cache import _epoch_cache
 
         clear_all_caches()
-        _epoch_cache[("test", "tag")] = 42
+        _epoch_cache[("test", "field", "tag")] = (42,)
         clear_all_caches()
         assert len(_epoch_cache) == 0
 
-    def test_second_call_skips_per_entry_via_epoch(self):
-        """On second call with same data, epoch guard should short-circuit."""
-        import copy
-
-        from llm_rosetta.converters.llm.messages import MessagesConverter
-
-        clear_all_caches()
-        request = {
+    def _request(self, texts: list[str]) -> dict:
+        return {
             "model": "claude-sonnet-4-20250514",
             "max_tokens": 100,
             "messages": [
-                {"role": "user", "content": [{"type": "text", "text": "hello"}]},
-                {"role": "assistant", "content": [{"type": "text", "text": "hi"}]},
-                {"role": "user", "content": [{"type": "text", "text": "how are you?"}]},
+                {"role": "user", "content": [{"type": "text", "text": t}]}
+                for t in texts
             ],
         }
 
-        conv = MessagesConverter()
-        ir1 = conv.request_from_provider(copy.deepcopy(request))
-        info1 = cache_info()["ir_validation"]
+    def _convert(self, texts: list[str], session: str | None):
+        import copy
 
-        # Second call with identical input
-        conv2 = MessagesConverter()
-        ir2 = conv2.request_from_provider(copy.deepcopy(request))
-        info2 = cache_info()["ir_validation"]
+        from llm_rosetta.ir.context import ConversionContext
+        from llm_rosetta.converters.llm.messages import MessagesConverter
 
-        # Epoch guard should have skipped per-entry work on second call,
-        # so no new misses should be recorded (epoch short-circuited)
-        assert info2["misses"] == info1["misses"], (
-            f"Expected no new misses (epoch guard should skip), "
-            f"got {info2['misses']} vs {info1['misses']}"
+        converter = MessagesConverter()
+        ctx = ConversionContext(session_key=session)
+        return converter.request_from_provider(
+            copy.deepcopy(self._request(texts)), context=ctx
         )
-        # Both results should be identical
+
+    def _count_entry_checks(self, monkeypatch) -> list[str]:
+        """Record every per-entry lookup the cursor failed to skip.
+
+        ``is_ir_validated`` is imported inside the converter method, so the
+        patch on the cache module is what the next conversion sees.  Counting
+        the calls, not cache misses, is what keeps these tests honest: a
+        second pass over already-validated entries misses nothing either way.
+        """
+        import llm_rosetta.converters.base.helpers.cache as cache_module
+
+        real = cache_module.is_ir_validated
+        calls: list[str] = []
+
+        def counting(tag, entry):
+            calls.append(tag)
+            return real(tag, entry)
+
+        monkeypatch.setattr(cache_module, "is_ir_validated", counting)
+        return calls
+
+    def test_second_call_skips_per_entry_via_epoch(self, monkeypatch):
+        """On second call with same data, the cursor short-circuits the list."""
+        clear_all_caches()
+        texts = ["hello", "hi", "how are you?"]
+        ir1 = self._convert(texts, "s")
+
+        calls = self._count_entry_checks(monkeypatch)
+        ir2 = self._convert(texts, "s")
+
+        assert calls == [], f"the warm cursor still ran {len(calls)} per-entry checks"
         assert ir1["messages"] == ir2["messages"]
+
+    def test_a_request_without_a_session_still_hits_the_shared_cursor(
+        self, monkeypatch
+    ):
+        clear_all_caches()
+        texts = ["hello", "hi"]
+        self._convert(texts, None)
+        calls = self._count_entry_checks(monkeypatch)
+        self._convert(texts, None)
+        assert calls == []
+
+    def test_interleaved_conversations_each_skip_per_entry_work(self, monkeypatch):
+        """A and B alternating must both stay warm (#1274 S2)."""
+        clear_all_caches()
+        a = ["a1", "a2", "a3"]
+        b = ["b1", "b2", "b3"]
+        self._convert(a, "A")
+        self._convert(b, "B")
+
+        calls = self._count_entry_checks(monkeypatch)
+
+        self._convert(a, "A")
+        after_a = len(calls)
+        self._convert(b, "B")
+
+        assert after_a == 0, f"A ran {after_a} per-entry checks after B took a turn"
+        assert calls == [], f"B ran {len(calls)} per-entry checks after A took a turn"
+
+    def test_a_per_request_pipeline_still_hits_the_session_cursor(self, monkeypatch):
+        """The gateway builds one pipeline per request; the cursor must span them.
+
+        ``ConversionPipeline`` is one-shot by contract, so the warm path has to
+        live outside it.  Two pipelines carrying the same session key are the
+        production shape (#1274 S2).
+        """
+        from llm_rosetta.pipeline.chat import ConversionPipeline
+
+        clear_all_caches()
+        first = ConversionPipeline("messages", "chat_completions", session_key="S")
+        first.convert_request(self._request(["hello", "hi"]))
+        assert first.context.session_key == "S"
+
+        calls = self._count_entry_checks(monkeypatch)
+        second = ConversionPipeline("messages", "chat_completions", session_key="S")
+        second.convert_request(self._request(["hello", "hi"]))
+
+        assert calls == [], f"the second pipeline ran {len(calls)} per-entry checks"
+
+    def test_a_reused_id_with_a_different_prefix_is_verified(self):
+        """Same session id, different history: the cursor must not skip it."""
+        clear_all_caches()
+        self._convert(["one", "two"], "S")
+        warm = cache_info()["ir_validation"]["misses"]
+
+        self._convert(["other one", "other two"], "S")
+        after = cache_info()["ir_validation"]["misses"]
+        assert after > warm
+
+    def test_a_failed_validation_records_no_chain(self, monkeypatch):
+        """A chain stored before validation would skip the check that failed."""
+        import pytest
+
+        from llm_rosetta.converters.base import converter as converter_module
+        from llm_rosetta.converters.base.helpers.cache import _epoch_cache
+
+        def refuse(data):
+            raise ValueError("malformed IR")
+
+        clear_all_caches()
+        monkeypatch.setattr(converter_module, "validate_ir_request", refuse)
+        with pytest.raises(ValueError, match="malformed IR"):
+            self._convert(["hello"], "S")
+        assert ("S", "messages", "ir.message") not in _epoch_cache
 
 
 # ---------------------------------------------------------------------------

@@ -59,6 +59,11 @@ class ConversionContext:
         options: Structured conversion options (e.g., ``output_format``,
             ``metadata_mode``).
         metadata: Opaque store for debugging and provider-specific state.
+        session_key: The conversation this conversion belongs to, as the
+            caller identified it, or ``None`` when it declared none.  Caches
+            whose warm path spans requests (the per-session validation
+            cursor) key on it; a caller that has no conversation leaves it
+            ``None``, which shares one cursor between every such request.
     """
 
     warnings: WarningSink = field(default_factory=WarningSink)
@@ -67,6 +72,9 @@ class ConversionContext:
     #: Downloader for URL images the target format needs as inline bytes.
     #: ``None`` keeps the converter's ``urllib`` default.
     image_fetcher: ImageFetcher | None = None
+    #: The conversation a per-session cache may key on.  Never a guess: a
+    #: caller that derived an identity from content leaves this ``None``.
+    session_key: str | None = None
 
     @property
     def metadata_mode(self) -> MetadataMode:
