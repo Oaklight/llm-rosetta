@@ -36,7 +36,7 @@ from ..routing import (
     SelectionContext,
     SessionHeaderAffinity,
 )
-from ..routing.conversation import note_conversation
+from ..routing.conversation import declared_session, note_conversation
 from ..transport import (
     ProviderInfo,
 )
@@ -232,6 +232,16 @@ async def prepare_request(
     """
     model = body.get("model", "")
 
+    # The conversation as the client declared it, read before conversion: it
+    # keys the per-session validation cursor inside the pipeline.  A request
+    # that declared nothing gets no key — a content-derived id can name two
+    # conversations at once (#1274 S2).
+    session_key = declared_session(
+        selection.headers,
+        selection.source_body,
+        client=selection.identity.client,
+    )
+
     pipeline = ConversionPipeline(
         route.source_provider,
         route.target_provider,
@@ -246,6 +256,7 @@ async def prepare_request(
         max_tool_description_length=route.max_tool_description_length,
         hoist_system_messages=route.hoist_system_messages,
         image_fetcher=fetch_image,
+        session_key=session_key,
     )
 
     # Phase 1+2: Source → IR → Target

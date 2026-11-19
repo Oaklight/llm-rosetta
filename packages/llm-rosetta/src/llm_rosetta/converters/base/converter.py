@@ -297,7 +297,7 @@ class BaseConverter(ABC):
             provider_request, context=ctx, **kwargs
         )
         own_extensions(ir_request, self._CONVERTER_TAG)
-        return self._validate_ir_request(ir_request)
+        return self._validate_ir_request(ir_request, session=ctx.session_key)
 
     @records_on_leg("response")
     def response_from_provider(
@@ -1036,33 +1036,64 @@ class BaseConverter(ABC):
         placeholder: Any,
         saved: dict[str, list[Any]],
         newly_validated: list[tuple[str, Any]],
+        session: str | None,
+        verified: list[tuple[str, str, list[Any]]],
     ) -> None:
         """Check one list field against the IR validation cache.
 
-        Uses a two-tier strategy:
-        1. **Epoch guard** (Layer 3): compute a cheap list-level signal.
-           If the epoch matches, the entire list is unchanged — skip all
-           per-entry work.
+        Uses a three-tier strategy:
+        1. **Session cursor** (Layer 3): compare the list's per-entry key
+           chain against the chain this session verified last time.  A full
+           match skips all per-entry work; a matching prefix checks only the
+           tail; a mismatch is a full pass.
         2. **Per-entry check** (Layer 1): for each entry, compute a
            pickle-based cache key and look up in the generational set.
+
+        Args:
+            data: The IR request being validated (fields may be swapped out).
+            field: The list field to check (``"messages"``).
+            tag: The IR type namespace (``"ir.message"``).
+            validator: The standalone validator for the list.
+            placeholder: What to substitute for a fully cached field.
+            saved: Fields swapped out, restored after the main pass.
+            newly_validated: ``(tag, entry)`` pairs validated here.
+            session: The conversation the request belongs to, or ``None``.
+            verified: Lists to record as verified once validation succeeds.
         """
-        from .helpers.cache import _epoch_cache, _list_epoch, is_ir_validated
+        from .helpers.cache import _EPOCH_CHAIN_MAX, epoch_prefix, is_ir_validated
 
         original = data.get(field)
         if not original:
             return
 
-        # Layer 3: epoch guard — skip per-entry work if list unchanged
-        epoch_key = (field, tag)
-        current_epoch = _list_epoch(original, tag)
-        if _epoch_cache.get(epoch_key) == current_epoch:
+        # Layer 3: session cursor — how much of the list this conversation
+        # already had verified.
+        covered = epoch_prefix(session, field, tag, original)
+        if covered and covered >= len(original):
+            # The whole list is inside the session's verified chain.  Nothing
+            # to record: the stored chain is already this list (or a superset
+            # of it), so the next turn compares against it as cheaply.
             saved[field] = original
             if placeholder is not None:
                 data[field] = placeholder
             else:
                 data.pop(field, None)
             return
-        _epoch_cache[epoch_key] = current_epoch
+        if covered and len(original) <= _EPOCH_CHAIN_MAX:
+            # A matching prefix with a new tail: check the tail only.  A list
+            # past the chain cap takes the per-entry path instead, so the
+            # entries the cap kept out of the chain are not re-validated in
+            # full on every request.
+            new = list(original[covered:])
+            validator(new)
+            newly_validated.extend((tag, e) for e in new)
+            saved[field] = original
+            if placeholder is not None:
+                data[field] = placeholder
+            else:
+                data.pop(field, None)
+            verified.append((field, tag, original))
+            return
 
         # Layer 1: per-entry check with pickle-based cache keys
         new = [e for e in original if not is_ir_validated(tag, e)]
@@ -1083,8 +1114,14 @@ class BaseConverter(ABC):
             else:
                 data.pop(field, None)
         # else: all new — leave in place for the main pass
+        verified.append((field, tag, original))
 
-    def _validate_ir_request(self, data: dict[str, Any]) -> IRRequest:
+    def _validate_ir_request(
+        self,
+        data: dict[str, Any],
+        *,
+        session: str | None = None,
+    ) -> IRRequest:
         """Validate and return an IRRequest if validate_output is enabled.
 
         Uses the unified ``ir_validation_cache`` (the hub) to skip
@@ -1094,6 +1131,11 @@ class BaseConverter(ABC):
 
         Args:
             data: Dict built by a concrete converter's request_from_provider.
+            session: The conversation the request belongs to, when the caller
+                knows one.  The per-session cursor is keyed on it, so two
+                interleaved conversations each keep their own verified prefix
+                (#1274 S2).  ``None`` shares one cursor between every request
+                that declares no session.
 
         Returns:
             The validated IRRequest (same object, typed).
@@ -1104,10 +1146,14 @@ class BaseConverter(ABC):
         if not self.validate_output:
             return cast(IRRequest, data)
 
-        from .helpers.cache import mark_ir_validated
+        from .helpers.cache import mark_ir_validated, record_epoch
 
         saved: dict[str, list[Any]] = {}
         newly_validated: list[tuple[str, Any]] = []
+        # Lists this call verified, recorded only once the whole request has
+        # passed: a chain stored before validation would let the next
+        # identical request skip the check that rejected this one.
+        verified: list[tuple[str, str, list[Any]]] = []
 
         # Single try/finally guards both the per-field incremental
         # checks (which may swap fields) and the main validation pass.
@@ -1115,12 +1161,23 @@ class BaseConverter(ABC):
         try:
             for field, tag, validator, placeholder in self._IR_VALIDATED_FIELDS:
                 self._check_field_incremental(
-                    data, field, tag, validator, placeholder, saved, newly_validated
+                    data,
+                    field,
+                    tag,
+                    validator,
+                    placeholder,
+                    saved,
+                    newly_validated,
+                    session,
+                    verified,
                 )
             result = validate_ir_request(data)
         finally:
             for field, original in saved.items():
                 data[field] = original
+
+        for field, tag, entries in verified:
+            record_epoch(session, field, tag, entries)
 
         # Restore saved fields into result (use dict view to avoid ty
         # "invalid-key" error — TypedDict doesn't allow variable keys).

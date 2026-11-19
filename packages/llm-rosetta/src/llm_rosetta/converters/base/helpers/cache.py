@@ -44,6 +44,7 @@ import json
 import pickle
 import time
 from collections import OrderedDict
+from collections.abc import Sequence
 from typing import Any
 
 _SENTINEL = object()
@@ -580,40 +581,112 @@ def _entry_signal(entry: Any) -> int:
     return hash(pickle.dumps(entry, protocol=5))
 
 
-def _list_epoch(entries: list[Any], tag: str) -> int:
-    """Compute a list-level epoch signal.
+#: Distinct ``(session, field, tag)`` chains the epoch store keeps.  A session
+#: holds one chain per list field it sends (messages, tools).  Bounded here
+#: only so a process that sees unbounded distinct sessions does not grow
+#: without limit; #1274 S4 replaces this with a byte budget and an idle TTL.
+_EPOCH_CHAIN_KEYS = 2048
 
-    Combines list length, two pickle samples (first + last), and
-    an XOR aggregate of per-entry lightweight signals.  Cost is
-    O(n) but O(1) per entry (no serialization except two samples).
+#: Most entries one chain keeps.  A history longer than this matches on the
+#: stored prefix and re-checks the entries beyond it per entry — the same
+#: work a miss does — so the chain never scales with the largest conversation.
+_EPOCH_CHAIN_MAX = 4096
 
-    The XOR aggregate is order-insensitive: swapping two middle entries
-    with different signals produces the same aggregate.  The first/last
-    pickle samples and list length mitigate this — only interior
-    reordering without boundary or length changes is undetected.  This
-    is benign: the entries themselves haven't changed, so skipping
-    re-validation is correct.
+
+def _epoch_chain(entries: Sequence[Any]) -> tuple[int, ...]:
+    """Return the per-entry key chain of one list.
+
+    One :func:`_entry_signal` per entry: field access only, no serialization,
+    except for the two cheap ones the envelope needs.
+
+    Args:
+        entries: The list about to be validated.
+
+    Returns:
+        The chain, cut to :data:`_EPOCH_CHAIN_MAX` entries.
     """
-    n = len(entries)
-    if n == 0:
-        return hash((tag, 0))
-
-    agg = 0
-    for entry in entries:
-        agg ^= _entry_signal(entry)
-
-    first_sample = pickle.dumps(entries[0], protocol=5)
-    last_sample = pickle.dumps(entries[-1], protocol=5) if n > 1 else first_sample
-
-    return hash((tag, n, agg, first_sample, last_sample))
+    return tuple(_entry_signal(entry) for entry in entries[:_EPOCH_CHAIN_MAX])
 
 
-# Epoch cache: (field_name, tag) → last epoch value.
-# Keyed by (field, tag) globally — different requests overwrite each
-# other's entries, so the warm-path benefit (11x) is per-conversation
-# (consecutive calls with the same list).  The cold-path benefit (4x
-# from pickle) applies to all requests regardless.
-_epoch_cache: dict[tuple[str, str], int] = {}
+def epoch_prefix(
+    session: str | None,
+    field: str,
+    tag: str,
+    entries: Sequence[Any],
+) -> int:
+    """How many entries of *entries* the session's stored chain still covers.
+
+    The stored chain is the sequence of per-entry signals a previous request
+    in this session had verified.  Comparing the incoming list against it
+    answers three cases at once:
+
+    * ``len(entries)`` — the list is the chain, or a prefix of it: every
+      entry was verified before, so no per-entry work is needed.
+    * ``0 < n < len(entries)`` — the chain matched a prefix and the list has
+      grown: only ``entries[n:]`` still needs checking.
+    * ``0`` — this session and field have no chain, or the chain diverges.
+
+    The divergence answer is what makes a reused identity safe.  A client
+    that sends a different conversation under an id another conversation used
+    matches no prefix, so a stale chain cannot skip verification of anything
+    (#1274 S2).  A single whole-list hash cannot promise that: it can
+    collide, and an identity reused with a different prefix is exactly the
+    case that must miss.
+
+    Args:
+        session: The conversation the request belongs to, or ``None`` when
+            the request declared none (all such requests share one chain).
+        field: The request field the list came from (``"messages"``).
+        tag: The IR type namespace (``"ir.message"``).
+        entries: The list about to be validated.
+
+    Returns:
+        The length of the verified prefix, ``0`` when there is none.
+    """
+    key = (session, field, tag)
+    stored = _epoch_cache.get(key)
+    if stored is None:
+        return 0
+    chain = _epoch_chain(entries)
+    matched = 0
+    for incoming, verified in zip(chain, stored):
+        if incoming != verified:
+            break
+        matched += 1
+    _epoch_cache.move_to_end(key)
+    return matched
+
+
+def record_epoch(
+    session: str | None,
+    field: str,
+    tag: str,
+    entries: Sequence[Any],
+) -> None:
+    """Remember the key chain of a list that has just been verified.
+
+    Called only after validation succeeded: a chain recorded for a list that
+    failed verification would let the next identical request skip the check
+    that rejected it.
+
+    Args:
+        session: The conversation the request belongs to, or ``None``.
+        field: The request field the list came from (``"messages"``).
+        tag: The IR type namespace (``"ir.message"``).
+        entries: The list that passed validation.
+    """
+    key = (session, field, tag)
+    _epoch_cache[key] = _epoch_chain(entries)
+    _epoch_cache.move_to_end(key)
+    while len(_epoch_cache) > _EPOCH_CHAIN_KEYS:
+        _epoch_cache.popitem(last=False)
+
+
+# Epoch cache: (session, field, tag) → the per-entry key chain of the prefix
+# this session has verified.  Keying by session is the point (#1274 S2): the
+# old ``(field, tag)`` key was process-global, so two conversations that took
+# turns overwrote each other's chain and neither ever hit the fast path.
+_epoch_cache: OrderedDict[tuple[str | None, str, str], tuple[int, ...]] = OrderedDict()
 
 # ---------------------------------------------------------------------------
 # Module-level singletons

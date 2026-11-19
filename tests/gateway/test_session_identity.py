@@ -348,3 +348,51 @@ class TestNoRawValueLeaks:
         assert identity.value is not None
         assert "secret-session-id" not in identity.value
         assert "secret-session-id" not in identity.source
+
+
+class TestDeclaredSession:
+    """What a per-session cache may key on (#1274 S2).
+
+    The difference from :func:`identify` is the whole point: a declared
+    carrier is a state key, a derived opening is not.
+    """
+
+    def test_a_header_carrier_is_a_state_key(self):
+        from llm_rosetta_gateway.routing import declared_session
+
+        assert declared_session({"x-claude-code-session-id": "abc"}, None) == _digest(
+            "abc"
+        )
+
+    def test_a_body_carrier_is_a_state_key(self):
+        from llm_rosetta_gateway.routing import declared_session
+
+        body = {"metadata": {"user_id": {"session_id": "body-id"}}}
+        assert declared_session({}, body) == _digest("body-id")
+
+    def test_the_header_wins_over_the_body(self):
+        from llm_rosetta_gateway.routing import declared_session
+
+        body = {"metadata": {"user_id": {"session_id": "body-id"}}}
+        headers = {"x-opencode-session": "header-id"}
+        assert declared_session(headers, body) == _digest("header-id")
+
+    def test_a_derived_id_is_not_a_state_key(self):
+        """Two conversations in one project share this opening; never key on it."""
+        from llm_rosetta_gateway.routing import declared_session
+
+        body = {"messages": [{"role": "user", "content": "hi"}]}
+        assert declared_session({}, body) is None
+
+    def test_nothing_declared_is_no_session(self):
+        from llm_rosetta_gateway.routing import declared_session
+
+        assert declared_session({}, None) is None
+
+    def test_the_client_needs_no_help_with_a_declared_answer(self):
+        from llm_rosetta_gateway.routing import declared_session
+
+        headers = {"x-claude-code-session-id": "abc"}
+        assert declared_session(headers, None, client="k1") == declared_session(
+            headers, None, client="k2"
+        )

@@ -137,6 +137,11 @@ class ConversionPipeline(PipelineIntrospection):
             a value before constructing the pipeline, so a facade caller gets
             the format baseline rather than this permissive default.
         reasoning_config_override: External reasoning override (e.g. admin UI).
+        session_key: The conversation this request belongs to, when the caller
+            knows one from a carrier the client declared.  It keys the
+            per-session validation cursor, so interleaved conversations do not
+            evict each other's verified prefix (#1274 S2).  ``None`` shares
+            one cursor between every request that declares no session.
     """
 
     def __init__(
@@ -161,6 +166,7 @@ class ConversionPipeline(PipelineIntrospection):
         metadata_mode: str = "preserve",
         google_output_format: Literal["rest", "sdk"] = "rest",
         image_fetcher: ImageFetcher | None = None,
+        session_key: str | None = None,
     ) -> None:
         from llm_rosetta import get_converter_for_provider
 
@@ -241,6 +247,7 @@ class ConversionPipeline(PipelineIntrospection):
         self._metadata_mode = metadata_mode
         self._google_output_format = google_output_format
         self._image_fetcher = image_fetcher
+        self._session_key = session_key
 
         self._source_converter = get_converter_for_provider(source_provider)
         self._target_converter = get_converter_for_provider(target_provider)
@@ -422,7 +429,10 @@ class ConversionPipeline(PipelineIntrospection):
             )
 
         # Setup context
-        ctx = ConversionContext(image_fetcher=self._image_fetcher)
+        ctx = ConversionContext(
+            image_fetcher=self._image_fetcher,
+            session_key=self._session_key,
+        )
         self._ctx = ctx
         # Provenance for everything this conversion loses: which leg noticed,
         # and which pair it was converting between.
@@ -1135,6 +1145,8 @@ class ConversionPipeline(PipelineIntrospection):
         # Bridge preserve-mode metadata and shim-driven prefix
         to_ctx.image_fetcher = self._image_fetcher
         from_ctx.image_fetcher = self._image_fetcher
+        to_ctx.session_key = self._session_key
+        from_ctx.session_key = self._session_key
         to_ctx.options["metadata_mode"] = self._metadata_mode
         from_ctx.options["metadata_mode"] = self._metadata_mode
         from_ctx.options["response_id_prefix"] = self._target_id_prefix
