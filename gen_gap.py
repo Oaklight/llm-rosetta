@@ -19,15 +19,13 @@ OUT = pathlib.Path(__file__).parent
 ID = g.ID
 
 ACTUAL_PATCH = {
-    "ADMIN": "只导入 admin_api;仍有 107 处读 request.app.<attr>(61 对,shrink-only 清单),其中包含对 gateway_config 的直接读取(A1)",
+    "ADMIN": "只导入 admin_api/admin;不读 request.app.<attr>,已生效配置经 AdminContext.served_config()",
     "APP": "已生效配置只有一个家 app.gateway_config",
     "CONFIG": "providers.py:build_provider_info 装配 ProviderInfo;ACP lane 解析在 transport/acp/lane.py",
     "TRANSPORT": "provider_info.py:ProviderInfo 58 个属性(不拆) · acp/transport.py 2535 行",
 }
 ACTUAL_NODES = []
-ACTUAL_EXTRA = [
-    ("ADMIN", "APP", "-->", "读 request.app.*(A1)", True),
-]
+ACTUAL_EXTRA = []
 ACTUAL_RED_EXTRA = set()  # plus every admin edge except admin_api, computed from the table
 ACTUAL_LABEL = {
 }
