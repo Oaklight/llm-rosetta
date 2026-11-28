@@ -1,0 +1,42 @@
+---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph WIRE["线上形状:调用 → 结果"]
+    RESP["open_responses(中立规格只有 function_call 与 function_call_output;其余是 OpenAI profile)<br/>function_call item:id + call_id,arguments 是字符串<br/>→ function_call_output item(call_id) · custom_tool_call<br/>mcp_call 与 web_search_call 等把结果内联在同一 item<br/>computer · shell · apply_patch 用单独的 *_output"]
+    CHAT["chat_completions<br/>assistant.tool_calls[]:id,function.arguments 字符串,或 custom<br/>→ role:tool 消息(tool_call_id)<br/>没有 status · 命名空间 · 内联结果"]
+    MSG["messages<br/>tool_use 块:id · name · input 对象 · caller<br/>→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)<br/>server_tool_use + 单独的 *_tool_result · mcp_tool_use / mcp_tool_result"]
+    GGEN["google_generate<br/>functionCall 部件:name · args 对象 · id 可选<br/>→ functionResponse 部件:name · id 可选 · response 对象<br/>executableCode + codeExecutionResult"]
+    GINT["google_interactions<br/>function_call step:id · name · arguments 对象<br/>→ function_result step:call_id · name · is_error · result<br/>mcp_server_tool_call / result step · tool_search step"]
+  end
+  subgraph IRBOX["IR · ir/model/parts.py"]
+    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)<br/>ToolResultPart:tool_call_id · content · is_error · tool_type<br/>没有 status · caller · 内联标志 · server_label<br/>流事件:tool_call_start / delta,没有 done"]
+  end
+  L1["MCP 丢失<br/>mcp_call 读 server/tool(规格是 server_label/name) · 内联 output 与 error 不读 · 写成 function_call 与 function_call_output<br/>mcp_tool_use · mcp_tool_listing 静默丢 · mcp_tool_result 成孤儿 · Interactions 的 mcp_server_tool_* 静默忽略"]
+  L2["Google 结果与配对<br/>结果只读 response.output 或 response.error,其他对象变成空串<br/>无 id 的调用生成 call_<hex> 并写回 · 结果按名字先进先出配对"]
+  L3["状态与归属<br/>Responses 的 status 一律写 completed · caller 与 async 丢失<br/>arguments.done 与 output_item.done 在流末一起发"]
+  L4["参数解析失败不一致<br/>Responses 给 {input: raw},Chat 给 {raw_arguments: raw}"]
+  L5["内置调用回放不稳<br/>image_generation · local_shell · apply_patch 及输出在请求输入里被跳过<br/>file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
+  M1["规格与代码不一致(哪边对未确认)<br/>Interactions 参数 delta:规格 arguments_delta,代码 arguments + call_id<br/>thought_summary:规格 content,代码 text · FunctionCallStep 规格无 signature<br/>Chat 流写出 custom: chunk,规格只定义 function"]
+
+  RESP --> IRP
+  CHAT --> IRP
+  MSG --> IRP
+  GGEN --> IRP
+  GINT --> IRP
+  IRP -->|"各 converter 写出"| WIRE
+  RESP ==> L1
+  MSG ==> L1
+  GINT ==> L1
+  GGEN ==> L2
+  RESP ==> L3
+  RESP ==> L4
+  CHAT ==> L4
+  RESP ==> L5
+  CHAT ==> L5
+  GINT ==> M1
+  CHAT ==> M1
+  linkStyle 6,7,8,9,10,11,12,13,14,15,16 stroke:#c0392b,stroke-width:2px

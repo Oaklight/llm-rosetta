@@ -11,7 +11,7 @@ sections = [
 ("gap_actual", "4. gateway 现实:当前的完整架构与仍偏离设计的地方",
   "和第 2 页同一批节点、同一张包间导入表。A1 已落地:admin 只导入 admin、admin_api 和 _vendor.httpserver,也不读 request.app.<attr>(tests/gateway/test_admin_app_reads.py 的 test_admin_never_reads_the_app 守着),已生效配置经 AdminContext.served_config() 读取;ProviderInfo 的 58 个属性是已知现状,决定不拆。当前没有红线。 为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。"),
 ("gap_ideal", "5. gateway 理想:最终的架构",
-  "同一批节点,没有红线。admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。这是目标态,每一项落地后,第 4 页对应的红线就去掉。 为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。",
+  "同一批节点,没有红线。admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。这是目标态,每一项落地后,左图对应的红线就去掉。 为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。",
   "目标 · #1830", ""),
 ("caps_actual", "6. capabilities 与 transforms 现状:策略层、原语层与运行顺序",
   "按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。TransformContext.model_capabilities 已填充,但没有任何变换读它。红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。这些读取位置来自一次只读的代码阅读,没有运行验证。"),
@@ -22,6 +22,11 @@ sections = [
   "按 origin/master 画五个格式的线上形状、IR 的工具类型、pipeline 里的降级和 ACP 桥。MCP 没有被任何格式真正建模:IR 的 ToolDefinition 没有 MCP 字段;open_responses 的 mcp 定义往返后成了空名 function;Chat、Messages 和 ACP 桥把 mcp 写成普通函数;mcp_servers、mcp_tool_use、Google 的未知 Tool 键和 Interactions 的未知步骤被静默丢弃。红线是已确认的损坏或丢失路径。这些来自只读的代码阅读,没有运行验证;OpenAI 与 Anthropic 的 MCP 线上字段名没有对照真实 API。"),
 ("tools_ideal", "9. tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)",
   "草案,尚未经过确认。顺序是:MCP 声明一进入系统,先在入口阶段解析并缓存远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),列出的每个工具再作为带 ToolSpec 的 Tool 走统一路径,最后才按目标能力呈现:原生支持就由 group 的 origin 加成员写出各格式自己的 MCP 形状,不支持就把成员展开成 function。custom 同样降级成 function 并带上 grammar 的 definition。Tool 由 identity、source、ToolSpec(dialect 加 dict 本体)、executor、工具级策略和提示组成,请求级另有 tool_choice。响应方向按本请求的映射还原。MCP 调用由谁执行、审批如何转成 mcp_approval_request、服务器连不上时怎么办还没有定,凭据是机密字段,不进日志和缓存键。字段名没有全部实机确认。",
+  "目标 · 草案", ""),
+("calls_actual", "10. tool call 与 tool result 现状:五个格式的呈现与映射",
+  "按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。最下面一块是规格与代码不一致、哪边对没有确认的几处。没有做线上运行验证。"),
+("calls_ideal", "11. tool call 与 tool result 理想:统一的调用与结果对象(草案)",
+  "草案,尚未经过确认。调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。",
   "目标 · 草案", ""),
 ]
 
@@ -37,21 +42,47 @@ def note_html(text):
     items = "".join(f"<li>{html.escape(p)}</li>" for p in parts[1:])
     return f'<p class="sub">{lede}</p>' + (f'<details class="notes"><summary>说明({len(parts) - 1} 条)</summary><ul>{items}</ul></details>' if items else "")
 
-blocks = ""
-toc = ""
-for n, (key, title, note, *extra) in enumerate(sections, 1):
+PAIRS = {
+    "gap_actual": ("gap_ideal", "gateway 现实与理想"),
+    "caps_actual": ("caps_ideal", "capabilities 与 transforms 的现状与理想"),
+    "tools_actual": ("tools_ideal", "tools 的现状与理想"),
+    "calls_actual": ("calls_ideal", "tool call 与 tool result 的现状与理想"),
+}
+SECOND = {v[0] for v in PAIRS.values()}
+BY_KEY = {sec[0]: sec for sec in sections}
+
+
+def panel_html(key, extra):
     tag_text, tag_class = extra if extra else (f"现状 · master @ {master}", "now")
-    label = title.split(". ", 1)[1]
-    toc += f'<a href="#{key}">{n:02d} {html.escape(label)}</a>'
-    blocks += f"""
-<section id="{key}">
-  <h2><span class="num">{n:02d}</span>{html.escape(label)}</h2>
-  {note_html(note)}
-  <div class="panel">
+    return f"""<div class="panel">
     <span class="tag {tag_class}">{html.escape(tag_text)}</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="{key}"> <span id="z-{key}">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-{key}"><pre class="mmd-src" id="m-{key}">{src(key)}</pre></div></div>
-  </div>
+  </div>"""
+
+
+blocks = ""
+toc = ""
+number = 0
+for key, title, note, *extra in sections:
+    if key in SECOND:
+        continue
+    number += 1
+    if key in PAIRS:
+        other_key, label = PAIRS[key]
+        halves = ""
+        for k in (key, other_key):
+            _, t, nt, *ex = BY_KEY[k]
+            halves += f'<div class="half"><h3>{html.escape(t.split(". ", 1)[1])}</h3>{note_html(nt)}{panel_html(k, ex)}</div>'
+        body = f'<div class="compare">{halves}</div>'
+    else:
+        label = title.split(". ", 1)[1]
+        body = note_html(note) + panel_html(key, extra)
+    toc += f'<a href="#{key}">{number:02d} {html.escape(label)}</a>'
+    blocks += f"""
+<section id="{key}">
+  <h2><span class="num">{number:02d}</span>{html.escape(label)}</h2>
+  {body}
 </section>"""
 
 mansio_css = pathlib.Path(__file__).with_name("page.css").read_text(encoding="utf-8")
@@ -66,7 +97,7 @@ page = """<!doctype html>
 <header>
   <div class="eyebrow">LLM-Rosetta · Architecture</div>
   <h1>现状:core、gateway 与 admin 的组件和依赖,以及 gateway 的理想与现实</h1>
-  <p class="lede">前三张图画 master 的实际结构,不画目标态;第 4、5 张把 #1830 评审出的问题画成“现实”与“理想”两张对照图。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
+  <p class="lede">前三张图画 master 的实际结构,不画目标态;后面几组都是“现状”与“理想”的并排对照:gateway 的现实与理想(#1830),capabilities 与 transforms,tools,以及 tool call 与 tool result。理想图中标“草案”的尚未经过确认。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
   <div class="meta">
     <span>现状快照:<code>master @ """ + master + """</code></span>
     <span>分支:<code>docs_arch</code></span>

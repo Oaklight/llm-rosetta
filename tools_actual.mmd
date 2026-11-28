@@ -6,7 +6,7 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(请求 / 响应 / 流)"]
-    RESP["open_responses<br/>function · custom(grammar) · namespace 容器 · tool_search<br/>mcp 工具 · mcp_call · mcp_list_tools · 审批 item"]
+    RESP["open_responses<br/>中立规格只有 function;下面都是 OpenAI profile 的扩展,代码里用的是不带前缀的 OpenAI 名字<br/>custom(grammar) · namespace 容器 · tool_search · mcp 工具 · mcp_call · mcp_list_tools · 审批 item"]
     CHAT["chat_completions<br/>function · custom(grammar 嵌套)<br/>没有 MCP 形状"]
     MSG["messages<br/>function · type:custom · 带版本号的客户端工具<br/>mcp_servers · mcp_toolset · mcp_tool_use / mcp_tool_result"]
     GGEN["google_generate<br/>functionDeclarations · googleSearch · codeExecution<br/>其他 Tool 键(urlContext · googleMaps · fileSearch · MCP)"]

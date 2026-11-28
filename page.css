@@ -22,7 +22,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif; }
-  .wrap { max-width: 1440px; margin: 0 auto; padding-block: 28px 72px;
+  .wrap { max-width: 1800px; margin: 0 auto; padding-block: 28px 72px;
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   header { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
@@ -46,6 +46,9 @@
   @media (max-width: 980px) { .compare { grid-template-columns: minmax(0, 1fr); } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 14px; box-shadow: var(--shadow); min-width: 0; overflow-x: auto; }
+  .half { min-width: 0; }
+  .half h3 { margin: 0 0 6px; font-size: 15px; }
+  .half .sub, .half details.notes { max-width: none; }
   .panel + .panel { margin-top: 14px; }
   .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; padding: 2px 8px; border-radius: 999px; margin-bottom: 8px; }

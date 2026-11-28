@@ -26,7 +26,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif; }
-  .wrap { max-width: 1440px; margin: 0 auto; padding-block: 28px 72px;
+  .wrap { max-width: 1800px; margin: 0 auto; padding-block: 28px 72px;
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   header { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
@@ -50,6 +50,9 @@
   @media (max-width: 980px) { .compare { grid-template-columns: minmax(0, 1fr); } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 14px; box-shadow: var(--shadow); min-width: 0; overflow-x: auto; }
+  .half { min-width: 0; }
+  .half h3 { margin: 0 0 6px; font-size: 15px; }
+  .half .sub, .half details.notes { max-width: none; }
   .panel + .panel { margin-top: 14px; }
   .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; padding: 2px 8px; border-radius: 999px; margin-bottom: 8px; }
@@ -93,7 +96,7 @@
 <header>
   <div class="eyebrow">LLM-Rosetta · Architecture</div>
   <h1>现状:core、gateway 与 admin 的组件和依赖,以及 gateway 的理想与现实</h1>
-  <p class="lede">前三张图画 master 的实际结构,不画目标态;第 4、5 张把 #1830 评审出的问题画成“现实”与“理想”两张对照图。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
+  <p class="lede">前三张图画 master 的实际结构,不画目标态;后面几组都是“现状”与“理想”的并排对照:gateway 的现实与理想(#1830),capabilities 与 transforms,tools,以及 tool call 与 tool result。理想图中标“草案”的尚未经过确认。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
   <div class="meta">
     <span>现状快照:<code>master @ master</code></span>
     <span>分支:<code>docs_arch</code></span>
@@ -106,12 +109,11 @@
     <span><i class="green"></i>接线(注册处理器)</span>
   </div>
 </header>
-<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实:当前的完整架构与仍偏离设计的地方</a><a href="#gap_ideal">05 gateway 理想:最终的架构</a><a href="#caps_actual">06 capabilities 与 transforms 现状:策略层、原语层与运行顺序</a><a href="#caps_ideal">07 capabilities 与 transforms 理想:一个策略之家</a><a href="#tools_actual">08 tools 现状:函数、custom、tool group 与 MCP</a><a href="#tools_ideal">09 tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)</a></nav>
+<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实与理想</a><a href="#caps_actual">05 capabilities 与 transforms 的现状与理想</a><a href="#tools_actual">06 tools 的现状与理想</a><a href="#calls_actual">07 tool call 与 tool result 的现状与理想</a></nav>
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
-  <p class="sub">实线是模块顶层导入,虚线是函数内的懒加载。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>另一条路径已经隐含的实线导入没有画(传递性约简),带标签和带颜色的线一律保留;完整的边用 python gen_core.py --full 生成。</li><li>ir、pipeline、formats、auto_detect、contracts 都不导入 shims 与 extensions,shim 名字经 contracts/resolver.py 读取。</li><li>四个编排器(chat、embeddings、rerank、decisions)都在 pipeline/,converters 不导入 pipeline,ConversionError 只定义在 converters/base/errors.py。</li><li>IR 是一个包 llm_rosetta.ir:ir/model(数据,只依赖标准库)在底层,ir/primitives、ir/tools、ir/passes 在它之上;types/ 只放提供方参考形状。</li><li>shims 向 extensions 注册 shims 处理器(绿线),两者不互相导入。</li><li>红色的依赖只有一条:contracts/transform.py 导入 ir.primitives(边表由 tests/test_core_layering.py 固定)。</li><li>“转换库”组是三层:pipeline 在最上,converters 在中间,IR 在最下,自上而下依赖;没有 shim 时这一组就是完整的转换库。</li><li>shims 和 extensions 是它外面的可选层;contracts 在共享基础层,被转换、shim、扩展、cli、devtools 共用;api 是宿主门面,core 内部不导入它(有测试保证)。</li><li>api 只是把下面各包再导出一遍,这些再导出的边不画,免得遮住真正的依赖。</li><li>tool_ops(入口便捷层)只画到 converters 的边,它到 ir 和 retired_names 的边在 CORE_EDGES 里有,图里不画。</li><li>未画的:shims/providers 转发层、弃用的 gateway/ 与 observability/ 转发包。</li><li>画的是 master 的树。</li></ul></details>
-  <div class="panel">
+  <p class="sub">实线是模块顶层导入,虚线是函数内的懒加载。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>另一条路径已经隐含的实线导入没有画(传递性约简),带标签和带颜色的线一律保留;完整的边用 python gen_core.py --full 生成。</li><li>ir、pipeline、formats、auto_detect、contracts 都不导入 shims 与 extensions,shim 名字经 contracts/resolver.py 读取。</li><li>四个编排器(chat、embeddings、rerank、decisions)都在 pipeline/,converters 不导入 pipeline,ConversionError 只定义在 converters/base/errors.py。</li><li>IR 是一个包 llm_rosetta.ir:ir/model(数据,只依赖标准库)在底层,ir/primitives、ir/tools、ir/passes 在它之上;types/ 只放提供方参考形状。</li><li>shims 向 extensions 注册 shims 处理器(绿线),两者不互相导入。</li><li>红色的依赖只有一条:contracts/transform.py 导入 ir.primitives(边表由 tests/test_core_layering.py 固定)。</li><li>“转换库”组是三层:pipeline 在最上,converters 在中间,IR 在最下,自上而下依赖;没有 shim 时这一组就是完整的转换库。</li><li>shims 和 extensions 是它外面的可选层;contracts 在共享基础层,被转换、shim、扩展、cli、devtools 共用;api 是宿主门面,core 内部不导入它(有测试保证)。</li><li>api 只是把下面各包再导出一遍,这些再导出的边不画,免得遮住真正的依赖。</li><li>tool_ops(入口便捷层)只画到 converters 的边,它到 ir 和 retired_names 的边在 CORE_EDGES 里有,图里不画。</li><li>未画的:shims/providers 转发层、弃用的 gateway/ 与 observability/ 转发包。</li><li>画的是 master 的树。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="core"> <span id="z-core">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-core"><pre class="mmd-src" id="m-core">---
@@ -197,8 +199,7 @@ flowchart TB
 </section>
 <section id="gateway">
   <h2><span class="num">02</span>gateway 后端的组件与关系</h2>
-  <p class="sub">分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li></ul></details>
-  <div class="panel">
+  <p class="sub">分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gateway"> <span id="z-gateway">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gateway"><pre class="mmd-src" id="m-gateway">---
@@ -280,8 +281,7 @@ flowchart TB
 </section>
 <section id="admin">
   <h2><span class="num">03</span>admin 页面与组件的关系</h2>
-  <p class="sub">已核对:页面→脚本、脚本→API 分组(来自各 JS 里的 /admin/api 调用)、9 个标签页及子区域(admin.html)。</p><details class="notes"><summary>说明(1 条)</summary><ul><li>未核对:右半段“API 分组→后端组件”按名字推断;settings 页的 JS 接线只确认了文件;components/ 是否也被 models 等其他页使用。</li></ul></details>
-  <div class="panel">
+  <p class="sub">已核对:页面→脚本、脚本→API 分组(来自各 JS 里的 /admin/api 调用)、9 个标签页及子区域(admin.html)。</p><details class="notes"><summary>说明(1 条)</summary><ul><li>未核对:右半段“API 分组→后端组件”按名字推断;settings 页的 JS 接线只确认了文件;components/ 是否也被 models 等其他页使用。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="admin"> <span id="z-admin">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-admin"><pre class="mmd-src" id="m-admin">---
@@ -401,9 +401,8 @@ flowchart TB
   </div>
 </section>
 <section id="gap_actual">
-  <h2><span class="num">04</span>gateway 现实:当前的完整架构与仍偏离设计的地方</h2>
-  <p class="sub">和第 2 页同一批节点、同一张包间导入表。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>A1 已落地:admin 只导入 admin、admin_api 和 _vendor.httpserver,也不读 request.app.&lt;attr&gt;(tests/gateway/test_admin_app_reads.py 的 test_admin_never_reads_the_app 守着),已生效配置经 AdminContext.served_config() 读取;ProviderInfo 的 58 个属性是已知现状,决定不拆。</li><li>当前没有红线。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details>
-  <div class="panel">
+  <h2><span class="num">04</span>gateway 现实与理想</h2>
+  <div class="compare"><div class="half"><h3>gateway 现实:当前的完整架构与仍偏离设计的地方</h3><p class="sub">和第 2 页同一批节点、同一张包间导入表。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>A1 已落地:admin 只导入 admin、admin_api 和 _vendor.httpserver,也不读 request.app.&lt;attr&gt;(tests/gateway/test_admin_app_reads.py 的 test_admin_never_reads_the_app 守着),已生效配置经 AdminContext.served_config() 读取;ProviderInfo 的 58 个属性是已知现状,决定不拆。</li><li>当前没有红线。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gap_actual"> <span id="z-gap_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gap_actual"><pre class="mmd-src" id="m-gap_actual">---
@@ -481,12 +480,7 @@ flowchart TB
   PROXY --&gt; CORE
   linkStyle 23 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
-  </div>
-</section>
-<section id="gap_ideal">
-  <h2><span class="num">05</span>gateway 理想:最终的架构</h2>
-  <p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>这是目标态,每一项落地后,第 4 页对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details>
-  <div class="panel">
+  </div></div><div class="half"><h3>gateway 理想:最终的架构</h3><p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>这是目标态,每一项落地后,左图对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1830</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gap_ideal"> <span id="z-gap_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gap_ideal"><pre class="mmd-src" id="m-gap_ideal">---
@@ -562,12 +556,11 @@ flowchart TB
   CLIENT --&gt;|HTTP| APP
   PROXY --&gt; CORE
 </pre></div></div>
-  </div>
+  </div></div></div>
 </section>
 <section id="caps_actual">
-  <h2><span class="num">06</span>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h2>
-  <p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li></ul></details>
-  <div class="panel">
+  <h2><span class="num">05</span>capabilities 与 transforms 的现状与理想</h2>
+  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -624,12 +617,7 @@ flowchart TB
   CONVERT ==&gt;|"策略读取散在 converter 里,不在策略层"| ENF
   linkStyle 16,17,18,19,20 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
-  </div>
-</section>
-<section id="caps_ideal">
-  <h2><span class="num">07</span>capabilities 与 transforms 理想:一个策略之家</h2>
-  <p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图,具体类型名和拆分步骤还没有定。</li></ul></details>
-  <div class="panel">
+  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图,具体类型名和拆分步骤还没有定。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #990</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_ideal"> <span id="z-caps_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_ideal"><pre class="mmd-src" id="m-caps_ideal">---
@@ -683,12 +671,11 @@ flowchart TB
   CONVERT --&gt; TESTS
   ENF --&gt; TESTS
 </pre></div></div>
-  </div>
+  </div></div></div>
 </section>
 <section id="tools_actual">
-  <h2><span class="num">08</span>tools 现状:函数、custom、tool group 与 MCP</h2>
-  <p class="sub">按 origin/master 画五个格式的线上形状、IR 的工具类型、pipeline 里的降级和 ACP 桥。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>MCP 没有被任何格式真正建模:IR 的 ToolDefinition 没有 MCP 字段;open_responses 的 mcp 定义往返后成了空名 function;Chat、Messages 和 ACP 桥把 mcp 写成普通函数;mcp_servers、mcp_tool_use、Google 的未知 Tool 键和 Interactions 的未知步骤被静默丢弃。</li><li>红线是已确认的损坏或丢失路径。</li><li>这些来自只读的代码阅读,没有运行验证;OpenAI 与 Anthropic 的 MCP 线上字段名没有对照真实 API。</li></ul></details>
-  <div class="panel">
+  <h2><span class="num">06</span>tools 的现状与理想</h2>
+  <div class="compare"><div class="half"><h3>tools 现状:函数、custom、tool group 与 MCP</h3><p class="sub">按 origin/master 画五个格式的线上形状、IR 的工具类型、pipeline 里的降级和 ACP 桥。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>MCP 没有被任何格式真正建模:IR 的 ToolDefinition 没有 MCP 字段;open_responses 的 mcp 定义往返后成了空名 function;Chat、Messages 和 ACP 桥把 mcp 写成普通函数;mcp_servers、mcp_tool_use、Google 的未知 Tool 键和 Interactions 的未知步骤被静默丢弃。</li><li>红线是已确认的损坏或丢失路径。</li><li>这些来自只读的代码阅读,没有运行验证;OpenAI 与 Anthropic 的 MCP 线上字段名没有对照真实 API。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -699,7 +686,7 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(请求 / 响应 / 流)"]
-    RESP["open_responses&lt;br/&gt;function · custom(grammar) · namespace 容器 · tool_search&lt;br/&gt;mcp 工具 · mcp_call · mcp_list_tools · 审批 item"]
+    RESP["open_responses&lt;br/&gt;中立规格只有 function;下面都是 OpenAI profile 的扩展,代码里用的是不带前缀的 OpenAI 名字&lt;br/&gt;custom(grammar) · namespace 容器 · tool_search · mcp 工具 · mcp_call · mcp_list_tools · 审批 item"]
     CHAT["chat_completions&lt;br/&gt;function · custom(grammar 嵌套)&lt;br/&gt;没有 MCP 形状"]
     MSG["messages&lt;br/&gt;function · type:custom · 带版本号的客户端工具&lt;br/&gt;mcp_servers · mcp_toolset · mcp_tool_use / mcp_tool_result"]
     GGEN["google_generate&lt;br/&gt;functionDeclarations · googleSearch · codeExecution&lt;br/&gt;其他 Tool 键(urlContext · googleMaps · fileSearch · MCP)"]
@@ -745,12 +732,7 @@ flowchart TB
   TC ==&gt;|"mcp_call 写回 function_call,标签恒为 default"| RESP
   linkStyle 19,20,21,22,23,24 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
-  </div>
-</section>
-<section id="tools_ideal">
-  <h2><span class="num">09</span>tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)</h2>
-  <p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>顺序是:MCP 声明一进入系统,先在入口阶段解析并缓存远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),列出的每个工具再作为带 ToolSpec 的 Tool 走统一路径,最后才按目标能力呈现:原生支持就由 group 的 origin 加成员写出各格式自己的 MCP 形状,不支持就把成员展开成 function。</li><li>custom 同样降级成 function 并带上 grammar 的 definition。</li><li>Tool 由 identity、source、ToolSpec(dialect 加 dict 本体)、executor、工具级策略和提示组成,请求级另有 tool_choice。</li><li>响应方向按本请求的映射还原。</li><li>MCP 调用由谁执行、审批如何转成 mcp_approval_request、服务器连不上时怎么办还没有定,凭据是机密字段,不进日志和缓存键。</li><li>字段名没有全部实机确认。</li></ul></details>
-  <div class="panel">
+  </div></div><div class="half"><h3>tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>顺序是:MCP 声明一进入系统,先在入口阶段解析并缓存远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),列出的每个工具再作为带 ToolSpec 的 Tool 走统一路径,最后才按目标能力呈现:原生支持就由 group 的 origin 加成员写出各格式自己的 MCP 形状,不支持就把成员展开成 function。</li><li>custom 同样降级成 function 并带上 grammar 的 definition。</li><li>Tool 由 identity、source、ToolSpec(dialect 加 dict 本体)、executor、工具级策略和提示组成,请求级另有 tool_choice。</li><li>响应方向按本请求的映射还原。</li><li>MCP 调用由谁执行、审批如何转成 mcp_approval_request、服务器连不上时怎么办还没有定,凭据是机密字段,不进日志和缓存键。</li><li>字段名没有全部实机确认。</li></ul></details><div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_ideal"><pre class="mmd-src" id="m-tools_ideal">---
@@ -800,7 +782,99 @@ flowchart TB
   FUNC --&gt; TESTS
   EXEC --&gt; TESTS
 </pre></div></div>
-  </div>
+  </div></div></div>
+</section>
+<section id="calls_actual">
+  <h2><span class="num">07</span>tool call 与 tool result 的现状与理想</h2>
+  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。</li><li>最下面一块是规格与代码不一致、哪边对没有确认的几处。</li><li>没有做线上运行验证。</li></ul></details><div class="panel">
+    <span class="tag now">现状 · master @ master</span>
+    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
+    <div class="scroll"><div class="stage" id="stage-calls_actual"><pre class="mmd-src" id="m-calls_actual">---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph WIRE["线上形状:调用 → 结果"]
+    RESP["open_responses(中立规格只有 function_call 与 function_call_output;其余是 OpenAI profile)&lt;br/&gt;function_call item:id + call_id,arguments 是字符串&lt;br/&gt;→ function_call_output item(call_id) · custom_tool_call&lt;br/&gt;mcp_call 与 web_search_call 等把结果内联在同一 item&lt;br/&gt;computer · shell · apply_patch 用单独的 *_output"]
+    CHAT["chat_completions&lt;br/&gt;assistant.tool_calls[]:id,function.arguments 字符串,或 custom&lt;br/&gt;→ role:tool 消息(tool_call_id)&lt;br/&gt;没有 status · 命名空间 · 内联结果"]
+    MSG["messages&lt;br/&gt;tool_use 块:id · name · input 对象 · caller&lt;br/&gt;→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)&lt;br/&gt;server_tool_use + 单独的 *_tool_result · mcp_tool_use / mcp_tool_result"]
+    GGEN["google_generate&lt;br/&gt;functionCall 部件:name · args 对象 · id 可选&lt;br/&gt;→ functionResponse 部件:name · id 可选 · response 对象&lt;br/&gt;executableCode + codeExecutionResult"]
+    GINT["google_interactions&lt;br/&gt;function_call step:id · name · arguments 对象&lt;br/&gt;→ function_result step:call_id · name · is_error · result&lt;br/&gt;mcp_server_tool_call / result step · tool_search step"]
+  end
+  subgraph IRBOX["IR · ir/model/parts.py"]
+    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)&lt;br/&gt;ToolResultPart:tool_call_id · content · is_error · tool_type&lt;br/&gt;没有 status · caller · 内联标志 · server_label&lt;br/&gt;流事件:tool_call_start / delta,没有 done"]
+  end
+  L1["MCP 丢失&lt;br/&gt;mcp_call 读 server/tool(规格是 server_label/name) · 内联 output 与 error 不读 · 写成 function_call 与 function_call_output&lt;br/&gt;mcp_tool_use · mcp_tool_listing 静默丢 · mcp_tool_result 成孤儿 · Interactions 的 mcp_server_tool_* 静默忽略"]
+  L2["Google 结果与配对&lt;br/&gt;结果只读 response.output 或 response.error,其他对象变成空串&lt;br/&gt;无 id 的调用生成 call_&lt;hex&gt; 并写回 · 结果按名字先进先出配对"]
+  L3["状态与归属&lt;br/&gt;Responses 的 status 一律写 completed · caller 与 async 丢失&lt;br/&gt;arguments.done 与 output_item.done 在流末一起发"]
+  L4["参数解析失败不一致&lt;br/&gt;Responses 给 {input: raw},Chat 给 {raw_arguments: raw}"]
+  L5["内置调用回放不稳&lt;br/&gt;image_generation · local_shell · apply_patch 及输出在请求输入里被跳过&lt;br/&gt;file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
+  M1["规格与代码不一致(哪边对未确认)&lt;br/&gt;Interactions 参数 delta:规格 arguments_delta,代码 arguments + call_id&lt;br/&gt;thought_summary:规格 content,代码 text · FunctionCallStep 规格无 signature&lt;br/&gt;Chat 流写出 custom: chunk,规格只定义 function"]
+
+  RESP --&gt; IRP
+  CHAT --&gt; IRP
+  MSG --&gt; IRP
+  GGEN --&gt; IRP
+  GINT --&gt; IRP
+  IRP --&gt;|"各 converter 写出"| WIRE
+  RESP ==&gt; L1
+  MSG ==&gt; L1
+  GINT ==&gt; L1
+  GGEN ==&gt; L2
+  RESP ==&gt; L3
+  RESP ==&gt; L4
+  CHAT ==&gt; L4
+  RESP ==&gt; L5
+  CHAT ==&gt; L5
+  GINT ==&gt; M1
+  CHAT ==&gt; M1
+  linkStyle 6,7,8,9,10,11,12,13,14,15,16 stroke:#c0392b,stroke-width:2px
+</pre></div></div>
+  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。</li><li>参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。</li></ul></details><div class="panel">
+    <span class="tag ">目标 · 草案</span>
+    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_ideal"> <span id="z-calls_ideal">100%</span></label></div>
+    <div class="scroll"><div class="stage" id="stage-calls_ideal"><pre class="mmd-src" id="m-calls_ideal">---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph WIRE["线上形状(读)"]
+    RD["每种线上形状一个读函数,流与 body 共用&lt;br/&gt;Responses · Chat · Messages · Google · Interactions&lt;br/&gt;读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入"]
+  end
+  subgraph IRBOX["IR · 调用与结果"]
+    CALL["ToolCall&lt;br/&gt;call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller&lt;br/&gt;arguments(解析后的对象) + raw_arguments(解析失败时保留)&lt;br/&gt;status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
+    RES["ToolResult&lt;br/&gt;call_id · content(块列表) · is_error · status&lt;br/&gt;inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
+    APPROVAL["审批部件&lt;br/&gt;mcp_approval_request / response 带 call_id,成为 IR 部件,不再静默跳过"]
+  end
+  PAIR["配对规则&lt;br/&gt;按 call_id;Google 无 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配对并保留顺序标记(待定)"]
+  DEGRADE["目标没有对应形状时&lt;br/&gt;归一化成 function_call 加 function_result,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
+  subgraph OUT["线上形状(写)"]
+    WR["每种线上形状一个写函数&lt;br/&gt;Responses:call_id 与 id 分开,status 如实 · Chat:role:tool · Messages:tool_result&lt;br/&gt;Google:functionResponse.response 整体保留 · Interactions:function_result"]
+  end
+  STREAM["流事件统一&lt;br/&gt;start · 参数 delta · done · result,done 在真实时刻发,不在流末一起发&lt;br/&gt;规格形状的 delta 也能读"]
+  PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;raw_arguments,两个格式一致"]
+  TESTS["leg-agreement 测试补齐&lt;br/&gt;并行同名调用 · 无 id 调用 · 内联结果 · MCP 往返 · 解析失败兜底 · 规格形状的 delta"]
+  OPEN["待定&lt;br/&gt;参数统一成对象加原始字符串 · 并行同名调用的配对规则&lt;br/&gt;规格与代码不一致的几处以实机为准"]
+
+  RD --&gt; CALL
+  RD --&gt; RES
+  RD --&gt; APPROVAL
+  CALL --&gt; PAIR
+  RES --&gt; PAIR
+  PAIR --&gt; DEGRADE
+  DEGRADE --&gt; WR
+  CALL --&gt; PARSE
+  WR --&gt; STREAM
+  STREAM --&gt; TESTS
+  PAIR --&gt; TESTS
+  DEGRADE --&gt; TESTS
+  OPEN -.-&gt; PAIR
+</pre></div></div>
+  </div></div></div>
 </section>
 <footer><span>由 <code>gen_core.py</code> 生成 core 图,<code>build.py</code> 生成本页;mermaid 在浏览器里渲染。</span><span>分支 <code>docs_arch</code></span></footer>
 </div>
