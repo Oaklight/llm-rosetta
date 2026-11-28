@@ -1,0 +1,53 @@
+---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph WIRE["线上形状(请求 / 响应 / 流)"]
+    RESP["open_responses<br/>function · custom(grammar) · namespace 容器 · tool_search<br/>mcp 工具 · mcp_call · mcp_list_tools · 审批 item"]
+    CHAT["chat_completions<br/>function · custom(grammar 嵌套)<br/>没有 MCP 形状"]
+    MSG["messages<br/>function · type:custom · 带版本号的客户端工具<br/>mcp_servers · mcp_toolset · mcp_tool_use / mcp_tool_result"]
+    GGEN["google_generate<br/>functionDeclarations · googleSearch · codeExecution<br/>其他 Tool 键(urlContext · googleMaps · fileSearch · MCP)"]
+    GINT["google_interactions<br/>function · mcp_server 工具<br/>步骤类型"]
+  end
+  subgraph IRBOX["IR · ir/model"]
+    TD["ToolDefinition<br/>type: function | mcp | custom | intrinsic<br/>tool_group · strict · metadata(custom format · defer_loading)<br/>没有 MCP 字段(server_label · url · allowed_tools · 审批 · 认证)"]
+    TC["ToolCallPart / ToolResultPart<br/>tool_type(含 mcp) · tool_group<br/>没有 server_label · 内联输出 · 审批部件"]
+    CH["ToolChoice<br/>mode: none | auto | any | tool · allowed_tools[ToolRef]<br/>没有 MCP 选择器"]
+    PT["ProviderPassthroughItem<br/>只在同格式时还原"]
+  end
+  subgraph PIPE["pipeline / 网关"]
+    ENF["pipeline/enforcement.py<br/>enforce_custom_tools:custom 降成 function{input:string}<br/>qualify_tool_names:重名时改名并告警"]
+    PROXY["proxy/<br/>不检查工具字段,只传 supports_custom_tools"]
+  end
+  ACP["ACP 桥 transport/acp/mcp.py<br/>每个工具只写 name · description · parameters<br/>忽略 type · strict · tool_group · 按名字做键"]
+  DROP["静默丢弃(无告警、无测试)<br/>mcp_servers · mcp_tool_use · input_examples · defer_loading · allowed_callers<br/>Google 未知 Tool 键 · Interactions 未知步骤 · mcp_list_tools 的请求输入"]
+
+  RESP --> TD
+  RESP --> TC
+  RESP --> CH
+  RESP -.-> PT
+  CHAT --> TD
+  CHAT --> TC
+  CHAT --> CH
+  MSG --> TD
+  MSG --> TC
+  MSG --> CH
+  GGEN --> TD
+  GGEN --> CH
+  GINT --> TD
+  GINT --> TC
+  GINT --> CH
+  TD --> ENF
+  ENF --> PROXY
+  TD --> ACP
+  TD -->|"各 converter 写出"| WIRE
+  MSG ==>|"丢弃"| DROP
+  GGEN ==>|"丢弃"| DROP
+  RESP ==>|"mcp 字段丢失;往返后是空名 function"| TD
+  TD ==>|"mcp 被写成普通 function(Chat · Messages · ACP)"| CHAT
+  TD ==>|"mcp 写回 function,URL 丢失"| GINT
+  TC ==>|"mcp_call 写回 function_call,标签恒为 default"| RESP
+  linkStyle 19,20,21,22,23,24 stroke:#c0392b,stroke-width:2px

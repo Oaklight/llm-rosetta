@@ -13,6 +13,16 @@ sections = [
 ("gap_ideal", "5. gateway 理想:最终的架构",
   "同一批节点,没有红线。admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。这是目标态,每一项落地后,第 4 页对应的红线就去掉。 为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。",
   "目标 · #1830", ""),
+("caps_actual", "6. capabilities 与 transforms 现状:策略层、原语层与运行顺序",
+  "按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。TransformContext.model_capabilities 已填充,但没有任何变换读它。红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。这些读取位置来自一次只读的代码阅读,没有运行验证。"),
+("caps_ideal", "7. capabilities 与 transforms 理想:一个策略之家",
+  "目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。请求与响应两个方向用同一张顺序表。这是方向草图,具体类型名和拆分步骤还没有定。",
+  "目标 · #990", ""),
+("tools_actual", "8. tools 现状:函数、custom、tool group 与 MCP",
+  "按 origin/master 画五个格式的线上形状、IR 的工具类型、pipeline 里的降级和 ACP 桥。MCP 没有被任何格式真正建模:IR 的 ToolDefinition 没有 MCP 字段;open_responses 的 mcp 定义往返后成了空名 function;Chat、Messages 和 ACP 桥把 mcp 写成普通函数;mcp_servers、mcp_tool_use、Google 的未知 Tool 键和 Interactions 的未知步骤被静默丢弃。红线是已确认的损坏或丢失路径。这些来自只读的代码阅读,没有运行验证;OpenAI 与 Anthropic 的 MCP 线上字段名没有对照真实 API。"),
+("tools_ideal", "9. tools 理想:kind、group 与 executor 三个轴(草案)",
+  "草案,尚未经过确认。方向:MCP 不再是第四种工具类型,而是带 origin 的 tool group(和 namespace 同一个节点,对应 #958);另有 executor 轴区分客户端执行与提供方执行(mcp_call 与 intrinsic 同类)。目标不支持 MCP 时由 enforcement 显式降级,默认丢弃并带告警,也可以改成 400,二者待定。字段名要等实机探测确认后才定,探测之前不写进 IR。",
+  "目标 · 草案", ""),
 ]
 
 try:

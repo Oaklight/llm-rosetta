@@ -1,0 +1,53 @@
+---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  PROBE["先用实机探测确认字段名<br/>(OpenAI mcp_call / mcp_list_tools / 审批 · Anthropic mcp_servers / mcp_toolset / mcp_tool_use · Google MCP)<br/>确认之后才定 IR 字段"]
+  subgraph WIRE["线上形状"]
+    RESP["open_responses"]
+    CHAT["chat_completions"]
+    MSG["messages"]
+    GGEN["google_generate"]
+    GINT["google_interactions"]
+  end
+  subgraph IRBOX["IR · 三个正交的轴"]
+    KIND["kind<br/>function | custom | intrinsic<br/>mcp 不再是工具 kind"]
+    GROUP["ToolGroup(namespace 与 MCP 服务器是同一个节点)<br/>name · description<br/>origin: None | McpOrigin(server_label · url · allowed_tools · require_approval · 认证是否存在)"]
+    EXEC["executor<br/>client | provider<br/>provider 执行的调用与结果在同一个 item(mcp_call 与 intrinsic 同类)"]
+    CH["ToolChoice<br/>mode · selector(kind · group · name) · allowed_tools[ToolRef(group · name)]"]
+  end
+  CAPS["shim capabilities<br/>tools · custom_tools · tool_groups · mcp<br/>没声明 = 没有"]
+  ENF["pipeline/enforcement(策略只在这一处)<br/>目标没有 custom → function · 没有 tool_groups → 名字限定<br/>没有 mcp → 丢弃并带 conversion_warnings(默认),或 400"]
+  ACP["ACP 桥<br/>按 (group, name) 做键 · 带 origin 的 group 不转发并告警"]
+  W["converter 写出<br/>每个 converter 只写自己格式里确认过的 MCP 形状<br/>没有对应形状的格式,一律经 enforcement 的显式降级"]
+  TESTS["测试固定每条降级<br/>往返 · 跨格式 · 丢弃必有告警"]
+
+  PROBE --> GROUP
+  PROBE --> EXEC
+  RESP --> KIND
+  RESP --> GROUP
+  RESP --> EXEC
+  RESP --> CH
+  CHAT --> KIND
+  CHAT --> CH
+  MSG --> KIND
+  MSG --> GROUP
+  MSG --> EXEC
+  MSG --> CH
+  GGEN --> KIND
+  GGEN --> CH
+  GINT --> KIND
+  GINT --> GROUP
+  GINT --> EXEC
+  GINT --> CH
+  CAPS --> ENF
+  KIND --> ENF
+  GROUP --> ENF
+  EXEC --> ENF
+  CH --> ENF
+  ENF --> W
+  ENF --> ACP
+  W --> TESTS

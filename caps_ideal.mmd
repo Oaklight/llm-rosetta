@@ -1,0 +1,50 @@
+---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph DECL["声明面(只有声明,没有行为)"]
+    YAML["shim provider.yaml capabilities<br/>未声明 = 没有;未知 = 未声明"]
+    SIDE["shim transforms.py<br/>只放与模型无关的字段级改动"]
+    CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>同上,只放与模型无关的改动"]
+    GWCAP["gateway provider 条目的 capabilities<br/>和 shim 的声明合成同一份"]
+  end
+  RESOLVE["ResolvedCapabilities<br/>一次解析、冻结、没有 None<br/>库入口与 gateway 用同一个解析函数,缺省都是没有"]
+  subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
+    ENF["pipeline/enforcement.py<br/>reasoning · vision · intrinsic tools · custom tools · reasoning replay · 以后的 mcp 降级<br/>每一条按模型能力改写请求的取舍都在这里"]
+    PASSES["ir/passes/<br/>与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
+  end
+  subgraph PRIM["原语层 · transforms 与模型能力无关"]
+    BODY["ir/primitives/body.py<br/>按 body 字段的小改动"]
+    IRP["ir/primitives/ir.py<br/>TransformContext 不带 model_capabilities<br/>需要读能力的改写必须在策略层"]
+    CT["contracts/transform.py"]
+  end
+  subgraph RUN["运行"]
+    REQ["请求方向<br/>先策略,后原语:策略层 pass → IR 级变换 → body 变换<br/>顺序在一处声明,请求与响应两个方向对称"]
+    RESPN["响应方向<br/>同一个顺序表,按方向取反"]
+  end
+  CONVERT["converters<br/>不读能力,只读策略层交给它的已决定选项<br/>reasoning_cap 也由策略层算好再传入"]
+  ROUTE["gateway routing/eligibility.py<br/>读同一个 ResolvedCapabilities"]
+  TESTS["每个策略一个测试,一个名字一个家<br/>架构测试:transforms 不读 model_capabilities,converters 不读 capabilities"]
+
+  YAML --> RESOLVE
+  GWCAP --> RESOLVE
+  RESOLVE --> ENF
+  RESOLVE --> PASSES
+  RESOLVE --> ROUTE
+  RESOLVE --> CONVERT
+  SIDE --> CT
+  CONV --> IRP
+  CT --> BODY
+  CT --> IRP
+  ENF --> REQ
+  PASSES --> REQ
+  IRP --> REQ
+  BODY --> REQ
+  REQ --> CONVERT
+  RESPN --> CONVERT
+  ENF --> RESPN
+  CONVERT --> TESTS
+  ENF --> TESTS

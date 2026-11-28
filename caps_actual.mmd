@@ -1,0 +1,53 @@
+---
+config:
+  layout: elk
+  elk:
+    considerModelOrder: NONE
+---
+flowchart TB
+  subgraph DECL["声明面"]
+    YAML["shim provider.yaml<br/>reasoning · model_reasoning · tools: · request: · hoist_system_messages · default_capabilities"]
+    SIDE["shim transforms.py<br/>pre_ir / post_ir / ir_transforms / response_body_transforms<br/>core 30 个 yaml,8 个 transforms.py"]
+    CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>messages · google_generate · google_interactions"]
+    GWCAP["gateway 配置里 provider 条目的 capabilities<br/>缺省 [text](config/parse.py · resolve.py)"]
+  end
+  subgraph POLICY["策略层(读 model_capabilities 或 shim 声明)"]
+    ENF["pipeline/enforcement.py<br/>reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
+    PASSES["ir/passes/<br/>description_limit · intrinsic history · tool names · request constraints<br/>不导入 converters 与 contracts"]
+  end
+  subgraph PRIM["原语层"]
+    BODY["ir/primitives/body.py<br/>body 级工厂:strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
+    IRP["ir/primitives/ir.py<br/>IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls<br/>TransformContext.model_capabilities 已填充,没有任何变换读它"]
+    CT["contracts/transform.py<br/>重新导出给 shim"]
+  end
+  subgraph RUN["运行(pipeline/chat/pipeline.py)"]
+    REQ["请求方向<br/>enforce_reasoning → 源 pre_ir → 源→IR → enforce_vision → strip_reasoning → backfill_reasoning_replay<br/>→ resolve_intrinsic_tools → drop_nameless_tools → degrade_intrinsic_history → enforce_custom_tools<br/>→ qualify_tool_names → dedupe → relocate_oversized_tool_descriptions → apply_ir_transforms(converter 先,shim 后)<br/>→ 工具名映射 → request_constraints → IR→目标 → 目标 post_ir"]
+    RESPN["响应方向<br/>目标 response_body → 目标 pre_ir → 目标→IR → restore_custom_tool_calls → restore_client_tool_names<br/>→ IR→源 → 源 post_ir<br/>没有 IR 级变换,没有能力策略"]
+    STR["streaming.py<br/>对每个 chunk 应用 body 变换"]
+  end
+  CONVERT["converters<br/>从 ctx.options 读 reasoning_cap(messages/converter.py · message_ops.py)<br/>pipeline 把 multimodal_result · tool_groups 等 shim 字段传进去"]
+  ROUTE["gateway routing/eligibility.py<br/>按条目 capabilities 判断请求需要什么"]
+  PREP["gateway proxy/prepare.py<br/>构造 pipeline;之后 flatten_system_content"]
+
+  YAML --> ENF
+  YAML --> CONVERT
+  SIDE --> CT
+  CT --> BODY
+  CT --> IRP
+  CONV --> IRP
+  GWCAP --> PREP
+  GWCAP --> ROUTE
+  PREP --> REQ
+  ENF --> REQ
+  PASSES --> REQ
+  IRP --> REQ
+  BODY --> REQ
+  BODY --> STR
+  REQ --> CONVERT
+  RESPN --> CONVERT
+  ENF -.->|"model_capabilities is None → 放行(enforcement.py:172,300)"| ENF
+  GWCAP ==>|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格"| ENF
+  GWCAP ==>|"capabilities is None → 对任何请求都合格(eligibility.py:377)"| ROUTE
+  ENF ==>|"reasoning_cap is None → 跳过回填,converter 再套 DEFAULT_REASONING_CAPS"| CONVERT
+  CONVERT ==>|"策略读取散在 converter 里,不在策略层"| ENF
+  linkStyle 16,17,18,19,20 stroke:#c0392b,stroke-width:2px
