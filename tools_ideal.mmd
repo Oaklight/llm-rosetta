@@ -5,49 +5,41 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  PROBE["先用实机探测确认字段名<br/>(OpenAI mcp_call / mcp_list_tools / 审批 · Anthropic mcp_servers / mcp_toolset / mcp_tool_use · Google MCP)<br/>确认之后才定 IR 字段"]
-  subgraph WIRE["线上形状"]
-    RESP["open_responses"]
-    CHAT["chat_completions"]
-    MSG["messages"]
-    GGEN["google_generate"]
-    GINT["google_interactions"]
+  subgraph IN["客户端请求(任一格式)"]
+    DECL["工具声明<br/>function · custom · intrinsic · mcp 声明<br/>mcp 声明:server_label · server_url | connector_id | tunnel_id · authorization(机密) · allowed_tools · require_approval · defer_loading"]
+    HIST["对话历史里的项<br/>mcp_list_tools(完整工具定义) · mcp_call · mcp_approval_request / response"]
   end
-  subgraph IRBOX["IR · 三个正交的轴"]
-    KIND["kind<br/>function | custom | intrinsic<br/>mcp 不再是工具 kind"]
-    GROUP["ToolGroup(namespace 与 MCP 服务器是同一个节点)<br/>name · description<br/>origin: None | McpOrigin(server_label · url · allowed_tools · require_approval · 认证是否存在)"]
-    EXEC["executor<br/>client | provider<br/>provider 执行的调用与结果在同一个 item(mcp_call 与 intrinsic 同类)"]
-    CH["ToolChoice<br/>mode · selector(kind · group · name) · allowed_tools[ToolRef(group · name)]"]
+  subgraph IRBOX["IR · ToolSpec 抽象"]
+    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)<br/>+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)<br/>请求级:tool_choice(mode · allowed 列表 · parallel)"]
+    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }<br/>每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
+    MCPD["McpServerDecl<br/>服务器定位 + 筛选 + 审批 + 机密(不进日志、不进缓存键)"]
   end
-  CAPS["shim capabilities<br/>tools · custom_tools · tool_groups · mcp<br/>没声明 = 没有"]
-  ENF["pipeline/enforcement(策略只在这一处)<br/>目标没有 custom → function · 没有 tool_groups → 名字限定<br/>没有 mcp → 丢弃并带 conversion_warnings(默认),或 400"]
-  ACP["ACP 桥<br/>按 (group, name) 做键 · 带 origin 的 group 不转发并告警"]
-  W["converter 写出<br/>每个 converter 只写自己格式里确认过的 MCP 形状<br/>没有对应形状的格式,一律经 enforcement 的显式降级"]
-  TESTS["测试固定每条降级<br/>往返 · 跨格式 · 丢弃必有告警"]
+  CACHE["会话级 MCP 缓存<br/>键:服务器标识 + 凭据哈希(不存凭据)<br/>值:列出的 ToolSpec 列表<br/>来源:历史里的 mcp_list_tools,没有时网关自己 tools/list;list_changed 或过期时失效"]
+  subgraph PRESENT["按目标能力呈现(pipeline/enforcement,策略只在这一处)"]
+    NATIVE["目标原生支持 MCP<br/>写出各格式自己的 MCP 形状,服务器由提供方连接<br/>Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
+    FUNC["目标不支持 MCP<br/>用缓存里的 ToolSpec 展开成 function(server__tool)<br/>custom → function{input:string} 并带上 grammar definition"]
+    DROP["内置工具:查等价表,没有对应就丢弃<br/>一律进损失清单 conversion_warnings"]
+  end
+  subgraph RESP["响应方向"]
+    RESTORE["按本请求的映射把函数调用还原成 mcp_call / custom 调用<br/>历史里旧调用在下一请求重新还原,不依赖会话状态"]
+    EXEC["MCP 调用的执行与审批(待定)<br/>require_approval ≠ never:转成 mcp_approval_request 交给客户端,批准后网关 tools/call<br/>never:网关直接 tools/call 并把结果放进 mcp_call"]
+  end
+  SECRET["机密处理<br/>authorization · authorization_token · headers 在 IR 里是机密字段<br/>请求日志 · 抓包 · 错误转储 · 警告一律脱敏;每个请求重新带上,不存储"]
+  TESTS["测试固定每条呈现和还原<br/>往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
 
-  PROBE --> GROUP
-  PROBE --> EXEC
-  RESP --> KIND
-  RESP --> GROUP
-  RESP --> EXEC
-  RESP --> CH
-  CHAT --> KIND
-  CHAT --> CH
-  MSG --> KIND
-  MSG --> GROUP
-  MSG --> EXEC
-  MSG --> CH
-  GGEN --> KIND
-  GGEN --> CH
-  GINT --> KIND
-  GINT --> GROUP
-  GINT --> EXEC
-  GINT --> CH
-  CAPS --> ENF
-  KIND --> ENF
-  GROUP --> ENF
-  EXEC --> ENF
-  CH --> ENF
-  ENF --> W
-  ENF --> ACP
-  W --> TESTS
+  DECL --> TOOL
+  DECL --> MCPD
+  HIST --> CACHE
+  TOOL --> SPEC
+  MCPD --> CACHE
+  CACHE --> SPEC
+  SPEC --> NATIVE
+  SPEC --> FUNC
+  SPEC --> DROP
+  MCPD --> NATIVE
+  FUNC --> RESTORE
+  RESTORE --> EXEC
+  MCPD -.-> SECRET
+  NATIVE --> TESTS
+  FUNC --> TESTS
+  EXEC --> TESTS

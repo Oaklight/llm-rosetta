@@ -106,7 +106,7 @@
     <span><i class="green"></i>接线(注册处理器)</span>
   </div>
 </header>
-<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实:当前的完整架构与仍偏离设计的地方</a><a href="#gap_ideal">05 gateway 理想:最终的架构</a><a href="#caps_actual">06 capabilities 与 transforms 现状:策略层、原语层与运行顺序</a><a href="#caps_ideal">07 capabilities 与 transforms 理想:一个策略之家</a><a href="#tools_actual">08 tools 现状:函数、custom、tool group 与 MCP</a><a href="#tools_ideal">09 tools 理想:kind、group 与 executor 三个轴(草案)</a></nav>
+<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实:当前的完整架构与仍偏离设计的地方</a><a href="#gap_ideal">05 gateway 理想:最终的架构</a><a href="#caps_actual">06 capabilities 与 transforms 现状:策略层、原语层与运行顺序</a><a href="#caps_ideal">07 capabilities 与 transforms 理想:一个策略之家</a><a href="#tools_actual">08 tools 现状:函数、custom、tool group 与 MCP</a><a href="#tools_ideal">09 tools 理想:ToolSpec 加会话级 MCP 缓存(草案)</a></nav>
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
@@ -748,8 +748,8 @@ flowchart TB
   </div>
 </section>
 <section id="tools_ideal">
-  <h2><span class="num">09</span>tools 理想:kind、group 与 executor 三个轴(草案)</h2>
-  <p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>方向:MCP 不再是第四种工具类型,而是带 origin 的 tool group(和 namespace 同一个节点,对应 #958);另有 executor 轴区分客户端执行与提供方执行(mcp_call 与 intrinsic 同类)。</li><li>目标不支持 MCP 时由 enforcement 显式降级,默认丢弃并带告警,也可以改成 400,二者待定。</li><li>字段名要等实机探测确认后才定,探测之前不写进 IR。</li></ul></details>
+  <h2><span class="num">09</span>tools 理想:ToolSpec 加会话级 MCP 缓存(草案)</h2>
+  <p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>核心是一个 Tool 抽象:identity、source、ToolSpec(dialect 加 dict 本体,覆盖 schema、format、description、grammar)、executor,再加工具级策略和请求级的 tool_choice。</li><li>MCP 声明在一个对话会话内由缓存取得远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),之后按目标能力呈现:原生支持就写各格式自己的 MCP 形状,不支持就展开成 function,custom 同样降级成 function 并带上 grammar 的 definition。</li><li>响应方向按本请求的映射还原。</li><li>MCP 调用由谁执行、审批如何转成 mcp_approval_request 还没有定,凭据是机密字段,不进日志和缓存键。</li><li>字段名没有全部实机确认。</li></ul></details>
   <div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
@@ -760,52 +760,44 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  PROBE["先用实机探测确认字段名&lt;br/&gt;(OpenAI mcp_call / mcp_list_tools / 审批 · Anthropic mcp_servers / mcp_toolset / mcp_tool_use · Google MCP)&lt;br/&gt;确认之后才定 IR 字段"]
-  subgraph WIRE["线上形状"]
-    RESP["open_responses"]
-    CHAT["chat_completions"]
-    MSG["messages"]
-    GGEN["google_generate"]
-    GINT["google_interactions"]
+  subgraph IN["客户端请求(任一格式)"]
+    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · mcp 声明&lt;br/&gt;mcp 声明:server_label · server_url | connector_id | tunnel_id · authorization(机密) · allowed_tools · require_approval · defer_loading"]
+    HIST["对话历史里的项&lt;br/&gt;mcp_list_tools(完整工具定义) · mcp_call · mcp_approval_request / response"]
   end
-  subgraph IRBOX["IR · 三个正交的轴"]
-    KIND["kind&lt;br/&gt;function | custom | intrinsic&lt;br/&gt;mcp 不再是工具 kind"]
-    GROUP["ToolGroup(namespace 与 MCP 服务器是同一个节点)&lt;br/&gt;name · description&lt;br/&gt;origin: None | McpOrigin(server_label · url · allowed_tools · require_approval · 认证是否存在)"]
-    EXEC["executor&lt;br/&gt;client | provider&lt;br/&gt;provider 执行的调用与结果在同一个 item(mcp_call 与 intrinsic 同类)"]
-    CH["ToolChoice&lt;br/&gt;mode · selector(kind · group · name) · allowed_tools[ToolRef(group · name)]"]
+  subgraph IRBOX["IR · ToolSpec 抽象"]
+    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)&lt;br/&gt;+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)&lt;br/&gt;请求级:tool_choice(mode · allowed 列表 · parallel)"]
+    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }&lt;br/&gt;每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
+    MCPD["McpServerDecl&lt;br/&gt;服务器定位 + 筛选 + 审批 + 机密(不进日志、不进缓存键)"]
   end
-  CAPS["shim capabilities&lt;br/&gt;tools · custom_tools · tool_groups · mcp&lt;br/&gt;没声明 = 没有"]
-  ENF["pipeline/enforcement(策略只在这一处)&lt;br/&gt;目标没有 custom → function · 没有 tool_groups → 名字限定&lt;br/&gt;没有 mcp → 丢弃并带 conversion_warnings(默认),或 400"]
-  ACP["ACP 桥&lt;br/&gt;按 (group, name) 做键 · 带 origin 的 group 不转发并告警"]
-  W["converter 写出&lt;br/&gt;每个 converter 只写自己格式里确认过的 MCP 形状&lt;br/&gt;没有对应形状的格式,一律经 enforcement 的显式降级"]
-  TESTS["测试固定每条降级&lt;br/&gt;往返 · 跨格式 · 丢弃必有告警"]
+  CACHE["会话级 MCP 缓存&lt;br/&gt;键:服务器标识 + 凭据哈希(不存凭据)&lt;br/&gt;值:列出的 ToolSpec 列表&lt;br/&gt;来源:历史里的 mcp_list_tools,没有时网关自己 tools/list;list_changed 或过期时失效"]
+  subgraph PRESENT["按目标能力呈现(pipeline/enforcement,策略只在这一处)"]
+    NATIVE["目标原生支持 MCP&lt;br/&gt;写出各格式自己的 MCP 形状,服务器由提供方连接&lt;br/&gt;Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
+    FUNC["目标不支持 MCP&lt;br/&gt;用缓存里的 ToolSpec 展开成 function(server__tool)&lt;br/&gt;custom → function{input:string} 并带上 grammar definition"]
+    DROP["内置工具:查等价表,没有对应就丢弃&lt;br/&gt;一律进损失清单 conversion_warnings"]
+  end
+  subgraph RESP["响应方向"]
+    RESTORE["按本请求的映射把函数调用还原成 mcp_call / custom 调用&lt;br/&gt;历史里旧调用在下一请求重新还原,不依赖会话状态"]
+    EXEC["MCP 调用的执行与审批(待定)&lt;br/&gt;require_approval ≠ never:转成 mcp_approval_request 交给客户端,批准后网关 tools/call&lt;br/&gt;never:网关直接 tools/call 并把结果放进 mcp_call"]
+  end
+  SECRET["机密处理&lt;br/&gt;authorization · authorization_token · headers 在 IR 里是机密字段&lt;br/&gt;请求日志 · 抓包 · 错误转储 · 警告一律脱敏;每个请求重新带上,不存储"]
+  TESTS["测试固定每条呈现和还原&lt;br/&gt;往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
 
-  PROBE --&gt; GROUP
-  PROBE --&gt; EXEC
-  RESP --&gt; KIND
-  RESP --&gt; GROUP
-  RESP --&gt; EXEC
-  RESP --&gt; CH
-  CHAT --&gt; KIND
-  CHAT --&gt; CH
-  MSG --&gt; KIND
-  MSG --&gt; GROUP
-  MSG --&gt; EXEC
-  MSG --&gt; CH
-  GGEN --&gt; KIND
-  GGEN --&gt; CH
-  GINT --&gt; KIND
-  GINT --&gt; GROUP
-  GINT --&gt; EXEC
-  GINT --&gt; CH
-  CAPS --&gt; ENF
-  KIND --&gt; ENF
-  GROUP --&gt; ENF
-  EXEC --&gt; ENF
-  CH --&gt; ENF
-  ENF --&gt; W
-  ENF --&gt; ACP
-  W --&gt; TESTS
+  DECL --&gt; TOOL
+  DECL --&gt; MCPD
+  HIST --&gt; CACHE
+  TOOL --&gt; SPEC
+  MCPD --&gt; CACHE
+  CACHE --&gt; SPEC
+  SPEC --&gt; NATIVE
+  SPEC --&gt; FUNC
+  SPEC --&gt; DROP
+  MCPD --&gt; NATIVE
+  FUNC --&gt; RESTORE
+  RESTORE --&gt; EXEC
+  MCPD -.-&gt; SECRET
+  NATIVE --&gt; TESTS
+  FUNC --&gt; TESTS
+  EXEC --&gt; TESTS
 </pre></div></div>
   </div>
 </section>
