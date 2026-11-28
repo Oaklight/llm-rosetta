@@ -9,15 +9,17 @@ flowchart TB
     DECL["工具声明<br/>function · custom · intrinsic · mcp 声明<br/>mcp 声明:server_label · server_url | connector_id | tunnel_id · authorization(机密) · allowed_tools · require_approval · defer_loading"]
     HIST["对话历史里的项<br/>mcp_list_tools(完整工具定义) · mcp_call · mcp_approval_request / response"]
   end
-  subgraph IRBOX["IR · ToolSpec 抽象"]
-    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)<br/>+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)<br/>请求级:tool_choice(mode · allowed 列表 · parallel)"]
-    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }<br/>每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
-    MCPD["McpServerDecl<br/>服务器定位 + 筛选 + 审批 + 机密(不进日志、不进缓存键)"]
+  subgraph INGEST["入口阶段:MCP 解析(先于 Tool 路径)"]
+    RESOLVE["MCP 声明一进来就解析<br/>命中缓存就用缓存;未命中:先读历史里的 mcp_list_tools,再没有则网关 tools/list<br/>按 allowed_tools 筛选;连不上时的处理待定"]
+    CACHE["会话级 MCP 缓存<br/>键:服务器标识 + 凭据哈希(不存凭据)<br/>值:列出的 ToolSpec 列表<br/>list_changed 或过期时失效"]
   end
-  CACHE["会话级 MCP 缓存<br/>键:服务器标识 + 凭据哈希(不存凭据)<br/>值:列出的 ToolSpec 列表<br/>来源:历史里的 mcp_list_tools,没有时网关自己 tools/list;list_changed 或过期时失效"]
-  subgraph PRESENT["按目标能力呈现(pipeline/enforcement,策略只在这一处)"]
-    NATIVE["目标原生支持 MCP<br/>写出各格式自己的 MCP 形状,服务器由提供方连接<br/>Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
-    FUNC["目标不支持 MCP<br/>用缓存里的 ToolSpec 展开成 function(server__tool)<br/>custom → function{input:string} 并带上 grammar definition"]
+  subgraph IRBOX["IR · Tool + ToolSpec"]
+    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)<br/>+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)<br/>MCP 服务器是 group:origin 保留声明(label · url · 审批 · 机密),成员是解析出的每个 Tool<br/>请求级:tool_choice(mode · allowed 列表 · parallel)"]
+    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }<br/>每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
+  end
+  subgraph PRESENT["呈现:按目标能力(pipeline/enforcement,策略只在这一处)"]
+    NATIVE["目标原生支持 MCP<br/>由 group 的 origin 加成员写出各格式自己的 MCP 形状<br/>Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
+    FUNC["目标不支持 MCP<br/>把成员 Tool 展开成 function(server__tool)<br/>custom → function{input:string} 并带上 grammar definition"]
     DROP["内置工具:查等价表,没有对应就丢弃<br/>一律进损失清单 conversion_warnings"]
   end
   subgraph RESP["响应方向"]
@@ -25,21 +27,20 @@ flowchart TB
     EXEC["MCP 调用的执行与审批(待定)<br/>require_approval ≠ never:转成 mcp_approval_request 交给客户端,批准后网关 tools/call<br/>never:网关直接 tools/call 并把结果放进 mcp_call"]
   end
   SECRET["机密处理<br/>authorization · authorization_token · headers 在 IR 里是机密字段<br/>请求日志 · 抓包 · 错误转储 · 警告一律脱敏;每个请求重新带上,不存储"]
-  TESTS["测试固定每条呈现和还原<br/>往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
+  TESTS["测试固定每条解析、呈现和还原<br/>往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
 
-  DECL --> TOOL
-  DECL --> MCPD
-  HIST --> CACHE
+  DECL -->|"function · custom · intrinsic"| TOOL
+  DECL -->|"mcp 声明"| RESOLVE
+  HIST --> RESOLVE
+  RESOLVE <--> CACHE
+  RESOLVE -->|"每个列出的工具成为带 spec 的 Tool"| TOOL
   TOOL --> SPEC
-  MCPD --> CACHE
-  CACHE --> SPEC
   SPEC --> NATIVE
   SPEC --> FUNC
   SPEC --> DROP
-  MCPD --> NATIVE
   FUNC --> RESTORE
   RESTORE --> EXEC
-  MCPD -.-> SECRET
+  RESOLVE -.-> SECRET
   NATIVE --> TESTS
   FUNC --> TESTS
   EXEC --> TESTS

@@ -20,8 +20,8 @@ sections = [
   "目标 · #990", ""),
 ("tools_actual", "8. tools 现状:函数、custom、tool group 与 MCP",
   "按 origin/master 画五个格式的线上形状、IR 的工具类型、pipeline 里的降级和 ACP 桥。MCP 没有被任何格式真正建模:IR 的 ToolDefinition 没有 MCP 字段;open_responses 的 mcp 定义往返后成了空名 function;Chat、Messages 和 ACP 桥把 mcp 写成普通函数;mcp_servers、mcp_tool_use、Google 的未知 Tool 键和 Interactions 的未知步骤被静默丢弃。红线是已确认的损坏或丢失路径。这些来自只读的代码阅读,没有运行验证;OpenAI 与 Anthropic 的 MCP 线上字段名没有对照真实 API。"),
-("tools_ideal", "9. tools 理想:ToolSpec 加会话级 MCP 缓存(草案)",
-  "草案,尚未经过确认。核心是一个 Tool 抽象:identity、source、ToolSpec(dialect 加 dict 本体,覆盖 schema、format、description、grammar)、executor,再加工具级策略和请求级的 tool_choice。MCP 声明在一个对话会话内由缓存取得远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),之后按目标能力呈现:原生支持就写各格式自己的 MCP 形状,不支持就展开成 function,custom 同样降级成 function 并带上 grammar 的 definition。响应方向按本请求的映射还原。MCP 调用由谁执行、审批如何转成 mcp_approval_request 还没有定,凭据是机密字段,不进日志和缓存键。字段名没有全部实机确认。",
+("tools_ideal", "9. tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)",
+  "草案,尚未经过确认。顺序是:MCP 声明一进入系统,先在入口阶段解析并缓存远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),列出的每个工具再作为带 ToolSpec 的 Tool 走统一路径,最后才按目标能力呈现:原生支持就由 group 的 origin 加成员写出各格式自己的 MCP 形状,不支持就把成员展开成 function。custom 同样降级成 function 并带上 grammar 的 definition。Tool 由 identity、source、ToolSpec(dialect 加 dict 本体)、executor、工具级策略和提示组成,请求级另有 tool_choice。响应方向按本请求的映射还原。MCP 调用由谁执行、审批如何转成 mcp_approval_request、服务器连不上时怎么办还没有定,凭据是机密字段,不进日志和缓存键。字段名没有全部实机确认。",
   "目标 · 草案", ""),
 ]
 

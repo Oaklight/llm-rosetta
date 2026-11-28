@@ -106,7 +106,7 @@
     <span><i class="green"></i>接线(注册处理器)</span>
   </div>
 </header>
-<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实:当前的完整架构与仍偏离设计的地方</a><a href="#gap_ideal">05 gateway 理想:最终的架构</a><a href="#caps_actual">06 capabilities 与 transforms 现状:策略层、原语层与运行顺序</a><a href="#caps_ideal">07 capabilities 与 transforms 理想:一个策略之家</a><a href="#tools_actual">08 tools 现状:函数、custom、tool group 与 MCP</a><a href="#tools_ideal">09 tools 理想:ToolSpec 加会话级 MCP 缓存(草案)</a></nav>
+<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实:当前的完整架构与仍偏离设计的地方</a><a href="#gap_ideal">05 gateway 理想:最终的架构</a><a href="#caps_actual">06 capabilities 与 transforms 现状:策略层、原语层与运行顺序</a><a href="#caps_ideal">07 capabilities 与 transforms 理想:一个策略之家</a><a href="#tools_actual">08 tools 现状:函数、custom、tool group 与 MCP</a><a href="#tools_ideal">09 tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)</a></nav>
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
@@ -748,8 +748,8 @@ flowchart TB
   </div>
 </section>
 <section id="tools_ideal">
-  <h2><span class="num">09</span>tools 理想:ToolSpec 加会话级 MCP 缓存(草案)</h2>
-  <p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>核心是一个 Tool 抽象:identity、source、ToolSpec(dialect 加 dict 本体,覆盖 schema、format、description、grammar)、executor,再加工具级策略和请求级的 tool_choice。</li><li>MCP 声明在一个对话会话内由缓存取得远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),之后按目标能力呈现:原生支持就写各格式自己的 MCP 形状,不支持就展开成 function,custom 同样降级成 function 并带上 grammar 的 definition。</li><li>响应方向按本请求的映射还原。</li><li>MCP 调用由谁执行、审批如何转成 mcp_approval_request 还没有定,凭据是机密字段,不进日志和缓存键。</li><li>字段名没有全部实机确认。</li></ul></details>
+  <h2><span class="num">09</span>tools 理想:MCP 先解析再进 Tool 与 ToolSpec 路径(草案)</h2>
+  <p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>顺序是:MCP 声明一进入系统,先在入口阶段解析并缓存远程工具列表(优先读历史里的 mcp_list_tools,没有时网关自己 tools/list),列出的每个工具再作为带 ToolSpec 的 Tool 走统一路径,最后才按目标能力呈现:原生支持就由 group 的 origin 加成员写出各格式自己的 MCP 形状,不支持就把成员展开成 function。</li><li>custom 同样降级成 function 并带上 grammar 的 definition。</li><li>Tool 由 identity、source、ToolSpec(dialect 加 dict 本体)、executor、工具级策略和提示组成,请求级另有 tool_choice。</li><li>响应方向按本请求的映射还原。</li><li>MCP 调用由谁执行、审批如何转成 mcp_approval_request、服务器连不上时怎么办还没有定,凭据是机密字段,不进日志和缓存键。</li><li>字段名没有全部实机确认。</li></ul></details>
   <div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
@@ -764,15 +764,17 @@ flowchart TB
     DECL["工具声明&lt;br/&gt;function · custom · intrinsic · mcp 声明&lt;br/&gt;mcp 声明:server_label · server_url | connector_id | tunnel_id · authorization(机密) · allowed_tools · require_approval · defer_loading"]
     HIST["对话历史里的项&lt;br/&gt;mcp_list_tools(完整工具定义) · mcp_call · mcp_approval_request / response"]
   end
-  subgraph IRBOX["IR · ToolSpec 抽象"]
-    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)&lt;br/&gt;+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)&lt;br/&gt;请求级:tool_choice(mode · allowed 列表 · parallel)"]
-    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }&lt;br/&gt;每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
-    MCPD["McpServerDecl&lt;br/&gt;服务器定位 + 筛选 + 审批 + 机密(不进日志、不进缓存键)"]
+  subgraph INGEST["入口阶段:MCP 解析(先于 Tool 路径)"]
+    RESOLVE["MCP 声明一进来就解析&lt;br/&gt;命中缓存就用缓存;未命中:先读历史里的 mcp_list_tools,再没有则网关 tools/list&lt;br/&gt;按 allowed_tools 筛选;连不上时的处理待定"]
+    CACHE["会话级 MCP 缓存&lt;br/&gt;键:服务器标识 + 凭据哈希(不存凭据)&lt;br/&gt;值:列出的 ToolSpec 列表&lt;br/&gt;list_changed 或过期时失效"]
   end
-  CACHE["会话级 MCP 缓存&lt;br/&gt;键:服务器标识 + 凭据哈希(不存凭据)&lt;br/&gt;值:列出的 ToolSpec 列表&lt;br/&gt;来源:历史里的 mcp_list_tools,没有时网关自己 tools/list;list_changed 或过期时失效"]
-  subgraph PRESENT["按目标能力呈现(pipeline/enforcement,策略只在这一处)"]
-    NATIVE["目标原生支持 MCP&lt;br/&gt;写出各格式自己的 MCP 形状,服务器由提供方连接&lt;br/&gt;Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
-    FUNC["目标不支持 MCP&lt;br/&gt;用缓存里的 ToolSpec 展开成 function(server__tool)&lt;br/&gt;custom → function{input:string} 并带上 grammar definition"]
+  subgraph IRBOX["IR · Tool + ToolSpec"]
+    TOOL["Tool = identity(name · group) + source(client | provider | mcp 服务器) + ToolSpec + executor(client | provider)&lt;br/&gt;+ 工具级策略(allowed_callers · defer_loading · enabled · approval) + 提示(strict · cache_control · input_examples)&lt;br/&gt;MCP 服务器是 group:origin 保留声明(label · url · 审批 · 机密),成员是解析出的每个 Tool&lt;br/&gt;请求级:tool_choice(mode · allowed 列表 · parallel)"]
+    SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }&lt;br/&gt;每种工具在本地都有定义:schema · format(text | grammar: syntax + definition) · description · grammar"]
+  end
+  subgraph PRESENT["呈现:按目标能力(pipeline/enforcement,策略只在这一处)"]
+    NATIVE["目标原生支持 MCP&lt;br/&gt;由 group 的 origin 加成员写出各格式自己的 MCP 形状&lt;br/&gt;Responses: mcp · Anthropic: mcp_servers + mcp_toolset · Google: mcpServers · Interactions: mcp_server"]
+    FUNC["目标不支持 MCP&lt;br/&gt;把成员 Tool 展开成 function(server__tool)&lt;br/&gt;custom → function{input:string} 并带上 grammar definition"]
     DROP["内置工具:查等价表,没有对应就丢弃&lt;br/&gt;一律进损失清单 conversion_warnings"]
   end
   subgraph RESP["响应方向"]
@@ -780,21 +782,20 @@ flowchart TB
     EXEC["MCP 调用的执行与审批(待定)&lt;br/&gt;require_approval ≠ never:转成 mcp_approval_request 交给客户端,批准后网关 tools/call&lt;br/&gt;never:网关直接 tools/call 并把结果放进 mcp_call"]
   end
   SECRET["机密处理&lt;br/&gt;authorization · authorization_token · headers 在 IR 里是机密字段&lt;br/&gt;请求日志 · 抓包 · 错误转储 · 警告一律脱敏;每个请求重新带上,不存储"]
-  TESTS["测试固定每条呈现和还原&lt;br/&gt;往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
+  TESTS["测试固定每条解析、呈现和还原&lt;br/&gt;往返 · 跨格式 · 丢弃必有告警 · 缓存失效 · 脱敏"]
 
-  DECL --&gt; TOOL
-  DECL --&gt; MCPD
-  HIST --&gt; CACHE
+  DECL --&gt;|"function · custom · intrinsic"| TOOL
+  DECL --&gt;|"mcp 声明"| RESOLVE
+  HIST --&gt; RESOLVE
+  RESOLVE &lt;--&gt; CACHE
+  RESOLVE --&gt;|"每个列出的工具成为带 spec 的 Tool"| TOOL
   TOOL --&gt; SPEC
-  MCPD --&gt; CACHE
-  CACHE --&gt; SPEC
   SPEC --&gt; NATIVE
   SPEC --&gt; FUNC
   SPEC --&gt; DROP
-  MCPD --&gt; NATIVE
   FUNC --&gt; RESTORE
   RESTORE --&gt; EXEC
-  MCPD -.-&gt; SECRET
+  RESOLVE -.-&gt; SECRET
   NATIVE --&gt; TESTS
   FUNC --&gt; TESTS
   EXEC --&gt; TESTS
