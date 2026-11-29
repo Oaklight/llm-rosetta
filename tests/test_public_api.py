@@ -151,7 +151,6 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "resolve_command",
             "run_cli",
             # Installed extensions and what happened to each at load time
-            "ExtensionStatus",
             "list_extensions",
             # The code that loads one kind of an extension, registered by the layer that owns it
             "KindLoadError",
@@ -161,13 +160,11 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "EXTENSIONS_DIR_ENV",
             "ExtensionIndex",
             "ExtensionInstallError",
-            "ExternalStatus",
             "IndexEntry",
             "InstalledExtension",
             "PathEntry",
             "RemovalPlan",
             "RemovalResult",
-            "RetiredEntryPoint",
             "UpdatePlan",
             "extension_origin",
             "plan_removal",
