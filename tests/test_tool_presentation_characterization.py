@@ -35,6 +35,7 @@ from llm_rosetta.converters.llm.chat_completions.tool_ops import ChatCompletions
 from llm_rosetta.converters.llm.messages.tool_ops import MessagesToolOps
 from llm_rosetta.converters.llm.open_responses.tool_ops import OpenResponsesToolOps
 from llm_rosetta.ir.tools.intrinsic import make_intrinsic_tool_definition
+from llm_rosetta.converters.base.errors import ConversionError
 from llm_rosetta.pipeline import ConversionPipeline
 from llm_rosetta.pipeline.enforcement import (
     CustomToolRestorer,
@@ -275,39 +276,99 @@ class TestDowngradeRequestLeg:
         assert _records(pipe) == [(DOWNGRADED, "request", "apply_patch")]
 
 
-class TestDowngradeToolChoice:
-    """A forced custom tool loses its name on the way out (today)."""
+_FORCED_FUNCTION = {
+    "chat_completions": {
+        "tool_choice": {"type": "function", "function": {"name": "apply_patch"}}
+    },
+    "messages": {"tool_choice": {"type": "tool", "name": "apply_patch"}},
+    "open_responses": {"tool_choice": {"type": "function", "name": "apply_patch"}},
+    "google_generate": {
+        "tool_config": {
+            "function_calling_config": {
+                "mode": "ANY",
+                "allowed_function_names": ["apply_patch"],
+            }
+        }
+    },
+    "google_interactions": {
+        "generation_config": {
+            "tool_choice": {"allowed_tools": {"mode": "any", "tools": ["apply_patch"]}}
+        }
+    },
+}
 
-    @pytest.mark.parametrize(
-        ("fmt", "expected"),
-        [
-            ("chat_completions", {"tool_choice": "required"}),
-            ("messages", {"tool_choice": {"type": "tool"}}),
-            ("open_responses", {"tool_choice": "required"}),
-            (
-                "google_generate",
-                {"tool_config": {"function_calling_config": {"mode": "ANY"}}},
-            ),
-        ],
-    )
-    def test_KNOWN_WRONG_a_forced_custom_tool_choice_loses_the_tool_name(
-        self, shims, fmt, expected
-    ):
-        # The request forces ``apply_patch``.  Downgrading deletes
-        # ``tool_type`` from the IR choice, and the IR choice's ``tool_name`` is
-        # empty (the source reader does not fill it for a custom choice), so
-        # every target writes "some tool is required", not "this tool".  The
-        # Messages spelling, ``{"type": "tool"}`` with no name, is not a valid
-        # Anthropic choice.  The fix flips these to carry the name.
+#: The two spellings of a forced custom choice a Responses source may carry:
+#: the spec's flat one, and Chat's nested one.
+_FORCED_CUSTOM = {
+    "flat": {"type": "custom", "name": "apply_patch"},
+    "nested": {"type": "custom", "custom": {"name": "apply_patch"}},
+}
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("spelling", ["flat", "nested"])
+class TestDowngradeToolChoice:
+    """A forced custom tool is still forced by name once it is a function."""
+
+    def test_the_downgraded_function_is_forced_by_name(self, shims, fmt, spelling):
         request = copy.deepcopy(_REQUEST)
-        request["tool_choice"] = {"type": "custom", "custom": {"name": "apply_patch"}}
+        request["tool_choice"] = _FORCED_CUSTOM[spelling]
         pipe = ConversionPipeline(
             "openai--open_responses", fmt, target_shim=_shim_name(fmt, False)
         )
         body = pipe.convert_request(request)
+        expected = _FORCED_FUNCTION[fmt]
         assert {k: body[k] for k in expected} == expected
-        assert "apply_patch" not in json.dumps({k: body[k] for k in expected})
-        assert pipe.ir_request["tool_choice"] == {"mode": "tool", "tool_name": ""}
+        assert pipe.ir_request["tool_choice"] == {
+            "mode": "tool",
+            "tool_name": "apply_patch",
+        }
+
+    def test_a_claim_on_a_target_with_no_custom_type_forces_the_same_way(
+        self, shims, fmt, spelling
+    ):
+        request = copy.deepcopy(_REQUEST)
+        request["tool_choice"] = _FORCED_CUSTOM[spelling]
+        pipe = ConversionPipeline(
+            "openai--open_responses", fmt, target_shim=_shim_name(fmt, True)
+        )
+        body = pipe.convert_request(request)
+        if fmt in ("chat_completions", "open_responses"):
+            # The type exists there, so the choice stays a custom one.
+            assert "apply_patch" in json.dumps(body["tool_choice"])
+            assert pipe.ir_request["tool_choice"]["tool_type"] == "custom"
+        else:
+            expected = _FORCED_FUNCTION[fmt]
+            assert {k: body[k] for k in expected} == expected
+
+
+@pytest.mark.parametrize("kind", ["custom", "function"])
+class TestAForcedChoiceThatNamesNoTool:
+    def test_it_is_a_widening_and_is_refused_by_default(self, shims, kind):
+        request = copy.deepcopy(_REQUEST)
+        request["tool_choice"] = {"type": kind}
+        pipe = ConversionPipeline(
+            "openai--open_responses",
+            "messages",
+            target_shim=_shim_name("messages", False),
+        )
+        with pytest.raises(ConversionError) as caught:
+            pipe.convert_request(request)
+        assert caught.value.phase == "permission_check"
+        assert "names none" in str(caught.value)
+
+    def test_it_is_forwarded_as_any_when_allowed(self, shims, kind):
+        request = copy.deepcopy(_REQUEST)
+        request["tool_choice"] = {"type": kind}
+        pipe = ConversionPipeline(
+            "openai--open_responses",
+            "messages",
+            target_shim=_shim_name("messages", False),
+            allow_permission_widening=True,
+        )
+        body = pipe.convert_request(request)
+        assert body["tool_choice"] == {"type": "any"}
+        assert WIDENED in [w.code for w in pipe.warnings]
 
 
 # ---------------------------------------------------------------------------
@@ -403,21 +464,6 @@ class TestRestorerOnTheIr:
         # The input is still the wrapper here; the body writer unwraps it.
         assert first["tool_input"] == {"input": PATCH_TEXT}
         assert "tool_type" not in second
-
-
-def test_KNOWN_WRONG_google_interactions_forced_choice_loses_the_tool_name(shims):
-    request = copy.deepcopy(_REQUEST)
-    request["tool_choice"] = {"type": "custom", "custom": {"name": "apply_patch"}}
-    pipe = ConversionPipeline(
-        "openai--open_responses",
-        "google_interactions",
-        target_shim=_shim_name("google_interactions", False),
-    )
-    body = pipe.convert_request(request)
-    # Written into ``generation_config`` as "any tool", with no name, like the
-    # other targets above; the only warning is the custom-tool downgrade.
-    assert body["generation_config"] == {"tool_choice": "any"}
-    assert _records(pipe) == [(DOWNGRADED, "request", "apply_patch")]
 
 
 # ---------------------------------------------------------------------------

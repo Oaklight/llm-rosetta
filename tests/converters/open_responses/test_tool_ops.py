@@ -1060,3 +1060,44 @@ class TestOpenResponsesToolOps:
         restored = OpenResponsesToolOps.p_tool_config_to_ir(provider)
         assert restored["disable_parallel"] == original["disable_parallel"]
         assert restored["max_calls"] == original["max_calls"]
+
+
+class TestForcedToolChoiceReading:
+    """A forced choice keeps its tool, or says that it could not."""
+
+    @pytest.mark.parametrize(
+        "wire",
+        [
+            {"type": "custom", "name": "apply_patch"},
+            {"type": "custom", "custom": {"name": "apply_patch"}},
+        ],
+    )
+    def test_a_forced_custom_tool_keeps_its_name_in_either_spelling(self, wire):
+        assert OpenResponsesToolOps.p_tool_choice_to_ir(wire) == {
+            "mode": "tool",
+            "tool_name": "apply_patch",
+            "tool_type": "custom",
+        }
+
+    @pytest.mark.parametrize(
+        "wire",
+        [
+            {"type": "function", "name": "get_weather"},
+            {"type": "function", "function": {"name": "get_weather"}},
+        ],
+    )
+    def test_a_forced_function_keeps_its_name_in_either_spelling(self, wire):
+        assert OpenResponsesToolOps.p_tool_choice_to_ir(wire) == {
+            "mode": "tool",
+            "tool_name": "get_weather",
+        }
+
+    @pytest.mark.parametrize("kind", ["custom", "function"])
+    def test_a_forced_choice_naming_nothing_is_read_as_any_and_reported(self, kind):
+        from llm_rosetta.conversion_warnings import WIDENED, WarningSink, recording_to
+
+        sink = WarningSink()
+        with recording_to(sink):
+            out = OpenResponsesToolOps.p_tool_choice_to_ir({"type": kind})
+        assert out == {"mode": "any", "tool_name": ""}
+        assert [(w.code, w.subject) for w in sink] == [(WIDENED, "tool_choice")]
