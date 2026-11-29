@@ -192,11 +192,17 @@ Gateway tests may import non-private internal modules but not private names;
 ### Admin boundary
 
 `admin/**` imports from the gateway only `admin`, `admin_api` and
-`_vendor.httpserver`.  New needs become a member of `AdminContext` in
-`admin_api.py` plus its implementation in `app/admin_context.py`.  Imports that
-predate the rule sit on `_LEGACY_ALLOWLIST` in
-`tests/gateway/test_admin_import_boundary.py`; the list may only shrink
-(regenerate with `python tests/gateway/test_admin_import_boundary.py`).  Reads of
+`_vendor.httpserver`, and there is no allowlist
+(`tests/gateway/test_admin_import_boundary.py` is the plain rule; print the
+offenders with `python tests/gateway/test_admin_import_boundary.py`).  A new
+need is a member of `admin_api.py`, implemented in `app/`: on `AdminContext`
+(`app/admin_context.py`) when it is tied to one app (the served config, the
+services, the audit rows, jobs, maintenance), or on `AdminCatalogue`
+(`app/admin_catalogue.py`, bound by `create_app`, reached with
+`admin_api.catalogue()`) when it is a process-wide fact that needs no app (the
+model-type and provider registries, constants, vendored helpers).  The
+catalogue holds no state of its own, so it must not grow any per app or per
+config.  Reads of
 the app (`request.app.<attr>`, `getattr(request.app, "x")`) are counted by
 `tests/gateway/test_admin_app_reads.py`; its list may only shrink too, and a
 new need is a member of `AdminContext` (the config hot reload is
