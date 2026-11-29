@@ -22,8 +22,8 @@ flowchart TB
     RESOLVE["解析工具列表并缓存<br/>来源:历史里的列表项,没有时 tools/list;键:服务器标识 + 凭据哈希;list_changed 或过期时失效"]
     CACHE["会话级 MCP 缓存<br/>值:列出的 ToolSpec 列表"]
     TOOL["Tool = identity(name · group) + source + ToolSpec + executor + 工具级策略 + 提示<br/>MCP 服务器是 group(origin 保留声明),成员是解析出的每个 Tool"]
-    FUNC["展开成 function(server__tool);响应回来按请求内映射还原成 mcp_call"]
-    ENGINE["MCP 执行引擎(可选,待定)<br/>需要 tools/call 与审批;没有它就丢弃并告警<br/>可以是网关内置的最小客户端,也可以是扩展提供(例如基于 toolregistry)"]
+    FUNC["展开成 function(server__tool),调用以 function_call 返回给客户端,由客户端执行;网关不执行<br/>响应回来按请求内映射还原成 mcp_call 的形状<br/>只对会处理 function_call 的客户端有意义"]
+    ENGINE["最小 MCP 客户端(单文件轻量库,待做)<br/>展开只需要 initialize 与 tools/list,所以网关仍要联网取列表<br/>tools/call 与审批的执行留给客户端;以后可选再接执行器(扩展提供,例如基于 toolregistry)"]
   end
   SPEC["ToolSpec = { dialect: json_schema | grammar | provider_config , body: dict }"]
   SECRET["机密处理<br/>令牌 · 请求头 · 凭据 ID 在 IR 里是机密字段;日志 · 抓包 · 错误转储 · 警告一律脱敏;每个请求重新带上,不存储"]
