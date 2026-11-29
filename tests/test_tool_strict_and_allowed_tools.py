@@ -360,7 +360,12 @@ class TestAllowedToolsAcrossFormats:
 
     def test_undeclared_name_warns(self):
         """A restriction naming no declared tool cannot be honoured."""
-        pipe = ConversionPipeline("open_responses", "google_generate", baseline=False)
+        pipe = ConversionPipeline(
+            "open_responses",
+            "google_generate",
+            baseline=False,
+            allow_permission_widening=True,
+        )
         body = _responses_body(
             [_responses_tool()],
             tool_choice={

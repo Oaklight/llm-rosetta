@@ -748,6 +748,7 @@ def _build_provider_entry(
 
     for flag in (
         "supports_custom_tools",
+        "allow_permission_widening",
         "hoist_system_messages",
         "preflight_token_count",
     ):

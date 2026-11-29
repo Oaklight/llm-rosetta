@@ -347,6 +347,7 @@ def resolve(
     custom_tools = config.provider_supports_custom_tools.get(
         provider_name, _shim.tools.custom_tools if _shim else False
     )
+    allow_widening = config.provider_allow_permission_widening.get(provider_name, False)
     hoist_system = config.provider_hoist_system_messages.get(
         provider_name, _shim.hoist_system_messages if _shim else True
     )
@@ -371,6 +372,7 @@ def resolve(
         reasoning_override=reasoning,
         flatten_system=flatten_system,
         supports_custom_tools=custom_tools,
+        allow_permission_widening=allow_widening,
         hoist_system_messages=hoist_system,
         preflight_token_count=preflight,
         max_tool_description_length=max_tool_desc,

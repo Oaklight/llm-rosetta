@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from llm_rosetta.ir.model.tools import ToolChoice, ToolRef
 
 __all__ = [
@@ -129,7 +129,7 @@ def allowed_tool_refs(
                 "tool this library can restrict to, so the entry was "
                 "dropped and the restriction is wider than the source asked "
                 "for",
-                code=DOWNGRADED,
+                code=WIDENED,
                 subject=selector,
                 warnings=warnings,
             )
@@ -152,7 +152,7 @@ def _wire_mode_to_ir(
         report_loss(
             f"{selector} carried an unrecognized mode {wire_mode!r}; it was "
             "read as 'auto', which lets the model call any declared tool",
-            code=DOWNGRADED,
+            code=WIDENED,
             subject=selector,
             warnings=warnings,
         )

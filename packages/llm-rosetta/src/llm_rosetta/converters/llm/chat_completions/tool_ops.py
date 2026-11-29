@@ -20,7 +20,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from ...base.tools import (
     intrinsic_kind_of,
@@ -296,7 +296,7 @@ class ChatCompletionsToolOps(BaseToolOps):
                 f"past the restriction to {len(ir_tool_choice['allowed_tools'])} "
                 "tool(s): the model may now call any declared tool, where "
                 "the source allowed only the listed ones",
-                code=DOWNGRADED,
+                code=WIDENED,
                 subject="allowed_tools",
                 warnings=warnings,
             )

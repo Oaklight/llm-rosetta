@@ -97,6 +97,7 @@ class TestAllowedToolsToolChoice:
             "messages",
             source_provider="open_responses",
             baseline=False,
+            allow_permission_widening=True,
         )
         assert out["tool_choice"] == {"type": "auto"}
         # The provider-bound object must not escape onto another dialect's wire.
@@ -112,7 +113,12 @@ class TestAllowedToolsToolChoice:
         assert "provider_extensions" not in ir
 
     def test_cross_format_drop_warns_the_restriction_is_lost(self):
-        pipe = ConversionPipeline("open_responses", "chat_completions", baseline=False)
+        pipe = ConversionPipeline(
+            "open_responses",
+            "chat_completions",
+            baseline=False,
+            allow_permission_widening=True,
+        )
         pipe.convert_request(self._body())
         assert any(
             "allowed_tools" in w and "any declared tool" in w for w in pipe.warnings
@@ -124,6 +130,7 @@ class TestAllowedToolsToolChoice:
             "chat_completions",
             source_provider="open_responses",
             baseline=False,
+            allow_permission_widening=True,
         )
         assert out["tool_choice"] == "auto"
         assert "allowed_tools" not in out
@@ -190,13 +197,23 @@ class TestAllowedToolsToGoogle:
 
     def test_google_generate_keeps_the_mode_and_warns(self):
         """generateContent cannot state a restriction outside ANY."""
-        pipe = ConversionPipeline("open_responses", "google_generate", baseline=False)
+        pipe = ConversionPipeline(
+            "open_responses",
+            "google_generate",
+            baseline=False,
+            allow_permission_widening=True,
+        )
         out = pipe.convert_request(self._body(mode="auto"))
         assert out["tool_config"]["function_calling_config"] == {"mode": "AUTO"}
         assert any("allowed_tools" in w for w in pipe.warnings), pipe.warnings
 
     def test_degrades_to_anthropic_with_a_warning(self):
-        pipe = ConversionPipeline("open_responses", "messages", baseline=False)
+        pipe = ConversionPipeline(
+            "open_responses",
+            "messages",
+            baseline=False,
+            allow_permission_widening=True,
+        )
         body = pipe.convert_request(self._body())
         assert body["tool_choice"] == {"type": "any"}
         assert any("allowed_tools" in w for w in pipe.warnings), pipe.warnings

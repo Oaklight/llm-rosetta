@@ -21,7 +21,12 @@ from llm_rosetta.ir.tools.intrinsic import (
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from llm_rosetta.ir.primitives.image_limit import strip_images_for_non_vision
 from llm_rosetta.ir.primitives.parts import iter_tool_call_parts
-from llm_rosetta.conversion_warnings import WarningSink, report_drop
+from llm_rosetta.conversion_warnings import (
+    DOWNGRADED,
+    WarningSink,
+    report_drop,
+    report_loss,
+)
 from llm_rosetta.model_vocabulary import CUSTOM_TOOL_FORMATS, FORMATS_BY_TYPE
 from llm_rosetta.contracts.shim import ProviderShim, ReasoningCapability
 from llm_rosetta.contracts.resolver import match_model_reasoning, resolve_shim
@@ -506,6 +511,7 @@ def enforce_custom_tools(
     shim: ProviderShim | str | None = None,
     config_override: bool | None = None,
     target_format: str | None = None,
+    warnings: WarningSink | None = None,
 ) -> dict[str, Any]:
     """Downgrade custom tools to functions for providers that lack support.
 
@@ -539,6 +545,7 @@ def enforce_custom_tools(
         config_override: Pre-resolved supports_custom_tools value, or
             ``None`` to defer to ``shim``.
         target_format: The wire format the request is written in, when known.
+        warnings: Sink for the loss each downgrade records.
 
     Returns:
         The IR request with custom tools downgraded, or the original
@@ -575,6 +582,16 @@ def enforce_custom_tools(
             continue
         changed = True
         spec = tool_spec_of(tool)
+        report_loss(
+            f"custom tool {tool.get('name')!r} was declared as a function that "
+            'takes its input as text in an {"input": string} argument, because '
+            "the target has no custom tools; the model's call is turned back "
+            "into a custom call on the way out",
+            code=DOWNGRADED,
+            subject=str(tool.get("name") or ""),
+            leg="request",
+            warnings=warnings,
+        )
         tool["type"] = "function"
 
         meta = tool.get("metadata") or {}

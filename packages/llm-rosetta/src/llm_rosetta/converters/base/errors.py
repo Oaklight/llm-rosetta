@@ -116,7 +116,7 @@ class ConversionError(Exception):
 
     Attributes:
         phase: Which pipeline phase failed (``"source_to_ir"``,
-            ``"ir_to_target"``, ``"response_to_ir"``,
+            ``"ir_to_target"``, ``"permission_check"``, ``"response_to_ir"``,
             ``"ir_to_source"``).
         reason: The terminal reason that could not be expressed, when the
             failure is one (``"error"`` / ``"cancelled"``); else ``""``.

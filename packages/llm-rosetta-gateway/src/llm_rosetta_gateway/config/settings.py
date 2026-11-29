@@ -473,6 +473,17 @@ def parse_hoist_system_overrides(
     return result
 
 
+def parse_allow_permission_widening(
+    raw_providers: dict[str, dict[str, str]],
+) -> dict[str, bool]:
+    """Extract per-provider allow_permission_widening settings."""
+    result: dict[str, bool] = {}
+    for pname, pcfg in raw_providers.items():
+        if isinstance(pcfg, dict) and "allow_permission_widening" in pcfg:
+            result[pname] = bool(pcfg["allow_permission_widening"])
+    return result
+
+
 def parse_preflight_token_count_overrides(
     raw_providers: dict[str, dict[str, str]],
 ) -> dict[str, bool]:

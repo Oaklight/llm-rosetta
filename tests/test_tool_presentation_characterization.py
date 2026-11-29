@@ -26,6 +26,7 @@ import pytest
 from llm_rosetta.contracts.shim import ProviderShim, ToolsConfig
 from llm_rosetta.conversion_warnings import (
     DOWNGRADED,
+    WIDENED,
     DROPPED,
     WarningSink,
     recording_to,
@@ -221,6 +222,10 @@ def _convert(fmt: str, supports: bool) -> tuple[ConversionPipeline, dict[str, An
     return pipe, pipe.convert_request(copy.deepcopy(_REQUEST))
 
 
+def _records(pipe: ConversionPipeline) -> list[tuple[str, str, str]]:
+    return [(w.code, w.leg, w.subject) for w in pipe.warnings]
+
+
 def _first_tool(body: dict[str, Any]) -> dict[str, Any]:
     """The one declared tool, flattened out of each target's wrapper."""
     tool = body["tools"][0]
@@ -265,11 +270,9 @@ class TestDowngradeRequestLeg:
         assert tool["metadata"]["_downgraded_from"] == "custom"
         assert get_custom_tool_names(pipe.ir_request) == frozenset({"apply_patch"})
 
-    def test_KNOWN_QUIET_the_downgrade_is_not_reported_as_a_loss(self, shims, fmt):
-        # A custom tool becoming a function is a weaker form of what the client
-        # declared, and nothing says so.
+    def test_the_downgrade_is_reported_as_a_loss(self, shims, fmt):
         pipe, _ = _convert(fmt, supports=False)
-        assert list(pipe.warnings) == []
+        assert _records(pipe) == [(DOWNGRADED, "request", "apply_patch")]
 
 
 class TestDowngradeToolChoice:
@@ -412,9 +415,9 @@ def test_KNOWN_WRONG_google_interactions_forced_choice_loses_the_tool_name(shims
     )
     body = pipe.convert_request(request)
     # Written into ``generation_config`` as "any tool", with no name, like the
-    # other targets above; and no warning.
+    # other targets above; the only warning is the custom-tool downgrade.
     assert body["generation_config"] == {"tool_choice": "any"}
-    assert list(pipe.warnings) == []
+    assert _records(pipe) == [(DOWNGRADED, "request", "apply_patch")]
 
 
 # ---------------------------------------------------------------------------
@@ -442,7 +445,7 @@ class TestCustomToolCarriedWhereTheTargetHasNoSuchType:
         # The shim says custom tools are supported, but the wire has no such
         # type: the tool takes the downgrade path, so the grammar, its syntax
         # and the input wrapper reach the body.  The downgrade itself is not
-        # reported yet (PR 4 of the series).
+        # reported like any other downgrade.
         pipe, claimed = _convert(fmt, supports=True)
         _, declined = _convert(fmt, supports=False)
         assert claimed == declined
@@ -450,7 +453,7 @@ class TestCustomToolCarriedWhereTheTargetHasNoSuchType:
         assert tool["description"] == DOWNGRADED_DESCRIPTION
         assert GRAMMAR_DEFINITION in json.dumps(claimed)
         assert pipe.ir_request["tools"][0]["metadata"]["_downgraded_from"] == "custom"
-        assert list(pipe.warnings) == []
+        assert _records(pipe) == [(DOWNGRADED, "request", "apply_patch")]
 
     def test_the_messages_converter_alone_writes_the_same_bare_function(self):
         ir_tool: Any = {
@@ -524,13 +527,13 @@ class TestToolLossWarnings:
             (MessagesToolOps, {"type": "tool", "name": "a"}),
         ],
     )
-    def test_allowed_tools_is_widened_with_a_downgrade_warning(self, ops, written):
+    def test_allowed_tools_is_widened_with_a_widened_warning(self, ops, written):
         out, records, messages = _record(
             ops.ir_tool_choice_to_p,
             {"mode": "tool", "tool_name": "a", "allowed_tools": ["a", "b"]},
         )
         assert out == written
-        assert records == [(DOWNGRADED, "request", "allowed_tools")]
+        assert records == [(WIDENED, "request", "allowed_tools")]
         assert "widened past the restriction to 2 tool(s)" in messages[0]
 
     def test_a_namespace_tool_choice_falls_back_to_auto_with_a_warning(self):
@@ -540,8 +543,7 @@ class TestToolLossWarnings:
         assert out == {"mode": "auto", "tool_name": ""}
         assert records == [(DOWNGRADED, "request", "tool_choice")]
 
-    def test_the_custom_tool_downgrade_reports_nothing_at_the_ir_level_either(self):
-        # Pinned with (a): the enforcement pass has no sink call at all.
+    def test_the_custom_tool_downgrade_is_reported_at_the_ir_level_too(self):
         ir = {
             "tools": [
                 {
@@ -554,4 +556,4 @@ class TestToolLossWarnings:
             ]
         }
         _, records, _ = _record(enforce_custom_tools, ir, config_override=False)
-        assert records == []
+        assert records == [(DOWNGRADED, "request", "apply_patch")]
