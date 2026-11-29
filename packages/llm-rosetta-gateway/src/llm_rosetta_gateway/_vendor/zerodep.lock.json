@@ -20,11 +20,11 @@
     },
     "httpclient": {
       "files": {
-        "httpclient.py": "4071ede8ef2e6d28c642ea2f5590109ce48dd6d359d93320b150752a2dbc7c00"
+        "httpclient.py": "5f91aa2c588bf6ce8aad6acf238e45457c6486dc0bf18f8b14661cdb90928488"
       },
       "requested": true,
-      "upstream_hash": "3966c84bb7f6305da7a7dfefdc2de6800ebc8498618e7255ae78c183949c7855",
-      "version": "0.6.4"
+      "upstream_hash": "410166bee26d34f4d875e115fc3a567c74d8bef7405107479a15185582346d8d",
+      "version": "0.7.4"
     },
     "httpserver": {
       "files": {
@@ -42,6 +42,14 @@
       "upstream_hash": "55c81cdfe08177a5c61e2505a1ce8c9248842f8fc36089a2e81c80491cf6be5b",
       "version": "0.4.0"
     },
+    "mcp": {
+      "files": {
+        "mcp.py": "8dc2bf432019699470fcbe943358475abc9ca7e66ecf89107af939fa9d73dc6a"
+      },
+      "requested": true,
+      "upstream_hash": "b1df21f07bc64109979cfb297456f05c4419935ede5d6ae72f7c789263644163",
+      "version": "0.4.1"
+    },
     "ratelimit": {
       "files": {
         "ratelimit.py": "ef027e0d0df54171db5d65735dccb59ff370abc4c6ddaf5f7869b9f941b0f841"
@@ -49,6 +57,14 @@
       "requested": true,
       "upstream_hash": "8631c3eec614fbf0f12022840f498ff3b558ca8a5e1846bcc1205192baf61ef0",
       "version": "0.2.0"
+    },
+    "sse": {
+      "files": {
+        "sse.py": "7f65b5746dd6322558025538139283372a3cbf255b6e941c5be74598bfed7021"
+      },
+      "requested": false,
+      "upstream_hash": "e2ce1fac23e3ed473c4496ffc2352ca9eb6add9fc8f242808a1b7c16eadd973f",
+      "version": "0.4.2"
     },
     "yaml": {
       "files": {
@@ -60,7 +76,7 @@
     }
   },
   "source": {
-    "ref": "v2026.11.20",
+    "ref": "master",
     "repo": "Oaklight/zerodep"
   }
 }
