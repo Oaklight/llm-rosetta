@@ -28,6 +28,9 @@ sections = [
 ("calls_ideal", "11. tool call 与 tool result 理想:统一的调用与结果对象(草案)",
   "草案,尚未经过确认。调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。",
   "目标 · 草案", ""),
+ ("tools_progress", "12. 06 工具建模:当前进度(第 8 页现状与第 9 页目标保持不变)",
+  "按 #1862 与 origin/master 画:绿色已合并,橙色进行中,灰色虚线未开始,红色是第 8 页现状里仍然成立的缺口。第 1 步的四个 PR 和强制工具名的修复已经合并:ToolSpec 进 IR,custom 降级带上 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告,会放宽权限的损失默认返回 400。进行中的是 Chat 的 allowed_tools 嵌套形状(2026-11-28 对真实 API 实测:只收 auto 与 required)。未开始的是第 2 步的 MCP(归一声明、原生互转、非原生由网关代取并展开成 function)、第 3 步的中立审批部件、Google functionResponse 的完整保留。第 8 页的现状图是起点,其中 custom 降级丢 definition 与静默丢弃的那几条已不再成立,但图没有改;MCP 相关的红线都还在。工具计划层是有意识地不进第 1 步,等 MCP 展开与审批落地后再看。这些进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。",
+  "进度 · #1862", ""),
 ]
 
 try:
