@@ -5,54 +5,67 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph LEG["图例(#1862,master @ 85be950076)"]
+  subgraph LEG["图例(#1862,master @ 673d0c4775)"]
     L1["已合并"]:::done
     L2["进行中"]:::doing
     L3["未开始"]:::todo
     L4["第 8 页现状里仍然成立的缺口"]:::gap
   end
+  RULE["两条原则<br/>1 客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径<br/>2 每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在本地解析出具体工具列表;取不到就 400"]:::done
   subgraph IRB["IR"]
-    SPEC["ToolSpec = {dialect, body}<br/>tool_spec_of(definition) 从 parameters · custom 的 format · _native 读出,不存储<br/>custom 的包装 schema 搬到 ir/tools/spec.py,降级与 spec 共用一份<br/>#1861"]:::done
-    STORE["ToolDefinition 上的存储 spec 字段<br/>决定不加:现有字段已能派生;等某个来源(MCP 列表 · provider_config)无处可派生时再议"]:::todo
-    DECL["McpServerDecl · 归一后的 MCP 声明<br/>ToolApproval 中立审批部件<br/>参数 = 对象 + 原始字符串,统一的解析失败兜底"]:::todo
+    SPEC["ToolSpec = {dialect, body}<br/>tool_spec_of 从现有字段派生,不存储<br/>#1861"]:::done
+    MCPD["McpServerDecl · McpOrigin · McpAuth · McpApproval · Secret<br/>origin 是 url | connector_id | tunnel_id;令牌 · 请求头 · 凭据 ID 是 Secret,repr · json · pickle 都不泄漏<br/>#1867"]:::done
+    ARGS["工具调用参数:解析后的对象 + 可选的 raw_arguments<br/>失败只有一种回退形状 {} + raw_arguments,所有格式一致,警告不含原文<br/>残留风险:写给对象格式的客户端时是 {},无必填参数的工具会按默认值执行<br/>#1871"]:::done
+    APPRP["ToolApproval 中立审批部件"]:::todo
+    LISTP["中性的列表部件(历史里带回的列表项)<br/>C1c"]:::todo
   end
   subgraph PIPEB["请求腿(pipeline)"]
-    ENF["enforce_custom_tools<br/>降成 function{input:string},grammar 的 definition 跟在提示行后<br/>#1863"]:::done
-    EFF["有效支持 = shim 声称 且 FormatSpec.supports_custom_tools<br/>messages · google_generate · google_interactions 上的声称也走降级,不再有第二条静默丢弃路径<br/>#1864"]:::done
-    WARN["降级本身记 DOWNGRADED 警告,带工具名<br/>新警告 code WIDENED 专指权限被放宽的损失<br/>#1865"]:::done
-    CHK["请求腿结束:有 WIDENED 且未允许 → ConversionError(permission_check)<br/>网关走现有通道 → 400 + 错误转储;开关 allow_permission_widening 缺省 false,只在库参数与 provider 级配置里,没有请求级开关<br/>#1865"]:::done
+    ENF["custom 降级带 grammar 的 definition;有效支持 = 声称 且 格式原生支持;降级记 DOWNGRADED<br/>#1863 #1864"]:::done
+    CHK["WIDENED:会放宽权限的损失默认 400,开关 allow_permission_widening 只在库参数与 provider 配置里<br/>#1865"]:::done
+    SPLIT["拆分:ConversionPipeline.convert_request → read_request + write_request<br/>解析阶段插在两者之间,核心保持同步、无网络<br/>C1a"]:::doing
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
-    PLAN["工具计划层:每个工具对目标的呈现算一次,再用于定义 · tool_choice · 历史 · 审批<br/>决定不进第 1 步;等 MCP 展开与审批落地后看各 pass 是否互相打架再抽"]:::todo
+    PLAN["工具计划层:等 MCP 展开与审批落地后看各 pass 是否互相打架再抽<br/>决定不进第 1 步"]:::todo
   end
   subgraph RW["读写函数"]
-    FORCE["强制工具的 tool_choice:open_responses 读取侧同时认平铺与嵌套的名字<br/>强制却无名 → 读成 any 并记 WIDENED(默认 400);五个目标本来就保留了名字<br/>#1866"]:::done
-    CHATAT["Chat 的 allowed_tools 改成真实 API 接受的嵌套形状<br/>2026-11-28 实测:只收 auto 与 required;读写两侧;none 与带不了的条目仍退回裸 mode 并报 WIDENED"]:::doing
-    GFR["Google functionResponse 保留完整响应对象<br/>(今天只读 output 或 error,按名字配对)"]:::todo
+    FORCE["强制工具的 tool_choice 读取侧同时认平铺与嵌套的名字<br/>强制却无名 → any + WIDENED<br/>#1866"]:::done
+    CHATAT["Chat 的 allowed_tools 改成真实 API 接受的嵌套形状<br/>2026-11-28 实测:只收 auto 与 required"]:::doing
+    GFR["Google functionResponse 保留完整响应对象"]:::todo
+    READERS["四个 reader 把 MCP 声明读进 IRRequest.mcp_servers<br/>不再产生 ToolDefinition type=mcp;messages 的 mcp_servers 与 google_generate 的 mcpServers 不再静默丢弃<br/>C1b"]:::todo
+    WRITERS["四个 writer 写成目标自己的 MCP 形状(声明 · 列表项 · 调用与结果 · 流事件)<br/>机密写进 wire body 后,错误转储与抓包必须脱敏并有测试<br/>C2"]:::todo
   end
-  subgraph MCPB["第 2 步:MCP"]
-    NATIVEM["原生目标:声明 · 列表项 · 调用与结果 · 流事件在四个原生格式间互转<br/>网关不联网、不执行"]:::todo
-    FETCH["非原生目标:网关代取 tools/list,展开成 function,客户端执行<br/>依赖 zerodep 的最小 MCP 单文件组件(另一个会话在做,#3)"]:::todo
-    APPR["第 3 步:审批作为中立 IR 部件<br/>MCP 审批 item 只是一种线上映射;toolregistry 的 allow / deny / ask 对应到它"]:::todo
+  subgraph MCPB["MCP 的网关侧(第 2 步)"]
+    VENDOR["zerodep mcp 0.4.1 进网关(连同 httpclient 0.7.4 与 sse 0.4.2)<br/>临时从 master 引入,等 zerodep 发版后改回 tag<br/>#1868"]:::done
+    GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出<br/>#1872(目前没有调用方)"]:::done
+    RESOLVE["解析阶段:来源 = 带回的列表部件 → 网关缓存 → 实时取(总时限 5 秒)<br/>带凭据或带 query 的不跨请求缓存;取不到 → 400 并点明原因<br/>connector_id 与 tunnel_id 不解析,只写回 OpenAI 系目标<br/>D"]:::todo
+    EXPAND["非原生目标:列表展开成 function,调用还原成 mcp 形状<br/>E"]:::todo
+    SYNTH["客户端声明了 MCP 工具时,响应里合成列表项<br/>F"]:::todo
+    APPR["第 3 步:审批作为中立 IR 部件;客户端格式答不了审批就拒绝"]:::todo
   end
-  TESTS["特征测试 56 个,固定今天的呈现与损失<br/>已知错误的断言在修复 PR 里逐个翻转,没有一个被删<br/>#1860"]:::done
-  GAPS["仍成立的缺口(第 8 页的红线)<br/>mcp 被写成空名或普通 function · mcp_servers · mcp_tool_use 静默丢弃 · ACP 桥只写 name · description · parameters<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function(有测试固定,留给后面)"]:::gap
-  OPEN["未决的问题<br/>并行同名调用的配对规则 · neutral open_responses 默认只写 function 还是带前缀 · Google 与 Anthropic 的几处形状不一致(靠实机探测定)<br/>toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
+  TESTS["特征测试固定今天的行为,修复时逐个翻转,没有一个被删<br/>工具呈现 56 个 #1860;MCP 75 个 #1870"]:::done
+  GAPS["仍成立的缺口(第 8 页的红线)<br/>mcp 调用 · 结果在 chat · ACP · google_interactions 上变成普通 function 或无警告消失<br/>ACP 读取调用时按最后一个下划线截断名字,mcp_srv_get_weather 变成 weather<br/>messages 不读 mcp_tool_use;google 的 mcp_server_tool_call 步骤无警告消失<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+  OPEN["未决的问题<br/>并行同名调用的配对规则 · Google 与 Anthropic 的几处形状不一致(靠实机探测定)<br/>toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
 
+  RULE --> SPLIT
   SPEC --> ENF
-  ENF --> EFF
-  EFF --> WARN
-  WARN --> CHK
+  ENF --> CHK
+  SPLIT --> READERS
+  READERS --> MCPD
+  READERS --> LISTP
+  MCPD --> RESOLVE
+  GUARD --> RESOLVE
+  VENDOR --> GUARD
+  LISTP --> RESOLVE
+  RESOLVE --> EXPAND
+  RESOLVE --> WRITERS
+  EXPAND --> SYNTH
+  WRITERS --> APPR
+  APPRP --> APPR
   CHK -.-> ADMIN
-  SPEC -.-> STORE
-  SPEC --> DECL
-  DECL --> NATIVEM
-  DECL --> FETCH
-  NATIVEM --> APPR
-  FETCH --> APPR
   CHK --> CHATAT
   FORCE --> TESTS
   ENF --> TESTS
-  GAPS -.->|"第 2 步要解决"| NATIVEM
+  ARGS --> TESTS
+  GAPS -.->|"第 2 步要解决"| READERS
   APPR -.-> PLAN
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
   classDef doing fill:#fde8c8,stroke:#e08a00,color:#4a2c00
