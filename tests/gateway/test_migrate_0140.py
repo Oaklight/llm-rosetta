@@ -1011,7 +1011,7 @@ def test_db_backup_refuses_a_name_that_appeared_after_it_was_chosen(
 
 
 def _retired_argo():
-    from llm_rosetta.api import RetiredEntryPoint
+    from llm_rosetta.extensions import RetiredEntryPoint
 
     return [
         RetiredEntryPoint("argo", "argo_shim:register", "llm-rosetta-shim-argo 0.3.1")
