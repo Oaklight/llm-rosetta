@@ -305,6 +305,10 @@ class ConversionPipeline(PipelineIntrospection):
         # convert_request() — and it does not log.
         self._idle_warnings = WarningSink(log=False)
         self._ir_request: dict[str, Any] | None = None
+        self._request_written = False
+        self._baseline_request_body: dict[str, Any] | None = None
+        self._read_request_body: dict[str, Any] = {}
+        self._read_started = 0.0
         # Built once from the final IR request; the response and streaming
         # legs must translate names through the same map the request leg
         # used, so it is stored rather than rederived per leg.
@@ -321,7 +325,10 @@ class ConversionPipeline(PipelineIntrospection):
     ) -> dict[str, Any]:
         """Convert a source-format request body to target format.
 
-        Executes Phase 1 (Source→IR) and Phase 2 (IR adapt + IR→Target).
+        Executes Phase 1 (Source→IR) and Phase 2 (IR adapt + IR→Target): it is
+        :meth:`read_request` followed by :meth:`write_request`.  A caller that
+        has to act on the IR between the two (resolving what the request
+        declares, which can need the network) calls them itself.
 
         Args:
             body: Source-format request body.
@@ -338,9 +345,37 @@ class ConversionPipeline(PipelineIntrospection):
             RuntimeError: If called more than once on the same instance.
                 Create a new ``ConversionPipeline`` per request.
         """
+        ir_request = self.read_request(body, on_ir_ready=on_ir_ready)
+        return self.write_request(ir_request)
+
+    def read_request(
+        self,
+        body: dict[str, Any],
+        *,
+        on_ir_ready: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Read a source-format request body into the IR (Phase 0 and 1).
+
+        The IR it returns is the one :meth:`write_request` adapts and writes;
+        the caller may change it in between.  In baseline mode there is no IR:
+        the shim body transforms run here and the result is returned by
+        :meth:`write_request`.
+
+        Args:
+            body: Source-format request body.
+            on_ir_ready: Optional callback invoked with the IR before shim IR
+                transforms.
+
+        Returns:
+            The IR request (``{}`` in baseline mode).
+
+        Raises:
+            ConversionError: If source→IR conversion fails.
+            RuntimeError: If called more than once on the same instance.
+        """
         if self._ctx is not None:
             raise RuntimeError(
-                "convert_request() already called on this pipeline instance. "
+                "request conversion already started on this pipeline instance. "
                 "ConversionPipeline is one-shot — create a new instance per request."
             )
 
@@ -373,7 +408,8 @@ class ConversionPipeline(PipelineIntrospection):
             self._profile["request_conversion_ms"] = round(
                 (time.perf_counter() - t0) * 1000, 2
             )
-            return result
+            self._baseline_request_body = result
+            return {}
         ctx.options["metadata_mode"] = self._metadata_mode
         # Source-side profile traits: request echo is captured from the source
         # request (see the converter's ``request_from_provider``).
@@ -422,6 +458,35 @@ class ConversionPipeline(PipelineIntrospection):
         if on_ir_ready is not None:
             on_ir_ready(ir_request)
 
+        self._read_request_body = body
+        self._read_started = t_total
+        return ir_request
+
+    def write_request(self, ir_request: dict[str, Any]) -> dict[str, Any]:
+        """Adapt the IR for the target and write it (Phase 2).
+
+        Args:
+            ir_request: The IR :meth:`read_request` returned, as the caller
+                left it.
+
+        Returns:
+            Target-format request body ready for transport.
+
+        Raises:
+            ConversionError: If IR→target conversion fails.
+            RuntimeError: If called before :meth:`read_request`, or twice.
+        """
+        if self._ctx is None:
+            raise RuntimeError("write_request() called before read_request().")
+        if self._request_written:
+            raise RuntimeError("write_request() already called on this pipeline.")
+        self._request_written = True
+        if self._baseline:
+            assert self._baseline_request_body is not None
+            return self._baseline_request_body
+        ctx = self._ctx
+        body = self._read_request_body
+        t_total = self._read_started
         request_id = ctx.options.get("request_id", "-")
 
         # Capability enforcement: vision (post-IR) + shim IR transforms
