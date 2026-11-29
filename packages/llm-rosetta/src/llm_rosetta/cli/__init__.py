@@ -30,7 +30,10 @@ from llm_rosetta.contracts.command import (
 PROG = "llm-rosetta"
 
 _CORE_SUMMARIES = {
-    "ext": "Manage extensions: list, install, remove, doctor, new, check",
+    "ext": (
+        "Manage extensions: list, show, install, remove, update, install-cli, "
+        "doctor, new, check, migrate"
+    ),
     "help": "Show this list, or the help of one command",
 }
 
