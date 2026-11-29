@@ -25,7 +25,7 @@ from llm_rosetta.shims.provider_shim import register_shim, unregister_shim
 
 PATCH_TEXT = "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch"
 
-CUSTOM_TOOL_IR = {
+CUSTOM_TOOL_IR: dict[str, Any] = {
     "type": "custom",
     "name": "apply_patch",
     "description": "Apply a V4A patch.",
@@ -109,6 +109,47 @@ class TestEnforceCustomTools:
         assert (
             "[Output format: grammar, syntax: lark]"
             in result["tools"][0]["description"]
+        )
+
+    def test_grammar_definition_follows_the_hint_in_the_description(self):
+        tool = copy.deepcopy(CUSTOM_TOOL_IR)
+        tool["metadata"]["format"]["definition"] = "start: x"
+        result = enforce_custom_tools({"tools": [tool]}, config_override=False)
+
+        assert result["tools"][0]["description"] == (
+            "Apply a V4A patch.\n\n[Output format: grammar, syntax: lark]"
+            "\nGrammar definition:\nstart: x"
+        )
+
+    def test_chat_shaped_grammar_definition_is_carried_too(self):
+        tool = copy.deepcopy(CUSTOM_TOOL_IR)
+        tool["metadata"]["format"] = {
+            "type": "grammar",
+            "grammar": {"syntax": "regex", "definition": "a+"},
+        }
+        result = enforce_custom_tools({"tools": [tool]}, config_override=False)
+
+        assert result["tools"][0]["description"].endswith(
+            "[Output format: grammar, syntax: regex]\nGrammar definition:\na+"
+        )
+
+    def test_a_text_format_carries_no_definition_line(self):
+        tool = copy.deepcopy(CUSTOM_TOOL_IR)
+        tool["metadata"]["format"] = {"type": "text"}
+        result = enforce_custom_tools({"tools": [tool]}, config_override=False)
+
+        assert result["tools"][0]["description"] == (
+            "Apply a V4A patch.\n\n[Output format: text]"
+        )
+
+    def test_a_tool_with_no_description_gets_the_definition_after_the_hint(self):
+        tool = copy.deepcopy(CUSTOM_TOOL_IR)
+        tool["description"] = ""
+        tool["metadata"]["format"]["definition"] = "start: x"
+        result = enforce_custom_tools({"tools": [tool]}, config_override=False)
+
+        assert result["tools"][0]["description"] == (
+            "[Output format: grammar, syntax: lark]\nGrammar definition:\nstart: x"
         )
 
     def test_downgrades_tool_choice(self):
