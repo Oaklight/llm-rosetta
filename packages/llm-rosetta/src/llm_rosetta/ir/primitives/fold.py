@@ -34,11 +34,10 @@ a body that never carried them looks like.
 
 from __future__ import annotations
 
-import json
 from typing import Any, cast
 from collections.abc import Callable
 
-from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.ir.tools.arguments import parse_tool_arguments
 from llm_rosetta.ir.tools.custom_input import custom_input_from_text
 from llm_rosetta.ir.context import add_usage
 from llm_rosetta.ir.model import IRResponse, UsageInfo
@@ -472,21 +471,13 @@ def _resolve_arguments(entry: dict[str, Any]) -> None:
         return
     if not text.strip():
         return
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        # A fragment that never closed is a call the client cannot run.
-        # Keeping the raw text is what the Chat reader does with the same
-        # shape, and it names the loss rather than passing it off as input.
-        report_loss(
-            "A streamed tool call's arguments did not parse as JSON; the "
-            "raw text is kept under 'raw_arguments'",
-            subject=str(part.get("tool_name") or ""),
-            leg="response",
-        )
-        part["tool_input"] = {"raw_arguments": text}
-        return
-    part["tool_input"] = parsed if isinstance(parsed, dict) else {}
+    # A fragment that never closed is a call the client cannot run: the text
+    # is kept as ``raw_arguments`` and the loss is named, whatever the format.
+    part["tool_input"], raw = parse_tool_arguments(
+        text, tool_name=str(part.get("tool_name") or "")
+    )
+    if raw is not None:
+        part["raw_arguments"] = raw
 
 
 def _merge_usage(accumulated: dict[str, Any] | None, raw: Any) -> dict[str, Any]:

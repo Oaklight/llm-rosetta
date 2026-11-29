@@ -230,7 +230,8 @@ class TestChatCompletionsToolOps:
             },
         }
         result = ChatCompletionsToolOps.p_tool_call_to_ir(provider_tc)
-        assert result["tool_input"] == {"raw_arguments": "not valid json"}
+        assert result["tool_input"] == {}
+        assert result["raw_arguments"] == "not valid json"
 
     def test_tool_call_round_trip(self):
         """Test tool call round-trip."""

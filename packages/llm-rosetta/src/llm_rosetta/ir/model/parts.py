@@ -136,6 +136,10 @@ class ToolCallPart(TypedDict):
     tool_call_id: Required[str]
     tool_name: Required[str]
     tool_input: Required[dict[str, Any]]
+    raw_arguments: NotRequired[str]
+    """The arguments text, present only when it did not parse as a JSON
+    object; ``tool_input`` is then ``{}``.  A string format writes it back
+    as it came; an object format writes ``{}`` and records the loss."""
     tool_type: NotRequired[
         Literal[
             "function",

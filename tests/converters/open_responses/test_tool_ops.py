@@ -470,7 +470,8 @@ class TestOpenResponsesToolOps:
             "arguments": "not valid json",
         }
         result = OpenResponsesToolOps.p_tool_call_to_ir(provider_tc)
-        assert result["tool_input"] == {"input": "not valid json"}
+        assert result["tool_input"] == {}
+        assert result["raw_arguments"] == "not valid json"
 
     def test_p_tool_call_to_ir_empty_arguments(self):
         """Test p_tool_call_to_ir handles empty string arguments."""

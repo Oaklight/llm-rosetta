@@ -31,6 +31,7 @@ from llm_rosetta.ir.context import (
 from ...base.tools import (
     sanitize_tool_call_id,
 )
+from llm_rosetta.ir.tools.arguments import parse_tool_arguments
 from llm_rosetta.ir.tools.intrinsic import (
     intrinsic_kind_of,
 )
@@ -532,10 +533,9 @@ class GoogleGenerateStreamToOps:
                 if intrinsic_part is not None:
                     parts.append(intrinsic_part)
                 continue
-            try:
-                args = json.loads(args_str) if args_str else {}
-            except (json.JSONDecodeError, TypeError):
-                args = {}
+            # Google takes an object: a fragment that is not one is written as
+            # the empty object, and the loss is named.
+            args, _raw = parse_tool_arguments(args_str, tool_name=tool_name)
             fc: dict[str, Any] = {"name": tool_name, "args": args}
             if call_id:
                 fc["id"] = sanitize_tool_call_id(call_id)

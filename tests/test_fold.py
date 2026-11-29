@@ -106,8 +106,10 @@ def test_a_call_whose_arguments_never_parsed_is_named_as_a_loss(caplog) -> None:
     part = folded["choices"][0]["message"]["content"][0]
     assert part["type"] == "tool_call"
     call = cast(Any, part)
-    assert call["tool_input"] == {"raw_arguments": '{"q": '}
-    assert "did not parse as JSON" in caplog.text
+    assert call["tool_input"] == {}
+    assert call["raw_arguments"] == '{"q": '
+    assert "not a JSON object" in caplog.text
+    assert '{"q": ' not in caplog.text
 
 
 def test_a_bare_delta_joins_the_open_block_of_its_kind() -> None:
