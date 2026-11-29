@@ -11,6 +11,7 @@ import copy
 import logging
 from typing import Any
 
+from llm_rosetta.ir.tools.spec import CUSTOM_TOOL_SYNTH_PARAMS
 from llm_rosetta.ir.tools.intrinsic import (
     intrinsic_kind_of as _intrinsic_kind_of,
     make_intrinsic_tool_definition as _make_intrinsic_tool_definition,
@@ -309,17 +310,6 @@ def enforce_vision(
 # Custom tool enforcement
 # ---------------------------------------------------------------------------
 
-_CUSTOM_TOOL_SYNTH_PARAMS: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "input": {
-            "type": "string",
-            "description": "Free-form text input for the tool.",
-        },
-    },
-    "required": ["input"],
-}
-
 
 def resolve_intrinsic_tools(
     ir_request: dict[str, Any],
@@ -560,7 +550,7 @@ def enforce_custom_tools(
         tool["metadata"] = meta
 
         if not tool.get("parameters"):
-            tool["parameters"] = copy.deepcopy(_CUSTOM_TOOL_SYNTH_PARAMS)
+            tool["parameters"] = copy.deepcopy(CUSTOM_TOOL_SYNTH_PARAMS)
 
         if fmt:
             fmt_type = fmt.get("type", "unknown")
