@@ -84,7 +84,9 @@ class ToolDefinition(TypedDict):
     as top-level — see ``build_tool_name_map`` and ``dedupe_tool_definitions``.
     Handing that case a generated id instead is tracked on #953."""
     tool_group_description: NotRequired[str]
-    """Description carried by the group itself, when it had one."""
+    """Legacy.  The group's description lives in ``IRRequest.tool_groups``
+    (``ToolGroupDecl.description``), held once.  A reader no longer writes this
+    field; it is still read, for an IR built before the move."""
     intrinsic_kind: NotRequired[str]
     """本定义的 intrinsic 工具种类 The intrinsic kind this definition declares.
 
@@ -223,9 +225,8 @@ class ToolGroupDecl(TypedDict, total=False):
     """
 
     description: str
-    """The group's description (OpenAI ``server_description``).  A plain wire
-    namespace still carries its description on each member as
-    ``tool_group_description`` until it moves here."""
+    """The group's description, held once: a Responses namespace's
+    ``description``, or an MCP server's ``server_description``."""
     source: McpServerDecl
     """Present when the group is a remote MCP server; absent for a plain
     namespace."""

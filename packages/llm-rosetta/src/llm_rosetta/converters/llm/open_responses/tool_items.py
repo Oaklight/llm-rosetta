@@ -15,6 +15,7 @@ from ...base.tools.content import (
 from llm_rosetta.ir.model import (
     ToolCallPart,
     ToolDefinition,
+    ToolGroupDecl,
     ToolResultPart,
 )
 from llm_rosetta.conversion_warnings import report_loss
@@ -195,7 +196,6 @@ def _tag_child_group(
     item: ToolDefinition,
     *,
     group_name: str,
-    group_desc: str,
     generated: bool,
     defer_loading: bool,
 ) -> ToolDefinition:
@@ -205,8 +205,6 @@ def _tag_child_group(
     # tool by ``(name, group)``, and the value has to survive until the target
     # leg can decide whether it is able to carry a container.
     tagged["tool_group"] = group_name
-    if group_desc:
-        tagged["tool_group_description"] = group_desc
     if not (generated or defer_loading):
         return cast(ToolDefinition, tagged)
     # ``metadata`` is otherwise left exactly as the child conversion produced
@@ -237,23 +235,10 @@ def _flatten_namespace_tool(
     or by the client that would have to address them.  See
     :func:`~llm_rosetta.ir.primitives.tool_group.generated_group_id`.
     """
-    declared = provider_tool.get("name", "")
-    # Blank reads as no name.  The qualification ladder joins the two with an
-    # underscore and providers match tool names against ``^[a-zA-Z0-9_-]+$``,
-    # so a container called ``" "`` would otherwise ship ``" _wait"`` and a
-    # 400.  A non-string name reads as absent for the same reason.
-    #
-    # An inner space (``"ta sks"``) survives this and still builds an illegal
-    # name; that wider case is not this pass's to fix.
-    group_name = declared.strip() if isinstance(declared, str) else ""
-    group_desc = provider_tool.get("description", "")
+    group_name, _, generated = namespace_identity(provider_tool)
     children = provider_tool.get("tools", [])
     if not children:
         return []
-
-    generated = not group_name
-    if generated:
-        group_name = generated_group_id(group_desc, _declared_child_names(children))
 
     results: list[ToolDefinition] = []
     for index, child in enumerate(children):
@@ -264,7 +249,6 @@ def _flatten_namespace_tool(
             _tag_child_group(
                 item,
                 group_name=group_name,
-                group_desc=group_desc,
                 generated=generated,
                 defer_loading=bool(child.get("defer_loading")),
             )
@@ -272,6 +256,47 @@ def _flatten_namespace_tool(
         )
 
     return results
+
+
+def namespace_identity(provider_tool: dict[str, Any]) -> tuple[str, str, bool]:
+    """The name, description and whether the name was generated, of a container.
+
+    One rule for the members' ``tool_group`` and for the group's entry in
+    ``IRRequest.tool_groups``, so the two agree on the key.
+    """
+    declared = provider_tool.get("name", "")
+    # Blank reads as no name.  The qualification ladder joins the two with an
+    # underscore and providers match tool names against ``^[a-zA-Z0-9_-]+$``,
+    # so a container called ``" "`` would otherwise ship ``" _wait"`` and a
+    # 400.  A non-string name reads as absent for the same reason.
+    #
+    # An inner space (``"ta sks"``) survives this and still builds an illegal
+    # name; that wider case is not this pass's to fix.
+    group_name = declared.strip() if isinstance(declared, str) else ""
+    group_desc = provider_tool.get("description", "")
+    generated = not group_name
+    if generated:
+        group_name = generated_group_id(
+            group_desc, _declared_child_names(provider_tool.get("tools", []))
+        )
+    return group_name, group_desc if isinstance(group_desc, str) else "", generated
+
+
+def namespace_groups(provider_tools: list[Any]) -> dict[str, ToolGroupDecl]:
+    """The ``tool_groups`` entries for the containers among ``provider_tools``.
+
+    A container with no members, or no description, has nothing to record.
+    """
+    groups: dict[str, ToolGroupDecl] = {}
+    for tool in provider_tools:
+        if not (isinstance(tool, dict) and tool.get("type") == "namespace"):
+            continue
+        if not tool.get("tools"):
+            continue
+        name, description, _ = namespace_identity(tool)
+        if description:
+            groups.setdefault(name, {})["description"] = description
+    return groups
 
 
 def function_call_item_id(tool_call_id: str, provider_metadata: Any = None) -> str:

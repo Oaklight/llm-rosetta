@@ -116,7 +116,12 @@ class ToolGroup:
 _GROUP_SLOT = object()
 
 
-def group_tools(ir_tools: Sequence[Any], *, carries_groups: bool) -> list[Any]:
+def group_tools(
+    ir_tools: Sequence[Any],
+    *,
+    carries_groups: bool,
+    groups: Mapping[str, Any] | None = None,
+) -> list[Any]:
     """Order a tool list for a target, collapsing declared groups into entries.
 
     A client may address a tool by ``(name, group)``, and only some targets can
@@ -136,8 +141,10 @@ def group_tools(ir_tools: Sequence[Any], *, carries_groups: bool) -> list[Any]:
     target with no grouping concept of its own gets, which today is every
     target but the Responses family.
 
-    Membership is read from ``tool_group``, a group's description from
-    ``tool_group_description``.  An **empty** ``tool_group`` is not a group
+    Membership is read from ``tool_group``, a group's description from its
+    entry in ``groups`` (``IRRequest.tool_groups``), falling back to the
+    legacy ``tool_group_description`` on a member for an IR built before the
+    description moved.  An **empty** ``tool_group`` is not a group
     here, because there is no name to put on the wire as the container's —
     deliberately, and not the reading ``build_tool_name_map`` gives the same
     field, which uses ``is None`` so that ``""`` still counts as container
@@ -152,6 +159,7 @@ def group_tools(ir_tools: Sequence[Any], *, carries_groups: bool) -> list[Any]:
     Args:
         ir_tools: The IR tool definitions, in the order the client declared.
         carries_groups: Whether the target understands a named group of tools.
+        groups: ``IRRequest.tool_groups``, the group-level state by name.
 
     Returns:
         A new list holding the same tool dicts, with each group replaced by a
@@ -164,6 +172,10 @@ def group_tools(ir_tools: Sequence[Any], *, carries_groups: bool) -> list[Any]:
     slot: dict[str, int] = {}
     members: dict[str, list[Any]] = {}
     descriptions: dict[str, str] = {}
+    for name, entry in (groups or {}).items():
+        text = entry.get("description") if isinstance(entry, Mapping) else None
+        if isinstance(text, str) and text:
+            descriptions[name] = text
 
     for tool in ir_tools:
         group = tool.get("tool_group") if isinstance(tool, dict) else None

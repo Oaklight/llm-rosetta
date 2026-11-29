@@ -21,6 +21,7 @@ from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse
 from ...base import BaseConverter
 from .mcp_decl import read_mcp_groups
+from .tool_items import namespace_groups
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from ....ir.primitives import expand_response
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
@@ -304,9 +305,11 @@ class OpenResponsesConverter(
             for t in tools
             if not (isinstance(t, dict) and t.get("external_web_access") is False)
         ]
+        groups = namespace_groups(active_tools)
         active_tools, mcp_groups = read_mcp_groups(active_tools)
-        if mcp_groups:
-            ir_request["tool_groups"] = mcp_groups
+        groups.update(mcp_groups)
+        if groups:
+            ir_request["tool_groups"] = groups
         if active_tools:
             ir_tools = self._convert_p_tools_to_ir(active_tools)
             if ir_tools:
@@ -643,7 +646,9 @@ class OpenResponsesConverter(
         """Apply tools, tool_choice, and tool_config to provider request."""
         tools = ir_request.get("tools")
         if tools:
-            result["tools"] = self._tools_to_p(tools, ctx)
+            result["tools"] = self._tools_to_p(
+                tools, ctx, ir_request.get("tool_groups")
+            )
         tool_choice = ir_request.get("tool_choice")
         if tool_choice:
             allowed_tools = (ir_request.get("provider_extensions") or {}).get(
@@ -659,7 +664,12 @@ class OpenResponsesConverter(
             tc_fields = self.tool_ops.ir_tool_config_to_p(tool_config)
             result.update(tc_fields)
 
-    def _tools_to_p(self, tools: list[Any], ctx: ConversionContext) -> list[Any]:
+    def _tools_to_p(
+        self,
+        tools: list[Any],
+        ctx: ConversionContext,
+        groups: dict[str, Any] | None = None,
+    ) -> list[Any]:
         """Render the tool list, groups and all.
 
         A target that carries tool groups gets the client's grouping back, as a
@@ -689,7 +699,7 @@ class OpenResponsesConverter(
 
         rendered: list[Any] = []
         reported_containers: set[str] = set()
-        for entry in group_tools(tools, carries_groups=True):
+        for entry in group_tools(tools, carries_groups=True, groups=groups):
             if not isinstance(entry, ToolGroup):
                 rendered.extend(self._get_cached_ir_tools_to_p([entry]))
                 continue
