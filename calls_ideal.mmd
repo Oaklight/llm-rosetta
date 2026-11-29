@@ -11,7 +11,7 @@ flowchart TB
   subgraph IRBOX["IR · 调用与结果"]
     CALL["ToolCall<br/>call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller<br/>arguments(解析后的对象) + raw_arguments(解析失败时保留)<br/>status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
     RES["ToolResult<br/>call_id · content(块列表) · is_error · status<br/>inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
-    APPROVAL["审批部件<br/>mcp_approval_request / response 带 call_id,成为 IR 部件,不再静默跳过"]
+    APPROVAL["中性审批部件 ToolApproval(request / response)<br/>call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用<br/>MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
   end
   PAIR["配对规则<br/>按 call_id;Google 无 id 时由网关生成并记录<br/>并行同名调用按出现顺序配对并保留顺序标记(待定)"]
   DEGRADE["目标没有对应形状时<br/>归一化成 function_call 加 function_result,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
