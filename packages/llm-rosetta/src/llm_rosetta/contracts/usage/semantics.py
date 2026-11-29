@@ -36,10 +36,9 @@ of the output tokens, and are never added to it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Set
 from dataclasses import dataclass
 
-from llm_rosetta.formats import FORMAT_SPECS
 from types import MappingProxyType
 from typing import Any
 
@@ -52,6 +51,7 @@ __all__ = [
     "USAGE_SHAPES",
     "UsageShape",
     "cache_is_additive",
+    "register_standard_shapes",
     "shape_for",
 ]
 
@@ -150,26 +150,57 @@ _SHAPES_BY_KEY: Mapping[str, UsageShape] = MappingProxyType(
     }
 )
 
+#: The shape each registered API standard's usage payload takes.  The format
+#: catalog owns the list of standards, so this layer does not read it: ``formats``
+#: registers its LLM formats here when it is imported
+#: (:func:`register_standard_shapes`).  Filled once, at import, then only read.
+_STANDARD_SHAPES: dict[str, UsageShape] = {}
+
 #: API standard -> the shape its usage payload takes, derived from the format
 #: catalog.  A row written under a retired spelling (``openai_chat``,
 #: ``anthropic``, ...) names no standard here: ``llm-rosetta gateway migrate --db``
 #: rewrites such a row to the current name, and until it has run the row is
-#: unknown to this table (:func:`shape_for` answers ``None``).
-STANDARD_SHAPES: Mapping[str, UsageShape] = MappingProxyType(
-    {
-        **{
-            spec.format: _SHAPES_BY_KEY[spec.usage_shape]
-            for spec in FORMAT_SPECS
-            if spec.model_type == "llm" and spec.usage_shape is not None
-        },
-    }
-)
+#: unknown to this table (:func:`shape_for` answers ``None``).  A live, read-only
+#: view of what ``formats`` registered.
+STANDARD_SHAPES: Mapping[str, UsageShape] = MappingProxyType(_STANDARD_SHAPES)
+
+
+def register_standard_shapes(shapes: Mapping[str, str]) -> None:
+    """Record which usage shape each API standard's payload takes.
+
+    Called by the format catalog when it is imported, with one entry per LLM
+    format that declares a usage shape; a host or a shim never calls it.
+
+    Args:
+        shapes: API standard to the key of its shape, one of ``openai_details``,
+            ``messages_fields`` or ``google_metadata``.
+
+    Raises:
+        KeyError: A key names no shape.
+    """
+    _STANDARD_SHAPES.update({std: _SHAPES_BY_KEY[key] for std, key in shapes.items()})
+
+
+class _AdditiveStandards(Set[str]):
+    """The standards in :data:`STANDARD_SHAPES` whose cache counters are additive."""
+
+    def __contains__(self, standard: object) -> bool:
+        shape = _STANDARD_SHAPES.get(standard)  # type: ignore[arg-type]
+        return shape is not None and shape.cache_additive
+
+    def __iter__(self) -> Iterator[str]:
+        return (std for std, shape in _STANDARD_SHAPES.items() if shape.cache_additive)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def __repr__(self) -> str:
+        return f"ADDITIVE_CACHE_STANDARDS({sorted(self)})"
+
 
 #: The standards whose cache counters are additive, derived from the table above
 #: — never listed by hand.
-ADDITIVE_CACHE_STANDARDS: frozenset[str] = frozenset(
-    standard for standard, shape in STANDARD_SHAPES.items() if shape.cache_additive
-)
+ADDITIVE_CACHE_STANDARDS: Set[str] = _AdditiveStandards()
 
 
 def shape_for(standard: str) -> UsageShape | None:
