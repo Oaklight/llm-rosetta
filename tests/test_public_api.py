@@ -207,8 +207,8 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
         # 99 with the batch job envelope (epic #1509): five record types, the
-        # state and mode literals, and the counts mapping.
-        "max_count": 100,
+        # state and mode literals, and the counts mapping; 101 with ``ToolSpec``.
+        "max_count": 101,
     },
     "llm_rosetta.types": {
         "items": None,

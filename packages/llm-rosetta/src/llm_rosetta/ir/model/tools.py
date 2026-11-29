@@ -110,6 +110,33 @@ class ToolDefinition(TypedDict):
     cache_hint: NotRequired[dict[str, Any]]
 
 
+class ToolSpec(TypedDict):
+    """工具规格：模型被告知的"调用形状"
+    What a tool tells the model about how to call it.
+
+    Always a JSON dict, whatever the source.  ``dialect`` says how to read
+    ``body``:
+
+    - ``"json_schema"``: ``body`` is a JSON Schema for the call arguments
+      (a function's ``parameters``; a plain-text custom tool's synthesized
+      ``{"input": string}`` wrapper).
+    - ``"grammar"``: ``body`` is ``{"syntax": ..., "definition": ...}``, the
+      grammar the call's free-form text must follow (a custom tool whose
+      ``format`` is a grammar).
+    - ``"provider_config"``: ``body`` is the provider's own declaration
+      (an intrinsic or MCP tool); only the provider that wrote it can read it.
+
+    A spec is a *view* of a :class:`ToolDefinition`, built by
+    ``llm_rosetta.ir.tools.tool_spec_of``; a definition does not store one, so
+    there is one home for each fact.  A tool's identity stays on the definition
+    (``name``, ``tool_group``), the source is its ``type``, and ``tool_choice``
+    stays request-level.
+    """
+
+    dialect: Literal["json_schema", "grammar", "provider_config"]
+    body: dict[str, Any]
+
+
 # ============================================================================
 # 工具选择配置 Tool choice configuration
 # ============================================================================
@@ -187,6 +214,8 @@ class ToolCallConfig(TypedDict, total=False):
 __all__ = [
     # 工具定义类型 Tool definition types
     "ToolDefinition",
+    # 工具规格 Tool spec
+    "ToolSpec",
     # 工具身份引用 Tool identity reference
     "ToolRef",
     # 工具选择配置 Tool choice configuration

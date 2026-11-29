@@ -198,7 +198,7 @@ from .stream import (
 )
 
 # 工具类型 Tool types
-from .tools import ToolCallConfig, ToolChoice, ToolDefinition, ToolRef
+from .tools import ToolCallConfig, ToolChoice, ToolDefinition, ToolRef, ToolSpec
 
 # 版本 IR data model version
 from .version import IR_VERSION
@@ -282,6 +282,7 @@ __all__ = [
     "StreamingMetadata",
     # ========== 工具类型 Tool types ==========
     "ToolDefinition",
+    "ToolSpec",
     "ToolRef",
     "ToolChoice",
     "ToolCallConfig",
