@@ -187,3 +187,51 @@ class TestToolCallGroup:
     def test_absent_reads_as_none(self, part):
         """A missing, empty, or non-string group is no group at all."""
         assert tool_call_group(part) is None
+
+
+class TestDescriptionInTheGroupTable:
+    """The description is group-level state: held once, in ``tool_groups``."""
+
+    def test_the_writer_reads_it_from_the_table(self) -> None:
+        tools = [_tool("a", "g"), _tool("b", "g")]
+        (entry,) = group_tools(
+            tools, carries_groups=True, groups={"g": {"description": "from the table"}}
+        )
+        assert isinstance(entry, ToolGroup)
+        assert entry.description == "from the table"
+
+    def test_the_table_wins_over_a_member_copy(self) -> None:
+        tools = [_tool("a", "g", "legacy copy")]
+        (entry,) = group_tools(
+            tools, carries_groups=True, groups={"g": {"description": "table"}}
+        )
+        assert isinstance(entry, ToolGroup)
+        assert entry.description == "table"
+
+    def test_a_member_copy_is_still_read_when_the_table_has_none(self) -> None:
+        """An IR built before the move keeps its description."""
+        (entry,) = group_tools([_tool("a", "g", "legacy copy")], carries_groups=True)
+        assert isinstance(entry, ToolGroup)
+        assert entry.description == "legacy copy"
+
+    def test_an_entry_with_no_description_gives_the_empty_string(self) -> None:
+        (entry,) = group_tools(
+            [_tool("a", "g")], carries_groups=True, groups={"g": {"resolved": True}}
+        )
+        assert isinstance(entry, ToolGroup)
+        assert entry.description == ""
+
+    def test_an_mcp_group_is_not_a_namespace_container(self) -> None:
+        """An MCP group has members only after resolution; the table entry
+        alone never makes a container."""
+        entries = group_tools(
+            [_tool("plain")],
+            carries_groups=True,
+            groups={
+                "srv": {
+                    "description": "d",
+                    "source": {"origin": {"kind": "url", "value": "https://m"}},
+                }
+            },
+        )
+        assert _shape(entries) == ["plain"]

@@ -8,6 +8,7 @@ from llm_rosetta.ir.context import ConversionContext
 from llm_rosetta.converters.llm.open_responses.converter import (
     OpenAIResponsesConverter,
 )
+from llm_rosetta.converters.llm.open_responses.tool_items import namespace_groups
 from llm_rosetta.converters.llm.open_responses.tool_ops import (
     OpenResponsesToolOps,
     _flatten_namespace_tool,
@@ -88,7 +89,12 @@ class TestFlattenNamespaceTool:
         result = _flatten_namespace_tool(ns)
         assert len(result) == 1
         assert result[0]["tool_group"] == "crm"
-        assert result[0]["tool_group_description"] == "CRM tools for customer lookup"
+        # Flipped (#1862 C1d): the description is held once, in the group
+        # table, and no longer copied onto the member.
+        assert "tool_group_description" not in result[0]
+        assert namespace_groups([ns]) == {
+            "crm": {"description": "CRM tools for customer lookup"}
+        }
 
     def test_no_group_description_omitted(self):
         ns = _ns_tool("tools", children=[_func_tool("ping")])
@@ -582,11 +588,16 @@ class TestNamespaceRequestConversion:
 # ===========================================================================
 
 
-def _grouping(ir_tools: list[Any]) -> list[tuple[Any, Any, Any]]:
+def _grouping(ir: Any) -> list[tuple[Any, Any, Any]]:
     """The part of a tool list a container has to reproduce exactly."""
+    groups = ir.get("tool_groups") or {}
     return [
-        (t.get("name"), t.get("tool_group"), t.get("tool_group_description"))
-        for t in ir_tools
+        (
+            t.get("name"),
+            t.get("tool_group"),
+            (groups.get(t.get("tool_group")) or {}).get("description"),
+        )
+        for t in ir["tools"]
     ]
 
 
@@ -636,7 +647,7 @@ class TestContainerRoundTrip:
     def test_a_carrying_target_round_trips_the_grouping_through_the_wire(self):
         converter = OpenAIResponsesConverter()
         ir = converter.request_from_provider(_round_trip_request())
-        assert _grouping(ir["tools"]) == [
+        assert _grouping(ir) == [
             ("plain", None, None),
             ("exec", "tasks", "Task management tools."),
             ("wait", "tasks", "Task management tools."),
@@ -649,7 +660,7 @@ class TestContainerRoundTrip:
         assert wire["tools"][1]["name"] == "tasks"
 
         back = converter.request_from_provider(wire)
-        assert _grouping(back["tools"]) == _grouping(ir["tools"]), (
+        assert _grouping(back) == _grouping(ir), (
             "the container is the client's own, so reading it back has to "
             "produce the same names, groups and order the client's grouping "
             "produced the first time"
@@ -833,3 +844,48 @@ class TestIllegalContainerName:
             "the flat path legalises the folded child name, so there is no "
             "container left for the upstream to refuse"
         )
+
+
+class TestNamespaceDescriptionReachesTheGroupTable:
+    """The reader records a container's description once, in ``tool_groups``."""
+
+    def test_the_converter_fills_the_table_and_leaves_the_members_bare(self):
+        converter = OpenAIResponsesConverter()
+        ir = converter.request_from_provider(_round_trip_request())
+        assert ir["tool_groups"] == {"tasks": {"description": "Task management tools."}}
+        assert all("tool_group_description" not in t for t in ir["tools"])
+
+    def test_a_container_without_a_description_has_no_entry(self):
+        converter = OpenAIResponsesConverter()
+        ir = converter.request_from_provider(
+            {
+                "model": "m",
+                "input": "hi",
+                "tools": [_ns_tool("tools", children=[_func_tool("ping")])],
+            }
+        )
+        assert "tool_groups" not in ir
+
+    def test_a_nameless_container_is_keyed_by_the_generated_id_its_members_carry(self):
+        converter = OpenAIResponsesConverter()
+        ir = converter.request_from_provider(
+            {
+                "model": "m",
+                "input": "hi",
+                "tools": [
+                    _ns_tool("", description="anonymous", children=[_func_tool("ping")])
+                ],
+            }
+        )
+        (member,) = ir["tools"]
+        assert ir["tool_groups"] == {member["tool_group"]: {"description": "anonymous"}}
+
+    def test_the_description_survives_an_mcp_server_beside_the_container(self):
+        converter = OpenAIResponsesConverter()
+        request = _round_trip_request()
+        request["tools"].append(
+            {"type": "mcp", "server_label": "wiki", "server_url": "https://m.example"}
+        )
+        ir = converter.request_from_provider(request)
+        assert ir["tool_groups"]["tasks"] == {"description": "Task management tools."}
+        assert "source" in ir["tool_groups"]["wiki"]
