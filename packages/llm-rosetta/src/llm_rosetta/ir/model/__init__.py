@@ -200,6 +200,17 @@ from .stream import (
 # 工具类型 Tool types
 from .tools import ToolCallConfig, ToolChoice, ToolDefinition, ToolRef, ToolSpec
 
+# MCP 服务器声明 MCP server declaration
+from .mcp import (
+    REDACTED,
+    McpApproval,
+    McpAuth,
+    McpOrigin,
+    McpServerDecl,
+    Secret,
+    redact_secrets,
+)
+
 # 版本 IR data model version
 from .version import IR_VERSION
 
@@ -286,6 +297,14 @@ __all__ = [
     "ToolRef",
     "ToolChoice",
     "ToolCallConfig",
+    # ========== MCP 服务器声明 MCP server declaration ==========
+    "McpServerDecl",
+    "McpOrigin",
+    "McpAuth",
+    "McpApproval",
+    "Secret",
+    "REDACTED",
+    "redact_secrets",
     # ========== 生成配置类型 Generation configuration types ==========
     "GenerationConfig",
     "ResponseFormatConfig",
