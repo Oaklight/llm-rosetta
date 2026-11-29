@@ -54,9 +54,17 @@ try:
         unregister_shim,
     )
 
+    from .extensions import load_extensions as _load_extensions
+
     _SHIM_LAYER = True
 except ImportError:
     _SHIM_LAYER = False
+
+# The installed extensions are loaded here, by the composition root, once the
+# shim layer has registered its kind handler: neither layer imports the other's
+# loader at import time.
+if _SHIM_LAYER:
+    _load_extensions()
 
 __version__ = "0.14.0.dev35"
 

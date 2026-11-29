@@ -52,13 +52,14 @@ from llm_rosetta.extensions import register_kind_handler as _register_kind_handl
 
 from ._extension import forget_extension_shims as _forget_extension_shims
 from ._extension import load_extension_shims as _load_extension_shims
-from ._loader import load_providers as _load_providers
+from ._loader import load_builtin_providers as _load_builtin_providers
 from ._loader import load_providers_from_dir
 
 # The extension loader knows no shim: this is how it registers one.  It has to
-# be in place before the first load, which runs the installed extensions.
+# be in place before the first extension load, which ``llm_rosetta/__init__``
+# runs once this package has imported.
 _register_kind_handler("shims", _load_extension_shims, undo=_forget_extension_shims)
-_load_providers()
+_load_builtin_providers()
 
 __all__ = [
     "ConnectionConfig",

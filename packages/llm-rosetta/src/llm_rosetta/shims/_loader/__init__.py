@@ -321,33 +321,48 @@ def load_providers_from_dir(
     return shims
 
 
+def load_builtin_providers() -> list[ProviderShim]:
+    """Load the built-in provider shims and their transforms; no extension runs.
+
+    1. Scans the bundled ``builtin/`` directory.
+    2. Registers built-in model list transforms for providers without shim
+       directories (Jina, Cohere).
+
+    This is what importing :mod:`llm_rosetta.shims` does.  The installed
+    extensions are loaded by the composition root (``llm_rosetta/__init__``),
+    which keeps the shim layer from importing the extension loader at import
+    time; :func:`load_providers` is the explicit reload that does both.
+
+    Returns:
+        The registered built-in :class:`ProviderShim` instances.
+    """
+    shims = load_providers_from_dir(_PROVIDERS_DIR)
+
+    register_model_list_transform("jina", _jina_model_list_transform)
+    register_model_list_transform("cohere", _cohere_model_list_transform)
+
+    return shims
+
+
 def load_providers() -> list[ProviderShim]:
     """Load built-in provider shims and any plugin shims.
 
-    1. Scans the bundled ``builtin/`` directory.
+    1. Loads the built-ins (:func:`load_builtin_providers`).
     2. Discovers the installed extensions (``llm_rosetta_ext.<id>`` folders and
        the ``llm_rosetta.extensions`` entry points) and registers their shims;
        entry points left in the retired ``llm_rosetta.shim_providers`` group
        are reported, not run.
-    3. Registers built-in model list transforms for providers without
-       shim directories (Jina, Cohere).
 
     Returns:
         Combined list of all registered :class:`ProviderShim` instances
         (built-in + plugin).
     """
-    # 1. Built-in shims
-    shims = load_providers_from_dir(_PROVIDERS_DIR)
+    shims = load_builtin_providers()
 
-    # 2. Extensions: installed folders that provide shims
     _PLUGIN_SOURCES.clear()
     from llm_rosetta.extensions import load_extensions
 
     shims.extend(load_extensions())
-
-    # 3. Built-in transforms for providers without shim directories
-    register_model_list_transform("jina", _jina_model_list_transform)
-    register_model_list_transform("cohere", _cohere_model_list_transform)
 
     return shims
 
