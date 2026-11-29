@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.4.1"
+# version = "0.4.2"
 # deps = ["jsonrpc", "httpclient", "sse"]
 # tier = "subsystem"
 # category = "protocol"
@@ -324,6 +324,150 @@ def _windows_executable(command: str) -> str:
     except OSError:
         pass
     return command
+
+
+#: ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION`` and its ``LimitFlags`` bit.
+_WINDOWS_JOB_EXTENDED_LIMITS = 9
+_WINDOWS_JOB_KILL_ON_CLOSE = 0x00002000
+_WINDOWS_PROCESS_SET_QUOTA = 0x0100
+_WINDOWS_PROCESS_TERMINATE = 0x0001
+
+
+class _WindowsJob:
+    """Kill-on-close Job Object that owns a stdio child's process tree.
+
+    Windows has no process-group kill.  ``taskkill /T`` walks live parents, so
+    a grandchild survives once its parent exits.  A Job Object fixes that:
+    children inherit membership and ``KILL_ON_JOB_CLOSE`` reaps every member
+    when the handle closes.  Built with ``ctypes`` so the module stays
+    stdlib-only; the official SDK makes the same calls through ``pywin32``.
+
+    The handle must be closed by the owner.  Creating the object is cheap and
+    never touches the child; assignment is best effort and a failure falls
+    back to ``taskkill``.
+    """
+
+    __slots__ = ("_ctypes", "_handle", "_kernel32", "_last_error")
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class _BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+                ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class _IoCounters(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_ulonglong),
+                ("WriteOperationCount", ctypes.c_ulonglong),
+                ("OtherOperationCount", ctypes.c_ulonglong),
+                ("ReadTransferCount", ctypes.c_ulonglong),
+                ("WriteTransferCount", ctypes.c_ulonglong),
+                ("OtherTransferCount", ctypes.c_ulonglong),
+            ]
+
+        class _ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BasicLimits),
+                ("IoInfo", _IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        kernel32 = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)
+        last_error = getattr(ctypes, "get_last_error", lambda: 0)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        kernel32.SetInformationJobObject.argtypes = (
+            wintypes.HANDLE,
+            ctypes.c_int,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+        )
+        kernel32.AssignProcessToJobObject.argtypes = (
+            wintypes.HANDLE,
+            wintypes.HANDLE,
+        )
+        kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.OpenProcess.argtypes = (
+            wintypes.DWORD,
+            wintypes.BOOL,
+            wintypes.DWORD,
+        )
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel32.CreateJobObjectW(None, None)
+        if not handle:
+            raise OSError(last_error(), "CreateJobObjectW failed")
+        limits = _ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags = _WINDOWS_JOB_KILL_ON_CLOSE
+        configured = kernel32.SetInformationJobObject(
+            handle,
+            _WINDOWS_JOB_EXTENDED_LIMITS,
+            ctypes.byref(limits),
+            ctypes.sizeof(limits),
+        )
+        if not configured:
+            error = last_error()
+            kernel32.CloseHandle(handle)
+            raise OSError(error, "SetInformationJobObject failed")
+        self._ctypes = ctypes
+        self._handle: Any = handle
+        self._kernel32 = kernel32
+        self._last_error = last_error
+
+    def assign(self, pid: int) -> None:
+        """Add *pid* to the job so its future descendants inherit membership."""
+        kernel32 = self._kernel32
+        process = kernel32.OpenProcess(
+            _WINDOWS_PROCESS_SET_QUOTA | _WINDOWS_PROCESS_TERMINATE, False, pid
+        )
+        if not process:
+            raise OSError(self._last_error(), "OpenProcess failed")
+        try:
+            assigned = kernel32.AssignProcessToJobObject(self._handle, process)
+            if not assigned:
+                raise OSError(self._last_error(), "AssignProcessToJobObject failed")
+        finally:
+            kernel32.CloseHandle(process)
+
+    def terminate(self) -> None:
+        """Kill every process in the job, then close the handle."""
+        if self._handle is None:
+            return
+        kernel32 = self._kernel32
+        try:
+            kernel32.TerminateJobObject(self._handle, 1)
+        finally:
+            kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def _start_windows_job(pid: int) -> _WindowsJob | None:
+    """Assign *pid* to a kill-on-close job, or return ``None`` if unavailable."""
+    if sys.platform != "win32":
+        return None
+    job: _WindowsJob | None = None
+    try:
+        job = _WindowsJob()
+        job.assign(pid)
+    except OSError:
+        if job is not None:
+            job.terminate()
+        return None
+    return job
 
 
 # ===================================================================
@@ -3120,12 +3264,13 @@ class StdioTransport:
 
     Platform behaviour differs in three places.  On Windows the executable is
     resolved through the ``PATHEXT`` script extensions, so ``npx`` starts
-    ``npx.cmd``; the child gets ``CREATE_NO_WINDOW``; and shutdown uses
-    ``taskkill /T`` because the stdlib has no process-group kill, which makes
-    ``terminate()`` and ``kill()`` both hard kills.  Windows also needs the
-    default ``ProactorEventLoop``, because ``create_subprocess_exec`` is
-    unavailable on ``SelectorEventLoop``.  On POSIX the child starts in its
-    own session and is signalled with ``SIGTERM``/``SIGKILL`` groups.
+    ``npx.cmd``; the child gets ``CREATE_NO_WINDOW``; and a kill-on-close Job
+    Object owns the process tree, so a grandchild does not survive its
+    parent, with ``taskkill /T`` as the fallback.  Both ``terminate()`` and
+    ``kill()`` are hard kills there.  Windows also needs the default
+    ``ProactorEventLoop``, because ``create_subprocess_exec`` is unavailable
+    on ``SelectorEventLoop``.  On POSIX the child starts in its own session
+    and is signalled with ``SIGTERM``/``SIGKILL`` groups.
 
     Args:
         command: Executable to run, for example ``"npx"`` or ``"python"``.
@@ -3211,6 +3356,7 @@ class StdioTransport:
         self._start_lock = asyncio.Lock()
         self._close_lock = asyncio.Lock()
         self._pgid: int | None = None
+        self._job: _WindowsJob | None = None
         self._protocol_version: str | None = None
         self._closed = False
 
@@ -3366,6 +3512,8 @@ class StdioTransport:
                     self._pgid = os.getpgid(self._process.pid)
                 except OSError:
                     self._pgid = None
+            else:
+                self._job = _start_windows_job(self._process.pid)
             self._reader_task = asyncio.create_task(self._read_loop())
 
     async def _read_loop(self) -> None:
@@ -3613,6 +3761,9 @@ class StdioTransport:
                 await self._wait_for_exit(process, self._kill_timeout)
             if process.stdin is not None:
                 await self._wait_for_closed(process.stdin, self._kill_timeout)
+            if self._job is not None:
+                job, self._job = self._job, None
+                job.terminate()
             self._process = None
             background, self._background = self._background, set()
             for task in background:
@@ -3636,12 +3787,16 @@ class StdioTransport:
 
         POSIX starts the child in its own session, so a launcher such as
         ``npx`` does not leave a grandchild holding the pipes after the
-        wrapper is signalled.  Windows has no stdlib process-group kill, so
-        ``taskkill /T`` walks the tree instead; both ``terminate()`` and
-        ``kill()`` are hard kills there, so *force* only changes the POSIX
-        signal.
+        wrapper is signalled.  Windows has no process-group kill, so a Job
+        Object owns the tree and ``taskkill /T`` is the fallback when the job
+        could not be created.  Both ``terminate()`` and ``kill()`` are hard
+        kills there, so *force* only changes the POSIX signal.
         """
         if sys.platform == "win32":
+            job, self._job = self._job, None
+            if job is not None:
+                job.terminate()
+                return
             await self._kill_windows_tree(process.pid)
             if process.returncode is None:
                 try:
