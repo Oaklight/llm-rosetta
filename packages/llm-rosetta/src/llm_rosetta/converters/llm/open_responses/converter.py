@@ -20,6 +20,7 @@ from llm_rosetta.ir.model.passthrough import ProviderPassthroughItem
 from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse
 from ...base import BaseConverter
+from .mcp_decl import read_mcp_groups
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from ....ir.primitives import expand_response
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
@@ -295,6 +296,25 @@ class OpenResponsesConverter(
 
         return result
 
+    def _read_p_tools(self, tools: list[Any], ir_request: dict[str, Any]) -> None:
+        """Read the request's tools, and the MCP servers among them, into the IR."""
+        # Filter out disabled tools before converting (external_web_access=False)
+        active_tools = [
+            t
+            for t in tools
+            if not (isinstance(t, dict) and t.get("external_web_access") is False)
+        ]
+        active_tools, mcp_groups = read_mcp_groups(active_tools)
+        if mcp_groups:
+            ir_request["tool_groups"] = mcp_groups
+        if active_tools:
+            ir_tools = self._convert_p_tools_to_ir(active_tools)
+            if ir_tools:
+                # Naming is the target's call and happens there; this
+                # leg only reports the containers that arrived unnamed.
+                self._report_generated_groups(ir_tools)
+                ir_request["tools"] = ir_tools
+
     def _do_request_from_provider(
         self,
         provider_request: dict[str, Any],
@@ -341,20 +361,7 @@ class OpenResponsesConverter(
 
         # 3. Tools (provider→IR, uncached after #1410)
         # Filter out disabled tools before converting (external_web_access=False)
-        tools = top_level_tools + nested_tools
-        if tools:
-            active_tools = [
-                t
-                for t in tools
-                if not (isinstance(t, dict) and t.get("external_web_access") is False)
-            ]
-            if active_tools:
-                ir_tools = self._convert_p_tools_to_ir(active_tools)
-                if ir_tools:
-                    # Naming is the target's call and happens there; this
-                    # leg only reports the containers that arrived unnamed.
-                    self._report_generated_groups(ir_tools)
-                    ir_request["tools"] = ir_tools
+        self._read_p_tools(top_level_tools + nested_tools, ir_request)
 
         # 4-5. Tool choice + tool config
         self._convert_p_tool_config_to_ir(provider_request, ir_request)

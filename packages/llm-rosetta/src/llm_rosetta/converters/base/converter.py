@@ -227,6 +227,7 @@ class BaseConverter(ABC):
             metadata=ctx.metadata,
         )
 
+        self._report_unwritten_mcp_groups(ir_request)
         result = self._do_request_to_provider(
             cast(IRRequest, write_ir), context=ctx, **kwargs
         )
@@ -802,6 +803,21 @@ class BaseConverter(ABC):
         for Google, ``input_tokens`` for Anthropic).
         """
         ...
+
+    @staticmethod
+    def _report_unwritten_mcp_groups(ir_request: IRRequest) -> None:
+        """Name every MCP server declaration no writer carries yet.
+
+        The readers fold a declaration into ``tool_groups``; until the writers
+        write it, saying so keeps a declaration from vanishing quietly.
+        """
+        for name, group in (ir_request.get("tool_groups") or {}).items():
+            if group.get("source") is not None:
+                report_loss(
+                    f"The MCP server {name!r} was not written: this converter "
+                    "does not write MCP server declarations yet",
+                    subject=name,
+                )
 
     def _convert_p_tools_to_ir(self, tools: list[Any]) -> list[Any]:
         """Convert provider tool definitions to IR ToolDefinition list.

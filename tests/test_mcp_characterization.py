@@ -151,21 +151,30 @@ class TestOpenResponsesToolDefinition:
     @pytest.mark.parametrize(
         "dst", ["open_responses", "chat_completions", "messages"], ids=str
     )
-    def test_a_server_mcp_tool_has_no_name_and_is_dropped_with_a_warning(self, dst):
+    def test_a_server_mcp_tool_reads_into_a_tool_group_and_is_reported_unwritten(
+        self, dst
+    ):
+        # Flipped (#1862 C1b): the declaration used to be dropped as a nameless
+        # tool.  It is a group now; no writer carries it until C2, and says so.
         pipe, body = _request(
             "open_responses", dst, {"model": "m", "tools": [MCP_TOOL], "input": []}
         )
         assert "tools" not in body
-        assert pipe.ir_request["tools"] == []
-        assert _records(pipe) == [("dropped", "request", "tools")]
+        assert "tools" not in pipe.ir_request
+        assert "deepwiki" in pipe.ir_request["tool_groups"]
+        assert _records(pipe) == [("dropped", "request", "deepwiki")]
 
-    def test_the_server_url_and_label_never_reach_the_ir(self):
-        # The nameless-tool pass removes it before any converter sees the tool;
-        # the label, URL, allow-list and approval policy have no IR home.
+    def test_the_server_url_and_label_reach_the_ir_as_a_tool_group(self):
+        # Flipped (#1862 C1b): the label, URL, allow-list and approval policy
+        # have an IR home.
         pipe, _ = _request(
             "open_responses", "open_responses", {"model": "m", "tools": [MCP_TOOL]}
         )
-        assert "deepwiki" not in json.dumps(pipe.ir_request)
+        group = pipe.ir_request["tool_groups"]["deepwiki"]
+        source = group["source"]
+        assert source["origin"] == {"kind": "url", "value": MCP_TOOL["server_url"]}
+        assert source["allowed_tools"] == ["ask_question"]
+        assert source["approval"] == {"default": "never"}
 
     def test_a_named_mcp_tool_reads_as_an_ir_mcp_tool_without_its_label(self):
         ir: Any = OpenResponsesToolOps.p_tool_definition_to_ir(
@@ -408,7 +417,7 @@ class TestMessagesRequest:
     @pytest.mark.parametrize(
         "dst", ["messages", "open_responses", "chat_completions"], ids=str
     )
-    def test_KNOWN_QUIET_mcp_servers_is_not_read_into_the_ir(self, dst):
+    def test_mcp_servers_is_read_into_a_tool_group_and_reported_unwritten(self, dst):
         pipe, body = _request(
             "messages",
             dst,
@@ -419,16 +428,19 @@ class TestMessagesRequest:
                 "messages": [{"role": "user", "content": "hi"}],
             },
         )
-        assert "mcp_servers" not in pipe.ir_request
+        # Flipped (#1862 C1b): the server used to be read by nobody.
+        source = pipe.ir_request["tool_groups"]["example"]["source"]
+        assert source["origin"]["value"] == _SERVER["url"]
+        assert source["auth"]["token"].reveal() == _SERVER["authorization_token"]
         assert "mcp.example.com" not in json.dumps(body)
         assert "secret-token-xyz" not in json.dumps(body)
-        # The ``tools`` records below are for the toolset; this body has none.
-        assert _records(pipe) == []
+        assert "secret-token-xyz" not in json.dumps(pipe.ir_request, default=str)
+        assert _records(pipe) == [("dropped", "request", "example")]
 
     @pytest.mark.parametrize(
         "dst", ["messages", "open_responses", "chat_completions"], ids=str
     )
-    def test_an_mcp_toolset_is_dropped_with_a_warning_and_siblings_survive(self, dst):
+    def test_an_mcp_toolset_folds_into_its_server_and_siblings_survive(self, dst):
         pipe, body = _request(
             "messages",
             dst,
@@ -441,9 +453,14 @@ class TestMessagesRequest:
             },
         )
         assert [t["name"] for t in pipe.ir_request["tools"]] == ["get_weather"]
+        # Flipped (#1862 C1b): the toolset used to be dropped with a warning
+        # on ``tools``; it is part of its server's declaration now.
         assert "mcp_toolset" not in json.dumps(body)
         assert "example" not in json.dumps(body)
-        assert _records(pipe) == [("dropped", "request", "tools")]
+        assert (
+            "allowed_tools" not in pipe.ir_request["tool_groups"]["example"]["source"]
+        )
+        assert _records(pipe) == [("dropped", "request", "example")]
 
     def test_KNOWN_QUIET_an_mcp_tool_use_block_in_history_is_not_read(self):
         pipe, body = _request("messages", "messages", _messages_history())
@@ -590,36 +607,75 @@ _MCP_SERVERS = [
 
 class TestGoogleGenerateToolKeys:
     @pytest.mark.parametrize(
-        "tool",
-        [
-            {"mcpServers": _MCP_SERVERS},
-            {"mcp_servers": [{"name": "ex"}]},
-            {"fooBar": {}},
-        ],
-        ids=["mcpServers", "mcp_servers", "unknown"],
-    )
-    @pytest.mark.parametrize(
         "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
     )
-    def test_KNOWN_QUIET_a_tool_entry_with_only_an_unknown_key_is_dropped(
-        self, tool, dst
-    ):
+    def test_KNOWN_QUIET_a_tool_entry_with_only_an_unknown_key_is_dropped(self, dst):
         pipe, body = _request(
             "google_generate",
             dst,
-            {"model": "m", "contents": [_GOOGLE_USER], "tools": [tool]},
+            {"model": "m", "contents": [_GOOGLE_USER], "tools": [{"fooBar": {}}]},
         )
         assert pipe.ir_request["tools"] == []
         assert "tools" not in body
-        assert "mcp" not in json.dumps(body).lower()
         assert _records(pipe) == []
 
-    @pytest.mark.parametrize("key", ["mcpServers", "fooBar"])
     @pytest.mark.parametrize(
         "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
     )
-    def test_KNOWN_QUIET_the_unknown_key_is_dropped_beside_function_declarations(
-        self, key, dst
+    def test_mcp_servers_read_into_a_tool_group_and_are_reported_unwritten(self, dst):
+        # Flipped (#1862 C1b): ``mcpServers`` used to vanish as an unknown key.
+        pipe, body = _request(
+            "google_generate",
+            dst,
+            {
+                "model": "m",
+                "contents": [_GOOGLE_USER],
+                "tools": [{"mcpServers": _MCP_SERVERS}],
+            },
+        )
+        source = pipe.ir_request["tool_groups"]["ex"]["source"]
+        assert source["origin"]["value"] == "https://mcp.example.com"
+        assert "tools" not in body
+        assert "mcp" not in json.dumps(body).lower()
+        assert _records(pipe) == [("dropped", "request", "ex")]
+
+    def test_a_server_without_a_transport_url_is_dropped_with_a_warning(self):
+        pipe, _ = _request(
+            "google_generate",
+            "google_generate",
+            {
+                "model": "m",
+                "contents": [_GOOGLE_USER],
+                "tools": [{"mcp_servers": [{"name": "ex"}]}],
+            },
+        )
+        assert "tool_groups" not in pipe.ir_request
+        assert _records(pipe) == [("dropped", "request", "ex")]
+
+    @pytest.mark.parametrize(
+        "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
+    )
+    def test_the_servers_are_taken_off_a_tool_that_also_declares_functions(self, dst):
+        pipe, body = _request(
+            "google_generate",
+            dst,
+            {
+                "model": "m",
+                "contents": [_GOOGLE_USER],
+                "tools": [
+                    {"function_declarations": _DECLARATIONS, "mcpServers": _MCP_SERVERS}
+                ],
+            },
+        )
+        assert [t["name"] for t in pipe.ir_request["tools"]] == ["get_weather"]
+        assert "ex" in pipe.ir_request["tool_groups"]
+        assert "mcp.example.com" not in json.dumps(body)
+
+    @pytest.mark.parametrize(
+        "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
+    )
+    def test_KNOWN_QUIET_an_unknown_key_is_dropped_beside_function_declarations(
+        self, dst
     ):
         pipe, body = _request(
             "google_generate",
@@ -627,12 +683,11 @@ class TestGoogleGenerateToolKeys:
             {
                 "model": "m",
                 "contents": [_GOOGLE_USER],
-                "tools": [{"function_declarations": _DECLARATIONS, key: _MCP_SERVERS}],
+                "tools": [{"function_declarations": _DECLARATIONS, "fooBar": {}}],
             },
         )
         assert [t["name"] for t in pipe.ir_request["tools"]] == ["get_weather"]
-        assert "mcp.example.com" not in json.dumps(body)
-        assert key not in json.dumps(body)
+        assert "fooBar" not in json.dumps(body)
         assert _records(pipe) == []
 
 
@@ -660,45 +715,38 @@ _STEP_RESULT = {
 
 
 class TestGoogleInteractionsMcp:
-    def test_an_mcp_server_tool_reads_as_an_ir_mcp_tool_with_its_url(self):
+    def test_an_mcp_server_tool_reads_into_a_tool_group_with_its_url(self):
         pipe, _ = _request(
             "google_interactions",
             "google_interactions",
             {"model": "m", "input": "hi", "tools": [_MCP_SERVER_TOOL]},
         )
-        (tool,) = pipe.ir_request["tools"]
-        assert tool["type"] == "mcp"
-        assert tool["name"] == "ex"
-        assert tool["metadata"] == {
-            "url": "https://mcp.example.com",
-            "provider_tool_type": "mcp_server",
-        }
+        # Flipped (#1862 C1b): it was an IR ``mcp`` tool carrying the URL in
+        # its metadata; it is a group now, and its headers are secrets.
+        assert "tools" not in pipe.ir_request
+        source = pipe.ir_request["tool_groups"]["ex"]["source"]
+        assert source["origin"] == {"kind": "url", "value": "https://mcp.example.com"}
+        assert source["auth"]["headers"]["Authorization"].reveal() == "Bearer x"
+        assert source["allowed_tools"] == ["echo"]
 
     @pytest.mark.parametrize(
         "dst",
         ["google_interactions", "open_responses", "chat_completions", "messages"],
         ids=str,
     )
-    def test_KNOWN_WRONG_the_mcp_server_tool_is_written_as_a_plain_function(self, dst):
+    def test_the_mcp_server_tool_is_reported_unwritten_not_written_as_a_function(
+        self, dst
+    ):
         pipe, body = _request(
             "google_interactions",
             dst,
             {"model": "m", "input": "hi", "tools": [_MCP_SERVER_TOOL]},
         )
-        text = json.dumps(body["tools"])
-        assert '"ex"' in text
-        assert "mcp.example.com" not in text
-        assert "Bearer" not in text
-        assert "mcp_server" not in text
-        assert _records(pipe) == []
-
-    def test_KNOWN_QUIET_the_server_tool_keeps_no_type_on_the_interactions_leg(self):
-        _, body = _request(
-            "google_interactions",
-            "google_interactions",
-            {"model": "m", "input": "hi", "tools": [_MCP_SERVER_TOOL]},
-        )
-        assert body["tools"] == [{"type": "function", "name": "ex"}]
+        # Flipped (#1862 C1b): it used to be written as a function named ``ex``.
+        assert "tools" not in body
+        assert "mcp.example.com" not in json.dumps(body)
+        assert "Bearer" not in json.dumps(body)
+        assert _records(pipe) == [("dropped", "request", "ex")]
 
     @pytest.mark.parametrize(
         "dst", ["google_interactions", "open_responses", "chat_completions"], ids=str

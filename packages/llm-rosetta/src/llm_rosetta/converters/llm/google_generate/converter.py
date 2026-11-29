@@ -28,6 +28,7 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse, UsageInfo
 from ...base import BaseConverter
+from .mcp_decl import read_mcp_groups
 from llm_rosetta.conversion_warnings import report_loss
 from llm_rosetta.converters.base.helpers.service_tier import google_service_tier
 from llm_rosetta.ir.context import (
@@ -393,6 +394,10 @@ class GoogleGenerateConverter(
 
         # Tools — check SDK config first, then REST top-level (uncached, #1410)
         tools = config.get("tools") or provider_request.get("tools")
+        if tools:
+            tools, mcp_groups = read_mcp_groups(list(tools))
+            if mcp_groups:
+                ir_request["tool_groups"] = mcp_groups
         if tools:
             ir_request["tools"] = self._convert_p_tools_to_ir(tools)
             # A client replays the model turn it received, where a hosted

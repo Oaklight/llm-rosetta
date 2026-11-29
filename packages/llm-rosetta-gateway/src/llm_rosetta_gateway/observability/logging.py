@@ -478,7 +478,13 @@ def log_request(
             else data
         )
         _logger.debug(_make_bar(f"[{label}]"), extra=extra)
-        _logger.debug(json.dumps(log_data, indent=2, ensure_ascii=False), extra=extra)
+        # ``default=str``: the IR this logs can hold a ``Secret`` (an MCP
+        # server's token), which prints as ``<redacted>`` and refuses to be
+        # serialized as JSON on its own.
+        _logger.debug(
+            json.dumps(log_data, indent=2, ensure_ascii=False, default=str),
+            extra=extra,
+        )
         _logger.debug(_make_bar(), extra=extra)
 
 

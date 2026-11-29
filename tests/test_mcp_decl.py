@@ -30,7 +30,6 @@ SECRETS = (TOKEN, HEADER_VALUE, CREDENTIAL)
 
 def _decl() -> McpServerDecl:
     return {
-        "name": "deepwiki",
         "origin": {"kind": "url", "value": "https://mcp.example.com/mcp"},
         "auth": {
             "token": Secret(TOKEN),
@@ -114,9 +113,9 @@ class TestDeclarationShowsNoSecret:
         sink = WarningSink()
         with caplog.at_level(logging.DEBUG, logger="llm_rosetta"):
             report_loss(
-                f"mcp server {decl['name']} dropped: {decl}",
+                f"mcp server deepwiki dropped: {decl}",
                 code=DROPPED,
-                subject=decl["name"],
+                subject="deepwiki",
                 leg="request",
                 warnings=sink,
             )
