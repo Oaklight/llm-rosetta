@@ -1520,7 +1520,14 @@ async function signOutProviderCredential() {
     await loadProviderCredential(name);
     // 501 when the exchange cannot remove its own record: say so rather than
     // re-render a "Connected" card and let the operator think it worked.
-    if (res && res.error) _setCredentialError(res.error);
+    if (res && res.error) { _setCredentialError(res.error); return; }
+    // `revoked: false` means the shim only forgot its own record (a vendor with
+    // no revoke endpoint): the vendor session can still authenticate, and the
+    // re-rendered needs-setup card alone does not say so (#1685).
+    if (res && res.revoked === false) {
+      showToast?.(_credentialText('label.signOutLocalOnly',
+        'Local record removed; the vendor session was not revoked and may still be valid.'), 'error');
+    }
   } catch (err) {
     _setCredentialError(String(err && err.message || err));
   }

@@ -532,3 +532,22 @@ test('the new credential keys exist in both dictionaries', () => {
   // The sentence that read as a warning about a setting nobody chose is gone.
   assert.equal(enBody.split("'prov.keyInputHint'").length - 1, 0);
 });
+
+test('a sign-out that only removed the local record says the vendor session lives on (#1685)', () => {
+  const signOut = code.slice(
+    code.indexOf('async function signOutProviderCredential('),
+    code.indexOf('function _syncKeylessUI('),
+  );
+  // `revoked: false` is the endpoint's own word for "forgot the record, did
+  // not revoke"; an `error` answer returns before it, so the two never stack.
+  assert.match(signOut, /if \(res && res\.error\) \{ _setCredentialError\(res\.error\); return; \}/);
+  assert.match(signOut, /if \(res && res\.revoked === false\) \{\s*showToast\?\.\(_credentialText\('label\.signOutLocalOnly'/);
+  // The toast is the loud kind, because the card behind it looks signed out.
+  assert.match(signOut, /may still be valid\.'\), 'error'\);/);
+
+  const enBody = i18n.slice(i18n.indexOf('  en: {'), i18n.indexOf('  zh: {'));
+  const zhStart = i18n.indexOf('  zh: {');
+  const zhBody = i18n.slice(zhStart, i18n.indexOf('\n};', zhStart));
+  assert.equal(enBody.split("'label.signOutLocalOnly'").length - 1, 1);
+  assert.equal(zhBody.split("'label.signOutLocalOnly'").length - 1, 1);
+});
