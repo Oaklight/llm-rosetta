@@ -40,6 +40,7 @@ from llm_rosetta.ir.model.stream import (
     UsageEvent,
 )
 from ...base import BaseConverter
+from .mcp_decl import read_mcp_groups
 from ...base.errors import unrepresentable_finish_reason
 from ...base.helpers.citations import (
     citation_warning_sink,
@@ -336,7 +337,9 @@ class GoogleInteractionsConverter(BaseConverter):
 
         self._parse_input_to_messages(req, ir)
 
-        tools = req.get("tools")
+        tools, mcp_groups = read_mcp_groups(list(req.get("tools") or []))
+        if mcp_groups:
+            ir["tool_groups"] = mcp_groups
         if tools:
             ir["tools"] = [self.tool_ops.p_tool_to_ir(t) for t in tools]
 

@@ -35,6 +35,7 @@ from llm_rosetta.ir.model.stream import (
 from llm_rosetta.ir.model.constraints import Range, RequestConstraints
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
 from ...base import BaseConverter
+from .mcp_decl import read_mcp_groups
 from llm_rosetta.conversion_warnings import report_loss
 from llm_rosetta.ir.context import (
     ConversionContext,
@@ -207,6 +208,18 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
 
         return result
 
+    def _read_p_tools(
+        self, provider_request: dict[str, Any], ir_request: dict[str, Any]
+    ) -> None:
+        """Read ``tools`` and the ``mcp_servers`` they select into the IR."""
+        tools, mcp_groups = read_mcp_groups(
+            provider_request, list(provider_request.get("tools") or [])
+        )
+        if mcp_groups:
+            ir_request["tool_groups"] = mcp_groups
+        if tools:
+            ir_request["tools"] = self._convert_p_tools_to_ir(tools)
+
     def _do_request_from_provider(
         self,
         provider_request: dict[str, Any],
@@ -240,9 +253,7 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
         ir_request["messages"] = ir_messages
 
         # 3. Tools (provider→IR, uncached after #1410)
-        tools = provider_request.get("tools")
-        if tools:
-            ir_request["tools"] = self._convert_p_tools_to_ir(tools)
+        self._read_p_tools(provider_request, ir_request)
 
         # 4. Tool choice
         tool_choice = provider_request.get("tool_choice")

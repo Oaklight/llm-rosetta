@@ -8,6 +8,8 @@ IR tool-related type definitions
 import sys
 from typing import Any, Literal, TypedDict
 
+from .secret import Secret
+
 if sys.version_info >= (3, 11):
     from typing import NotRequired
 else:
@@ -138,6 +140,103 @@ class ToolSpec(TypedDict):
 
 
 # ============================================================================
+# 工具分组声明 Tool group declarations
+# ============================================================================
+
+
+class McpOrigin(TypedDict):
+    """Where the server is reached, as the request declared it.
+
+    OpenAI takes ``server_url``, ``connector_id`` or ``tunnel_id``; the other
+    formats take a URL only.  The kind is kept so a writer for a format that
+    has no form for a connector or a tunnel can say so, instead of guessing a
+    URL.
+    """
+
+    kind: Literal["url", "connector_id", "tunnel_id"]
+    value: str
+
+
+class McpAuth(TypedDict, total=False):
+    """How the server is authenticated.  Every value is a :class:`Secret`."""
+
+    token: Secret
+    """A bearer token (OpenAI ``authorization``, Anthropic
+    ``authorization_token``)."""
+    headers: dict[str, Secret]
+    """Request headers; the names are plain, the values are secrets."""
+    credential_id: Secret
+    """A stored credential the provider resolves (Google Interactions
+    ``credential``)."""
+
+
+class McpApproval(TypedDict, total=False):
+    """Whether a call to the server's tools needs the user's approval.
+
+    OpenAI's ``require_approval`` is ``"always"``, ``"never"`` or a per-tool
+    split; this is that, in one shape.
+    """
+
+    default: Literal["always", "never"]
+    always: list[str]
+    """Tool names that need approval whatever ``default`` says."""
+    never: list[str]
+    """Tool names that do not."""
+
+
+class McpServerDecl(TypedDict):
+    """One remote MCP server a request declares.
+
+    The server's name (OpenAI ``server_label``, Anthropic and Google ``name``)
+    is the key of its entry in ``IRRequest.tool_groups``; the tools it lists
+    carry the same string as ``tool_group``.  Fields a format cannot say are
+    absent, never filled with a default.
+    """
+
+    origin: McpOrigin
+    auth: NotRequired[McpAuth]
+    allowed_tools: NotRequired[list[str]]
+    """Only these tools are offered.  Absent means every tool."""
+    denied_tools: NotRequired[list[str]]
+    """These tools are withheld (Anthropic ``configs`` with ``enabled:
+    false``)."""
+    read_only: NotRequired[bool]
+    """Only tools the server marks read-only are offered (OpenAI
+    ``allowed_tools.read_only``)."""
+    approval: NotRequired[McpApproval]
+    """Absent means the source format has no approval concept.  A format whose
+    default is to ask (OpenAI) reads an absent ``require_approval`` as an
+    explicit ``{"default": "always"}``, so a writer never has to know the
+    source."""
+    defer_loading: NotRequired[bool]
+    transport: NotRequired[dict[str, Any]]
+    """Transport options the format carries beside the URL, such as Google's
+    ``timeout``."""
+
+
+class ToolGroupDecl(TypedDict, total=False):
+    """Group-level state of one tool group, held once.
+
+    ``IRRequest.tool_groups`` maps a group name to one of these; the members
+    are the tools whose ``tool_group`` is that name.  A group the wire gives no
+    description or policy needs no entry.
+    """
+
+    description: str
+    """The group's description (OpenAI ``server_description``).  A plain wire
+    namespace still carries its description on each member as
+    ``tool_group_description`` until it moves here."""
+    source: McpServerDecl
+    """Present when the group is a remote MCP server; absent for a plain
+    namespace."""
+    resolved: bool
+    """For an MCP group: whether its tool list was resolved.  Set by the
+    resolution stage.  ``True`` with no members is a server that lists no tool
+    (or whose filter leaves none); absent or ``False`` is a list nobody has
+    resolved, which a writer must not read as empty."""
+
+
+# ============================================================================
 # 工具选择配置 Tool choice configuration
 # ============================================================================
 
@@ -216,6 +315,11 @@ __all__ = [
     "ToolDefinition",
     # 工具规格 Tool spec
     "ToolSpec",
+    "ToolGroupDecl",
+    "McpServerDecl",
+    "McpOrigin",
+    "McpAuth",
+    "McpApproval",
     # 工具身份引用 Tool identity reference
     "ToolRef",
     # 工具选择配置 Tool choice configuration

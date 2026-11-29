@@ -29,7 +29,7 @@ from .extensions_experimental import ExtensionItem
 from .messages import Message
 from .passthrough import ProviderPassthroughItem
 from .parts import TextPart
-from .tools import ToolCallConfig, ToolChoice, ToolDefinition
+from .tools import ToolCallConfig, ToolChoice, ToolDefinition, ToolGroupDecl
 
 IRInputItem = Union[Message, ExtensionItem, ProviderPassthroughItem]
 
@@ -79,6 +79,10 @@ class IRRequest(TypedDict):
     tools: NotRequired[list[ToolDefinition]]
     tool_choice: NotRequired[ToolChoice]
     tool_config: NotRequired[ToolCallConfig]
+    tool_groups: NotRequired[dict[str, ToolGroupDecl]]
+    """Group-level state, by group name (the string members carry as
+    ``tool_group``): a description held once, and for a remote MCP server its
+    declaration.  Absent when no group has any."""
 
     # ========== 生成控制 Generation Control ==========
     generation: NotRequired[GenerationConfig]
