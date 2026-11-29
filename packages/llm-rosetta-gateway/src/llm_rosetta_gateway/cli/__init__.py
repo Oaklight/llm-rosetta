@@ -904,7 +904,7 @@ def _command_parser(name: str, description: str) -> argparse.ArgumentParser:
 
 
 def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
-    """Start the gateway server (the default)."""
+    """Start the gateway server (the default)"""
     from ..app import create_app
 
     args = _serve_parser().parse_args(None if argv is None else list(argv))
