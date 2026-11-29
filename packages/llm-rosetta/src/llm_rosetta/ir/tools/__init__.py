@@ -14,6 +14,12 @@ from .allowed_tools import (  # noqa: F401
     allowed_tool_refs,
     provider_allowed_tools_to_ir,
 )
+from .arguments import (  # noqa: F401
+    arguments_text,
+    object_arguments,
+    parse_tool_arguments,
+    with_raw_arguments,
+)
 from .batch import assign_tool_batch_ids, merge_tool_messages  # noqa: F401
 from .call_id import prefixed_tool_call_id, sanitize_tool_call_id  # noqa: F401
 from .error_marker import (  # noqa: F401
@@ -47,6 +53,10 @@ from .spec import CUSTOM_TOOL_SYNTH_PARAMS, tool_spec_of  # noqa: F401
 from .strict_mode import ir_strict, write_ir_strict  # noqa: F401
 
 __all__ = [
+    "arguments_text",
+    "object_arguments",
+    "parse_tool_arguments",
+    "with_raw_arguments",
     "CUSTOM_TOOL_SYNTH_PARAMS",
     "TOOL_ERROR_MARKER",
     "UNANSWERED_TOOL_CALL",

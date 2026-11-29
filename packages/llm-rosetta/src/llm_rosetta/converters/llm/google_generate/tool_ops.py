@@ -27,6 +27,7 @@ from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg, sink_leg
 from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
+from llm_rosetta.ir.tools.arguments import object_arguments
 from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
@@ -452,7 +453,7 @@ class GoogleGenerateToolOps(BaseToolOps):
             Google function_call Part dict.
         """
         tool_name = ir_tool_call.get("tool_name", ir_tool_call.get("name", ""))
-        tool_input = ir_tool_call.get("tool_input", ir_tool_call.get("arguments", {}))
+        tool_input = object_arguments(ir_tool_call)
 
         func_call: dict[str, Any] = {
             "name": tool_name,

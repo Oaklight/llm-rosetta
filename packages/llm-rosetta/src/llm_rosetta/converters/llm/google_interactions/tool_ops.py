@@ -16,6 +16,7 @@ from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
 )
+from llm_rosetta.ir.tools.arguments import object_arguments
 from llm_rosetta.ir.tools.intrinsic import (
     get_native_definition,
     intrinsic_kind_of,
@@ -175,7 +176,7 @@ class GoogleInteractionsToolOps(BaseToolOps):
             "type": "function_call",
             "id": ir_tool_call["tool_call_id"],
             "name": ir_tool_call["tool_name"],
-            "arguments": ir_tool_call["tool_input"],
+            "arguments": object_arguments(ir_tool_call),
         }
         # ``provider_metadata`` may be present-but-None (optional IR field),
         # so guard with ``or {}`` rather than a default.

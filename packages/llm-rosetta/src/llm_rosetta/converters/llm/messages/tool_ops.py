@@ -26,6 +26,7 @@ from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
+from llm_rosetta.ir.tools.arguments import object_arguments
 from ...base.tools import (
     convert_nullable_to_type_array,
     get_native_definition,
@@ -351,7 +352,7 @@ class MessagesToolOps(BaseToolOps):
                 "type": "tool_use",
                 "id": sanitize_tool_call_id(ir_tool_call["tool_call_id"]),
                 "name": ir_tool_call["tool_name"],
-                "input": ir_tool_call.get("tool_input", {}),
+                "input": object_arguments(ir_tool_call),
             },
             ir_tool_call,
         )

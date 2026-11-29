@@ -22,6 +22,11 @@ from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
+from llm_rosetta.ir.tools.arguments import (
+    arguments_text,
+    parse_tool_arguments,
+    with_raw_arguments,
+)
 from ...base.tools import (
     intrinsic_kind_of,
     ir_strict,
@@ -426,9 +431,7 @@ class ChatCompletionsToolOps(BaseToolOps):
                 result[CARRIER_KEY] = ir_tool_call["provider_metadata"]
             return result
 
-        arguments = (
-            json.dumps(tool_input) if isinstance(tool_input, dict) else str(tool_input)
-        )
+        arguments = arguments_text(ir_tool_call)
         result = {
             "id": sanitize_tool_call_id(ir_tool_call["tool_call_id"]),
             "type": "function",
@@ -471,10 +474,9 @@ class ChatCompletionsToolOps(BaseToolOps):
         func = provider_tool_call.get("function", {})
         arguments_str = func.get("arguments", "{}")
 
-        try:
-            tool_input = json.loads(arguments_str) if arguments_str else {}
-        except (json.JSONDecodeError, TypeError):
-            tool_input = {"raw_arguments": arguments_str}
+        tool_input, raw_arguments = parse_tool_arguments(
+            arguments_str, tool_name=func.get("name", "")
+        )
 
         part = ToolCallPart(
             type="tool_call",
@@ -483,6 +485,7 @@ class ChatCompletionsToolOps(BaseToolOps):
             tool_input=tool_input,
             tool_type="function",
         )
+        with_raw_arguments(part, raw_arguments)
         pm = provider_tool_call.get(CARRIER_KEY)
         if pm:
             part["provider_metadata"] = pm

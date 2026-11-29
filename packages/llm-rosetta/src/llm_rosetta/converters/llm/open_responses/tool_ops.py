@@ -30,6 +30,11 @@ from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps
 from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
+from llm_rosetta.ir.tools.arguments import (
+    arguments_text,
+    parse_tool_arguments,
+    with_raw_arguments,
+)
 from llm_rosetta.ir.primitives.tool_group import (
     tool_call_group,
 )
@@ -499,9 +504,7 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
         tool_input = ir_tool_call.get("tool_input", ir_tool_call.get("arguments", {}))
 
         # Serialize tool_input
-        arguments = (
-            json.dumps(tool_input) if isinstance(tool_input, dict) else str(tool_input)
-        )
+        arguments = arguments_text(ir_tool_call)
 
         is_mcp = tool_type == "mcp" or (tool_name and tool_name.startswith("mcp://"))
         if is_mcp:
@@ -562,13 +565,13 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
 
         # Parse arguments
         arguments = provider_tool_call.get("arguments", {})
+        raw_arguments: str | None = None
         if isinstance(arguments, dict):
             tool_input = arguments
-        elif isinstance(arguments, str):
-            try:
-                tool_input = json.loads(arguments) if arguments else {}
-            except json.JSONDecodeError:
-                tool_input = {"input": arguments}
+        elif item_type in ("function_call", "mcp_call"):
+            tool_input, raw_arguments = parse_tool_arguments(
+                arguments, tool_name=str(provider_tool_call.get("name", ""))
+            )
         else:
             tool_input = {}
 
@@ -592,6 +595,7 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
                 tool_input=tool_input,
                 tool_type="function",
             )
+            with_raw_arguments(part, raw_arguments)
             # Keep it: (name, group) is what the request leg maps back.  The
             # group is first-class on the call now; a legacy metadata spelling
             # (a carrier from a foreign hop) folds into it rather than staying
@@ -613,12 +617,15 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
             tool = provider_tool_call.get("tool", provider_tool_call.get("name", ""))
             tool_name = f"mcp://{server}/{tool}" if server and tool else tool
 
-            return ToolCallPart(
-                type="tool_call",
-                tool_call_id=provider_tool_call.get("id", ""),
-                tool_name=tool_name,
-                tool_input=tool_input,
-                tool_type="mcp",
+            return with_raw_arguments(
+                ToolCallPart(
+                    type="tool_call",
+                    tool_call_id=provider_tool_call.get("id", ""),
+                    tool_name=tool_name,
+                    tool_input=tool_input,
+                    tool_type="mcp",
+                ),
+                raw_arguments,
             )
         elif item_type in _SERVER_ITEM_TYPES:
             return _p_server_item_to_ir(provider_tool_call, item_type)
