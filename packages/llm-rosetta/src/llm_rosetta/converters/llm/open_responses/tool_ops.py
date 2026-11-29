@@ -28,7 +28,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.primitives.tool_group import (
     tool_call_group,
@@ -439,21 +439,31 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
             return cast(ToolChoice, {"mode": "auto", "tool_name": ""})
 
         if isinstance(provider_tool_choice, dict):
-            if provider_tool_choice.get("type") == "custom":
-                return cast(
-                    ToolChoice,
-                    {
-                        "mode": "tool",
-                        "tool_name": provider_tool_choice.get("name", ""),
-                        "tool_type": "custom",
-                    },
+            forced_type = provider_tool_choice.get("type")
+            if forced_type in ("custom", "function"):
+                # The spec spells the name flat; the nested Chat spelling is
+                # read too, so a client that mixes them is still obeyed.
+                nested = provider_tool_choice.get(forced_type)
+                tool_name = provider_tool_choice.get("name") or (
+                    nested.get("name") if isinstance(nested, dict) else ""
                 )
-            if provider_tool_choice.get("type") == "function":
-                tool_name = provider_tool_choice.get("name", "")
                 if not tool_name:
-                    func = provider_tool_choice.get("function", {})
-                    tool_name = func.get("name", "")
-                return cast(ToolChoice, {"mode": "tool", "tool_name": tool_name})
+                    # Forcing one tool and naming none would be written as
+                    # "some tool is required": the restriction to one tool is
+                    # lost, so say so instead of writing it as if it held.
+                    report_loss(
+                        f"tool_choice forces a {forced_type} tool but names "
+                        "none, so it was read as 'any': the model may call "
+                        "any declared tool, where the source forced one",
+                        code=WIDENED,
+                        subject="tool_choice",
+                        warnings=warnings,
+                    )
+                    return cast(ToolChoice, {"mode": "any", "tool_name": ""})
+                choice: dict[str, Any] = {"mode": "tool", "tool_name": tool_name}
+                if forced_type == "custom":
+                    choice["tool_type"] = "custom"
+                return cast(ToolChoice, choice)
             if provider_tool_choice.get("type") == "namespace":
                 report_loss(
                     "Dropped a namespace tool_choice the IR cannot "
