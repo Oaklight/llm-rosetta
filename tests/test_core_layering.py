@@ -268,9 +268,9 @@ def test_every_converter_pair_converts_without_the_shim_layer():
 #: module; ``<root>`` is ``llm_rosetta/__init__.py``) into another, module level
 #: and function-local alike, ``_vendor`` left out.  The layers, bottom to top:
 #:
-#: * foundation: ``types``, ``ir``, ``formats``, ``retired_names``,
-#:   ``conversion_warnings``, ``model_vocabulary``;
+#: * foundation: ``types``, ``ir``, ``retired_names``, ``conversion_warnings``;
 #: * ``contracts``: what an outside party implements or receives;
+#: * the catalog: ``formats``, ``model_vocabulary``;
 #: * conversion: ``converters``, ``pipeline``, ``fidelity``, ``profiling``;
 #: * optional layers: ``shims``, ``extensions``, ``routing``, ``authoring``,
 #:   ``testing``;
@@ -282,9 +282,7 @@ def test_every_converter_pair_converts_without_the_shim_layer():
 #: The table only records the edges that exist.  A new edge fails the first test
 #: below until its author adds it here, where a reviewer sees it; an edge that
 #: has gone fails the second until it is deleted, so a removed edge stays
-#: removed.  The pairs that point both ways (``ir`` and ``contracts``;
-#: ``formats`` and ``contracts``, the latter only lazily) are the ones left to
-#: untie.
+#: removed.  No pair of units imports each other.
 CORE_EDGES: dict[str, tuple[str, ...]] = {
     "<root>": (
         "contracts",
@@ -328,7 +326,6 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "extensions",
     ),
     "contracts": (
-        "formats",
         "ir",
         "retired_names",
     ),
@@ -348,7 +345,10 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "extensions": ("contracts",),
     "fidelity": ("retired_names",),
-    "formats": ("ir",),
+    "formats": (
+        "contracts",
+        "ir",
+    ),
     "ir": ("conversion_warnings",),
     "model_vocabulary": ("formats",),
     "pipeline": (
@@ -571,3 +571,47 @@ def test_the_table_lists_no_import_that_has_gone():
         if (src, dst) not in actual
     ]
     assert gone == [], "delete these rows from CORE_EDGES: the import is gone"
+
+
+#: What a declaration module of ``contracts`` may import from ``llm_rosetta``,
+#: besides the standard library: itself, the IR data model (standard library
+#: only) and the table of retired names (standard library only).  The list may
+#: only shrink.  This loosens "``contracts`` is a leaf" by those two data
+#: modules; ``contracts/transform.py`` is the one module that imports more,
+#: because it re-exports the IR primitives for shim authors (#1706).
+CONTRACT_DECLARATION_IMPORTS = (
+    "llm_rosetta.contracts",
+    "llm_rosetta.ir.model",
+    "llm_rosetta.retired_names",
+)
+
+
+def test_a_contract_declaration_module_imports_only_the_data_it_declares_over():
+    offenders = [
+        f"{path.relative_to(_CORE)}:{line} imports {name}"
+        for path in _files("contracts")
+        if path.name != "transform.py"
+        for line, name in _imports(path)
+        if name.split(".")[0] == "llm_rosetta"
+        and name != "llm_rosetta"
+        and not name.startswith("llm_rosetta._vendor")
+        and not any(
+            name == ok or name.startswith(ok + ".")
+            for ok in CONTRACT_DECLARATION_IMPORTS
+        )
+    ]
+    assert offenders == []
+
+
+def test_the_unit_graph_has_no_cycle():
+    def cycle_from(unit: str, path: tuple[str, ...]) -> tuple[str, ...] | None:
+        for dst in CORE_EDGES.get(unit, ()):
+            if dst in path:
+                return (*path[path.index(dst) :], dst)
+            found = cycle_from(dst, (*path, dst))
+            if found:
+                return found
+        return None
+
+    cycles = [found for unit in CORE_EDGES if (found := cycle_from(unit, (unit,)))]
+    assert cycles == []

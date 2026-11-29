@@ -203,7 +203,8 @@ assert json.loads(error_format.format_error_response("openai", 400, "boom").body
 
 import llm_rosetta.contracts.usage.semantics as semantics
 
-importlib.reload(semantics)
+# The catalog registers its usage shapes with ``contracts`` when it is imported.
+importlib.reload(formats)
 assert semantics.shape_for("fake_wire") is semantics.OPENAI_DETAILS, "usage shape"
 
 from llm_rosetta import detect_provider
