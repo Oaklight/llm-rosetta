@@ -360,6 +360,29 @@ def apply_rate_limit_settings(config: GatewayConfig, _server: dict[str, Any]) ->
         )
 
 
+def apply_mcp_settings(config: GatewayConfig, _mcp: Any) -> None:
+    """Parse the top-level ``mcp`` section into ``config.mcp_fetch_policy``.
+
+    ``mcp.fetch.allow_hosts`` is operator-only: it lists the hosts and
+    networks exempt from the public-address rule when the gateway fetches
+    ``tools/list`` from an MCP URL a client supplied.  It is read here and
+    nowhere else, never from a request, a provider entry or a tool
+    declaration.  A client-supplied URL is fetched without a proxy, so a
+    deployment whose only route out is a mandatory egress proxy cannot fetch
+    one; the fetch then fails closed and the error says so.
+
+    Args:
+        config: The config being built.
+        _mcp: The ``mcp`` object, or ``None`` when the key is absent.
+
+    Raises:
+        ValueError: If the section is malformed.
+    """
+    from ..transport.mcp_fetch import FetchPolicy
+
+    config.mcp_fetch_policy = FetchPolicy.from_config(_mcp)
+
+
 def apply_routing_settings(config: GatewayConfig, _routing: Any) -> None:
     """Parse the top-level ``routing`` section.
 
