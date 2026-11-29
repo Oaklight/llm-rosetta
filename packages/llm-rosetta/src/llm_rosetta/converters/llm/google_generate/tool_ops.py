@@ -25,7 +25,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg, sink_leg
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from ...base.tools import (
     allowed_tool_names,
@@ -366,7 +366,7 @@ class GoogleGenerateToolOps(BaseToolOps):
                 f"{mode!r}; the mode was kept and the restriction to "
                 f"{len(names)} tool(s) was dropped, so the model may now "
                 "call any declared tool",
-                code=DOWNGRADED,
+                code=WIDENED,
                 subject="allowed_tools",
                 leg="request",
                 warnings=kwargs.get("warnings"),

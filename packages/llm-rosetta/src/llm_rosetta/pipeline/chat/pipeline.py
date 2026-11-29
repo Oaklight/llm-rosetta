@@ -30,7 +30,7 @@ from llm_rosetta.pipeline.enforcement import (
     strip_reasoning_for_non_reasoning,
 )
 from llm_rosetta.ir.context import ConversionContext, ImageFetcher
-from llm_rosetta.conversion_warnings import WarningSink, recording_to
+from llm_rosetta.conversion_warnings import WIDENED, WarningSink, recording_to
 from llm_rosetta import retired_names
 from llm_rosetta.model_vocabulary import FORMATS_BY_TYPE
 from llm_rosetta.contracts.shim import ProviderShim
@@ -141,6 +141,7 @@ class ConversionPipeline(PipelineIntrospection):
         model_capabilities: list[str] | None = None,
         reasoning_config_override: dict[str, Any] | None = None,
         supports_custom_tools: bool | None = None,
+        allow_permission_widening: bool = False,
         max_tool_description_length: int | None = None,
         hoist_system_messages: bool = True,
         baseline: bool = False,
@@ -198,6 +199,7 @@ class ConversionPipeline(PipelineIntrospection):
         self._model_capabilities = model_capabilities
         self._reasoning_config_override = reasoning_config_override
         self._supports_custom_tools = supports_custom_tools
+        self._allow_permission_widening = allow_permission_widening
         self._max_tool_description_length = max_tool_description_length
         self._hoist_system_messages = hoist_system_messages
         self._metadata_mode = metadata_mode
@@ -503,6 +505,7 @@ class ConversionPipeline(PipelineIntrospection):
             shim=self._resolved_target_shim,
             config_override=self._supports_custom_tools,
             target_format=resolve_format(self._target_provider),
+            warnings=ctx.warnings,
         )
 
         # Tool names: qualify the ones that collide.  This runs against the
@@ -616,6 +619,11 @@ class ConversionPipeline(PipelineIntrospection):
             ) from exc
         self._profile["ir_to_target_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
+        # A loss that lets the model do more than the request allowed is not
+        # forwarded unless the caller said it may be.  Every leg of the
+        # request has been read and written by now, so one scan sees them all.
+        self._refuse_permission_widening(ctx.warnings)
+
         # Phase 2c: Body-level target shim post_ir_transforms
         t0 = time.perf_counter()
         if self._target_post_ir_transforms:
@@ -628,6 +636,27 @@ class ConversionPipeline(PipelineIntrospection):
             (time.perf_counter() - t_total) * 1000, 2
         )
         return target_body
+
+    def _refuse_permission_widening(self, warnings: WarningSink) -> None:
+        """Raise when the request lost a restriction and that was not allowed.
+
+        The message names each widened item and the setting that allows it.  It
+        is built from the loss messages alone, which carry tool names and
+        counts; no request body, tool argument or credential is read.
+        """
+        if self._allow_permission_widening:
+            return
+        widened = [str(w) for w in warnings if w.code == WIDENED]
+        if not widened:
+            return
+        raise ConversionError(
+            "Request refused: converting it would give the model more freedom "
+            "than the request allowed. "
+            + " ".join(f"({n}) {msg}." for n, msg in enumerate(widened, 1))
+            + " Set allow_permission_widening: true on the provider to forward "
+            "such requests anyway.",
+            phase="permission_check",
+        )
 
     def convert_response(
         self,

@@ -42,6 +42,7 @@ def convert(
     *,
     model: str | None = None,
     baseline: bool = True,
+    allow_permission_widening: bool = False,
 ) -> dict[str, Any]:
     """Auto-detect source provider and convert to target provider format.
 
@@ -60,12 +61,19 @@ def convert(
         baseline: When ``True`` (default for library helpers), skip the
             IR round-trip when source and target providers are the same.
             Set to ``False`` to force a full IR conversion regardless.
+        allow_permission_widening: A conversion that has to drop a restriction
+            the request stated (an ``allowed_tools`` list the target cannot
+            carry) raises :class:`ConversionError` unless this is ``True``,
+            because the model would then be free to call tools the request
+            ruled out.
 
     Returns:
         Target provider format request body.
 
     Raises:
         ValueError: If source provider cannot be detected.
+        ConversionError: If the conversion would widen what the model may do
+            and ``allow_permission_widening`` is not set.
 
     Examples:
         >>> openai_body = {"messages": [{"role": "user", "content": "Hello"}]}
@@ -99,6 +107,7 @@ def convert(
         target_shim=resolve_shim(str(target_provider)),
         upstream_model=model,
         baseline=baseline,
+        allow_permission_widening=allow_permission_widening,
         # Library callers expect Google SDK format; gateway uses "rest"
         google_output_format="sdk",
     )

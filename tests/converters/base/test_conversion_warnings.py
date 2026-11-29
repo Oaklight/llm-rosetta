@@ -18,6 +18,7 @@ from typing import Any, cast
 from llm_rosetta import ConversionPipeline
 from llm_rosetta.conversion_warnings import (
     DOWNGRADED,
+    WIDENED,
     DROPPED,
     FAILED,
     ConversionWarning,
@@ -437,7 +438,7 @@ class TestTheSinkBeatsALegacyList:
             OpenResponsesConverter().request_from_provider(provider_request)
 
         assert [(w.code, w.subject) for w in caller] == [
-            ("downgraded", "tool_choice.allowed_tools")
+            ("widened", "tool_choice.allowed_tools")
         ]
 
     def test_a_list_does_not_outrank_the_conversion_in_progress(self):
@@ -496,7 +497,7 @@ class TestTheSinkBeatsALegacyList:
         # Reading a provider request is the request leg — the leg is the
         # payload being converted, not the direction the data flows.
         assert [(w.code, w.subject, w.leg) for w in incoming] == [
-            ("downgraded", "tool_choice.allowed_tools", "request")
+            ("widened", "tool_choice.allowed_tools", "request")
         ]
 
     def test_google_generate_losses_reach_the_caller_with_their_leg(self):
@@ -533,7 +534,7 @@ class TestTheSinkBeatsALegacyList:
         outgoing = read(lambda: converter.request_to_provider(ir))
         assert outgoing == [
             ("dropped", "mystery_kind", "request"),
-            ("downgraded", "allowed_tools", "request"),
+            ("widened", "allowed_tools", "request"),
         ]
 
         # The reader serves both legs, so the leg is a parameter, not a constant.
@@ -681,7 +682,7 @@ class TestTheBaseStreamDefaults:
             MessagesConverter().request_to_provider(ir, context=ctx)
 
         assert [w.subject for w in caller] == ["allowed_tools"]
-        assert caller[0].code == DOWNGRADED
+        assert caller[0].code == WIDENED
         assert ctx.warnings == []
 
 

@@ -24,7 +24,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from ...base.tools import (
     convert_nullable_to_type_array,
@@ -284,7 +284,7 @@ class MessagesToolOps(BaseToolOps):
                 f"{len(ir_tool_choice['allowed_tools'])} tool(s): the model "
                 "may now call any declared tool, where the source allowed "
                 "only the listed ones",
-                code=DOWNGRADED,
+                code=WIDENED,
                 subject="allowed_tools",
                 warnings=kwargs.get("warnings"),
             )

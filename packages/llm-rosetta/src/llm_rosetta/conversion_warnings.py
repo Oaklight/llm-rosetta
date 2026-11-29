@@ -49,6 +49,10 @@ DROPPED = "dropped"
 DOWNGRADED = "downgraded"
 #: The item's translation raised, and the item was skipped.
 FAILED = "failed"
+#: The loss lets the model do something the source did not allow: a
+#: restriction (an ``allowed_tools`` list, say) was weakened or dropped.  The
+#: pipeline refuses a request that records one unless the caller allowed it.
+WIDENED = "widened"
 
 
 class ConversionWarning(str):

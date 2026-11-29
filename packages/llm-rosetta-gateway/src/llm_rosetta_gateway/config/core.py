@@ -54,6 +54,7 @@ from .settings import (
     parse_hoist_system_overrides,
     parse_key_affinity_overrides,
     parse_max_tool_description_length_overrides,
+    parse_allow_permission_widening,
     parse_preflight_token_count_overrides,
     validate,
 )
@@ -135,6 +136,7 @@ class GatewayConfig:
     port: int
     prefer_same_format: bool
     provider_account_tokens: dict[str, str]
+    provider_allow_permission_widening: Any
     provider_hoist_system_messages: Any
     provider_identities: Any
     provider_key_affinity: Any
@@ -260,6 +262,10 @@ class GatewayConfig:
         }
 
         self.provider_supports_custom_tools = parse_custom_tools_overrides(
+            self._raw_providers
+        )
+
+        self.provider_allow_permission_widening = parse_allow_permission_widening(
             self._raw_providers
         )
 

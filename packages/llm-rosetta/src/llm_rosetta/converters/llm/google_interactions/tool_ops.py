@@ -11,7 +11,7 @@ from typing import Any, cast
 from llm_rosetta.ir.model import ToolCallPart, ToolResultPart
 from llm_rosetta.ir.model.tools import ToolChoice, ToolDefinition
 from ...base import BaseToolOps, IntrinsicLeg
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
@@ -512,7 +512,7 @@ class GoogleInteractionsToolOps(BaseToolOps):
                     f"tool_choice.allowed_tools carried an unrecognized mode "
                     f"{mode!r}; it was read as 'auto', which lets the model "
                     "call any declared tool",
-                    code=DOWNGRADED,
+                    code=WIDENED,
                     subject="tool_choice.allowed_tools",
                     # The reader serves whichever leg its caller is on; it
                     # names none itself, so a request read is not filed as a
