@@ -12,6 +12,7 @@ from llm_rosetta.formats import FORMAT_SPECS as _SPECS
 from llm_rosetta.formats import MODEL_TYPES
 
 __all__ = [
+    "CUSTOM_TOOL_FORMATS",
     "FORMATS_BY_TYPE",
     "MODEL_TYPES",
 ]
@@ -21,3 +22,11 @@ FORMATS_BY_TYPE: dict[str, tuple[str, ...]] = {
     model_type: tuple(spec.format for spec in _SPECS if spec.model_type == model_type)
     for model_type in MODEL_TYPES
 }
+
+#: Chat formats whose standard accepts a ``type: custom`` tool.  A shim or a
+#: config may claim custom-tool support only where the wire has the type.
+CUSTOM_TOOL_FORMATS: frozenset[str] = frozenset(
+    spec.format
+    for spec in _SPECS
+    if spec.model_type == "llm" and spec.supports_custom_tools
+)

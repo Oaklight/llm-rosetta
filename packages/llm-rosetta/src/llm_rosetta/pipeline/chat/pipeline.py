@@ -502,6 +502,7 @@ class ConversionPipeline(PipelineIntrospection):
             ir_request,
             shim=self._resolved_target_shim,
             config_override=self._supports_custom_tools,
+            target_format=resolve_format(self._target_provider),
         )
 
         # Tool names: qualify the ones that collide.  This runs against the

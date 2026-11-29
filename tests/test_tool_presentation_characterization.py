@@ -433,41 +433,23 @@ class TestCustomToolCarriedWhereTheTargetHasNoSuchType:
         assert GRAMMAR_DEFINITION in json.dumps(body)
         assert list(pipe.warnings) == []
 
-    def test_KNOWN_WRONG_messages_drops_the_grammar_and_the_schema_with_no_warning(
-        self, shims
+    @pytest.mark.parametrize(
+        "fmt", ["messages", "google_generate", "google_interactions"]
+    )
+    def test_a_claim_on_a_target_with_no_custom_type_is_downgraded_anyway(
+        self, shims, fmt
     ):
-        # Anthropic Messages has no custom tool.  The tool is written as a bare
-        # function with an empty object schema; the grammar, its syntax and the
-        # input wrapper are gone, and no warning says so.  The fix flips both
-        # assertions: the loss is reported, or the tool is downgraded.
-        pipe, body = _convert("messages", supports=True)
-        assert body["tools"][0]["name"] == "apply_patch"
-        assert body["tools"][0]["description"] == DESCRIPTION
-        assert body["tools"][0]["input_schema"] == {"type": "object"}
-        assert GRAMMAR_DEFINITION not in json.dumps(body)
-        assert "lark" not in json.dumps(body)
-        assert list(pipe.warnings) == []
-
-    def test_KNOWN_WRONG_google_generate_drops_the_grammar_with_no_warning(self, shims):
-        pipe, body = _convert("google_generate", supports=True)
-        assert body["tools"] == [
-            {
-                "function_declarations": [
-                    {"name": "apply_patch", "description": DESCRIPTION}
-                ]
-            }
-        ]
-        assert GRAMMAR_DEFINITION not in json.dumps(body)
-        assert list(pipe.warnings) == []
-
-    def test_KNOWN_WRONG_google_interactions_drops_the_grammar_with_no_warning(
-        self, shims
-    ):
-        pipe, body = _convert("google_interactions", supports=True)
-        assert body["tools"] == [
-            {"type": "function", "name": "apply_patch", "description": DESCRIPTION}
-        ]
-        assert GRAMMAR_DEFINITION not in json.dumps(body)
+        # The shim says custom tools are supported, but the wire has no such
+        # type: the tool takes the downgrade path, so the grammar, its syntax
+        # and the input wrapper reach the body.  The downgrade itself is not
+        # reported yet (PR 4 of the series).
+        pipe, claimed = _convert(fmt, supports=True)
+        _, declined = _convert(fmt, supports=False)
+        assert claimed == declined
+        tool = _first_tool(claimed)
+        assert tool["description"] == DOWNGRADED_DESCRIPTION
+        assert GRAMMAR_DEFINITION in json.dumps(claimed)
+        assert pipe.ir_request["tools"][0]["metadata"]["_downgraded_from"] == "custom"
         assert list(pipe.warnings) == []
 
     def test_the_messages_converter_alone_writes_the_same_bare_function(self):
