@@ -15,12 +15,12 @@ flowchart TB
     CAP["按目标能力分流<br/>目标原生支持 MCP?"]
   end
   subgraph NATIVEPATH["原生路径:目标由提供方连接服务器并执行"]
-    NATIVE["写成目标格式自己的 MCP 声明,服务器由提供方连接并调用<br/>要求服务器公网可达(https;OpenAI 另有安全隧道);网关不联网、不执行<br/>历史里的列表项(mcp_list_tools · mcp_tool_listing)顺手记入缓存"]
-    LOSS["跨格式损失清单(写进 conversion_warnings)<br/>审批:只有 OpenAI · connector_id 与 tunnel_id:只有 OpenAI · read_only 筛选:只有 OpenAI<br/>每工具 enabled 与 defer_loading:Anthropic · 凭据 ID:Google Interactions · 超时:generateContent<br/>Google:不支持 SSE,服务器名不能含 - · Anthropic:只支持工具调用"]
+    NATIVE["写成目标格式自己的 MCP 声明,服务器由提供方连接并调用;要求服务器公网可达(https;OpenAI 另有安全隧道),网关不联网、不执行<br/>四个原生格式之间互转:声明 · 列表项(mcp_list_tools ↔ mcp_tool_listing,Google 没有) · 调用与结果(mcp_call 内联 ↔ mcp_tool_use + mcp_tool_result ↔ mcp_server_tool_call + result) · 流事件<br/>响应里的列表项转成客户端格式的列表项,同时记入缓存"]
+    LOSS["跨格式损失分两类<br/>扩大权限的损失默认拒绝,要显式放行才写警告:审批(只有 OpenAI,丢了目标会不经审批直接执行) · read_only 筛选(只有 OpenAI) · 目标不支持的 allowed_tools<br/>只丢便利的记 conversion_warnings:超时(generateContent) · 展示名 · connector_id 与 tunnel_id(只有 OpenAI,另需有等价的 url) · 凭据 ID(Google Interactions)<br/>Google:不支持 SSE,服务器名不能含 - · Anthropic:只支持工具调用"]
   end
   subgraph FALLBACK["非原生路径:目标不支持 MCP"]
-    RESOLVE["解析工具列表并缓存<br/>来源:历史里的列表项,没有时 tools/list;键:服务器标识 + 凭据哈希;list_changed 或过期时失效"]
-    CACHE["会话级 MCP 缓存<br/>值:列出的 ToolSpec 列表"]
+    RESOLVE["非原生目标(例如上游是 Chat Completions)由网关代取:用 zerodep 的 MCP 单文件组件做 initialize 与 tools/list<br/>来源顺序:客户端带回的列表项(Responses 的 mcp_list_tools,Messages 的 mcp_tool_listing)→ 网关小缓存 → 现取;全新会话的第一个请求一定是现取<br/>键:服务器标识 + 凭据哈希;list_changed 或过期时失效"]
+    CACHE["列表项携带与缓存<br/>客户端格式能携带时:网关在响应里合成客户端格式的列表项,让客户端带回,网关保持无状态<br/>带不了(Chat Completions)或 Google 没有这种项:用网关自己的小缓存兜底,过期时间有上限"]
     TOOL["Tool = identity(name · group) + source + ToolSpec + executor + 工具级策略 + 提示<br/>MCP 服务器是 group(origin 保留声明),成员是解析出的每个 Tool"]
     FUNC["展开成 function(server__tool),调用以 function_call 返回给客户端,由客户端执行;网关不执行<br/>响应回来按请求内映射还原成 mcp_call 的形状<br/>只对会处理 function_call 的客户端有意义"]
     ENGINE["最小 MCP 客户端(单文件轻量库,待做)<br/>展开只需要 initialize 与 tools/list,所以网关仍要联网取列表<br/>tools/call 与审批的执行留给客户端;以后可选再接执行器(扩展提供,例如基于 toolregistry)"]
