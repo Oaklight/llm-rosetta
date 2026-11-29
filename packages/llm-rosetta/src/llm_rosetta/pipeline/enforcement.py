@@ -22,6 +22,7 @@ from llm_rosetta.ir.context import ConversionContext, StreamContext
 from llm_rosetta.ir.primitives.image_limit import strip_images_for_non_vision
 from llm_rosetta.ir.primitives.parts import iter_tool_call_parts
 from llm_rosetta.conversion_warnings import WarningSink, report_drop
+from llm_rosetta.model_vocabulary import CUSTOM_TOOL_FORMATS, FORMATS_BY_TYPE
 from llm_rosetta.contracts.shim import ProviderShim, ReasoningCapability
 from llm_rosetta.contracts.resolver import match_model_reasoning, resolve_shim
 
@@ -504,6 +505,7 @@ def enforce_custom_tools(
     *,
     shim: ProviderShim | str | None = None,
     config_override: bool | None = None,
+    target_format: str | None = None,
 ) -> dict[str, Any]:
     """Downgrade custom tools to functions for providers that lack support.
 
@@ -523,6 +525,11 @@ def enforce_custom_tools(
     the shim", while ``False`` means "this provider does not support custom
     tools" and must not be overridden by a shim that claims otherwise.
 
+    A claim of support cannot outrun the wire: when ``target_format`` is a
+    chat format whose standard has no ``type: custom`` (Messages, Google), its
+    converter has nowhere to write the tool, so the tools are downgraded
+    whatever the shim or config says.
+
     No-op when the effective value is True.
 
     Args:
@@ -531,6 +538,7 @@ def enforce_custom_tools(
             ``config_override`` is ``None``.
         config_override: Pre-resolved supports_custom_tools value, or
             ``None`` to defer to ``shim``.
+        target_format: The wire format the request is written in, when known.
 
     Returns:
         The IR request with custom tools downgraded, or the original
@@ -540,6 +548,11 @@ def enforce_custom_tools(
     if supports is None and shim is not None:
         resolved = resolve_shim(shim) if isinstance(shim, str) else shim
         supports = resolved.tools.custom_tools if resolved is not None else False
+    if (
+        target_format in FORMATS_BY_TYPE["llm"]
+        and target_format not in CUSTOM_TOOL_FORMATS
+    ):
+        supports = False
     if supports:
         return ir_request
 

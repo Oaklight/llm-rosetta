@@ -152,6 +152,43 @@ class TestEnforceCustomTools:
             "[Output format: grammar, syntax: lark]\nGrammar definition:\nstart: x"
         )
 
+    @pytest.mark.parametrize(
+        "target_format", ["messages", "google_generate", "google_interactions"]
+    )
+    @pytest.mark.parametrize("claim", [True, False])
+    def test_a_target_format_with_no_custom_type_downgrades_whatever_is_claimed(
+        self, target_format, claim
+    ):
+        ir = {"tools": [copy.deepcopy(CUSTOM_TOOL_IR)]}
+        result = enforce_custom_tools(
+            ir, config_override=claim, target_format=target_format
+        )
+        assert result["tools"][0]["type"] == "function"
+        assert result["tools"][0]["metadata"]["_downgraded_from"] == "custom"
+
+    @pytest.mark.parametrize("target_format", ["chat_completions", "open_responses"])
+    def test_a_target_format_with_a_custom_type_follows_the_claim(self, target_format):
+        kept = enforce_custom_tools(
+            {"tools": [copy.deepcopy(CUSTOM_TOOL_IR)]},
+            config_override=True,
+            target_format=target_format,
+        )
+        assert kept["tools"][0]["type"] == "custom"
+        downgraded = enforce_custom_tools(
+            {"tools": [copy.deepcopy(CUSTOM_TOOL_IR)]},
+            config_override=False,
+            target_format=target_format,
+        )
+        assert downgraded["tools"][0]["type"] == "function"
+
+    def test_an_unknown_target_format_follows_the_claim(self):
+        kept = enforce_custom_tools(
+            {"tools": [copy.deepcopy(CUSTOM_TOOL_IR)]},
+            config_override=True,
+            target_format="some_extension_format",
+        )
+        assert kept["tools"][0]["type"] == "custom"
+
     def test_downgrades_tool_choice(self):
         shim = _make_shim(supports=False)
         tool = dict(CUSTOM_TOOL_IR)
