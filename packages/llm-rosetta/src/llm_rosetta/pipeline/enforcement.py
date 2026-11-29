@@ -11,7 +11,8 @@ import copy
 import logging
 from typing import Any
 
-from llm_rosetta.ir.tools.spec import CUSTOM_TOOL_SYNTH_PARAMS
+from llm_rosetta.ir.model import ToolSpec
+from llm_rosetta.ir.tools.spec import CUSTOM_TOOL_SYNTH_PARAMS, tool_spec_of
 from llm_rosetta.ir.tools.intrinsic import (
     intrinsic_kind_of as _intrinsic_kind_of,
     make_intrinsic_tool_definition as _make_intrinsic_tool_definition,
@@ -480,6 +481,24 @@ def drop_nameless_tools(
     return trimmed
 
 
+def _downgrade_hint(fmt: dict[str, Any], spec: ToolSpec) -> str:
+    """The description text that tells a model what a downgraded tool takes.
+
+    The hint line names the format type and the grammar's syntax.  A function
+    has no grammar slot, so the grammar's definition follows the hint in the
+    description: without it the model is told a syntax and not the grammar it
+    must follow.
+    """
+    grammar = spec["body"] if spec["dialect"] == "grammar" else {}
+    hint = f"[Output format: {fmt.get('type', 'unknown')}"
+    if grammar.get("syntax"):
+        hint += f", syntax: {grammar['syntax']}"
+    hint += "]"
+    if grammar.get("definition"):
+        hint += f"\nGrammar definition:\n{grammar['definition']}"
+    return hint
+
+
 def enforce_custom_tools(
     ir_request: dict[str, Any],
     *,
@@ -542,6 +561,7 @@ def enforce_custom_tools(
         if not isinstance(tool, dict) or tool.get("type") != "custom":
             continue
         changed = True
+        spec = tool_spec_of(tool)
         tool["type"] = "function"
 
         meta = tool.get("metadata") or {}
@@ -553,12 +573,7 @@ def enforce_custom_tools(
             tool["parameters"] = copy.deepcopy(CUSTOM_TOOL_SYNTH_PARAMS)
 
         if fmt:
-            fmt_type = fmt.get("type", "unknown")
-            fmt_syntax = fmt.get("syntax") or fmt.get("grammar", {}).get("syntax", "")
-            hint = f"[Output format: {fmt_type}"
-            if fmt_syntax:
-                hint += f", syntax: {fmt_syntax}"
-            hint += "]"
+            hint = _downgrade_hint(fmt, spec)
             desc = tool.get("description", "")
             tool["description"] = f"{desc}\n\n{hint}" if desc else hint
 

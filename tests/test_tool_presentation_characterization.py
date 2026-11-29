@@ -46,7 +46,9 @@ PATCH_TEXT = "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch"
 GRAMMAR_DEFINITION = "start: /.+/s"
 HINT = "[Output format: grammar, syntax: lark]"
 DESCRIPTION = "Apply a V4A patch."
-DOWNGRADED_DESCRIPTION = f"{DESCRIPTION}\n\n{HINT}"
+DOWNGRADED_DESCRIPTION = (
+    f"{DESCRIPTION}\n\n{HINT}\nGrammar definition:\n{GRAMMAR_DEFINITION}"
+)
 SYNTH_PARAMETERS = {
     "type": "object",
     "properties": {
@@ -250,13 +252,9 @@ class TestDowngradeRequestLeg:
         _, body = _convert(fmt, supports=False)
         assert _first_tool(body)["description"] == DOWNGRADED_DESCRIPTION
 
-    def test_KNOWN_WRONG_the_hint_omits_the_grammar_definition(self, shims, fmt):
-        # The hint names the grammar's type and syntax only.  The definition
-        # survives in the IR (below) but never reaches the upstream body, so the
-        # model is asked for "grammar, syntax: lark" without the grammar.  The
-        # fix flips this to assert the definition is in the body.
+    def test_the_grammar_definition_reaches_the_upstream_body(self, shims, fmt):
         pipe, body = _convert(fmt, supports=False)
-        assert GRAMMAR_DEFINITION not in json.dumps(body)
+        assert GRAMMAR_DEFINITION in json.dumps(body)
         meta = pipe.ir_request["tools"][0]["metadata"]
         assert meta["format"]["grammar"]["definition"] == GRAMMAR_DEFINITION
 
@@ -367,13 +365,11 @@ class TestRestorerOnTheIr:
             ]
         }
 
-    def test_the_hint_reads_syntax_from_the_nested_grammar_and_drops_the_rest(self):
+    def test_the_hint_reads_syntax_and_definition_from_the_nested_grammar(self):
         out = enforce_custom_tools(self._ir(), config_override=False)
         tool = out["tools"][0]
         assert tool["description"] == DOWNGRADED_DESCRIPTION
-        # KNOWN_WRONG: ``definition`` is kept in metadata and never written out.
         assert tool["metadata"]["format"]["grammar"]["definition"] == GRAMMAR_DEFINITION
-        assert GRAMMAR_DEFINITION not in tool["description"]
 
     def test_the_restorer_retags_a_function_call_by_name_and_unwraps_the_input(self):
         ir_response = {
