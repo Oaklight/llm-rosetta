@@ -18,6 +18,7 @@ import pytest
 from llm_rosetta_gateway.transport.mcp_fetch import (
     FetchPolicy,
     FetchRefused,
+    call_tool,
     check_url,
     fetch_tools,
     is_public_address,
@@ -255,6 +256,7 @@ class _Server:
         self.mode = mode
         self.ttl_ms = ttl_ms
         self.requests: list[dict[str, str]] = []
+        self.calls: list[dict[str, Any]] = []
         self.port = 0
         self._server: asyncio.AbstractServer | None = None
 
@@ -309,6 +311,19 @@ class _Server:
                 result["ttlMs"] = self.ttl_ms
             if self.mode == "big":
                 result["tools"][0]["description"] = "x" * 5000
+            reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        elif method == "tools/call":
+            params = message.get("params") or {}
+            self.calls.append(
+                {"name": params.get("name"), "arguments": params.get("arguments")}
+            )
+            result = {
+                "content": [
+                    {"type": "text", "text": f"called {params.get('name')}"},
+                    {"type": "image", "data": "AAAA", "mimeType": "image/png"},
+                ],
+                "isError": self.mode == "toolerror",
+            }
             reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
         else:
             reply = {
@@ -463,6 +478,87 @@ class TestFetch:
                 resolver=_resolver({"mcp.test": ["127.0.0.1"]}),
             )
         assert listing.ttl_s == expected
+
+
+class TestCallTool:
+    URL = "http://mcp.test:{port}/mcp"
+
+    async def _call(self, server: _Server, policy: FetchPolicy, **kw: Any):
+        return await call_tool(
+            self.URL.format(port=server.port),
+            kw.pop("name", "ask"),
+            kw.pop("arguments", {"q": "x"}),
+            policy=policy,
+            resolver=_resolver({"mcp.test": ["127.0.0.1"]}),
+            **kw,
+        )
+
+    async def test_the_call_reaches_the_server_on_the_checked_address(
+        self, local_policy: FetchPolicy
+    ) -> None:
+        async with _Server() as server:
+            result = await self._call(server, local_policy)
+        assert [c["name"] for c in server.calls] == ["ask"]
+        assert server.calls[0]["arguments"] == {"q": "x"}
+        assert result.is_error is False
+        assert result.content[0] == {"type": "text", "text": "called ask"}
+        assert result.content[1]["type"] == "image"
+
+    async def test_a_tool_level_error_is_a_result_not_a_refusal(
+        self, local_policy: FetchPolicy
+    ) -> None:
+        async with _Server("toolerror") as server:
+            result = await self._call(server, local_policy)
+        assert result.is_error is True and result.content
+
+    async def test_every_call_is_checked_against_the_policy(self) -> None:
+        async with _Server() as server:
+            with pytest.raises(FetchRefused) as info:
+                await call_tool(
+                    f"https://mcp.test:{server.port}/mcp",
+                    "ask",
+                    {},
+                    policy=FetchPolicy(),
+                    resolver=_resolver({"mcp.test": ["127.0.0.1"]}),
+                )
+        assert info.value.category == "blocked address"
+        assert server.calls == [] and server.requests == []
+
+    async def test_a_redirect_is_refused_and_the_credential_stays_out_of_the_error(
+        self, local_policy: FetchPolicy
+    ) -> None:
+        async with _Server("redirect") as server:
+            with pytest.raises(FetchRefused, match="redirect") as info:
+                await call_tool(
+                    self.URL.format(port=server.port),
+                    "ask",
+                    {"secret-argument": 1},
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                    policy=local_policy,
+                    resolver=_resolver({"mcp.test": ["127.0.0.1"]}),
+                )
+        assert TOKEN not in str(info.value) and "secret-argument" not in str(info.value)
+
+    async def test_nothing_connecting_is_a_refusal_with_a_category(
+        self, local_policy: FetchPolicy
+    ) -> None:
+        with pytest.raises(FetchRefused, match="could not connect"):
+            await call_tool(
+                "http://mcp.test:9/mcp",
+                "ask",
+                {},
+                policy=local_policy,
+                resolver=_resolver({"mcp.test": ["127.0.0.2"]}),
+            )
+
+    async def test_the_credential_reaches_only_the_call(
+        self, local_policy: FetchPolicy
+    ) -> None:
+        async with _Server() as server:
+            await self._call(
+                server, local_policy, headers={"Authorization": f"Bearer {TOKEN}"}
+            )
+        assert {r.get("authorization") for r in server.requests} == {f"Bearer {TOKEN}"}
 
 
 class TestTheCredential:
