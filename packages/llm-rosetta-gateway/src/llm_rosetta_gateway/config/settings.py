@@ -363,6 +363,9 @@ def apply_rate_limit_settings(config: GatewayConfig, _server: dict[str, Any]) ->
 def apply_mcp_settings(config: GatewayConfig, _mcp: Any) -> None:
     """Parse the top-level ``mcp`` section into ``config.mcp_fetch_policy``.
 
+    ``mcp.exec`` bounds the tool calls the gateway runs for a request (steps,
+    time, result sizes, calls, concurrency); see ``ExecPolicy``.
+
     ``mcp.fetch.allow_hosts`` is operator-only: it lists the hosts and
     networks exempt from the public-address rule when the gateway fetches
     ``tools/list`` from an MCP URL a client supplied.  It is read here and
@@ -378,9 +381,13 @@ def apply_mcp_settings(config: GatewayConfig, _mcp: Any) -> None:
     Raises:
         ValueError: If the section is malformed.
     """
+    from ..transport.mcp_exec import ExecPolicy
     from ..transport.mcp_fetch import FetchPolicy
 
     config.mcp_fetch_policy = FetchPolicy.from_config(_mcp)
+    config.mcp_exec_policy = ExecPolicy.from_config(
+        _mcp.get("exec") if isinstance(_mcp, dict) else None
+    )
 
 
 def apply_routing_settings(config: GatewayConfig, _routing: Any) -> None:

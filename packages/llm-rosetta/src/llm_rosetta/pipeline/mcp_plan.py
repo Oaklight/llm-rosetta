@@ -33,10 +33,13 @@ run MCP, the gateway does.  There is deliberately no switch that hands the call
 back to the client: no tested client benefits, and each switch doubles the
 combinations.  Plain function tools are never executed by the gateway.
 
-A server is expanded only when ``MCP_EXPANSION_ENABLED`` is true.  It stays
-off until the executor exists: an expanded server whose calls nobody runs would
-hand the client a function call it did not declare.  Until then such a server
-keeps the "not written" warning.
+A server is expanded only when the gateway can finish what expansion starts
+(:func:`why_not_expandable`).  An expanded server whose calls nobody runs would
+hand the client a function call it did not declare, so a server the gateway
+cannot yet serve is ``skipped``: not written, not expanded, reported by name
+with the reason.  Today that is a streaming request, a server that needs
+approval (its tools are held until the approval flow exists; nothing may run a
+tool that needs approval), and a server whose tools were not resolved.
 """
 
 from __future__ import annotations
@@ -45,11 +48,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from llm_rosetta.conversion_warnings import DROPPED, report_loss
 from llm_rosetta.ir.tools.mcp_listing import is_read_only
-
-#: Rollout guard, not a user switch (see the module note).  The executor PR
-#: turns it on and deletes it.
-MCP_EXPANSION_ENABLED = False
 
 
 @dataclass
@@ -60,6 +60,10 @@ class McpPlan:
     native: set[str] = field(default_factory=set)
     #: Servers expanded into function members, by name.
     expanded: set[str] = field(default_factory=set)
+    #: The tools of each expanded server that the request's filters left.
+    members: dict[str, list[str]] = field(default_factory=dict)
+    #: Servers neither written nor expanded, by name, with the reason.
+    skipped: dict[str, str] = field(default_factory=dict)
     #: Per server, the names of the tools that need approval; ``None`` means
     #: every tool of a server whose tools are not known.
     gated: dict[str, set[str] | None] = field(default_factory=dict)
@@ -125,11 +129,45 @@ def member_tools(
     return members
 
 
+def why_not_expandable(
+    ir_request: Mapping[str, Any],
+    listing: Any,
+    gated: set[str] | None,
+    executor: bool,
+) -> str | None:
+    """Why the gateway cannot serve an expanded server yet; ``None`` if it can.
+
+    Each reason is a limit of today's gateway, and each is lifted by the work
+    named in it (#1862): streaming by the buffered replay, approval by the
+    interception that turns a held call into an approval request.
+    """
+    if not executor:
+        return (
+            "this target cannot run MCP itself and nothing here runs the calls "
+            "of this client's format"
+        )
+    if (ir_request.get("stream") or {}).get("enabled"):
+        return (
+            "this target cannot run MCP itself and the gateway does not run the "
+            "calls of a streaming request yet"
+        )
+    if listing is None:
+        return "its tools were not resolved"
+    if gated != set():
+        return (
+            "this target cannot run MCP or ask for approval, and the gateway "
+            "does not hold a call for approval yet"
+        )
+    return None
+
+
 def plan_mcp_groups(
     ir_request: dict[str, Any],
     *,
     support: str,
     listings: Mapping[str, Sequence[Mapping[str, Any]]] | None,
+    warnings: Any = None,
+    executor: bool = False,
 ) -> McpPlan:
     """Mark each MCP server native or expanded, and add the members of the latter.
 
@@ -137,12 +175,13 @@ def plan_mcp_groups(
         ir_request: The IR request; ``tool_groups`` gets each server's ``mode``
             and ``tools`` gets the members of the expanded ones.
         support: The target shim's ``tools.mcp``.
+        executor: Whether something runs the calls of an expanded server for
+            this client (the gateway has an executor for its format).
         listings: The resolved tools by server name.
 
     Returns:
         The plan.  A server it does not decide (an expansion that is not yet
-        enabled, or one whose tools are unknown) keeps no ``mode``, so the base
-        converter reports it as not written.
+        enabled, or one whose tools are unknown) is ``skipped`` and reported.
     """
     plan = McpPlan()
     listings = listings or {}
@@ -158,11 +197,24 @@ def plan_mcp_groups(
         if takes_it:
             group["mode"] = "native"
             plan.native.add(name)
-        elif MCP_EXPANSION_ENABLED and listing is not None:
+        elif (
+            reason := why_not_expandable(ir_request, listing, gated, executor)
+        ) is None:
             tools = ir_request.setdefault("tools", [])
-            tools.extend(member_tools(name, decl, listing))
+            members = member_tools(name, decl, listing or ())
+            tools.extend(members)
+            plan.members[name] = [m["name"] for m in members]
             group["mode"] = "expanded"
             plan.expanded.add(name)
+        else:
+            group["mode"] = "skipped"
+            plan.skipped[name] = reason
+            report_loss(
+                f"The MCP server {name!r} was not written: {reason}",
+                code=DROPPED,
+                subject=name,
+                warnings=warnings,
+            )
     return plan
 
 

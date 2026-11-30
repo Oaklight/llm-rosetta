@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...conversion_warnings import DROPPED, report_loss
+from .tool_names import iter_tool_call_parts
 
 #: Part types whose job ended when the call they gated ran.
 _APPROVAL_TYPES = frozenset({"approval_request", "approval_response"})
@@ -189,3 +190,23 @@ def _without_approvals(message: Any, ctx: _Context) -> Any:
         else:
             kept.append(part)
     return {**message, "content": kept}
+
+
+def restore_mcp_calls(ir_response: dict[str, Any], expanded: set[str]) -> None:
+    """Mark the calls the upstream made to an expanded MCP server's tools as MCP.
+
+    The upstream sees a server's tools as ordinary functions, so its calls come
+    back as function calls.  After the request leg's renames are undone, a call
+    whose group is an expanded server is the MCP call the client declared, and a
+    writer that has the shape (OpenAI's ``mcp_call``) writes it as one.  The
+    executor finds the calls to run by that shape.
+
+    Args:
+        ir_response: The IR response; mutated in place.
+        expanded: The names of the servers the request expanded.
+    """
+    if not expanded:
+        return
+    for part in iter_tool_call_parts(ir_response):
+        if part.get("tool_group") in expanded:
+            part["tool_type"] = "mcp"

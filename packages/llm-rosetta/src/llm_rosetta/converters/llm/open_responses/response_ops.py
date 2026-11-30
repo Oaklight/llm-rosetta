@@ -20,6 +20,7 @@ from ._mixin_host import OpenResponsesMixinHost
 from ._constants import (
     generate_message_id,
 )
+from . import mcp_items
 from .message_ops import OpenResponsesMessageOps
 from .tool_ops import (
     custom_call_input_text,
@@ -87,6 +88,7 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
 
         self._restore_tool_results(body, ir_response, context=context, kwargs=kwargs)
         self._restore_custom_inputs(body, ir_response)
+        self._restore_mcp_calls(body, ir_response)
         self._attach_reasoning_content(body, ir_response)
         self._attach_citations(body, ir_response, context=context, kwargs=kwargs)
 
@@ -124,7 +126,7 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
             for part in (choice.get("message") or {}).get("content") or []:
                 if not is_tool_result_part(part):
                     continue
-                if part.get("tool_type") == "intrinsic":
+                if part.get("tool_type") in ("intrinsic", "mcp"):
                     continue
                 call_id = part.get("tool_call_id")
                 if call_id in present:
@@ -136,6 +138,55 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
                     continue
                 _insert_after_call(output, str(call_id), item)
                 present.add(call_id)
+
+    @staticmethod
+    def _restore_mcp_calls(body: dict[str, Any], ir_response: IRResponse) -> None:
+        """Write a call to an MCP server's tool as the ``mcp_call`` it is.
+
+        The events carry every call as a function call.  A call the plan marked
+        MCP (the upstream called a tool of an expanded server) is written as an
+        ``mcp_call`` item of that server; the result the response holds for it,
+        if any, goes on the same item, because an ``mcp_call`` carries its own
+        ``output`` or ``error``.  The item's ``id`` is the call's id, so the
+        gateway's executor and the client's later history agree on it.
+        """
+        parts = {
+            part["tool_call_id"]: part
+            for choice in ir_response.get("choices") or []
+            for part in (choice.get("message") or {}).get("content") or []
+            if is_tool_call_part(part)
+            and part.get("tool_type") == "mcp"
+            and "tool_call_id" in part
+        }
+        if not parts:
+            return
+        results = {
+            part["tool_call_id"]: part
+            for choice in ir_response.get("choices") or []
+            for part in (choice.get("message") or {}).get("content") or []
+            if is_tool_result_part(part) and part.get("tool_type") == "mcp"
+        }
+        output = body.get("output") or []
+        for index, item in enumerate(output):
+            part = (
+                parts.get(item.get("call_id"))
+                if item.get("type") == "function_call"
+                else None
+            )
+            if part is None:
+                continue
+            call = {
+                "type": "mcp_call",
+                "id": part["tool_call_id"],
+                "server_label": part.get("tool_group") or "",
+                "name": part.get("tool_name", ""),
+                "arguments": item.get("arguments", "{}"),
+                "status": "in_progress",
+            }
+            result = results.get(part["tool_call_id"])
+            if result is not None:
+                mcp_items.merge_call_result(call, result)
+            output[index] = call
 
     @staticmethod
     def _restore_custom_inputs(body: dict[str, Any], ir_response: IRResponse) -> None:

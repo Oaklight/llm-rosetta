@@ -51,6 +51,9 @@ from .metadata import (
     ProviderMetadataStore,
     _default_metadata_store,
 )
+from ..transport.mcp_exec import ExecPolicy
+from ..transport.mcp_fetch import FetchPolicy
+from .mcp_loop import McpRequestState, run_loop, state_from_pipeline
 from .prepare import (
     RequestRefused,
     _inject_stream_flags,
@@ -532,7 +535,22 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     return JSONResponse(merged), profile
 
 
-async def handle_non_streaming(  # noqa: C901
+def _note_mcp_state(
+    sink: list[McpRequestState] | None, pipeline: Any, config: Any | None
+) -> None:
+    """Hand the MCP loop what this step's plan expanded, if it expanded anything."""
+    if sink is None:
+        return
+    found = state_from_pipeline(
+        pipeline,
+        getattr(config, "mcp_fetch_policy", None) or FetchPolicy(),
+        getattr(config, "mcp_exec_policy", None) or ExecPolicy(),
+    )
+    if found is not None:
+        sink.append(found)
+
+
+async def handle_non_streaming(
     route: ResolvedRoute,
     provider_info: ProviderInfo,
     body: dict[str, Any],
@@ -548,6 +566,78 @@ async def handle_non_streaming(  # noqa: C901
     _failover_budget: FailoverBudget | None = None,
 ) -> tuple[Response, dict[str, Any]]:
     """Non-streaming proxy: convert -> forward -> convert back -> respond.
+
+    A request that declares an MCP server the upstream cannot run is several
+    upstream steps: the model calls the server's tools, the gateway runs the
+    calls, and the model goes on (see :mod:`.mcp_loop`).  Every other request is
+    one step, and costs nothing extra.
+
+    Args:
+        config: The live config, when the caller has one.  ``None`` disables
+            cross-provider failover, which is what a bare handler call (a
+            test, an embedder) gets.
+        _failover_budget: What a failover has already spent.  Set on a retry
+            so the retry budget cannot be exceeded.
+
+    Returns:
+        A ``(response, profile)`` tuple.  The profile dict contains
+        per-phase timing data merged from the conversion pipeline and
+        gateway-level measurements (upstream latency).
+    """
+    found: list[McpRequestState] = []
+    options: dict[str, Any] = {
+        "transport": transport,
+        "metadata_store": metadata_store,
+        "extra_headers": extra_headers,
+        "persistence": persistence,
+        "capture_state": capture_state,
+        "entry_id": entry_id,
+        "selection": selection,
+        "config": config,
+    }
+    first = await _non_streaming_step(
+        route,
+        provider_info,
+        body,
+        _failover_budget=_failover_budget,
+        _mcp_state=found,
+        **options,
+    )
+    if not found:
+        return first
+
+    async def step(next_body: dict[str, Any]) -> tuple[Response, dict[str, Any]]:
+        return await _non_streaming_step(
+            route,
+            provider_info,
+            next_body,
+            _failover_budget=_failover_budget,
+            **options,
+        )
+
+    return await run_loop(first, body, found[0], step)
+
+
+async def _non_streaming_step(  # noqa: C901
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    *,
+    transport: UpstreamTransport,
+    metadata_store: ProviderMetadataStore | None = None,
+    extra_headers: dict[str, str] | None = None,
+    persistence: Any | None = None,
+    capture_state: CaptureState | None = None,
+    entry_id: str | None = None,
+    selection: SelectionContext,
+    config: Any | None = None,
+    _failover_budget: FailoverBudget | None = None,
+    _mcp_state: list[McpRequestState] | None = None,
+) -> tuple[Response, dict[str, Any]]:
+    """One non-streaming step: convert -> forward -> convert back -> respond.
+
+    ``_mcp_state`` receives the MCP loop's state when this request expands an
+    MCP server (see :func:`handle_non_streaming`).
 
     Args:
         config: The live config, when the caller has one.  ``None`` disables
@@ -583,6 +673,7 @@ async def handle_non_streaming(  # noqa: C901
     target_body = prepared.target_body
     provider_info = prepared.provider_info
     model = prepared.model
+    _note_mcp_state(_mcp_state, pipeline, config)
 
     # ``is True`` rather than truthiness: a mock provider in a test would
     # otherwise present a truthy attribute and divert the request.

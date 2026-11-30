@@ -284,28 +284,22 @@ class TestOpenResponsesRequestHistory:
 
 
 class TestOpenResponsesResponseLeg:
-    def test_an_mcp_call_item_is_read_back_as_a_function_call_pair(self):
+    def test_an_mcp_call_item_is_read_back_as_an_mcp_call_with_its_output(self):
+        # Flipped (#1862 E1b-2): it came back as a ``function_call`` and, since
+        # E1a, a ``function_call_output`` beside it.  The call is MCP and the
+        # Responses client gets it as one: its server, its arguments, its output.
         _, out = _response(
             "open_responses",
             "open_responses",
             _responses_reply([MCP_CALL, _ASSISTANT_MESSAGE]),
         )
-        # Changed (#1862 E1a): the call's inline output is read now, so the
-        # reply carries a result beside the call.  It is still a function
-        # call, not an ``mcp_call``: writing the client's own shape on the
-        # response leg is E1b.
-        assert _types(out["output"]) == [
-            "function_call",
-            "function_call_output",
-            "message",
-        ]
+        assert _types(out["output"]) == ["mcp_call", "message"]
         call = out["output"][0]
-        assert call["name"] == "ask_question"
+        assert call["name"] == "ask_question" and call["server_label"] == "deepwiki"
         assert json.loads(call["arguments"]) == {"q": 1}
-        assert "server_label" not in call
-        assert out["output"][1]["output"] == "answer"
+        assert call["output"] == "answer" and call["status"] == "completed"
 
-    def test_KNOWN_QUIET_the_mcp_call_loses_its_label_and_output_without_a_warning(
+    def test_an_mcp_call_item_in_a_reply_is_read_and_written_without_a_warning(
         self,
     ):
         pipe, _ = _response(

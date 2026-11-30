@@ -13,6 +13,7 @@ from llm_rosetta.ir.passes import (
     qualify_tool_names,
     degrade_intrinsic_history,
     rebuild_mcp_history,
+    restore_mcp_calls,
     relocate_oversized_tool_descriptions,
     ToolNameMap,
     apply_upstream_tool_names,
@@ -144,6 +145,7 @@ class ConversionPipeline(PipelineIntrospection):
         reasoning_config_override: dict[str, Any] | None = None,
         supports_custom_tools: bool | None = None,
         allow_permission_widening: bool = False,
+        mcp_executor: bool = False,
         max_tool_description_length: int | None = None,
         hoist_system_messages: bool = True,
         baseline: bool = False,
@@ -202,6 +204,10 @@ class ConversionPipeline(PipelineIntrospection):
         self._reasoning_config_override = reasoning_config_override
         self._supports_custom_tools = supports_custom_tools
         self._allow_permission_widening = allow_permission_widening
+        # Whether the caller runs the calls an expanded MCP server's tools
+        # receive, for this client's format (the gateway does; a library
+        # caller does not).  Without it a server is never expanded.
+        self._mcp_executor = mcp_executor
         self._max_tool_description_length = max_tool_description_length
         self._hoist_system_messages = hoist_system_messages
         self._metadata_mode = metadata_mode
@@ -320,6 +326,7 @@ class ConversionPipeline(PipelineIntrospection):
         # legs must translate names through the same map the request leg
         # used, so it is stored rather than rederived per leg.
         self._name_map: ToolNameMap = ToolNameMap()
+        self._mcp_expanded: set[str] = set()
 
         # Per-phase timing (always-on, ~30ns per perf_counter call)
         self._profile: dict[str, float] = {}
@@ -519,8 +526,12 @@ class ConversionPipeline(PipelineIntrospection):
             ir_request,
             support=self._target_mcp,
             listings=ctx.options.get("mcp_listings"),
+            warnings=ctx.warnings,
+            executor=self._mcp_executor,
         )
         ctx.options["mcp_gated"] = mcp_plan.gated
+        ctx.options["mcp_plan"] = mcp_plan
+        self._mcp_expanded = set(mcp_plan.expanded)
 
         # A call an MCP server already ran, in the history, goes to a target that
         # cannot replay it as the function call pair it amounts to.
@@ -962,6 +973,9 @@ class ConversionPipeline(PipelineIntrospection):
         # the restore runs — which is how the tool_choice check ended up
         # unreachable.
         restore_client_tool_names(ir_response, name_map=self._name_map)
+        # What the upstream called as a function is, for an expanded MCP
+        # server, the MCP call the client declared.
+        restore_mcp_calls(ir_response, self._mcp_expanded)
 
         # Phase 4c: IR → Source response
         t0 = time.perf_counter()
