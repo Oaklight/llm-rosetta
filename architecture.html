@@ -852,7 +852,7 @@ flowchart TB
 </section>
 <section id="calls_actual">
   <h2><span class="num">07</span>tool call 与 tool result 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。</li><li>最下面一块是规格与代码不一致、哪边对没有确认的几处。</li><li>没有做线上运行验证。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。</li><li>最下面一块是规格与代码不一致、哪边对没有确认的几处。</li><li>没有做线上运行验证。</li><li>2026-11-30 重核:参数解析失败的兜底形状已统一(#1871),Google 的 response 对象已整体保留(#1891),Responses 一侧的 MCP 调用已读成调用加内联结果(Messages 与 Interactions 仍丢);其余红色项没有变化。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_actual"><pre class="mmd-src" id="m-calls_actual">---
@@ -870,12 +870,11 @@ flowchart TB
     GINT["google_interactions&lt;br/&gt;function_call step:id · name · arguments 对象&lt;br/&gt;→ function_result step:call_id · name · is_error · result&lt;br/&gt;mcp_server_tool_call / result step · tool_search step"]
   end
   subgraph IRBOX["IR · ir/model/parts.py"]
-    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)&lt;br/&gt;ToolResultPart:tool_call_id · content · is_error · tool_type&lt;br/&gt;没有 status · caller · 内联标志 · server_label&lt;br/&gt;流事件:tool_call_start / delta,没有 done"]
+    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)&lt;br/&gt;ToolResultPart:tool_call_id · content · is_error · tool_type&lt;br/&gt;没有 status · caller · 内联标志 · server_label&lt;br/&gt;参数统一:tool_input 总是对象,解析失败时另存 raw_arguments(#1871)&lt;br/&gt;流事件:tool_call_start / delta,没有 done"]
   end
-  L1["MCP 丢失&lt;br/&gt;mcp_call 读 server/tool(规格是 server_label/name) · 内联 output 与 error 不读 · 写成 function_call 与 function_call_output&lt;br/&gt;mcp_tool_use · mcp_tool_listing 静默丢 · mcp_tool_result 成孤儿 · Interactions 的 mcp_server_tool_* 静默忽略"]
-  L2["Google 结果与配对&lt;br/&gt;结果只读 response.output 或 response.error,其他对象变成空串&lt;br/&gt;无 id 的调用生成 call_&lt;hex&gt; 并写回 · 结果按名字先进先出配对"]
+  L1["MCP 在 Messages 与 Interactions 上仍丢失&lt;br/&gt;Messages 的 mcp_tool_use · mcp_tool_result 没有读写,Interactions 的 mcp_server_tool_* 静默忽略&lt;br/&gt;(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
+  L2["Google 配对仍靠名字&lt;br/&gt;response 对象现已整体保留(#1891;只有空 {} 仍读成空结果)&lt;br/&gt;无 id 的调用生成 call_&lt;hex&gt; 并写回 · 结果按名字先进先出配对"]
   L3["状态与归属&lt;br/&gt;Responses 的 status 一律写 completed · caller 与 async 丢失&lt;br/&gt;arguments.done 与 output_item.done 在流末一起发"]
-  L4["参数解析失败不一致&lt;br/&gt;Responses 给 {input: raw},Chat 给 {raw_arguments: raw}"]
   L5["内置调用回放不稳&lt;br/&gt;image_generation · local_shell · apply_patch 及输出在请求输入里被跳过&lt;br/&gt;file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
   M1["规格与代码不一致(哪边对未确认)&lt;br/&gt;Interactions 参数 delta:规格 arguments_delta,代码 arguments + call_id&lt;br/&gt;thought_summary:规格 content,代码 text · FunctionCallStep 规格无 signature&lt;br/&gt;Chat 流写出 custom: chunk,规格只定义 function"]
 
@@ -885,18 +884,15 @@ flowchart TB
   GGEN --&gt; IRP
   GINT --&gt; IRP
   IRP --&gt;|"各 converter 写出"| WIRE
-  RESP ==&gt; L1
   MSG ==&gt; L1
   GINT ==&gt; L1
   GGEN ==&gt; L2
   RESP ==&gt; L3
-  RESP ==&gt; L4
-  CHAT ==&gt; L4
   RESP ==&gt; L5
   CHAT ==&gt; L5
   GINT ==&gt; M1
   CHAT ==&gt; M1
-  linkStyle 6,7,8,9,10,11,12,13,14,15,16 stroke:#c0392b,stroke-width:2px
+  linkStyle 6,7,8,9,10,11,12,13 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
   </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。</li><li>参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。</li></ul></details><div class="panel">
     <span class="tag ">目标 · 草案</span>
