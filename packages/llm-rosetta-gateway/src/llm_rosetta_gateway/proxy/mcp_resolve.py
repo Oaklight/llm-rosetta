@@ -2,7 +2,9 @@
 
 A client declares a remote MCP server; the gateway always needs to know its
 tools (to convert ``tool_choice``, ``allowed_tools`` and history between
-formats, and to name the tools for an upstream that cannot run MCP).  The list
+formats, and to name the tools for an upstream that cannot run MCP).  So
+resolution runs for a native target too, not only for one that needs the
+expansion (#1862, decision record 7271795156).  The list
 comes from the first source that has it:
 
 1. a listing the client carried back in its history (OpenAI's ``mcp_list_tools``);

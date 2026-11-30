@@ -200,21 +200,31 @@ class TestOpenResponsesRequestHistory:
             "open_responses",
             _history(dict(MCP_CALL, output=None), MCP_CALL_OUTPUT),
         )
+        # Flipped (#1862 E1a): a bare ``open_responses`` target cannot replay an
+        # ``mcp_call``, so the call is rebuilt as the function call it amounts to.
         call = body["input"][1]
-        assert call["type"] == "mcp_call"
+        assert call["type"] == "function_call"
         assert call["name"] == "ask_question"
         assert json.loads(call["arguments"]) == {"q": 1}
-        assert pipe.ir_request["messages"][1]["content"][0]["tool_type"] == "mcp"
+        assert pipe.ir_request["messages"][1]["content"][0]["tool_type"] == "function"
 
-    def test_KNOWN_WRONG_an_mcp_call_comes_back_labelled_default_and_calling(self):
+    def test_an_mcp_call_on_a_bare_target_is_a_function_call_without_a_server_label(
+        self,
+    ):
         _, body = _request(
             "open_responses",
             "open_responses",
             _history(dict(MCP_CALL, output=None), MCP_CALL_OUTPUT),
         )
+        # Flipped (#1862 E1a): it used to come back as ``mcp_call`` labelled
+        # ``default`` and ``calling``.
         call = body["input"][1]
-        assert call["server_label"] == "default"
-        assert call["status"] == "calling"
+        assert call["type"] == "function_call"
+        assert (
+            "server_label" not in call
+            and "status" not in call
+            or call["status"] != "calling"
+        )
 
     def test_KNOWN_WRONG_an_mcp_call_output_comes_back_as_a_function_output(self):
         # The reader tags the result ``tool_type: mcp``; the writer has no
@@ -228,48 +238,72 @@ class TestOpenResponsesRequestHistory:
         assert body["input"][2]["type"] == "function_call_output"
         assert body["input"][2]["output"] == "answer"
 
-    def test_KNOWN_WRONG_the_inline_output_of_an_mcp_call_is_replaced_by_a_placeholder(
+    def test_the_inline_output_of_an_mcp_call_becomes_the_result_of_its_function_call(
         self,
     ):
-        # ``output`` on the call item itself is not read; the call is then
-        # missing a result, so a placeholder result is made up, and that is
-        # the one warning recorded.
+        # Flipped (#1862 E1a): ``output`` on the call item is read as the
+        # call's result, so no placeholder is made up and nothing is dropped.
         pipe, body = _request("open_responses", "open_responses", _history(MCP_CALL))
-        result = body["input"][2]
-        assert result["type"] == "function_call_output"
-        assert result["output"].startswith(PLACEHOLDER_PREFIX)
-        assert "answer" not in json.dumps(body)
-        assert _records(pipe) == [("dropped", "request", "mcp_1")]
+        assert [i["type"] for i in body["input"][1:]] == [
+            "function_call",
+            "function_call_output",
+        ]
+        assert body["input"][2]["output"] == "answer"
+        assert PLACEHOLDER_PREFIX not in json.dumps(body)
+        assert _records(pipe) == []
+
+    def test_a_listing_in_history_is_read_and_written_back(self):
+        # Flipped (#1862 C1c): it used to vanish from the history.
+        # A target that takes MCP natively replays it; a bare one drops it.
+        pipe, body = _request(
+            "open_responses", "openai--open_responses", _history(MCP_LIST)
+        )
+        assert body["input"][-1]["type"] == "mcp_list_tools"
+        assert _records(pipe) == []
+
+        pipe, body = _request("open_responses", "open_responses", _history(MCP_LIST))
+        assert "mcp_list_tools" not in json.dumps(body)
+        assert _records(pipe) == [("dropped", "request", "deepwiki")]
 
     @pytest.mark.parametrize(
         "item",
-        [MCP_LIST, MCP_APPROVAL, MCP_APPROVAL_RESPONSE],
-        ids=["mcp_list_tools", "mcp_approval_request", "mcp_approval_response"],
+        [MCP_APPROVAL, MCP_APPROVAL_RESPONSE],
+        ids=["mcp_approval_request", "mcp_approval_response"],
     )
-    def test_listing_and_approval_items_in_history_are_read_and_written_back(
+    def test_a_loose_approval_item_is_dropped_with_a_warning_by_a_target_that_cannot_replay_it(
         self, item
     ):
-        # Flipped (#1862 C1c): they used to vanish from the history; they are
-        # IR parts now (a listing, an approval request, an approval response).
+        # C1c read them as IR parts; E1a (#1862) drops them for a target that
+        # does not take MCP natively.  With no call after them nothing settled
+        # them, so the drop is reported (by server and tool, never arguments).
+        # A settled approval goes silently, and a native target keeps them
+        # (``tests/converters/test_mcp_call_items.py``).
         pipe, body = _request("open_responses", "open_responses", _history(item))
-        assert _types(body["input"])[-1] == item["type"]
-        assert body["input"][-1]["type"] == item["type"]
-        assert _records(pipe) == []
+        assert _types(body["input"]) == ["message"]
+        assert [r[0] for r in _records(pipe)] == ["dropped"]
 
 
 class TestOpenResponsesResponseLeg:
-    def test_KNOWN_WRONG_an_mcp_call_item_is_read_back_as_a_function_call(self):
+    def test_an_mcp_call_item_is_read_back_as_a_function_call_pair(self):
         _, out = _response(
             "open_responses",
             "open_responses",
             _responses_reply([MCP_CALL, _ASSISTANT_MESSAGE]),
         )
-        assert _types(out["output"]) == ["function_call", "message"]
+        # Changed (#1862 E1a): the call's inline output is read now, so the
+        # reply carries a result beside the call.  It is still a function
+        # call, not an ``mcp_call``: writing the client's own shape on the
+        # response leg is E1b.
+        assert _types(out["output"]) == [
+            "function_call",
+            "function_call_output",
+            "message",
+        ]
         call = out["output"][0]
         assert call["name"] == "ask_question"
         assert json.loads(call["arguments"]) == {"q": 1}
         assert "server_label" not in call
-        assert "answer" not in json.dumps(out["output"])
+        assert out["output"][1]["output"] == "answer"
 
     def test_KNOWN_QUIET_the_mcp_call_loses_its_label_and_output_without_a_warning(
         self,
@@ -337,12 +371,14 @@ class TestOpenResponsesCallWriter:
         assert item["type"] == "mcp_call"
         assert item["server_label"] == "srv"
 
-    def test_the_reader_never_sets_server_name_so_the_label_is_always_default(self):
+    def test_the_label_the_reader_read_is_the_label_written(self):
+        # Flipped (#1862 E1a): the label was always ``default``; it is the
+        # call's ``tool_group`` now.
         part = OpenResponsesToolOps.p_tool_call_to_ir(MCP_CALL)
-        assert "server_name" not in part
+        assert part["tool_group"] == "deepwiki"
         assert part["tool_type"] == "mcp"
         item = OpenResponsesToolOps.ir_client_call_to_p(part)
-        assert item["server_label"] == "default"
+        assert item["server_label"] == "deepwiki"
 
     def test_a_function_call_named_mcp_url_is_written_as_an_mcp_call(self):
         item = OpenResponsesToolOps.ir_client_call_to_p(
@@ -358,13 +394,13 @@ class TestOpenResponsesCallWriter:
         assert item["name"] == "mcp://srv/echo"
         assert item["server_label"] == "default"
 
-    def test_the_server_and_tool_fields_join_into_an_mcp_url_name(self):
-        # Not the spec's spelling (the spec has ``server_label`` and ``name``),
-        # but the reader accepts it.
+    def test_the_invented_server_and_tool_spelling_is_no_longer_read(self):
+        # Flipped (#1862 E1a): ``server``/``tool`` joined into ``mcp://srv/echo``
+        # was never the spec's spelling (``server_label`` and ``name``).
         part = OpenResponsesToolOps.p_tool_call_to_ir(
             {"type": "mcp_call", "id": "m", "server": "srv", "tool": "echo"}
         )
-        assert part["tool_name"] == "mcp://srv/echo"
+        assert part["tool_name"] == ""
 
 
 # ---------------------------------------------------------------------------

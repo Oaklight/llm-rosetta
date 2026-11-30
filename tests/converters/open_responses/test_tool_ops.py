@@ -439,14 +439,17 @@ class TestOpenResponsesToolOps:
         provider_tc = {
             "type": "mcp_call",
             "id": "call_mcp",
-            "server": "myserver",
-            "tool": "mytool",
+            "server_label": "myserver",
+            "name": "mytool",
             "arguments": '{"key": "val"}',
         }
         result = OpenResponsesToolOps.p_tool_call_to_ir(provider_tc)
         assert result["type"] == "tool_call"
         assert result["tool_type"] == "mcp"
-        assert "mcp://" in result["tool_name"]
+        # Flipped (#1862 E1a): the tool is its ``name`` and the server is the
+        # call's ``tool_group``; the invented ``mcp://server/tool`` name is gone.
+        assert result["tool_name"] == "mytool"
+        assert result["tool_group"] == "myserver"
 
     def test_p_tool_call_to_ir_shell_call(self):
         """Test OpenAI Responses shell_call → IR ToolCallPart."""

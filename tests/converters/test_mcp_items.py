@@ -155,7 +155,10 @@ class TestSameFormatRoundTrip:
         "item", [LISTING, REQUEST, RESPONSE], ids=lambda i: i["type"]
     )
     def test_the_item_is_written_back(self, item: dict[str, Any]) -> None:
-        pipe = ConversionPipeline("open_responses", "open_responses", baseline=False)
+        """A target that takes MCP natively replays the item."""
+        pipe = ConversionPipeline(
+            "open_responses", "openai--open_responses", baseline=False
+        )
         body = pipe.convert_request(copy.deepcopy(_history(item)))
         written = body["input"][-1]
         assert written["type"] == item["type"]
@@ -171,20 +174,50 @@ class TestSameFormatRoundTrip:
 
 
 class TestOtherFormats:
-    """No writer but Responses writes them yet; each says so and carries on."""
+    """No writer but Responses writes them; a target without MCP gets none.
+
+    A listing is context the target has no place for, so it is dropped with a
+    warning.  An approval is consumed without one only when the call it gated
+    ran (``test_mcp_call_items.py``); a loose one is reported.
+    """
 
     @pytest.mark.parametrize(
         "target",
-        ["chat_completions", "messages", "google_generate", "google_interactions"],
+        [
+            "open_responses",
+            "chat_completions",
+            "messages",
+            "google_generate",
+            "google_interactions",
+        ],
     )
-    @pytest.mark.parametrize(
-        "item", [LISTING, REQUEST, RESPONSE], ids=lambda i: i["type"]
-    )
-    def test_the_part_is_dropped_with_a_warning_not_an_error(
-        self, target: str, item: dict[str, Any]
+    def test_a_listing_is_dropped_with_a_warning_not_an_error(
+        self, target: str
     ) -> None:
         pipe = ConversionPipeline("open_responses", target, baseline=False)
-        body = pipe.convert_request(copy.deepcopy(_history(item)))
+        body = pipe.convert_request(copy.deepcopy(_history(LISTING)))
         assert "mcp_list_tools" not in json.dumps(body)
-        assert "mcp_approval" not in json.dumps(body)
         assert any(w.code == "dropped" for w in pipe.warnings)
+
+    @pytest.mark.parametrize(
+        "target",
+        [
+            "open_responses",
+            "chat_completions",
+            "messages",
+            "google_generate",
+            "google_interactions",
+        ],
+    )
+    @pytest.mark.parametrize("item", [REQUEST, RESPONSE], ids=lambda i: i["type"])
+    def test_a_loose_approval_item_is_dropped_with_a_warning_that_names_no_arguments(
+        self, target: str, item: dict[str, Any]
+    ) -> None:
+        """Nothing in the history settled it, so the drop is reported."""
+        pipe = ConversionPipeline("open_responses", target, baseline=False)
+        history = [REQUEST, item] if item is RESPONSE else [item]
+        body = pipe.convert_request(copy.deepcopy(_history(*history)))
+        assert "mcp_approval" not in json.dumps(body)
+        texts = [str(w) for w in pipe.warnings if "pproval" in str(w)]
+        assert texts and all("wiki" in t and "ask" in t for t in texts)
+        assert not any('"q"' in t or "x" == t for t in texts)

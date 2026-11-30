@@ -376,6 +376,22 @@ class OpenResponsesMessageOps(BaseMessageOps):
 
         return result_items, warnings
 
+    @staticmethod
+    def _merge_mcp_result(part: Any, result_items: list[dict[str, Any]]) -> bool:
+        """Put an inline MCP result on the ``mcp_call`` item it answers.
+
+        An ``mcp_call`` item holds its own ``output`` or ``error``; there is no
+        separate result item.  Returns whether the part was taken.
+        """
+        if part.get("tool_type") != "mcp":
+            return False
+        call_id = sanitize_tool_call_id(part.get("tool_call_id", ""))
+        for item in reversed(result_items):
+            if item.get("type") == "mcp_call" and item.get("id") == call_id:
+                mcp_items.merge_call_result(item, part)
+                return True
+        return False
+
     def _emit_assistant_part(
         self,
         part: Any,
@@ -391,6 +407,8 @@ class OpenResponsesMessageOps(BaseMessageOps):
         """
         if is_tool_call_part(part):
             result_items.append(self.tool_ops.ir_tool_call_to_p(part, for_history=True))
+        elif is_tool_result_part(part) and self._merge_mcp_result(part, result_items):
+            return
         elif is_tool_result_part(part):
             # A result carried inline in the assistant turn (a server tool's
             # result, or one a history pass degraded) pairs with the call
@@ -632,9 +650,8 @@ class OpenResponsesMessageOps(BaseMessageOps):
                     )
 
             elif item_type in self._TOOL_CALL_TYPES:
-                tool_call = self.tool_ops.p_tool_call_to_ir(item)
-                current_message = self._append_or_start(
-                    ir_input, current_message, tool_call, "assistant"
+                current_message = self._append_tool_call_item(
+                    ir_input, current_message, item
                 )
 
             elif item_type in self._TOOL_RESULT_TYPES:
@@ -682,6 +699,25 @@ class OpenResponsesMessageOps(BaseMessageOps):
 
         assign_tool_batch_ids(ir_input)
         return ir_input
+
+    def _append_tool_call_item(
+        self,
+        ir_input: list[Any],
+        current_message: dict[str, Any] | None,
+        item: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Read a call item, and the result an ``mcp_call`` carries inline."""
+        message = self._append_or_start(
+            ir_input,
+            current_message,
+            self.tool_ops.p_tool_call_to_ir(item),
+            "assistant",
+        )
+        if item.get("type") == "mcp_call":
+            inline = mcp_items.call_result_to_ir(item)
+            if inline is not None:
+                message = self._append_or_start(ir_input, message, inline, "assistant")
+        return message
 
     def _append_system_event(
         self,

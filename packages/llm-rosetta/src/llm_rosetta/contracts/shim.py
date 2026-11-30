@@ -515,6 +515,8 @@ class ToolsConfig:
 
     A provider opts in after its behaviour has been measured; the format family
     decides nothing, so a bare ``open_responses`` provider has none.
+    Undeclared is ``none`` (the standing rule for capabilities, #1862, decision
+    record 7271795156).
     """
 
     intrinsic_tools: tuple[str, ...] = ()
