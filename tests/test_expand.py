@@ -411,7 +411,16 @@ def test_a_stop_sequence_rides_the_finish_reason():
 #: fold.  A writer that can emit one of these (Google's formats write image,
 #: file and audio parts) would lose it in a fold, which is why those writers
 #: are not folds.
-UNREPRESENTABLE_PART_TYPES = frozenset({"image", "file", "audio"})
+UNREPRESENTABLE_PART_TYPES = frozenset(
+    {
+        "image",
+        "file",
+        "audio",
+        "mcp_listing",
+        "approval_request",
+        "approval_response",
+    }
+)
 
 #: The part types :func:`expand_response` renders as events.
 REPRESENTABLE_PART_TYPES = frozenset(

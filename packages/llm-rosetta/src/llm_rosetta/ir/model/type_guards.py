@@ -12,7 +12,10 @@ from typing import TypeGuard
 
 from .passthrough import ProviderPassthroughEvent, ProviderPassthroughItem
 from .parts import (
+    ApprovalRequestPart,
+    ApprovalResponsePart,
     AudioPart,
+    McpListingPart,
     CitationPart,
     ContentPart,
     FilePart,
@@ -72,6 +75,21 @@ def is_file_part(part: ContentPart) -> TypeGuard[FilePart]:
 def is_audio_part(part: ContentPart) -> TypeGuard[AudioPart]:
     """Check if a content part is an AudioPart."""
     return isinstance(part, dict) and part.get("type") == "audio"
+
+
+def is_mcp_listing_part(part: ContentPart) -> TypeGuard[McpListingPart]:
+    """Check if a content part is an McpListingPart."""
+    return isinstance(part, dict) and part.get("type") == "mcp_listing"
+
+
+def is_approval_request_part(part: ContentPart) -> TypeGuard[ApprovalRequestPart]:
+    """Check if a content part is an ApprovalRequestPart."""
+    return isinstance(part, dict) and part.get("type") == "approval_request"
+
+
+def is_approval_response_part(part: ContentPart) -> TypeGuard[ApprovalResponsePart]:
+    """Check if a content part is an ApprovalResponsePart."""
+    return isinstance(part, dict) and part.get("type") == "approval_response"
 
 
 def is_tool_call_part(part: ContentPart) -> TypeGuard[ToolCallPart]:
@@ -261,6 +279,9 @@ TYPE_CLASS_MAP: dict[str, type[ContentPart]] = {
     "refusal": RefusalPart,
     "citation": CitationPart,
     "audio": AudioPart,
+    "mcp_listing": McpListingPart,
+    "approval_request": ApprovalRequestPart,
+    "approval_response": ApprovalResponsePart,
 }
 
 
@@ -300,6 +321,9 @@ __all__ = [
     "is_image_part",
     "is_file_part",
     "is_audio_part",
+    "is_mcp_listing_part",
+    "is_approval_request_part",
+    "is_approval_response_part",
     "is_tool_call_part",
     "is_tool_result_part",
     "is_reasoning_part",

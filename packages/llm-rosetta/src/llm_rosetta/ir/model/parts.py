@@ -370,6 +370,66 @@ class AudioPart(TypedDict):
     ]  # Provider-specific reference (e.g. audio_id)
 
 
+class McpListedTool(TypedDict):
+    """One tool an MCP server listed: the shape of a ``tools/list`` item."""
+
+    name: str
+    input_schema: dict[str, Any]
+    description: NotRequired[str]
+    annotations: NotRequired[dict[str, Any]]
+    """The server's hints about the tool.  ``read_only`` is the one the gateway
+    reads; it is normalized once, whichever spelling the source used (a fetched
+    ``tools/list`` says ``readOnlyHint``, OpenAI's ``mcp_list_tools`` says
+    ``read_only``).  Other hints are kept as they came."""
+
+
+class McpListingPart(TypedDict):
+    """The tools an MCP server listed, carried in the conversation.
+
+    OpenAI's ``mcp_list_tools`` item is this part.  A client sends it back in
+    its history, which is how the gateway learns a server's tools without
+    fetching them; ``server`` is the name of the group the tools belong to.
+    """
+
+    type: Required[Literal["mcp_listing"]]
+    server: Required[str]
+    tools: Required[list[McpListedTool]]
+    error: NotRequired[str]
+    """The server's listing error, when it could not list."""
+    provider_metadata: NotRequired[dict[str, Any]]
+
+
+class ApprovalRequestPart(TypedDict):
+    """A request to run one tool, put to the user before it runs.
+
+    OpenAI's ``mcp_approval_request`` item is this part.  One approval covers
+    one call: the call that follows it with the same tool and arguments.
+    """
+
+    type: Required[Literal["approval_request"]]
+    approval_id: Required[str]
+    tool_name: Required[str]
+    tool_input: Required[dict[str, Any]]
+    tool_group: NotRequired[str]
+    """The MCP server (group) the tool belongs to."""
+    raw_arguments: NotRequired[str]
+    """The arguments text, when it did not parse as a JSON object (see
+    ``ToolCallPart.raw_arguments``)."""
+    reason: NotRequired[str]
+    """Why the model wants the call, where the format has a place for it."""
+    provider_metadata: NotRequired[dict[str, Any]]
+
+
+class ApprovalResponsePart(TypedDict):
+    """The user's answer to one :class:`ApprovalRequestPart`."""
+
+    type: Required[Literal["approval_response"]]
+    approval_id: Required[str]
+    approved: Required[bool]
+    reason: NotRequired[str]
+    provider_metadata: NotRequired[dict[str, Any]]
+
+
 # ============================================================================
 # 角色特定内容类型 Role-specific content types
 # ============================================================================
@@ -383,6 +443,7 @@ UserContentPart = Union[
     TextPart,
     ImagePart,
     FilePart,
+    ApprovalResponsePart,
     # 未来支持 Future support:
     # AudioPart,
 ]
@@ -401,6 +462,8 @@ AssistantContentPart = Union[
     RefusalPart,
     CitationPart,
     ToolResultPart,
+    McpListingPart,
+    ApprovalRequestPart,
     # 未来支持 Future support:
     # AudioPart,
     # ImagePart,
@@ -424,6 +487,9 @@ ContentPart = Union[
     RefusalPart,
     CitationPart,
     AudioPart,
+    McpListingPart,
+    ApprovalRequestPart,
+    ApprovalResponsePart,
 ]
 
 
@@ -458,6 +524,11 @@ __all__ = [
     "TextCitation",
     "AudioPart",
     "AudioData",
+    # MCP 列表与批准 MCP listing and approval
+    "McpListedTool",
+    "McpListingPart",
+    "ApprovalRequestPart",
+    "ApprovalResponsePart",
     # 角色特定内容类型 Role-specific content types
     "SystemContentPart",
     "UserContentPart",

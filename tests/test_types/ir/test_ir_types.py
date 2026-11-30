@@ -291,6 +291,9 @@ class TestTypeGuards:
             "refusal",
             "citation",
             "audio",
+            "mcp_listing",
+            "approval_request",
+            "approval_response",
         }
         assert set(TYPE_CLASS_MAP.keys()) == expected_types
 

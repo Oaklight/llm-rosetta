@@ -15,6 +15,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.parts import AssistantContentPart, ContentPart
 from llm_rosetta.ir.model.request import IRInputItem
+from llm_rosetta.conversion_warnings import report_loss
 from ...base import BaseMessageOps
 from ...base.helpers.citations import report_dropped_citation
 from ...base.helpers.opaque import inject_interactions_function_call_signature
@@ -26,6 +27,18 @@ from .tool_ops import (
     SERVER_CALL_TYPES,
     SERVER_RESULT_TYPES,
 )
+
+
+#: The MCP listing and approval parts: no step type carries them yet.
+_MCP_PART_TYPES = frozenset({"mcp_listing", "approval_request", "approval_response"})
+
+
+def _report_unwritten_mcp_part(part: Any) -> None:
+    report_loss(
+        f"A {part.get('type')} part was not written: Google Interactions has no "
+        "step for it",
+        subject=str(part.get("type", "")),
+    )
 
 
 class GoogleInteractionsMessageOps(BaseMessageOps):
@@ -167,6 +180,8 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                 p_content.append(self.content_ops.ir_text_to_p(part))
             elif ptype == "image":
                 p_content.append(self.content_ops.ir_image_to_p(part))
+            elif ptype in _MCP_PART_TYPES:
+                _report_unwritten_mcp_part(part)
         return {"type": "user_input", "content": p_content}
 
     def _ir_assistant_to_steps(
@@ -225,6 +240,8 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                 step = self.tool_ops.ir_tool_result_to_p(part)
                 if step:
                     steps.append(step)
+            elif ptype in _MCP_PART_TYPES:
+                _report_unwritten_mcp_part(part)
         # Replayed function-call history needs a signature (Google dummy when
         # the real one is foreign or absent).
         inject_interactions_function_call_signature(steps)

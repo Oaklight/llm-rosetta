@@ -1,0 +1,157 @@
+"""The Responses items that carry an MCP listing and an MCP approval.
+
+``mcp_list_tools`` (what a server listed), ``mcp_approval_request`` (the model
+asks to run a tool) and ``mcp_approval_response`` (the user's answer) are IR
+parts: :class:`~llm_rosetta.ir.model.McpListingPart`,
+:class:`~llm_rosetta.ir.model.ApprovalRequestPart` and
+:class:`~llm_rosetta.ir.model.ApprovalResponsePart`.  The item's own ``id`` is
+kept in ``provider_metadata["responses_item_id"]`` so a same-format round trip
+writes the id it read.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from llm_rosetta.ir.model import (
+    ApprovalRequestPart,
+    ApprovalResponsePart,
+    McpListedTool,
+    McpListingPart,
+)
+from llm_rosetta.ir.tools.arguments import (
+    arguments_text,
+    parse_tool_arguments,
+    with_raw_arguments,
+)
+from llm_rosetta.ir.tools.mcp_listing import listed_tool
+
+LISTING_ITEM = "mcp_list_tools"
+APPROVAL_REQUEST_ITEM = "mcp_approval_request"
+APPROVAL_RESPONSE_ITEM = "mcp_approval_response"
+
+ITEM_ID_KEY = "responses_item_id"
+
+
+def _carry_id(part: Any, item: dict[str, Any]) -> None:
+    item_id = item.get("id")
+    if isinstance(item_id, str) and item_id:
+        part.setdefault("provider_metadata", {})[ITEM_ID_KEY] = item_id
+
+
+def _item_id(part: dict[str, Any]) -> str | None:
+    value = (part.get("provider_metadata") or {}).get(ITEM_ID_KEY)
+    return value if isinstance(value, str) and value else None
+
+
+def listing_to_ir(item: dict[str, Any]) -> McpListingPart:
+    """``mcp_list_tools`` item to a listing part."""
+    tools: list[McpListedTool] = []
+    for raw in item.get("tools") or []:
+        tool = listed_tool(raw)
+        if tool is not None:
+            tools.append(tool)
+    part: McpListingPart = {
+        "type": "mcp_listing",
+        "server": str(item.get("server_label") or ""),
+        "tools": tools,
+    }
+    if isinstance(item.get("error"), str) and item["error"]:
+        part["error"] = item["error"]
+    _carry_id(part, item)
+    return part
+
+
+def listing_to_p(part: McpListingPart) -> dict[str, Any]:
+    """A listing part to an ``mcp_list_tools`` item."""
+    tools: list[dict[str, Any]] = []
+    for tool in part["tools"]:
+        entry: dict[str, Any] = {
+            "name": tool["name"],
+            "input_schema": tool.get("input_schema", {}),
+        }
+        if "description" in tool:
+            entry["description"] = tool["description"]
+        if tool.get("annotations"):
+            entry["annotations"] = dict(tool["annotations"])
+        tools.append(entry)
+    item: dict[str, Any] = {
+        "type": LISTING_ITEM,
+        "id": _item_id(dict(part)) or f"mcpl_{part['server']}",
+        "server_label": part["server"],
+        "tools": tools,
+    }
+    if part.get("error"):
+        item["error"] = part["error"]
+    return item
+
+
+def approval_request_to_ir(item: dict[str, Any]) -> ApprovalRequestPart:
+    """``mcp_approval_request`` item to an approval request part."""
+    tool_input, raw = parse_tool_arguments(
+        item.get("arguments"), tool_name=str(item.get("name") or "")
+    )
+    part: ApprovalRequestPart = {
+        "type": "approval_request",
+        "approval_id": str(item.get("id") or ""),
+        "tool_name": str(item.get("name") or ""),
+        "tool_input": tool_input,
+    }
+    if item.get("server_label"):
+        part["tool_group"] = str(item["server_label"])
+    with_raw_arguments(part, raw)
+    return part
+
+
+def approval_request_to_p(part: ApprovalRequestPart) -> dict[str, Any]:
+    """An approval request part to an ``mcp_approval_request`` item."""
+    item: dict[str, Any] = {
+        "type": APPROVAL_REQUEST_ITEM,
+        "id": part["approval_id"],
+        "name": part["tool_name"],
+        "arguments": arguments_text(part)
+        if part.get("raw_arguments") is not None
+        else json.dumps(part["tool_input"]),
+    }
+    if part.get("tool_group"):
+        item["server_label"] = part["tool_group"]
+    return item
+
+
+def approval_response_to_ir(item: dict[str, Any]) -> ApprovalResponsePart:
+    """``mcp_approval_response`` item to an approval response part."""
+    part: ApprovalResponsePart = {
+        "type": "approval_response",
+        "approval_id": str(item.get("approval_request_id") or ""),
+        "approved": bool(item.get("approve")),
+    }
+    if isinstance(item.get("reason"), str) and item["reason"]:
+        part["reason"] = item["reason"]
+    _carry_id(part, item)
+    return part
+
+
+def approval_response_to_p(part: ApprovalResponsePart) -> dict[str, Any]:
+    """An approval response part to an ``mcp_approval_response`` item."""
+    item: dict[str, Any] = {
+        "type": APPROVAL_RESPONSE_ITEM,
+        "approval_request_id": part["approval_id"],
+        "approve": part["approved"],
+    }
+    if part.get("reason"):
+        item["reason"] = part["reason"]
+    item_id = _item_id(dict(part))
+    if item_id:
+        item["id"] = item_id
+    return item
+
+
+#: Each item type with the reader for it and the role its part belongs to: a
+#: listing and a request are the assistant's, a response is the user's.
+READERS: dict[str, Any] = {
+    LISTING_ITEM: lambda item: (listing_to_ir(item), "assistant"),
+    APPROVAL_REQUEST_ITEM: lambda item: (approval_request_to_ir(item), "assistant"),
+    APPROVAL_RESPONSE_ITEM: lambda item: (approval_response_to_ir(item), "user"),
+}
+ITEM_TYPES = frozenset(READERS)
