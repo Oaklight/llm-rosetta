@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta._vendor.yaml import load as yaml_load
 
 from ...contracts import MODEL_LIST_TRANSFORM, QUOTA_MODULE
 from llm_rosetta.contracts.shim import (
     ConnectionConfig,
+    McpSupport,
     ProviderShim,
     QuotaDeclaration,
     ReasoningCapability,
@@ -90,6 +91,17 @@ def _local_quota(
     ):
         raise ValueError(f"{path}: quota.local.timeout must be a positive number")
     return tuple(argv), dict(env), float(timeout)
+
+
+def _mcp_support(value: Any, path: Path) -> McpSupport:
+    """Read ``tools.mcp``; an unknown value is refused, not read as ``none``."""
+    if value is None:
+        return "none"
+    if value not in ("none", "native", "approval"):
+        raise ValueError(
+            f"{path}: tools.mcp must be one of none, native, approval; got {value!r}"
+        )
+    return cast(McpSupport, value)
 
 
 def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
@@ -284,6 +296,7 @@ def _load_single_provider(
             search_mode=tools_raw.get("search_mode", "disabled"),
             multimodal_result=tools_raw.get("multimodal_result"),
             tool_groups=tools_raw.get("tool_groups", False),
+            mcp=_mcp_support(tools_raw.get("mcp"), yaml_path),
             intrinsic_tools=tuple(tools_raw.get("intrinsic_tools") or ()),
         )
     else:

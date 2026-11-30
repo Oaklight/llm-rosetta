@@ -47,6 +47,7 @@ _MOVED: dict[str, str] = {
     "ProviderShim": "llm_rosetta.contracts.shim",
     "ReasoningCapability": "llm_rosetta.contracts.shim",
     "ToolSearchMode": "llm_rosetta.contracts.shim",
+    "McpSupport": "llm_rosetta.contracts.shim",
     "Transform": "llm_rosetta.contracts.transform",
     "UnsignedBlocks": "llm_rosetta.contracts.shim",
     "resolve_shim": "llm_rosetta.contracts.resolver",

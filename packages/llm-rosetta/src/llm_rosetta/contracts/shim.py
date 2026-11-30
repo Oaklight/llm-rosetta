@@ -70,6 +70,9 @@ ReplayMissing = Literal["as_is", "fill_empty"]
 #: Tool search capability mode.
 ToolSearchMode = Literal["disabled", "native", "bridge"]
 
+#: How a provider takes a remote MCP server declaration.
+McpSupport = Literal["none", "native", "approval"]
+
 
 @dataclass(frozen=True)
 class ReasoningCapability:
@@ -500,6 +503,20 @@ class ToolsConfig:
     Chat Completions lane accepts the container while OpenAI's does not.
     """
 
+    mcp: McpSupport = "none"
+    """Whether the provider takes a remote MCP server declaration itself.
+
+    ``"none"`` (the default, and what an undeclared shim gets) means it does
+    not: the gateway expands a declaration into ordinary function tools.
+    ``"native"`` means the provider carries the declaration and runs the MCP
+    calls.  ``"approval"`` means it also asks the user before a call (OpenAI's
+    ``mcp_approval_request``); it implies ``"native"``.  A declaration that
+    requires approval goes native only to an ``"approval"`` provider.
+
+    A provider opts in after its behaviour has been measured; the format family
+    decides nothing, so a bare ``open_responses`` provider has none.
+    """
+
     intrinsic_tools: tuple[str, ...] = ()
     """Intrinsic (provider-hosted) server tools this provider supports.
 
@@ -919,6 +936,7 @@ __all__ = [
     "ReplayMissing",
     "SoftErrorPattern",
     "ToolSearchMode",
+    "McpSupport",
     "ToolsConfig",
     "UnsignedBlocks",
     "VendorManifest",

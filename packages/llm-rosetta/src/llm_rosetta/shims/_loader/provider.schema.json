@@ -239,6 +239,16 @@
               "type": "boolean",
               "default": false,
               "description": "Whether the provider carries a named group of client-declared tools ({'type': 'namespace', ...} on the Responses family). False means the converter folds group names into the flat tool names instead."
+            },
+            "mcp": {
+              "type": "string",
+              "enum": [
+                "none",
+                "native",
+                "approval"
+              ],
+              "default": "none",
+              "description": "Whether the provider takes a remote MCP server declaration itself. 'none' (the default) means the gateway expands it into function tools. 'native' means the provider carries it and runs the calls. 'approval' also asks the user before a call, and implies native."
             }
           }
         },

@@ -28,6 +28,11 @@ tools:
   # before the upstream answers, so the eventual 400 is attributable to the
   # client's own container name instead of arriving unexplained.
   tool_groups: true
+  # Measured 2026-11-29 (gpt-5-mini, OpenAI's docs MCP server, #1862): the
+  # ``mcp`` tool object is carried, an absent ``require_approval`` behaves as
+  # ``always``, and the model's call comes back as an ``mcp_approval_request``
+  # the client answers with an ``mcp_approval_response``.
+  mcp: approval
   # Kinds this provider can accept from cross-format translation.  Measured
   # against the live API: `image_generation` needs no configuration and is
   # accepted bare, `code_interpreter` takes a synthesised `container: auto`.

@@ -7,6 +7,7 @@ import logging
 import os
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -2387,3 +2388,43 @@ class TestLaneDirectories:
         )
 
         assert [s.name for s in shims] == ["acme_metis--chat_completions"]
+
+
+class TestToolsMcp:
+    """``tools.mcp``: whether a provider takes an MCP server declaration (#1862)."""
+
+    def _load(self, tmp_path: Path, name: str, tools: str) -> Any:
+        d = tmp_path / name
+        d.mkdir()
+        (d / "provider.yaml").write_text(
+            f"name: {name}\nmodel_type: llm\nformat: open_responses\n{tools}"
+        )
+        return {s.name: s for s in load_providers_from_dir(tmp_path)}[name]
+
+    def test_it_defaults_to_none_with_and_without_a_tools_block(self, tmp_path: Path):
+        assert self._load(tmp_path, "bare", "").tools.mcp == "none"
+        assert (
+            self._load(tmp_path, "other", "tools:\n  custom_tools: true\n").tools.mcp
+            == "none"
+        )
+
+    @pytest.mark.parametrize("value", ["none", "native", "approval"])
+    def test_a_declared_value_is_read(self, tmp_path: Path, value: str):
+        shim = self._load(tmp_path, "declared", f"tools:\n  mcp: {value}\n")
+        assert shim.tools.mcp == value
+
+    def test_an_unknown_value_is_refused_not_read_as_none(self, tmp_path: Path):
+        with pytest.raises(ValueError, match="tools.mcp must be one of"):
+            self._load(tmp_path, "typo", "tools:\n  mcp: aproval\n")
+
+    def test_only_the_openai_responses_shim_declares_it_today(self):
+        """Undeclared means none: nothing else has been measured."""
+        from llm_rosetta.shims import builtin
+
+        shims = {
+            s.name: s
+            for s in load_providers_from_dir(Path(builtin.__file__).parent)
+            if s.model_type == "llm"
+        }
+        declared = {n: s.tools.mcp for n, s in shims.items() if s.tools.mcp != "none"}
+        assert declared == {"openai--open_responses": "approval"}
