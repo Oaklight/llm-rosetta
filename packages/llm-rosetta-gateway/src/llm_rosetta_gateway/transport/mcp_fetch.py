@@ -319,6 +319,95 @@ async def fetch_tools(
             was answered, or the server did not answer as MCP.  The message
             never holds the credential.
     """
+
+    async def operation(client: Any) -> FetchedListing:
+        return await _list_all(client, policy)
+
+    return await _run_pinned(
+        url, headers, policy, resolver, operation, "tools/list", policy.total_timeout
+    )
+
+
+@dataclass(frozen=True)
+class CalledTool:
+    """What an MCP server answered to ``tools/call``.
+
+    ``is_error`` is the server's own flag for a tool that ran and failed; that
+    is a result, not a refusal, and the model should see it.  ``content`` is the
+    server's content blocks as dicts, and ``structured`` its structured result.
+    """
+
+    content: list[dict[str, Any]]
+    structured: Any
+    is_error: bool
+
+
+async def call_tool(
+    url: str,
+    name: str,
+    arguments: Mapping[str, Any] | None,
+    *,
+    headers: Mapping[str, str] | None = None,
+    policy: FetchPolicy,
+    timeout: float | None = None,
+    resolver: Resolver | None = None,
+) -> CalledTool:
+    """Call one tool of the MCP server at ``url``.
+
+    The same rules as :func:`fetch_tools` apply to every call: the host is
+    resolved and checked for this call, the connection goes to the checked
+    address, no redirect is followed, no proxy is used, the response is capped.
+    A credential in ``headers`` is used for this call only.
+
+    Args:
+        url: The client-supplied endpoint.
+        name: The tool to call.
+        arguments: The call's arguments.
+        headers: Request headers, with any credential.
+        policy: The operator's policy and limits.
+        timeout: How long this call may take, at most ``policy.total_timeout``.
+        resolver: Replaces the system resolver (tests).
+
+    Returns:
+        The server's answer.  A tool the server reports as failed is returned
+        with ``is_error`` set, not raised.
+
+    Raises:
+        FetchRefused: The URL is not allowed, nothing connected, a redirect
+            was answered, or the server did not answer as MCP.  The message
+            holds the host and a category, never the credential, the
+            arguments or anything the server sent.
+    """
+    limit = min(timeout, policy.total_timeout) if timeout else policy.total_timeout
+
+    async def operation(client: Any) -> CalledTool:
+        result = await client.call_tool(name, dict(arguments or {}), timeout=limit)
+        return CalledTool(
+            content=[block.to_dict() for block in result.content],
+            structured=result.structured_content,
+            is_error=bool(result.is_error),
+        )
+
+    return await _run_pinned(
+        url, headers, policy, resolver, operation, "tools/call", limit
+    )
+
+
+async def _run_pinned(
+    url: str,
+    headers: Mapping[str, str] | None,
+    policy: FetchPolicy,
+    resolver: Resolver | None,
+    operation: Callable[[Any], Awaitable[Any]],
+    what: str,
+    limit: float,
+) -> Any:
+    """Run ``operation`` against the server, on an address that was checked.
+
+    Each address of the host is tried in order, each pinned; the first that
+    answers wins, and the operation is not repeated on one that did.  A
+    refusal carries the host and a category and nothing the server sent.
+    """
     from .._vendor import mcp
 
     target = await check_url(url, policy, resolver=resolver)
@@ -328,7 +417,7 @@ async def fetch_tools(
         client = mcp.MCPClient(
             url,
             headers=dict(headers or {}),
-            timeout=policy.total_timeout,
+            timeout=limit,
             io_timeout=policy.connect_timeout,
             max_response_size=policy.max_response_size,
             max_pagination_rounds=policy.max_pages,
@@ -338,9 +427,7 @@ async def fetch_tools(
         )
         redirects = _watch_redirects(client)
         try:
-            listing = await asyncio.wait_for(
-                _list_all(client, policy), policy.total_timeout
-            )
+            result = await asyncio.wait_for(operation(client), limit)
         except (mcp.MCPTimeoutError, asyncio.TimeoutError):
             failures += 1
             timeouts += 1
@@ -357,12 +444,12 @@ async def fetch_tools(
             if redirects:
                 raise _redirect_refusal(target.host) from None
             raise FetchRefused(
-                f"the MCP server {target.host!r} did not answer tools/list as MCP"
+                f"the MCP server {target.host!r} did not answer {what} as MCP"
             ) from None
         else:
             if redirects:
                 raise _redirect_refusal(target.host)
-            return listing
+            return result
         finally:
             await _close(client)
     cause = ""

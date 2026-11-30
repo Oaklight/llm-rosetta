@@ -136,7 +136,7 @@ def _carried_listing(ir_request: Mapping[str, Any], server: str) -> list[dict] |
     return found
 
 
-def _credentials(auth: Mapping[str, Any]) -> dict[str, str]:
+def credential_headers(auth: Mapping[str, Any]) -> dict[str, str]:
     """The request headers a declaration's credentials amount to.
 
     The only place besides the writers that a credential is revealed, and only
@@ -221,7 +221,7 @@ async def _resolve_url(
         policy, total_timeout=min(policy.total_timeout, REQUEST_FETCH_BUDGET_S)
     )
     try:
-        fetched = await fetch(url, headers=_credentials(auth), policy=budget)
+        fetched = await fetch(url, headers=credential_headers(auth), policy=budget)
     except FetchRefused as exc:
         raise refusal(name, exc.category) from None
     except Exception:  # noqa: BLE001 - a fetch must not take the request down with it
