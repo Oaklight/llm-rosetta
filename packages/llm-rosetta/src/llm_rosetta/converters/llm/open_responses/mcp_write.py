@@ -47,7 +47,8 @@ def write_mcp_groups(
     return [
         _write_server(name, group, (listings or {}).get(name))
         for name, group in groups.items()
-        if group.get("source") is not None and group.get("mode") != "expanded"
+        if group.get("source") is not None
+        and group.get("mode") not in ("expanded", "skipped")
     ]
 
 

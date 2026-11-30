@@ -1,8 +1,9 @@
 """How a target gets each MCP server a request declares (#1862).
 
-``plan_mcp_groups`` marks a server native or expanded.  Expansion turns its
-resolved tools into function members of the group and stays off until the
-executor exists; until then an expanded server is reported as not written.
+``plan_mcp_groups`` marks a server native, expanded or skipped.  Expansion turns
+its resolved tools into function members of the group; a server the gateway
+cannot yet serve (a streaming request, one that needs approval, one whose tools
+are unresolved) is skipped and reported by name with the reason.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from llm_rosetta.pipeline import ConversionPipeline, mcp_plan
+from llm_rosetta.pipeline import ConversionPipeline
 from llm_rosetta.pipeline.mcp_plan import gated_tools, member_tools, plan_mcp_groups
 
 OPENAI = "openai--open_responses"
@@ -88,6 +89,22 @@ def _groups(**server: Any) -> dict[str, Any]:
     return {"tool_groups": {"wiki": _server(**server)}}
 
 
+def _plan(
+    support: str,
+    listing: Any = ...,
+    stream: bool = False,
+    executor: bool = True,
+    **server: Any,
+):
+    ir: dict[str, Any] = _groups(**server)
+    if stream:
+        ir["stream"] = {"enabled": True}
+    listings = {"wiki": _listing("ask")} if listing is ... else listing
+    return ir, plan_mcp_groups(
+        ir, support=support, listings=listings, executor=executor
+    )
+
+
 class TestTheModeTable:
     @pytest.mark.parametrize(
         "support,approval,mode",
@@ -96,51 +113,54 @@ class TestTheModeTable:
             ("approval", None, "native"),
             ("native", None, "native"),
             ("native", {"default": "never"}, "native"),
-            ("native", {"default": "always"}, "expanded"),
+            # The target cannot ask, so approval is needed: the gateway cannot
+            # hold the call for it yet, and says so.
+            ("native", {"default": "always"}, "skipped"),
             ("none", None, "expanded"),
             ("none", {"default": "never"}, "expanded"),
-            ("none", {"default": "always"}, "expanded"),
+            ("none", {"default": "always"}, "skipped"),
         ],
     )
-    def test_the_table(
-        self, monkeypatch: pytest.MonkeyPatch, support: str, approval: Any, mode: str
-    ) -> None:
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
-        ir = _groups(**({"approval": approval} if approval else {}))
-        plan = plan_mcp_groups(ir, support=support, listings={"wiki": _listing("ask")})
+    def test_the_table(self, support: str, approval: Any, mode: str) -> None:
+        ir, plan = _plan(support, **({"approval": approval} if approval else {}))
         assert ir["tool_groups"]["wiki"]["mode"] == mode
         assert plan.native == ({"wiki"} if mode == "native" else set())
         assert plan.expanded == ({"wiki"} if mode == "expanded" else set())
+        assert set(plan.skipped) == ({"wiki"} if mode == "skipped" else set())
 
     @pytest.mark.parametrize("kind", ["connector_id", "tunnel_id"])
-    def test_an_origin_without_a_url_is_never_expanded(
-        self, monkeypatch: pytest.MonkeyPatch, kind: str
-    ) -> None:
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
-        ir = {
-            "tool_groups": {"s": {"source": {"origin": {"kind": kind, "value": "x"}}}}
-        }
+    def test_an_origin_without_a_url_is_never_expanded(self, kind: str) -> None:
+        group = {"source": {"origin": {"kind": kind, "value": "x"}}}
+        ir = {"tool_groups": {"s": dict(group)}}
         plan_mcp_groups(ir, support="approval", listings={})
         assert ir["tool_groups"]["s"]["mode"] == "native"
-        ir = {
-            "tool_groups": {"s": {"source": {"origin": {"kind": kind, "value": "x"}}}}
-        }
-        plan_mcp_groups(ir, support="none", listings={})
-        assert "mode" not in ir["tool_groups"]["s"]
+        ir = {"tool_groups": {"s": dict(group)}}
+        plan = plan_mcp_groups(ir, support="none", listings={}, executor=True)
+        assert ir["tool_groups"]["s"]["mode"] == "skipped"
+        assert "not resolved" in plan.skipped["s"]
 
-    def test_expansion_is_off_by_default_so_nothing_is_decided(self) -> None:
-        ir = _groups()
-        plan = plan_mcp_groups(ir, support="none", listings={"wiki": _listing("ask")})
-        assert "mode" not in ir["tool_groups"]["wiki"] and "tools" not in ir
-        assert plan.expanded == set()
+    def test_nothing_is_expanded_where_nothing_runs_the_calls(self) -> None:
+        ir, plan = _plan("none", executor=False)
+        assert ir["tool_groups"]["wiki"]["mode"] == "skipped" and "tools" not in ir
+        assert "nothing here runs the calls" in plan.skipped["wiki"]
 
-    def test_a_server_with_no_listing_cannot_be_expanded(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
+    def test_a_streaming_request_is_not_expanded(self) -> None:
+        ir, plan = _plan("none", stream=True)
+        assert ir["tool_groups"]["wiki"]["mode"] == "skipped" and "tools" not in ir
+        assert "streaming" in plan.skipped["wiki"]
+
+    def test_a_request_that_asks_for_no_stream_is_expanded(self) -> None:
         ir = _groups()
-        plan_mcp_groups(ir, support="none", listings={})
-        assert "mode" not in ir["tool_groups"]["wiki"]
+        ir["stream"] = {"enabled": False}
+        plan_mcp_groups(
+            ir, support="none", listings={"wiki": _listing("ask")}, executor=True
+        )
+        assert ir["tool_groups"]["wiki"]["mode"] == "expanded"
+
+    def test_a_server_with_no_listing_cannot_be_expanded(self) -> None:
+        ir, plan = _plan("none", listing={})
+        assert ir["tool_groups"]["wiki"]["mode"] == "skipped"
+        assert "not resolved" in plan.skipped["wiki"]
 
     def test_the_gated_set_is_planned_for_the_servers_that_have_one(self) -> None:
         ir = _groups(approval={"default": "always", "never": ["a"]})
@@ -149,15 +169,44 @@ class TestTheModeTable:
         )
         assert plan.gated == {"wiki": {"b"}}
 
-    def test_a_server_with_a_zero_tool_listing_expands_to_no_members(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_server_with_a_zero_tool_listing_expands_to_no_members(self) -> None:
         """Resolved and empty is not unresolved."""
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
-        ir = _groups()
-        plan_mcp_groups(ir, support="none", listings={"wiki": []})
+        ir, _ = _plan("none", listing={"wiki": []})
         assert ir["tool_groups"]["wiki"]["mode"] == "expanded"
         assert ir.get("tools", []) == []
+
+    def test_one_ungated_and_one_gated_server_expand_the_first_only(self) -> None:
+        ir: Any = {
+            "tool_groups": {
+                "free": _server(approval={"default": "never"}),
+                "asks": _server(approval={"default": "always"}),
+            }
+        }
+        plan = plan_mcp_groups(
+            ir,
+            support="none",
+            listings={"free": _listing("a"), "asks": _listing("b")},
+            executor=True,
+        )
+        assert plan.expanded == {"free"} and set(plan.skipped) == {"asks"}
+        assert [t["name"] for t in ir["tools"]] == ["a"]
+        assert "approval" in plan.skipped["asks"]
+
+    def test_a_skipped_server_is_reported_by_name_with_the_reason(self) -> None:
+        from llm_rosetta.conversion_warnings import WarningSink
+
+        sink = WarningSink()
+        ir = _groups(approval={"default": "always"})
+        plan_mcp_groups(
+            ir,
+            support="none",
+            listings={"wiki": _listing("a")},
+            warnings=sink,
+            executor=True,
+        )
+        (w,) = sink
+        assert w.code == "dropped" and w.subject == "wiki"
+        assert "'wiki'" in str(w) and "approval" in str(w)
 
 
 REQUEST: dict[str, Any] = {
@@ -175,9 +224,13 @@ REQUEST: dict[str, Any] = {
 }
 
 
-def _convert(target: str, listings: Any, **kw: Any) -> tuple[dict[str, Any], Any]:
-    pipe = ConversionPipeline("open_responses", target, baseline=False, **kw)
-    ir = pipe.read_request(copy.deepcopy(REQUEST))
+def _convert(
+    target: str, listings: Any, request: Any = None
+) -> tuple[dict[str, Any], Any]:
+    pipe = ConversionPipeline(
+        "open_responses", target, baseline=False, mcp_executor=True
+    )
+    ir = pipe.read_request(copy.deepcopy(request or REQUEST))
     return pipe.write_request(ir, mcp_listings=listings), pipe
 
 
@@ -187,29 +240,28 @@ class TestThroughThePipeline:
         assert [t["type"] for t in body["tools"]] == ["function", "mcp"]
         assert pipe.context.options["mcp_gated"] == {"wiki": set()}
 
-    def test_with_expansion_off_a_target_without_mcp_reports_the_server(self) -> None:
-        body, pipe = _convert("chat_completions", {"wiki": _listing("ask")})
-        assert [t["function"]["name"] for t in body["tools"]] == ["mine"]
-        assert any("not written" in str(w) for w in pipe.warnings)
-
-    def test_with_expansion_on_the_members_are_tools_and_nothing_is_reported(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
+    def test_a_target_without_mcp_gets_the_members_as_tools(self) -> None:
         body, pipe = _convert("chat_completions", {"wiki": _listing("ask", "write")})
         names = [t["function"]["name"] for t in body["tools"]]
         assert names[0] == "mine" and len(names) == 3
         assert any("ask" in n for n in names) and any("write" in n for n in names)
         assert not any("not written" in str(w) for w in pipe.warnings)
 
-    def test_an_expanded_server_is_not_written_by_the_openai_writer(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_a_server_that_needs_approval_is_skipped_and_the_client_is_told(
+        self,
     ) -> None:
-        """A native-capable shim whose server needs approval it cannot ask for."""
-        monkeypatch.setattr(mcp_plan, "MCP_EXPANSION_ENABLED", True)
-        ir_group = _server(approval={"default": "always"})
-        ir = {"tool_groups": {"wiki": ir_group}}
-        plan_mcp_groups(ir, support="native", listings={"wiki": _listing("ask")})
+        request = copy.deepcopy(REQUEST)
+        del request["tools"][1]["require_approval"]  # OpenAI's default: always
+        body, pipe = _convert("chat_completions", {"wiki": _listing("ask")}, request)
+        assert [t["function"]["name"] for t in body["tools"]] == ["mine"]
+        texts = [str(w) for w in pipe.warnings if w.subject == "wiki"]
+        assert texts and "approval" in texts[0]
+
+    def test_an_expanded_server_is_not_written_by_the_openai_writer(self) -> None:
+        ir = {"tool_groups": {"wiki": _server(approval={"default": "never"})}}
+        plan_mcp_groups(
+            ir, support="none", listings={"wiki": _listing("ask")}, executor=True
+        )
         assert ir["tool_groups"]["wiki"]["mode"] == "expanded"
         from llm_rosetta.converters.llm.open_responses.mcp_write import write_mcp_groups
 
@@ -217,7 +269,7 @@ class TestThroughThePipeline:
         assert write_mcp_groups(groups) == []
 
     def test_a_group_the_plan_left_undecided_is_not_written_natively(self) -> None:
-        """Approval needed, the shim can only run it, expansion off: not written."""
+        """Approval needed, the shim can only run it: skipped, not written."""
         from llm_rosetta.converters.llm.open_responses.converter import (
             OpenResponsesConverter,
         )
@@ -231,3 +283,45 @@ class TestThroughThePipeline:
         bare = ConversionContext()
         bare.options["mcp_support"] = "native"
         assert OpenResponsesConverter()._writes_mcp_group(bare, _server())
+
+
+class TestRestoringTheCallsOfAnExpandedServer:
+    """What the upstream called as a function is, for an expanded server, an MCP call."""
+
+    def _response(self, group: str | None) -> dict[str, Any]:
+        part: dict[str, Any] = {
+            "type": "tool_call",
+            "tool_call_id": "c1",
+            "tool_name": "ask",
+            "tool_input": {},
+            "tool_type": "function",
+        }
+        if group:
+            part["tool_group"] = group
+        return {"choices": [{"message": {"role": "assistant", "content": [part]}}]}
+
+    def test_a_call_in_an_expanded_group_becomes_an_mcp_call(self) -> None:
+        from llm_rosetta.ir.passes import restore_mcp_calls
+
+        response = self._response("wiki")
+        restore_mcp_calls(response, {"wiki"})
+        assert response["choices"][0]["message"]["content"][0]["tool_type"] == "mcp"
+
+    @pytest.mark.parametrize("group", [None, "other"])
+    def test_a_call_outside_it_stays_a_function_call(self, group: Any) -> None:
+        from llm_rosetta.ir.passes import restore_mcp_calls
+
+        response = self._response(group)
+        restore_mcp_calls(response, {"wiki"})
+        assert (
+            response["choices"][0]["message"]["content"][0]["tool_type"] == "function"
+        )
+
+    def test_with_nothing_expanded_nothing_changes(self) -> None:
+        from llm_rosetta.ir.passes import restore_mcp_calls
+
+        response = self._response("wiki")
+        restore_mcp_calls(response, set())
+        assert (
+            response["choices"][0]["message"]["content"][0]["tool_type"] == "function"
+        )

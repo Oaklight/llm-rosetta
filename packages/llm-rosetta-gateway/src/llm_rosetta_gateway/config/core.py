@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from ..middleware.request_context import TrustedProxies
     from ..quota.rate_limit import RateLimitPolicy
     from ..shims.shim_sources import ShimSources
+    from ..transport.mcp_exec import ExecPolicy
     from ..transport.mcp_fetch import FetchPolicy
 
 
@@ -161,6 +162,7 @@ class GatewayConfig:
     root_redirect: str | None
     routing_rate_limit: RateLimitPolicy
     mcp_fetch_policy: FetchPolicy
+    mcp_exec_policy: ExecPolicy
     self_update: bool
     shims: ShimSources
     socket: str | None

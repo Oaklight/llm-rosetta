@@ -824,7 +824,7 @@ class BaseConverter(ABC):
         for name, group in (ir_request.get("tool_groups") or {}).items():
             if (
                 group.get("source") is not None
-                and group.get("mode") != "expanded"
+                and group.get("mode") not in ("expanded", "skipped")
                 and not self._writes_mcp_group(ctx, group)
             ):
                 report_loss(

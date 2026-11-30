@@ -154,7 +154,8 @@ class FetchPolicy:
             return cls()
         if not isinstance(raw, dict):
             raise ValueError(f"config: mcp must be an object, got {raw!r}")
-        unknown = set(raw) - {"fetch"}
+        # ``exec`` is read by ``ExecPolicy.from_config``, not here.
+        unknown = set(raw) - {"fetch", "exec"}
         if unknown:
             raise ValueError(
                 f"config: mcp has unknown key(s): {', '.join(sorted(unknown))}"

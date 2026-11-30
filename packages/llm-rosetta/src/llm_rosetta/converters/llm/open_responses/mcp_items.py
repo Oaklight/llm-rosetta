@@ -186,7 +186,7 @@ def call_result_to_ir(item: dict[str, Any]) -> Any | None:
     return part
 
 
-def merge_call_result(item: dict[str, Any], result: dict[str, Any]) -> None:
+def merge_call_result(item: dict[str, Any], result: Any) -> None:
     """Write an inline result part onto its ``mcp_call`` item."""
     value = result.get("result")
     text = value if isinstance(value, str) else json.dumps(value)

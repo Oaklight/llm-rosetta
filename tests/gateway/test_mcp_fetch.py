@@ -669,3 +669,51 @@ class TestTheConfigKey:
         raw["providers"]["test"]["mcp"] = {"fetch": {"allow_hosts": ["10.0.0.0/8"]}}
         policy = GatewayConfig(raw).mcp_fetch_policy
         assert not policy.allow_networks
+
+
+class TestTheExecConfigKey:
+    def test_it_defaults_to_the_documented_bounds(self) -> None:
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        policy = GatewayConfig(_raw()).mcp_exec_policy
+        assert (policy.max_steps, policy.max_calls, policy.concurrency) == (8, 16, 4)
+        assert (
+            policy.result_bytes == 64 * 1024 and policy.total_result_bytes == 256 * 1024
+        )
+        assert policy.call_time_s == 30.0 and policy.total_time_s == 120.0
+
+    def test_it_is_read_from_the_gateway_top_level(self) -> None:
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        cfg = GatewayConfig(
+            _raw(mcp={"exec": {"max_steps": 3, "total_time_s": 10, "max_calls": 5}})
+        )
+        assert cfg.mcp_exec_policy.max_steps == 3
+        assert cfg.mcp_exec_policy.total_time_s == 10.0
+        assert cfg.mcp_exec_policy.max_calls == 5
+        # fetch and exec sit in one section and do not disturb each other
+        assert not cfg.mcp_fetch_policy.allow_names
+
+    @pytest.mark.parametrize(
+        "section",
+        [
+            {"exec": []},
+            {"exec": {"nope": 1}},
+            {"exec": {"max_steps": 0}},
+            {"exec": {"max_steps": -1}},
+            {"exec": {"max_calls": "many"}},
+            {"exec": {"max_steps": True}},
+        ],
+    )
+    def test_a_malformed_section_fails_the_load(self, section: Any) -> None:
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        with pytest.raises(ValueError, match="mcp"):
+            GatewayConfig(_raw(mcp=section))
+
+    def test_a_provider_entry_cannot_set_it(self) -> None:
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        raw = _raw()
+        raw["providers"]["test"]["mcp"] = {"exec": {"max_steps": 99}}
+        assert GatewayConfig(raw).mcp_exec_policy.max_steps == 8

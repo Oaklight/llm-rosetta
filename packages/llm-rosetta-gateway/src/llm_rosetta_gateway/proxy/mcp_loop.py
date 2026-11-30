@@ -53,6 +53,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import CalledTool, FetchPolicy, FetchRefused, call_tool
 from .mcp_resolve import credential_headers
 
@@ -69,19 +70,6 @@ NOT_RUN = {
 }
 
 Caller = Callable[..., Awaitable[CalledTool]]
-
-
-@dataclass(frozen=True)
-class ExecPolicy:
-    """The bounds of one request's tool calls."""
-
-    max_steps: int = 8
-    total_time_s: float = 120.0
-    call_time_s: float = 30.0
-    result_bytes: int = 64 * 1024
-    total_result_bytes: int = 256 * 1024
-    max_calls: int = 16
-    concurrency: int = 4
 
 
 @dataclass
@@ -196,7 +184,7 @@ async def execute_calls(
     budget: Budget,
     *,
     fetch_policy: FetchPolicy,
-    caller: Caller = call_tool,
+    caller: Caller | None = None,
     warnings: Any = None,
 ) -> ExecOutcome:
     """Run the calls of one upstream step, once each, and return their results.
@@ -215,6 +203,7 @@ async def execute_calls(
         The results in the order of ``calls`` (without the held ones, which are
         listed apart).
     """
+    caller = caller or call_tool
     outcome = ExecOutcome()
     semaphore = asyncio.Semaphore(budget.policy.concurrency)
     pending: list[tuple[int, McpCall]] = []
@@ -300,3 +289,351 @@ async def _run_one(
     text, _ = render(call.server, answer, room, warnings=warnings)
     budget.result_bytes += len(text.encode("utf-8"))
     return McpResult(call.call_id, text, answer.is_error)
+
+
+# ---------------------------------------------------------------------------
+# The loop: one client request, several upstream steps
+# ---------------------------------------------------------------------------
+#
+# The state of the loop is the client's own body.  Step ``k`` is the whole
+# ordinary request path (conversion, failover, retries, quota) run on the
+# client's body plus what the earlier steps did, written in the client's own
+# shape.  That is the body the client would send itself on its next request, so
+# a request and a loop step are the same thing, and nothing about the calls
+# that ran is kept anywhere else.  A step that fails and is retried is retried
+# with the same history, so an executed call is never run twice.
+
+
+@dataclass
+class McpRequestState:
+    """What the first step learned about the MCP servers of this request."""
+
+    servers: dict[str, McpServer] = field(default_factory=dict)
+    gated: dict[str, set[str] | None] = field(default_factory=dict)
+    listings: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    fetch_policy: FetchPolicy = field(default_factory=FetchPolicy)
+    exec_policy: ExecPolicy = field(default_factory=ExecPolicy)
+    warnings: Any = None
+
+    @property
+    def expanded(self) -> bool:
+        return bool(self.servers)
+
+
+def has_mcp_adapter(source_provider: str) -> bool:
+    """Whether the gateway can run the calls of a request in this client format."""
+    from llm_rosetta.api import resolve_format
+
+    return resolve_format(source_provider) == "open_responses"
+
+
+def state_from_pipeline(
+    pipeline: Any, fetch_policy: FetchPolicy, exec_policy: ExecPolicy
+) -> McpRequestState | None:
+    """The loop's state for a prepared request, or ``None`` when it has no loop.
+
+    A request has a loop when the plan expanded at least one MCP server for it.
+    """
+    plan = pipeline.context.options.get("mcp_plan")
+    if plan is None or not plan.expanded:
+        return None
+    groups = (pipeline.ir_request or {}).get("tool_groups") or {}
+    state = McpRequestState(
+        fetch_policy=fetch_policy,
+        exec_policy=exec_policy,
+        warnings=pipeline.warnings,
+        gated=dict(plan.gated),
+        listings={
+            k: list(v)
+            for k, v in (pipeline.context.options.get("mcp_listings") or {}).items()
+        },
+    )
+    for name in plan.expanded:
+        decl = groups[name]["source"]
+        state.servers[name] = McpServer(
+            url=decl["origin"]["value"],
+            auth=decl.get("auth") or {},
+            tools=frozenset(plan.members.get(name, ())),
+        )
+    return state
+
+
+class ResponsesAdapter:
+    """The Responses client's shape of an executed MCP call.
+
+    A call the gateway has not run is an ``mcp_call`` item with no ``output``
+    and no ``error``; a call it ran has one of the two.
+    """
+
+    @staticmethod
+    def _items(body: Mapping[str, Any]) -> list[dict[str, Any]]:
+        return [i for i in body.get("output") or [] if isinstance(i, dict)]
+
+    @classmethod
+    def pending(cls, body: Mapping[str, Any]) -> list[McpCall]:
+        calls: list[McpCall] = []
+        for item in cls._items(body):
+            if (
+                item.get("type") != "mcp_call"
+                or item.get("output") is not None
+                or item.get("error")
+            ):
+                continue
+            raw = item.get("arguments")
+            arguments: Any = {}
+            raw_arguments = None
+            if isinstance(raw, str) and raw.strip():
+                try:
+                    arguments = json.loads(raw)
+                except ValueError:
+                    arguments = None
+                if not isinstance(arguments, dict):
+                    arguments, raw_arguments = {}, raw
+            calls.append(
+                McpCall(
+                    str(item.get("id") or ""),
+                    str(item.get("server_label") or ""),
+                    str(item.get("name") or ""),
+                    arguments,
+                    raw_arguments,
+                )
+            )
+        return calls
+
+    @classmethod
+    def has_client_calls(cls, body: Mapping[str, Any]) -> bool:
+        """A call to a tool the client declared itself (a mixed turn)."""
+        return any(i.get("type") == "function_call" for i in cls._items(body))
+
+    @classmethod
+    def complete(
+        cls, body: Mapping[str, Any], results: Mapping[str, McpResult]
+    ) -> list[dict[str, Any]]:
+        """The step's output with each run call carrying its result."""
+        out: list[dict[str, Any]] = []
+        for item in cls._items(body):
+            result = results.get(str(item.get("id") or ""))
+            if item.get("type") == "mcp_call" and result is not None:
+                item = dict(item)
+                if result.is_error:
+                    item["error"] = result.text
+                    item["status"] = "failed"
+                else:
+                    item["output"] = result.text
+                    item["status"] = "completed"
+            out.append(item)
+        return out
+
+    @staticmethod
+    def next_body(
+        original: Mapping[str, Any],
+        earlier: list[dict[str, Any]],
+        listings: Mapping[str, list[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """The client's body plus what the earlier steps did.
+
+        The servers' listings ride along as ``mcp_list_tools`` items, which is
+        how a client carries them back: a later step finds its tools in the
+        history and does not fetch them again.
+        """
+        body = dict(original)
+        items = body.get("input")
+        if isinstance(items, str):
+            items = [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": items}],
+                }
+            ]
+        carried = [
+            {
+                "type": "mcp_list_tools",
+                "id": f"mcpl_{name}",
+                "server_label": name,
+                "tools": tools,
+            }
+            for name, tools in listings.items()
+        ]
+        body["input"] = [*(items or []), *carried, *earlier]
+        return body
+
+    @staticmethod
+    def merge(
+        earlier: list[dict[str, Any]],
+        last: Mapping[str, Any],
+        usage: Mapping[str, Any],
+        *,
+        status: str | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """The one response the client gets: every step's output, in order."""
+        merged = dict(last)
+        merged["output"] = [*earlier, *(last.get("output") or [])]
+        if usage:
+            merged["usage"] = dict(usage)
+        if status is not None:
+            merged["status"] = status
+            merged["incomplete_details"] = {"reason": reason} if reason else None
+        return merged
+
+
+def add_usage(total: dict[str, Any], usage: Any) -> None:
+    """Add one step's ``usage`` into the running total (numbers add, objects recurse)."""
+    if not isinstance(usage, Mapping):
+        return
+    for key, value in usage.items():
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            total[key] = total.get(key, 0) + value
+        elif isinstance(value, Mapping):
+            add_usage(total.setdefault(key, {}), value)
+
+
+Step = Callable[[dict[str, Any]], Awaitable[tuple[Any, dict[str, Any]]]]
+
+
+def _json_response(body: Mapping[str, Any], like: Any) -> Any:
+    from llm_rosetta_gateway._vendor.httpserver import JSONResponse
+
+    return JSONResponse(dict(body))
+
+
+async def run_loop(
+    first: tuple[Any, dict[str, Any]],
+    body: dict[str, Any],
+    state: McpRequestState,
+    step: Step,
+    *,
+    caller: Caller | None = None,
+) -> tuple[Any, dict[str, Any]]:
+    """Run the upstream steps of one client request until the model is done.
+
+    Args:
+        first: What the first step returned (its response and profile).
+        body: The client's own body.
+        state: The servers, tools and bounds the first step learned.
+        step: Runs one step on a client body: the ordinary request path.
+        caller: Replaces :func:`call_tool` (tests).
+
+    Returns:
+        The one response the client gets, and the profile.  The response holds
+        every step's output in order, with each executed call carrying its
+        result; usage is the sum of the steps'.  It is returned even when a
+        later step fails, as ``incomplete`` with the reason, so the client's
+        history shows the side effects that happened.
+    """
+    adapter = ResponsesAdapter
+    budget = Budget(state.exec_policy)
+    earlier: list[dict[str, Any]] = []
+    usage: dict[str, Any] = {}
+    response, profile = first
+    stats = {"steps": 1, "calls": 0, "failed": 0}
+    closing = False
+    while True:
+        if response.status_code != 200:
+            return _after_failure(adapter, earlier, usage, response, profile, stats)
+        data = json.loads(bytes(response.body).decode("utf-8"))
+        add_usage(usage, data.get("usage"))
+        calls = adapter.pending(data)
+        if not calls or closing:
+            merged = adapter.merge(
+                earlier,
+                data,
+                usage,
+                **({"status": "incomplete", "reason": "mcp_budget"} if calls else {}),
+            )
+            return _finish(merged, profile, stats, response)
+        outcome = await execute_calls(
+            calls,
+            state.servers,
+            state.gated,
+            budget,
+            fetch_policy=state.fetch_policy,
+            caller=caller,
+            warnings=state.warnings,
+        )
+        results = {r.call_id: r for r in outcome.results}
+        stats["calls"] += len(results)
+        stats["failed"] += sum(1 for r in results.values() if r.is_error)
+        earlier.extend(adapter.complete(data, results))
+        if adapter.has_client_calls(data):
+            # A mixed turn: the model also called a tool the client declared.
+            # What the gateway could run has run; the client runs the rest and
+            # sends everything back, and that is the next request.
+            tail = dict(data)
+            tail["output"] = []
+            return _finish(
+                adapter.merge(earlier, tail, usage), profile, stats, response
+            )
+        if budget.remaining_s() <= 0:
+            tail = dict(data)
+            tail["output"] = []
+            merged = adapter.merge(
+                earlier, tail, usage, status="incomplete", reason="max_time"
+            )
+            return _finish(merged, profile, stats, response)
+        next_body = adapter.next_body(body, earlier, state.listings)
+        if stats["steps"] >= budget.policy.max_steps:
+            # Out of steps: one last call with tools off, so the model answers
+            # from what it has.
+            next_body["tool_choice"] = "none"
+            closing = True
+            if state.warnings is not None:
+                state.warnings.report_loss(
+                    f"The request used its {budget.policy.max_steps} steps of "
+                    "MCP tool calls; the model was asked to answer without more",
+                    code="downgraded",
+                    subject="mcp",
+                )
+        try:
+            response, profile_k = await step(next_body)
+        except Exception:  # noqa: BLE001 - what ran must still reach the client
+            tail = dict(data)
+            tail["output"] = []
+            merged = adapter.merge(
+                earlier, tail, usage, status="incomplete", reason="upstream_error"
+            )
+            return _finish(merged, profile, stats, response)
+        stats["steps"] += 1
+        profile = _merge_profile(profile, profile_k)
+
+
+def _merge_profile(first: dict[str, Any], later: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(first)
+    for key in ("upstream_ms",):
+        if key in later:
+            merged[key] = merged.get(key, 0) + later[key]
+    return merged
+
+
+def _after_failure(
+    adapter: type[ResponsesAdapter],
+    earlier: list[dict[str, Any]],
+    usage: dict[str, Any],
+    response: Any,
+    profile: dict[str, Any],
+    stats: dict[str, int],
+) -> tuple[Any, dict[str, Any]]:
+    """A step failed: nothing ran in it, but earlier steps' calls did."""
+    profile = {**profile, "mcp_steps": stats["steps"], "mcp_calls": stats["calls"]}
+    if not earlier:
+        return response, profile
+    base = {"id": "", "object": "response", "output": [], "model": ""}
+    merged = adapter.merge(
+        earlier, base, usage, status="incomplete", reason="upstream_error"
+    )
+    return _json_response(merged, response), profile
+
+
+def _finish(
+    merged: Mapping[str, Any], profile: dict[str, Any], stats: dict[str, int], like: Any
+) -> tuple[Any, dict[str, Any]]:
+    profile = {
+        **profile,
+        "mcp_steps": stats["steps"],
+        "mcp_calls": stats["calls"],
+        "mcp_failed": stats["failed"],
+    }
+    return _json_response(merged, like), profile

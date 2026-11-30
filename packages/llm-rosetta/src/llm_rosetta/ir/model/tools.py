@@ -230,11 +230,12 @@ class ToolGroupDecl(TypedDict, total=False):
     source: McpServerDecl
     """Present when the group is a remote MCP server; absent for a plain
     namespace."""
-    mode: Literal["native", "expanded"]
+    mode: Literal["native", "expanded", "skipped"]
     """For an MCP group, set by ``plan_mcp_groups``: ``native`` means the writer
     writes the declaration; ``expanded`` means the server's tools are function
-    members of the group and no declaration is written.  Absent means nobody
-    decided (the declaration is reported as not written)."""
+    members of the group and no declaration is written; ``skipped`` means the
+    gateway could not serve it and said so.  Absent means nobody decided (the
+    declaration is reported as not written)."""
     resolved: bool
     """For an MCP group: whether its tool list was resolved.  Set by the
     resolution stage.  ``True`` with no members is a server that lists no tool
