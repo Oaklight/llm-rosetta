@@ -227,7 +227,7 @@ class BaseConverter(ABC):
             metadata=ctx.metadata,
         )
 
-        self._report_unwritten_mcp_groups(ir_request)
+        self._report_unwritten_mcp_groups(ir_request, ctx)
         result = self._do_request_to_provider(
             cast(IRRequest, write_ir), context=ctx, **kwargs
         )
@@ -804,18 +804,30 @@ class BaseConverter(ABC):
         """
         ...
 
-    @staticmethod
-    def _report_unwritten_mcp_groups(ir_request: IRRequest) -> None:
-        """Name every MCP server declaration no writer carries yet.
+    def _mcp_groups_written(self, ctx: ConversionContext) -> bool:
+        """Whether this converter writes MCP server declarations for this target.
 
-        The readers fold a declaration into ``tool_groups``; until the writers
-        write it, saying so keeps a declaration from vanishing quietly.
+        ``False`` unless a converter that has a writer says so: the target
+        shim's ``tools.mcp`` must also be ``native`` or ``approval``.
         """
+        return False
+
+    def _report_unwritten_mcp_groups(
+        self, ir_request: IRRequest, ctx: ConversionContext
+    ) -> None:
+        """Name every MCP server declaration no writer carries here.
+
+        The readers fold a declaration into ``tool_groups``; when this
+        converter does not write it for this target, saying so keeps a
+        declaration from vanishing quietly.
+        """
+        if self._mcp_groups_written(ctx):
+            return
         for name, group in (ir_request.get("tool_groups") or {}).items():
             if group.get("source") is not None:
                 report_loss(
-                    f"The MCP server {name!r} was not written: this converter "
-                    "does not write MCP server declarations yet",
+                    f"The MCP server {name!r} was not written: this target does "
+                    "not take MCP server declarations",
                     subject=name,
                 )
 

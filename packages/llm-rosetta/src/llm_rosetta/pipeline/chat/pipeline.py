@@ -252,6 +252,11 @@ class ConversionPipeline(PipelineIntrospection):
             if resolved_target_for_prefix
             else None
         )
+        self._target_mcp = (
+            resolved_target_for_prefix.tools.mcp
+            if resolved_target_for_prefix
+            else "none"
+        )
         self._target_tool_groups = (
             resolved_target_for_prefix.tools.tool_groups
             if resolved_target_for_prefix
@@ -426,6 +431,7 @@ class ConversionPipeline(PipelineIntrospection):
         # rendered, so the writer has to be told.  The decision comes from the
         # shim, which the converter cannot see.
         ctx.options["tool_groups"] = self._target_tool_groups
+        ctx.options["mcp_support"] = self._target_mcp
 
         # Capability enforcement: reasoning (pre-IR)
         enforce_reasoning(
