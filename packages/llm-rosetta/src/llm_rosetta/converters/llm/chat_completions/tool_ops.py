@@ -28,6 +28,7 @@ from llm_rosetta.ir.tools.arguments import (
     with_raw_arguments,
 )
 from ...base.tools import (
+    allowed_tool_names,
     intrinsic_kind_of,
     ir_strict,
     make_intrinsic_tool_definition,
@@ -277,11 +278,15 @@ class ChatCompletionsToolOps(BaseToolOps):
         - ``mode:"auto"`` → ``"auto"``
         - ``mode:"any"`` → ``"required"``
         - ``mode:"tool"`` → ``{"type":"function","function":{"name":"..."}}``
+        - ``allowed_tools`` with ``mode:"auto"`` or ``"any"`` →
+          ``{"type":"allowed_tools","allowed_tools":{"mode":"auto"|"required",
+          "tools":[{"type":"function","function":{"name":...}}]}}``
 
         Args:
             ir_tool_choice: IR tool choice.
             warnings: Optional warning sink.  Receives one entry when an IR
-                ``allowed_tools`` restriction has to be widened away.
+                ``allowed_tools`` restriction Chat cannot state (mode
+                ``none``) has to be widened away.
 
         Returns:
             OpenAI tool_choice value (string or dict).
@@ -289,18 +294,35 @@ class ChatCompletionsToolOps(BaseToolOps):
         mode = ir_tool_choice.get("mode", "auto")
 
         if ir_tool_choice.get("allowed_tools"):
-            # The variant exists in OpenAI's schema but no Chat upstream we
-            # have measured accepts it (``api.openai.com`` answers 400,
-            # "Missing required parameter: 'tool_choice.function.'"), so the
-            # choice is widened to its bare mode: worth a warning, since a
-            # *restriction* going away is not the same as an optional field
-            # being dropped.
+            names = allowed_tool_names(ir_tool_choice)
+            if names and mode in ("auto", "any"):
+                # Chat states the restriction nested under ``allowed_tools``
+                # (measured on ``api.openai.com``; the flat shape answers 400
+                # "Missing required parameter: 'tool_choice.function'").  It
+                # takes ``auto`` and ``required`` only, and a function-shaped
+                # entry for a custom tool too, so every entry is written the
+                # same way.
+                return {
+                    "type": "allowed_tools",
+                    "allowed_tools": {
+                        "mode": "required" if mode == "any" else "auto",
+                        "tools": [
+                            {"type": "function", "function": {"name": name}}
+                            for name in names
+                        ],
+                    },
+                }
+            # What Chat cannot state (mode ``none``, or a restriction that
+            # names nothing writable) goes out as the bare mode: worth a
+            # warning, since a *restriction* going away is not the same as an
+            # optional field being dropped.
             report_loss(
-                "OpenAI Chat has no allowed_tools tool_choice (Chat "
-                "upstreams reject the variant), so the choice was widened "
-                f"past the restriction to {len(ir_tool_choice['allowed_tools'])} "
-                "tool(s): the model may now call any declared tool, where "
-                "the source allowed only the listed ones",
+                "OpenAI Chat states an allowed_tools restriction only with "
+                f"mode auto or required, and this choice says {mode!r}, so "
+                "the choice was widened past the restriction to "
+                f"{len(ir_tool_choice['allowed_tools'])} tool(s): the model "
+                "may now call any declared tool, where the source allowed "
+                "only the listed ones",
                 code=WIDENED,
                 subject="allowed_tools",
                 warnings=warnings,
@@ -333,13 +355,10 @@ class ChatCompletionsToolOps(BaseToolOps):
         - ``{"type":"function","function":{"name":"..."}}`` → ``mode:"tool"``
         - ``{"type":"custom","custom":{"name":"..."}}`` → ``mode:"tool"`` with
           ``tool_type:"custom"``
-        - ``{"type":"allowed_tools","mode":...,"tools":[...]}`` → the same
-          mode, plus ``allowed_tools`` identities
-
-        The allow-list variant is read even though Chat upstreams reject it:
-        a client may hand one to the library and route it to a format that
-        does support it, where the restriction is worth keeping.  A Chat
-        target warns and widens instead — see :meth:`ir_tool_choice_to_p`.
+        - ``{"type":"allowed_tools","allowed_tools":{"mode":...,"tools":[...]}}``
+          → the same mode, plus ``allowed_tools`` identities.  The older flat
+          spelling (``mode`` and ``tools`` beside ``type``), which Chat
+          upstreams reject, is still read from a client body.
 
         Args:
             provider_tool_choice: OpenAI tool_choice value.
@@ -360,8 +379,17 @@ class ChatCompletionsToolOps(BaseToolOps):
 
         if isinstance(provider_tool_choice, dict):
             if provider_tool_choice.get("type") == "allowed_tools":
+                # Chat nests the restriction (``allowed_tools.mode`` and
+                # ``allowed_tools.tools``); the flat spelling the library used
+                # to write is still read from a client body.
+                nested = provider_tool_choice.get("allowed_tools")
+                wrapped = (
+                    {"type": "allowed_tools", **nested}
+                    if isinstance(nested, dict)
+                    else provider_tool_choice
+                )
                 return provider_allowed_tools_to_ir(
-                    provider_tool_choice,
+                    wrapped,
                     warnings=kwargs.get("warnings"),
                     selector="tool_choice.allowed_tools",
                 )

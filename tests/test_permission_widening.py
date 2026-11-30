@@ -20,7 +20,7 @@ from llm_rosetta.pipeline import ConversionPipeline
 SECRET = "sk-must-not-leak"
 
 
-def _body(**extra: Any) -> dict[str, Any]:
+def _body(mode: str = "auto", **extra: Any) -> dict[str, Any]:
     return {
         "model": "m",
         "input": [
@@ -44,7 +44,7 @@ def _body(**extra: Any) -> dict[str, Any]:
         ],
         "tool_choice": {
             "type": "allowed_tools",
-            "mode": "auto",
+            "mode": mode,
             "tools": [{"type": "function", "name": "get_weather"}],
         },
         **extra,
@@ -54,18 +54,27 @@ def _body(**extra: Any) -> dict[str, Any]:
 TARGETS = ["chat_completions", "messages", "google_generate"]
 
 
+def _unstatable(target: str) -> dict[str, Any]:
+    """A restriction *target* cannot state.
+
+    Chat states ``auto`` and ``required`` itself (#1862); mode ``none`` is the
+    one it cannot.  Messages and generateContent cannot state any.
+    """
+    return _body(mode="none" if target == "chat_completions" else "auto")
+
+
 @pytest.mark.parametrize("target", TARGETS)
 class TestWhereTheTargetCannotStateTheList:
     def test_the_request_is_refused_by_default(self, target):
         pipe = ConversionPipeline("open_responses", target, baseline=False)
         with pytest.raises(ConversionError) as caught:
-            pipe.convert_request(_body())
+            pipe.convert_request(_unstatable(target))
         assert caught.value.phase == "permission_check"
 
     def test_the_message_names_the_item_and_the_setting(self, target):
         pipe = ConversionPipeline("open_responses", target, baseline=False)
         with pytest.raises(ConversionError) as caught:
-            pipe.convert_request(_body())
+            pipe.convert_request(_unstatable(target))
         message = str(caught.value)
         assert "allowed_tools" in message
         assert "allow_permission_widening" in message
@@ -73,21 +82,26 @@ class TestWhereTheTargetCannotStateTheList:
     def test_the_message_does_not_echo_tool_arguments(self, target):
         pipe = ConversionPipeline("open_responses", target, baseline=False)
         with pytest.raises(ConversionError) as caught:
-            pipe.convert_request(_body())
+            pipe.convert_request(_unstatable(target))
         assert SECRET not in str(caught.value)
 
     def test_an_allowed_request_goes_through_with_the_warning(self, target):
         pipe = ConversionPipeline(
             "open_responses", target, baseline=False, allow_permission_widening=True
         )
-        pipe.convert_request(_body())
+        pipe.convert_request(_unstatable(target))
         assert [w.code for w in pipe.warnings] == [WIDENED]
 
     def test_the_facade_refuses_by_default_and_follows_the_switch(self, target):
         with pytest.raises(ConversionError):
-            convert(_body(), target, source_provider="open_responses", baseline=False)
+            convert(
+                _unstatable(target),
+                target,
+                source_provider="open_responses",
+                baseline=False,
+            )
         out = convert(
-            _body(),
+            _unstatable(target),
             target,
             source_provider="open_responses",
             baseline=False,

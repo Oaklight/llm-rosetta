@@ -1,0 +1,79 @@
+{
+  "source": "api.openai.com/v1/chat/completions, repo .env, model gpt-5-mini, 3 function tools (get_weather, get_time, get_news) and for the custom cases one custom tool (apply_patch), measured on 2026-11-28 (nested and rejected shapes) and 2026-11-30 (custom entries, empty tools)",
+  "accepted": [
+    {
+      "name": "nested auto, one name",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "function", "function": {"name": "get_weather"}}]}},
+      "status": 200,
+      "observed": "calls [get_weather, get_weather]; get_time never called although the prompt asked for it"
+    },
+    {
+      "name": "nested auto, two names",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "function", "function": {"name": "get_weather"}}, {"type": "function", "function": {"name": "get_time"}}]}},
+      "status": 200,
+      "observed": "calls [get_weather, get_time]"
+    },
+    {
+      "name": "nested required, one name",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "required", "tools": [{"type": "function", "function": {"name": "get_weather"}}]}},
+      "status": 200,
+      "observed": "calls [get_weather, get_weather]"
+    },
+    {
+      "name": "nested required, two names",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "required", "tools": [{"type": "function", "function": {"name": "get_weather"}}, {"type": "function", "function": {"name": "get_time"}}]}},
+      "status": 200,
+      "observed": "calls [get_weather, get_time]"
+    },
+    {
+      "name": "nested required, a name the prompt did not ask for",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "required", "tools": [{"type": "function", "function": {"name": "get_news"}}]}},
+      "status": 200,
+      "observed": "calls [get_news, get_news]: required plus the restriction forces the allowed tool"
+    },
+    {
+      "name": "nested auto, custom entry",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "custom", "custom": {"name": "apply_patch"}}]}},
+      "status": 200,
+      "observed": "calls [custom apply_patch]"
+    },
+    {
+      "name": "nested auto, function-shaped entry naming a custom tool",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "function", "function": {"name": "apply_patch"}}]}},
+      "status": 200,
+      "observed": "calls [custom apply_patch]: unlike Responses, Chat does not require the entry type to match the declaration"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "flat shape (what the library used to write)",
+      "tool_choice": {"type": "allowed_tools", "mode": "auto", "tools": [{"type": "function", "function": {"name": "get_weather"}}]},
+      "status": 400,
+      "error": "Missing required parameter: 'tool_choice.function'."
+    },
+    {
+      "name": "nested, mode none",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "none", "tools": [{"type": "function", "function": {"name": "get_weather"}}]}},
+      "status": 400,
+      "error": "Invalid Value: 'tool_choice.mode'. 'none' is not a valid mode for Allowed Tools."
+    },
+    {
+      "name": "nested, undeclared name",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "function", "function": {"name": "nope"}}]}},
+      "status": 400,
+      "error": "Invalid value for 'tool_choice.allowed_functions.name': no function named 'nope' was specified."
+    },
+    {
+      "name": "nested, Responses-style entry",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "function", "name": "get_weather"}]}},
+      "status": 400,
+      "error": "Missing required parameter: 'tool_choice.allowed_tools.tools[0].function'."
+    },
+    {
+      "name": "nested, empty tools",
+      "tool_choice": {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": []}},
+      "status": 400,
+      "error": "Invalid 'tool_choice.allowed_tools.tools': empty array. Expected an array with minimum length 1, but got an empty array instead."
+    }
+  ]
+}
