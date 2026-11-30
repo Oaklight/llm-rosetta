@@ -26,12 +26,12 @@ flowchart TB
     TCG["ToolChoice 的组值:Responses 的 namespace tool_choice 今天读成 auto 并记 DOWNGRADED<br/>在 D 之后"]:::todo
   end
   subgraph RESOLVE["解析阶段(第 9 页)"]
-    GUARD["取 tools/list 的地址限制已合并,目前没有调用方<br/>zerodep mcp 0.4.2 从发布 tag 引入网关<br/>#1872 #1874"]:::done
-    RES["解析阶段:带回的列表部件 → 网关缓存 → 实时取(总时限 5 秒);取不到 → 400<br/>connector_id 与 tunnel_id 只写回 OpenAI 系<br/>D"]:::todo
+    GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出<br/>zerodep mcp 0.4.2 从发布 tag 引入网关;解析阶段已经在调用它<br/>#1872 #1874"]:::done
+    RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别<br/>connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝<br/>D · #1880 #1881"]:::done
   end
   subgraph PLAN["plan_mcp_groups(第 9 页)"]
     PLN["write_request 最前面的同步核心 pass:判定原生还是展开,要审批的走函数路径加注入,过滤编译<br/>今天没有这一步<br/>E1"]:::todo
-    SHIM["shim 字段 tools.mcp: none | native | approval,只有 openai/llm/open_responses 声明 approval<br/>C2"]:::todo
+    SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval<br/>C2 · #1878"]:::done
   end
   subgraph PIPE["管线"]
     ENF["custom 降级带 grammar 的 definition;有效支持 = 声称 且 格式原生支持;降级记 DOWNGRADED<br/>#1863 #1864"]:::done
@@ -39,8 +39,8 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["今天没有任何 writer 写 MCP 声明:写出前每个声明记一条 DROPPED(只写服务器名)<br/>经 openai--open_responses 目标时,OpenAI 格式客户端的 MCP 声明被丢掉(C1b 之前也是丢掉;neutral open_responses 同格式目标原样保留,我只测了这两个目标)<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字,mcp_srv_get_weather 变成 weather<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
-    WOAI["OpenAI 原生 writer(声明 · approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret)<br/>C2"]:::todo
+    WGAP["写出方面今天的状态:经 openai--open_responses(它声明了 tools.mcp)的目标会写 MCP 声明;其余目标没有原生 writer,声明写出前每个记一条 DROPPED(只写服务器名),要等 E1 的展开与执行<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字,mcp_srv_get_weather 变成 weather<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表<br/>C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径<br/>Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
     EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用(声明 MCP 的客户端把执行交给了提供方),响应带已执行的调用(mcp_call 等),循环有步数、时间、大小上限<br/>2026-11-30 的决定,取代之前的“由客户端执行”<br/>E1"]:::todo
   end
@@ -69,7 +69,7 @@ flowchart TB
   CHK -.-> ADMIN
   PLN --> WOAI
   PLN --> EXP
-  WGAP -.->|"C2 与 E1 解决"| WOAI
+  WGAP -.->|"E1 解决"| EXP
   EXP --> ENFORCE
   OAI --> ENFORCE
   EXP --> SYN
