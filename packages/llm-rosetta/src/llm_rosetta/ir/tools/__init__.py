@@ -41,6 +41,7 @@ from .intrinsic import (  # noqa: F401
     make_intrinsic_tool_definition,
     make_intrinsic_tool_result,
 )
+from .mcp_listing import is_read_only, listed_tool, normalize_annotations  # noqa: F401
 from .orphan_fix import (  # noqa: F401
     UNANSWERED_TOOL_CALL,
     UnrepairableToolHistory,
@@ -53,6 +54,9 @@ from .spec import CUSTOM_TOOL_SYNTH_PARAMS, tool_spec_of  # noqa: F401
 from .strict_mode import ir_strict, write_ir_strict  # noqa: F401
 
 __all__ = [
+    "is_read_only",
+    "listed_tool",
+    "normalize_annotations",
     "arguments_text",
     "object_arguments",
     "parse_tool_arguments",

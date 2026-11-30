@@ -17,7 +17,10 @@ from typing import Any, cast
 
 from llm_rosetta.ir.model import (
     ContentPart,
+    is_approval_request_part,
+    is_approval_response_part,
     is_citation_part,
+    is_mcp_listing_part,
     IRInputItem,
     Message,
     TextPart,
@@ -39,6 +42,7 @@ from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
 from ...base.tools import sanitize_tool_call_id
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids
 from llm_rosetta.ir.tools.intrinsic import history_native_calls
+from . import mcp_items
 from .content_ops import OpenResponsesContentOps
 from .tool_ops import OpenResponsesToolOps
 
@@ -252,6 +256,8 @@ class OpenResponsesMessageOps(BaseMessageOps):
                     report_dropped_reasoning(warnings)
                 else:
                     extra_items.append(reasoning_item)
+            elif is_approval_response_part(part):
+                extra_items.append(mcp_items.approval_response_to_p(part))
             else:
                 report_loss(
                     f"Unsupported content part type in {role} message: {part.get('type')}",
@@ -403,6 +409,10 @@ class OpenResponsesMessageOps(BaseMessageOps):
                 report_dropped_reasoning(warnings)
             else:
                 result_items.append(reasoning_item)
+        elif is_mcp_listing_part(part):
+            result_items.append(mcp_items.listing_to_p(part))
+        elif is_approval_request_part(part):
+            result_items.append(mcp_items.approval_request_to_p(part))
         else:
             report_loss(
                 f"Unsupported content part type in assistant message: "
@@ -580,6 +590,9 @@ class OpenResponsesMessageOps(BaseMessageOps):
         if not isinstance(item, dict):
             return False
         item_type = item.get("type")
+        # ``mcp_list_tools`` and ``mcp_approval_request`` are not here on
+        # purpose: the stream leg has no event for them yet, and a portable
+        # item that a stream cannot build would be dropped instead of kept.
         return (
             item_type in {"message", "reasoning"} or item_type in cls._TOOL_CALL_TYPES
         )
@@ -637,11 +650,13 @@ class OpenResponsesMessageOps(BaseMessageOps):
                         ir_input, current_message, reasoning, "assistant"
                     )
 
+            elif item_type in mcp_items.ITEM_TYPES:
+                current_message = self._append_mcp_item(ir_input, current_message, item)
+
             elif item_type == "system_event":
-                if current_message:
-                    ir_input.append(current_message)
-                    current_message = None
-                ir_input.append(self._make_system_event(item))
+                current_message = self._append_system_event(
+                    ir_input, current_message, item
+                )
 
             elif item_type in self._OPAQUE_ITEM_TYPES and provider:
                 if current_message:
@@ -667,6 +682,28 @@ class OpenResponsesMessageOps(BaseMessageOps):
 
         assign_tool_batch_ids(ir_input)
         return ir_input
+
+    def _append_system_event(
+        self,
+        ir_input: list[Any],
+        current_message: dict[str, Any] | None,
+        item: dict[str, Any],
+    ) -> None:
+        """Close the open message and add the system event after it."""
+        if current_message:
+            ir_input.append(current_message)
+        ir_input.append(self._make_system_event(item))
+
+    def _append_mcp_item(
+        self,
+        ir_input: list[Any],
+        current_message: dict[str, Any] | None,
+        item: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Read an MCP listing or approval item as a part of the right role."""
+        reader = mcp_items.READERS[item["type"]]
+        part, role = reader(item)
+        return self._append_or_start(ir_input, current_message, part, role)
 
     @classmethod
     def _append_message(

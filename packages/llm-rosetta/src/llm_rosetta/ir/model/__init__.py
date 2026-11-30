@@ -111,7 +111,11 @@ from .passthrough import ProviderPassthroughEvent, ProviderPassthroughItem
 from .parts import (
     AssistantContentPart,
     AudioData,
+    ApprovalRequestPart,
+    ApprovalResponsePart,
     AudioPart,
+    McpListedTool,
+    McpListingPart,
     CitationPart,
     ContentPart,
     FileData,
@@ -221,7 +225,10 @@ from .version import IR_VERSION
 from .type_guards import (  # noqa: F401
     TYPE_CLASS_MAP,
     get_part_type,
+    is_approval_request_part,
+    is_approval_response_part,
     is_audio_part,
+    is_mcp_listing_part,
     is_citation_part,
     is_content_block_end_event,
     is_content_block_start_event,
@@ -278,6 +285,10 @@ __all__ = [
     "RefusalPart",
     "CitationPart",
     "AudioPart",
+    "McpListedTool",
+    "McpListingPart",
+    "ApprovalRequestPart",
+    "ApprovalResponsePart",
     "AudioData",
     # 角色特定内容类型 Role-specific content types
     "SystemContentPart",

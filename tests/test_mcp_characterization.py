@@ -246,10 +246,14 @@ class TestOpenResponsesRequestHistory:
         [MCP_LIST, MCP_APPROVAL, MCP_APPROVAL_RESPONSE],
         ids=["mcp_list_tools", "mcp_approval_request", "mcp_approval_response"],
     )
-    def test_KNOWN_QUIET_listing_and_approval_items_in_history_vanish(self, item):
+    def test_listing_and_approval_items_in_history_are_read_and_written_back(
+        self, item
+    ):
+        # Flipped (#1862 C1c): they used to vanish from the history; they are
+        # IR parts now (a listing, an approval request, an approval response).
         pipe, body = _request("open_responses", "open_responses", _history(item))
-        assert _types(body["input"]) == ["message"]
-        assert [m["role"] for m in pipe.ir_request["messages"]] == ["user"]
+        assert _types(body["input"])[-1] == item["type"]
+        assert body["input"][-1]["type"] == item["type"]
         assert _records(pipe) == []
 
 
