@@ -21,6 +21,7 @@ from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse
 from ...base import BaseConverter
 from .mcp_decl import read_mcp_groups
+from .mcp_write import write_mcp_groups
 from .tool_items import namespace_groups
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from ....ir.primitives import expand_response
@@ -649,6 +650,10 @@ class OpenResponsesConverter(
             result["tools"] = self._tools_to_p(
                 tools, ctx, ir_request.get("tool_groups")
             )
+        if self._mcp_groups_written(ctx):
+            servers = write_mcp_groups(ir_request.get("tool_groups") or {})
+            if servers:
+                result["tools"] = [*result.get("tools", []), *servers]
         tool_choice = ir_request.get("tool_choice")
         if tool_choice:
             allowed_tools = (ir_request.get("provider_extensions") or {}).get(
@@ -663,6 +668,10 @@ class OpenResponsesConverter(
         if tool_config:
             tc_fields = self.tool_ops.ir_tool_config_to_p(tool_config)
             result.update(tc_fields)
+
+    def _mcp_groups_written(self, ctx: ConversionContext) -> bool:
+        """The Responses wire carries an MCP server when the shim says so."""
+        return ctx.options.get("mcp_support") in ("native", "approval")
 
     def _tools_to_p(
         self,
