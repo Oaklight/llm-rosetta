@@ -13,7 +13,7 @@ target      the server needs approval     mode
 ==========  ============================  ==================================
 approval    yes or no                     native (the target asks the user)
 native      no                            native
-native      yes                           expanded (the target cannot ask)
+native      yes                           expanded (the gateway asks)
 none        yes or no                     expanded
 any         no URL (connector, tunnel)    native (only an OpenAI family
                                           target gets it; D refused the rest)
@@ -37,9 +37,9 @@ A server is expanded only when the gateway can finish what expansion starts
 (:func:`why_not_expandable`).  An expanded server whose calls nobody runs would
 hand the client a function call it did not declare, so a server the gateway
 cannot yet serve is ``skipped``: not written, not expanded, reported by name
-with the reason.  Today that is a server that needs
-approval (its tools are held until the approval flow exists; nothing may run a
-tool that needs approval), and a server whose tools were not resolved.
+with the reason.  Today that is a server whose tools were not resolved, or a
+client format nothing here runs the calls of.  A server that needs approval is
+expanded: the executor holds its gated calls (``proxy/mcp_approval.py``).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from llm_rosetta.conversion_warnings import DROPPED, report_loss
+from llm_rosetta.conversion_warnings import DROPPED, WIDENED, report_loss
 from llm_rosetta.ir.tools.mcp_listing import is_read_only
 
 
@@ -132,14 +132,13 @@ def member_tools(
 def why_not_expandable(
     ir_request: Mapping[str, Any],
     listing: Any,
-    gated: set[str] | None,
     executor: bool,
 ) -> str | None:
     """Why the gateway cannot serve an expanded server yet; ``None`` if it can.
 
-    Each reason is a limit of today's gateway, and each is lifted by the work
-    named in it (#1862): approval by the interception that turns a held call
-    into an approval request.  A streaming request is served too: the loop's
+    Each reason is a limit of today's gateway (#1862).  A gated server is not
+    one of them: the executor holds a gated call and the client is asked for
+    approval (interception).  A streaming request is served too: the loop's
     steps are whole bodies and the answer is replayed as a stream.
     """
     if not executor:
@@ -149,11 +148,6 @@ def why_not_expandable(
         )
     if listing is None:
         return "its tools were not resolved"
-    if gated != set():
-        return (
-            "this target cannot run MCP or ask for approval, and the gateway "
-            "does not hold a call for approval yet"
-        )
     return None
 
 
@@ -164,6 +158,7 @@ def plan_mcp_groups(
     listings: Mapping[str, Sequence[Mapping[str, Any]]] | None,
     warnings: Any = None,
     executor: bool = False,
+    enforce_approval: bool = True,
 ) -> McpPlan:
     """Mark each MCP server native or expanded, and add the members of the latter.
 
@@ -173,6 +168,10 @@ def plan_mcp_groups(
         support: The target shim's ``tools.mcp``.
         executor: Whether something runs the calls of an expanded server for
             this client (the gateway has an executor for its format).
+        enforce_approval: ``False`` is the provider's
+            ``allow_permission_widening``: the approval a declaration asks for
+            is not enforced, and each server it lifts is reported as ``WIDENED``.
+            There is no other switch (decision record 7271795156).
         listings: The resolved tools by server name.
 
     Returns:
@@ -188,14 +187,21 @@ def plan_mcp_groups(
         listing = listings.get(name)
         names = None if listing is None else [str(t["name"]) for t in listing]
         gated = gated_tools(decl.get("approval"), names)
+        if not enforce_approval and gated != set():
+            report_loss(
+                f"The approval the MCP server {name!r} asks for is not "
+                "enforced: its calls run without asking",
+                code=WIDENED,
+                subject=name,
+                warnings=warnings,
+            )
+            gated = set()
         plan.gated[name] = gated
         takes_it = _takes_it(support, decl, gated)
         if takes_it:
             group["mode"] = "native"
             plan.native.add(name)
-        elif (
-            reason := why_not_expandable(ir_request, listing, gated, executor)
-        ) is None:
+        elif (reason := why_not_expandable(ir_request, listing, executor)) is None:
             tools = ir_request.setdefault("tools", [])
             members = member_tools(name, decl, listing or ())
             tools.extend(members)

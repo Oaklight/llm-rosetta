@@ -180,7 +180,9 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
                 "id": part["tool_call_id"],
                 "server_label": part.get("tool_group") or "",
                 "name": part.get("tool_name", ""),
-                "arguments": item.get("arguments", "{}"),
+                # Text that was not a JSON object is kept as the model wrote it:
+                # the executor refuses it and the approval shows it (#1862).
+                "arguments": part.get("raw_arguments") or item.get("arguments", "{}"),
                 "status": "in_progress",
             }
             result = results.get(part["tool_call_id"])
