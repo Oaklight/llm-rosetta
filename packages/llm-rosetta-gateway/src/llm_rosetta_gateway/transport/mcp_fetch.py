@@ -73,12 +73,23 @@ Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 
+#: Why a fetch was refused, in four words a caller can show a client.
+BLOCKED_ADDRESS = "blocked address"
+FETCH_FAILED = "fetch failed"
+TIMEOUT = "timeout"
+
+
 class FetchRefused(Exception):
     """The fetch was not made, or not allowed to finish.
 
     The message names the host and the reason.  It never holds the URL's path
-    or query, a header, or anything a server sent.
+    or query, a header, or anything a server sent.  ``category`` is one of
+    :data:`BLOCKED_ADDRESS`, :data:`FETCH_FAILED` and :data:`TIMEOUT`.
     """
+
+    def __init__(self, message: str, category: str = FETCH_FAILED) -> None:
+        super().__init__(message)
+        self.category = category
 
 
 def _unwrap(address: Address) -> Address:
@@ -226,17 +237,21 @@ async def check_url(
     if parts.scheme not in ("https", "http") or not host:
         raise FetchRefused("the MCP URL must be an absolute http(s) URL")
     if parts.username is not None or parts.password is not None:
-        raise FetchRefused(f"the MCP URL for {host!r} carries credentials in the URL")
+        raise FetchRefused(
+            f"the MCP URL for {host!r} carries credentials in the URL",
+            BLOCKED_ADDRESS,
+        )
     if "%" in host:
         raise FetchRefused(
-            f"the MCP host {host!r} has a zone id, which is never public"
+            f"the MCP host {host!r} has a zone id, which is never public",
+            BLOCKED_ADDRESS,
         )
     port = port or (443 if parts.scheme == "https" else 80)
     lookup = resolver or system_resolver
     try:
         resolved = await asyncio.wait_for(lookup(host, port), policy.dns_timeout)
     except asyncio.TimeoutError:
-        raise FetchRefused(f"resolving {host!r} timed out") from None
+        raise FetchRefused(f"resolving {host!r} timed out", TIMEOUT) from None
     except OSError:
         raise FetchRefused(f"{host!r} did not resolve") from None
     if not resolved:
@@ -254,12 +269,13 @@ async def check_url(
         if not (named or policy.allows_address(address) or is_public_address(address)):
             raise FetchRefused(
                 f"{host!r} resolves to a non-public address; "
-                "mcp.fetch.allow_hosts can name hosts or networks the operator trusts"
+                "mcp.fetch.allow_hosts can name hosts or networks the operator trusts",
+                BLOCKED_ADDRESS,
             )
     if parts.scheme == "http" and not (
         named or all(policy.allows_address(a) for a in addresses)
     ):
-        raise FetchRefused(f"{host!r} must be fetched over https")
+        raise FetchRefused(f"{host!r} must be fetched over https", BLOCKED_ADDRESS)
     return Target(host=host, port=port, addresses=tuple(resolved))
 
 
@@ -304,6 +320,7 @@ async def fetch_tools(
 
     target = await check_url(url, policy, resolver=resolver)
     failures = 0
+    timeouts = 0
     for address in target.addresses:
         client = mcp.MCPClient(
             url,
@@ -323,6 +340,7 @@ async def fetch_tools(
             )
         except (mcp.MCPTimeoutError, asyncio.TimeoutError):
             failures += 1
+            timeouts += 1
         except mcp.MCPTransportError:
             if redirects:
                 raise _redirect_refusal(target.host) from None
@@ -354,7 +372,8 @@ async def fetch_tools(
         )
     raise FetchRefused(
         f"could not connect to the MCP server {target.host!r} "
-        f"({failures} of {len(target.addresses)} address(es) tried){cause}"
+        f"({failures} of {len(target.addresses)} address(es) tried){cause}",
+        TIMEOUT if timeouts == failures else FETCH_FAILED,
     )
 
 
