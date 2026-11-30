@@ -3,7 +3,7 @@
 import logging
 import time
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from llm_rosetta.converters.base.errors import UnrepresentableFinishReason
@@ -468,12 +468,23 @@ class ConversionPipeline(PipelineIntrospection):
         self._read_started = t_total
         return ir_request
 
-    def write_request(self, ir_request: dict[str, Any]) -> dict[str, Any]:
+    def write_request(
+        self,
+        ir_request: dict[str, Any],
+        *,
+        mcp_listings: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
         """Adapt the IR for the target and write it (Phase 2).
 
         Args:
             ir_request: The IR :meth:`read_request` returned, as the caller
                 left it.
+            mcp_listings: The tools each MCP server listed, by group name,
+                when the caller resolved them (``McpListedTool`` dicts).  A
+                group with a listing is marked ``resolved`` in
+                ``tool_groups``; the writers read the listing from the
+                context, so an empty listing is a resolved server with no
+                tools, which is not the same as an unresolved one.
 
         Returns:
             Target-format request body ready for transport.
@@ -491,6 +502,11 @@ class ConversionPipeline(PipelineIntrospection):
             assert self._baseline_request_body is not None
             return self._baseline_request_body
         ctx = self._ctx
+        if mcp_listings:
+            ctx.options["mcp_listings"] = {k: list(v) for k, v in mcp_listings.items()}
+            for name, group in (ir_request.get("tool_groups") or {}).items():
+                if name in mcp_listings and group.get("source") is not None:
+                    group["resolved"] = True
         body = self._read_request_body
         t_total = self._read_started
         request_id = ctx.options.get("request_id", "-")
