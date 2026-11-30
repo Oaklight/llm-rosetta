@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 from llm_rosetta.api import (
@@ -12,7 +15,11 @@ from llm_rosetta.api import (
 )
 from llm_rosetta.contracts.routing import ResolvedRoute
 
-from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
+from llm_rosetta_gateway._vendor.httpserver import (
+    JSONResponse,
+    Response,
+    StreamingResponse,
+)
 from llm_rosetta_gateway.observability.capture import CapturedRequest, CaptureState
 from llm_rosetta_gateway.observability.error_dump import dump_error
 
@@ -616,6 +623,75 @@ async def handle_non_streaming(
         )
 
     return await run_loop(first, body, found[0], step)
+
+
+#: Seconds between the comments that keep a streaming client's connection warm
+#: while the loop works.  The gateway's own server polls for a disconnect every
+#: 30 s and sets no write idle timeout; a reverse proxy in front commonly waits
+#: a minute, so ten seconds stays well under either.
+MCP_KEEPALIVE_S = 10.0
+
+
+async def serve_mcp_stream(
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    **options: Any,
+) -> tuple[Response | StreamingResponse, dict[str, Any]]:
+    """Serve a streaming client from the MCP loop: buffer the steps, replay the answer.
+
+    The loop's steps are whole bodies (the model's words are not forwarded live
+    across steps; the first version buffers and replays, #1862 comment
+    7271795156).  The first step runs before anything is sent, so an upstream
+    refusal still answers with its own status.  After that the connection is
+    kept warm with SSE comments while the rest of the loop runs, and the finished
+    response is written out as the events of a stream.  A client that goes away
+    cancels the loop.
+
+    ``options`` are the arguments of :func:`_non_streaming_step` that do not
+    depend on the body.
+    """
+    from ..transport.sse_format import SSE_FORMATTERS
+    from .mcp_replay import replay_events
+
+    non_streaming = json.loads(json.dumps(body))
+    non_streaming["stream"] = False
+    found: list[McpRequestState] = []
+    first = await _non_streaming_step(
+        route, provider_info, non_streaming, _mcp_state=found, **options
+    )
+    response, profile = first
+    if response.status_code != 200:
+        return first
+
+    async def step(next_body: dict[str, Any]) -> tuple[Response, dict[str, Any]]:
+        return await _non_streaming_step(route, provider_info, next_body, **options)
+
+    async def finish() -> tuple[Response, dict[str, Any]]:
+        if not found:
+            return first
+        return await run_loop(first, non_streaming, found[0], step)
+
+    task = asyncio.ensure_future(finish())
+    format_sse = SSE_FORMATTERS[route.source_provider]
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=MCP_KEEPALIVE_S)
+                if done:
+                    break
+                yield ": keep-alive\n\n"
+            final, final_profile = task.result()
+            profile.update(final_profile)
+            data = json.loads(bytes(final.body).decode("utf-8"))
+            for event in replay_events(data):
+                yield format_sse(event)
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(events(), content_type="text/event-stream"), profile
 
 
 async def _non_streaming_step(  # noqa: C901

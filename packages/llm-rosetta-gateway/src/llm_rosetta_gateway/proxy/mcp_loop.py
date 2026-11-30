@@ -327,6 +327,11 @@ def has_mcp_adapter(source_provider: str) -> bool:
     return resolve_format(source_provider) == "open_responses"
 
 
+def declares_mcp(source_provider: str, body: Mapping[str, Any]) -> bool:
+    """Whether a request of this client format may need the MCP loop."""
+    return has_mcp_adapter(source_provider) and ResponsesAdapter.declares_mcp(body)
+
+
 def state_from_pipeline(
     pipeline: Any, fetch_policy: FetchPolicy, exec_policy: ExecPolicy
 ) -> McpRequestState | None:
@@ -399,6 +404,14 @@ class ResponsesAdapter:
                 )
             )
         return calls
+
+    @staticmethod
+    def declares_mcp(body: Mapping[str, Any]) -> bool:
+        """Whether the client's body declares an MCP server (a cheap pre-check)."""
+        return any(
+            isinstance(t, dict) and t.get("type") == "mcp"
+            for t in body.get("tools") or ()
+        )
 
     @classmethod
     def has_client_calls(cls, body: Mapping[str, Any]) -> bool:

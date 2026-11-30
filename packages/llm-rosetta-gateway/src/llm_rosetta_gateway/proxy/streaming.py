@@ -56,7 +56,12 @@ from .metadata import (
     ProviderMetadataStore,
     _default_metadata_store,
 )
+from ..transport.mcp_exec import ExecPolicy
+from ..transport.mcp_fetch import FetchPolicy
+from .engine import serve_mcp_stream
+from .mcp_loop import declares_mcp, state_from_pipeline
 from .prepare import (
+    PreparedRequest,
     RequestRefused,
     _inject_stream_flags,
     prepare_request,
@@ -795,6 +800,71 @@ async def _failover_stream(
     return response, profile
 
 
+async def _prepare_or_serve_mcp(
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    *,
+    store: ProviderMetadataStore,
+    transport: UpstreamTransport,
+    extra_headers: dict[str, str] | None,
+    persistence: Any | None,
+    capture_state: CaptureState | None,
+    entry_id: str | None,
+    selection: SelectionContext,
+    profile: dict[str, Any],
+    config: Any | None,
+) -> tuple[
+    PreparedRequest | None, tuple[Response | StreamingResponse, dict[str, Any]] | None
+]:
+    """Prepare the request, or serve it from the MCP loop when it needs one.
+
+    A client that declares an MCP server may need the loop (see
+    ``serve_mcp_stream``); only such a request pays for the early look, and a
+    request that turns out not to need it keeps what the look prepared.
+
+    Returns:
+        ``(prepared, None)`` for the ordinary path, or ``(None, served)`` when
+        the loop answered.
+
+    Raises:
+        RequestRefused: The conversion refused the request.
+    """
+
+    async def prepare() -> PreparedRequest:
+        return await prepare_request(
+            route,
+            provider_info,
+            body,
+            metadata_store=store,
+            persistence=persistence,
+            entry_id=entry_id,
+            selection=selection,
+            profile=profile,
+            config=config,
+        )
+
+    if not declares_mcp(route.source_provider, body):
+        return await prepare(), None
+    prepared = await prepare()
+    if state_from_pipeline(prepared.pipeline, FetchPolicy(), ExecPolicy()) is None:
+        return prepared, None
+    served = await serve_mcp_stream(
+        route,
+        provider_info,
+        body,
+        transport=transport,
+        metadata_store=store,
+        extra_headers=extra_headers,
+        persistence=persistence,
+        capture_state=capture_state,
+        entry_id=entry_id,
+        selection=selection,
+        config=config,
+    )
+    return None, served
+
+
 async def handle_streaming(  # noqa: C901
     route: ResolvedRoute,
     provider_info: ProviderInfo,
@@ -845,12 +915,15 @@ async def handle_streaming(  # noqa: C901
     # the client asked for, so usage is grouped under the model the user named
     # rather than under whatever the upstream calls it.
     try:
-        prepared = await prepare_request(
+        prepared, served = await _prepare_or_serve_mcp(
             route,
             provider_info,
             body,
-            metadata_store=store,
+            store=store,
+            transport=transport,
+            extra_headers=extra_headers,
             persistence=persistence,
+            capture_state=capture_state,
             entry_id=entry_id,
             selection=selection,
             profile=profile,
@@ -858,6 +931,9 @@ async def handle_streaming(  # noqa: C901
         )
     except RequestRefused as refused:
         return refused.response, refused.profile
+    if served is not None:
+        return served
+    assert prepared is not None
     pipeline = prepared.pipeline
     target_body = prepared.target_body
     provider_info = prepared.provider_info
