@@ -508,14 +508,21 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
 
         is_mcp = tool_type == "mcp" or (tool_name and tool_name.startswith("mcp://"))
         if is_mcp:
-            return {
+            item = {
                 "type": "mcp_call",
                 "id": tool_call_id,
                 "name": tool_name,
                 "arguments": arguments,
-                "server_label": ir_tool_call.get("server_name", "default"),
+                "server_label": tool_call_group(ir_tool_call)
+                or ir_tool_call.get("server_name", "default"),
                 "status": "calling",
             }
+            approval_id = (ir_tool_call.get("provider_metadata") or {}).get(
+                "approval_request_id"
+            )
+            if approval_id:
+                item["approval_request_id"] = approval_id
+            return item
         elif tool_type == "function":
             return _build_function_call_item(
                 ir_tool_call, tool_call_id, tool_name, arguments
@@ -612,21 +619,24 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
                 part["provider_metadata"] = pm
             return part
         elif item_type == "mcp_call":
-            # MCP call may use server/tool fields or name field
-            server = provider_tool_call.get("server", "")
-            tool = provider_tool_call.get("tool", provider_tool_call.get("name", ""))
-            tool_name = f"mcp://{server}/{tool}" if server and tool else tool
-
-            return with_raw_arguments(
+            # ``name`` is the tool; ``server_label`` is the MCP server, which is
+            # the call's ``tool_group`` (the group the declaration is keyed by).
+            part = with_raw_arguments(
                 ToolCallPart(
                     type="tool_call",
                     tool_call_id=provider_tool_call.get("id", ""),
-                    tool_name=tool_name,
+                    tool_name=provider_tool_call.get("name", ""),
                     tool_input=tool_input,
                     tool_type="mcp",
                 ),
                 raw_arguments,
             )
+            if provider_tool_call.get("server_label"):
+                part["tool_group"] = str(provider_tool_call["server_label"])
+            approval_id = provider_tool_call.get("approval_request_id")
+            if isinstance(approval_id, str) and approval_id:
+                part["provider_metadata"] = {"approval_request_id": approval_id}
+            return part
         elif item_type in _SERVER_ITEM_TYPES:
             return _p_server_item_to_ir(provider_tool_call, item_type)
         elif item_type == "custom_tool_call":

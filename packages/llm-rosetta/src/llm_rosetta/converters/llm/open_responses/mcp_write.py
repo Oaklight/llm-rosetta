@@ -131,7 +131,9 @@ def _write_approval(name: str, approval: McpApproval | None) -> Any:
     """``require_approval`` from the three states.
 
     Absent (the source has no approval concept) is written ``never``, because a
-    client that cannot answer an approval request must not be sent one.
+    client that cannot answer an approval request must not be sent one.  OpenAI
+    treats a missing ``require_approval`` as ``always``, so the ``never`` has to
+    be explicit (#1862, decision record 7271795156, item 5).
     """
     if approval is None:
         return "never"

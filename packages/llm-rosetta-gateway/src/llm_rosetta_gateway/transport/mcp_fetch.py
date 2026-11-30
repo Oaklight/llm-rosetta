@@ -6,7 +6,10 @@ or ``https://localhost:6379`` would make the gateway read its own network.
 This module is the one door for such a fetch, and it refuses what the policy
 does not allow.
 
-The rules:
+Decision (#1862, record 7271795156): the gateway fetches only from public
+addresses, because the URL is the client's and a fetch from the gateway's own
+network is a request forgery.  The same policy governs every call the gateway
+makes to a client-named MCP server, including the executor's.  The rules:
 
 * **Public addresses only.**  The host is resolved once, and every address it
   resolves to must be public (:func:`is_public_address`): not loopback,

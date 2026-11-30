@@ -155,3 +155,44 @@ READERS: dict[str, Any] = {
     APPROVAL_RESPONSE_ITEM: lambda item: (approval_response_to_ir(item), "user"),
 }
 ITEM_TYPES = frozenset(READERS)
+
+
+def call_result_to_ir(item: dict[str, Any]) -> Any | None:
+    """The result an ``mcp_call`` item carries inline, as a result part.
+
+    An ``mcp_call`` is a call the provider already ran: ``output`` is what the
+    server returned and ``error`` is what went wrong.  ``None`` when the item
+    holds neither (a call still in flight).
+    """
+    error = item.get("error")
+    output = item.get("output")
+    if error:
+        text = error if isinstance(error, str) else json.dumps(error)
+        result: Any = text
+        is_error = True
+    elif output is not None:
+        result = output
+        is_error = False
+    else:
+        return None
+    part: dict[str, Any] = {
+        "type": "tool_result",
+        "tool_call_id": str(item.get("id") or ""),
+        "result": result,
+        "tool_type": "mcp",
+    }
+    if is_error:
+        part["is_error"] = True
+    return part
+
+
+def merge_call_result(item: dict[str, Any], result: dict[str, Any]) -> None:
+    """Write an inline result part onto its ``mcp_call`` item."""
+    value = result.get("result")
+    text = value if isinstance(value, str) else json.dumps(value)
+    if result.get("is_error"):
+        item["error"] = text
+        item["status"] = "failed"
+    else:
+        item["output"] = text
+        item["status"] = "completed"

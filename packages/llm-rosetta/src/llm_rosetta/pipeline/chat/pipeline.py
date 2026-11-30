@@ -11,6 +11,7 @@ from llm_rosetta.ir.passes import (
     dedupe_tool_definitions,
     qualify_tool_names,
     degrade_intrinsic_history,
+    rebuild_mcp_history,
     relocate_oversized_tool_descriptions,
     ToolNameMap,
     apply_upstream_tool_names,
@@ -510,6 +511,15 @@ class ConversionPipeline(PipelineIntrospection):
         body = self._read_request_body
         t_total = self._read_started
         request_id = ctx.options.get("request_id", "-")
+
+        # A call an MCP server already ran, in the history, goes to a target that
+        # cannot replay it as the function call pair it amounts to.
+        ir_request = rebuild_mcp_history(
+            ir_request,
+            keep_native=self._target_mcp != "none"
+            and resolve_format(self._target_provider) == "open_responses",
+            warnings=ctx.warnings,
+        )
 
         # Capability enforcement: vision (post-IR) + shim IR transforms
         t0 = time.perf_counter()

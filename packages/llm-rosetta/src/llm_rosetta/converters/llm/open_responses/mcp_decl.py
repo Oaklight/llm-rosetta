@@ -99,7 +99,11 @@ def _read_allowed(value: Any, decl: McpServerDecl) -> None:
 
 
 def _read_approval(value: Any) -> McpApproval:
-    """``require_approval``; an absent value is OpenAI's default, ``always``."""
+    """``require_approval``; an absent value is OpenAI's default, ``always``.
+
+    Rule: read the implicit default as an explicit ``always`` so no writer needs
+    to know the source format (#1862, decision record 7271795156, item 5).
+    """
     if value == "never":
         return {"default": "never"}
     if isinstance(value, dict):

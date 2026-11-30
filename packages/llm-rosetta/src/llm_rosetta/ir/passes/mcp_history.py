@@ -1,0 +1,191 @@
+"""Rebuilding a provider-executed MCP call as an ordinary function call pair.
+
+A Responses ``mcp_call`` item is a call the provider ran, with its result
+inline.  Only a target that takes MCP natively can replay it as it is.  Any
+other target gets what it can replay: the call as a function call in the
+assistant turn, and its result as a tool message after it.  Because the
+conversation carries the call and its result, a later request needs no state on
+the gateway: the history says what already ran.
+
+Decision (#1862, record 7271795156): the gateway keeps no state between
+requests.  What an MCP call did is read from the history the client sends
+back, so a request is rebuilt from its own items; an executed call is never
+repeated because its result is already in the history.
+
+The approval items of such a history (an ``mcp_approval_request`` and its
+response) answered a question that is settled once the call ran, so a target
+that does not take MCP natively gets neither.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from ...conversion_warnings import DROPPED, report_loss
+
+#: Part types whose job ended when the call they gated ran.
+_APPROVAL_TYPES = frozenset({"approval_request", "approval_response"})
+#: Parts only a target that takes MCP natively can replay.
+_NATIVE_ONLY = _APPROVAL_TYPES | {"mcp_listing"}
+
+
+@dataclass
+class _Context:
+    """What the rewrite needs to know about the whole history."""
+
+    warnings: Any
+    #: Approvals that were granted and whose call has a result in the history:
+    #: the one case where dropping them loses nothing.
+    settled: set[str] = field(default_factory=set)
+    #: ``approval_id`` to ``(server, tool)``, from the requests in the history.
+    named: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+
+def _survey(messages: list[Any], warnings: Any) -> _Context:
+    ctx = _Context(warnings)
+    answered: set[str] = set()
+    approved: set[str] = set()
+    call_of: dict[str, str] = {}
+    for message in messages:
+        for part in (
+            message.get("content") if isinstance(message, dict) else None
+        ) or []:
+            kind = part.get("type") if isinstance(part, dict) else None
+            if kind == "approval_request":
+                ctx.named[part["approval_id"]] = (
+                    str(part.get("tool_group") or ""),
+                    str(part.get("tool_name") or ""),
+                )
+            elif kind == "approval_response" and part.get("approved"):
+                approved.add(part["approval_id"])
+            elif kind == "tool_result":
+                answered.add(part["tool_call_id"])
+            elif kind == "tool_call":
+                approval = (part.get("provider_metadata") or {}).get(
+                    "approval_request_id"
+                )
+                if approval:
+                    call_of[approval] = part["tool_call_id"]
+    ctx.settled = {a for a in approved if call_of.get(a) in answered}
+    return ctx
+
+
+def rebuild_mcp_history(
+    ir_request: dict[str, Any], *, keep_native: bool, warnings: Any = None
+) -> dict[str, Any]:
+    """Rewrite the MCP calls of the history for a target that cannot replay them.
+
+    Args:
+        ir_request: The IR request; the history is rewritten in place.
+        keep_native: Whether the target replays an MCP call as it is.  Then
+            nothing changes.
+        warnings: The sink the losses are recorded to.
+
+    Returns:
+        ``ir_request``.
+    """
+    if keep_native:
+        return ir_request
+    messages = ir_request.get("messages")
+    if not messages:
+        return ir_request
+    out: list[Any] = []
+    ctx = _survey(messages, warnings)
+    for message in messages:
+        for rebuilt in _rebuild(message, ctx):
+            # A message that held only approval parts has nothing left to say;
+            # one that was empty to begin with (it may carry metadata) stays.
+            if (
+                rebuilt is not message
+                and isinstance(rebuilt, dict)
+                and rebuilt.get("content") == []
+                and not rebuilt.get("metadata")
+            ):
+                continue
+            out.append(rebuilt)
+    ir_request["messages"] = out
+    return ir_request
+
+
+def _rebuild(message: Any, ctx: _Context) -> list[Any]:
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return [_without_approvals(message, ctx)]
+    content = message.get("content")
+    if not isinstance(content, list):
+        return [message]
+    calls = {
+        p.get("tool_call_id")
+        for p in content
+        if isinstance(p, dict)
+        and p.get("type") == "tool_call"
+        and p.get("tool_type") == "mcp"
+    }
+    if not calls:
+        return [_without_approvals(message, ctx)]
+    kept: list[Any] = []
+    results: list[Any] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") in _NATIVE_ONLY:
+            _note_dropped(part, ctx)
+            continue
+        if part.get("type") == "tool_call" and part.get("tool_type") == "mcp":
+            kept.append({**part, "tool_type": "function"})
+        elif (
+            part.get("type") == "tool_result"
+            and part.get("tool_type") == "mcp"
+            and part.get("tool_call_id") in calls
+        ):
+            results.append({**part, "tool_type": "function"})
+        else:
+            kept.append(part)
+    rebuilt = [{**message, "content": kept}]
+    if results:
+        rebuilt.append({"role": "tool", "content": results})
+    return rebuilt
+
+
+def _note_dropped(part: dict[str, Any], ctx: _Context) -> None:
+    """Say what is lost.  Only a settled approval goes without a word.
+
+    An approval the call that followed settled asks nothing more.  A denial, or
+    a grant whose call has not run, is a fact the model needs; it is reported
+    by server and tool, never by arguments (E2 turns it into an error result).
+    """
+    kind = part.get("type")
+    if kind == "mcp_listing":
+        server = str(part.get("server") or "")
+        message = f"The tool listing of the MCP server {server!r} was dropped: this target does not take MCP"
+    elif part.get("approval_id") in ctx.settled:
+        return
+    else:
+        server, tool = ctx.named.get(part.get("approval_id"), ("", ""))
+        what = {
+            "approval_request": "Approval request",
+            "approval_response": "Granted approval"
+            if part.get("approved")
+            else "Denied approval",
+        }.get(str(kind), "Approval")
+        message = (
+            f"{what} for the tool {tool!r} of the MCP server {server!r} was "
+            "dropped: this target does not take MCP"
+        )
+    report_loss(message, code=DROPPED, subject=server, warnings=ctx.warnings)
+
+
+def _without_approvals(message: Any, ctx: _Context) -> Any:
+    """A message with its native-only parts removed, or ``message`` untouched."""
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, list) or not any(
+        isinstance(p, dict) and p.get("type") in _NATIVE_ONLY for p in content
+    ):
+        return message
+    kept = []
+    for part in content:
+        if isinstance(part, dict) and part.get("type") in _NATIVE_ONLY:
+            _note_dropped(part, ctx)
+        else:
+            kept.append(part)
+    return {**message, "content": kept}
