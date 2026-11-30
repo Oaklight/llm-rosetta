@@ -41,7 +41,7 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通;Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示<br/>mcp_call 的 error 现在写成字符串,规格要求是对象(mcp_protocol_error、mcp_tool_execution_error、http_error);超过 1 MiB 的工具回答被拒绝并显示成含糊的“fetch failed”;网关自己处理过的审批在日志里仍有一条“dropped”警告<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通,大页面的结果截断到结果上限,错误是规格要求的对象形状(#1888,2026-11-30 实测);Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示<br/>流式路径里网关自己处理过的审批在日志里仍有一条 dropped 警告(非流式已安静)<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表<br/>C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径<br/>Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED<br/>E1a 第 1 部分 · #1882"]:::done
@@ -75,7 +75,7 @@ flowchart TB
   CHK -.-> ADMIN
   PLN --> WOAI
   PLN --> EXP
-  WGAP -.->|"错误形状与大小上限:在修;适配器:等你开口"| EXP
+  WGAP -.->|"适配器:等你开口"| EXP
   EXP --> ENFORCE
   OAI --> ENFORCE
   EXP --> SYN
