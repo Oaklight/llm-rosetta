@@ -675,7 +675,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">06</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 9 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(10 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)和 Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>在做的是审批的拦截(E2)。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:要审批的声明和三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 9 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(11 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>在做的是实测发现的三处修正:mcp_call 的 error 改写成规格要求的对象形状、超过大小上限的工具回答给出清楚的类别、去掉对网关自己处理过的审批的警告。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -712,7 +712,7 @@ flowchart TB
     RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别&lt;br/&gt;connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝&lt;br/&gt;D · #1880 #1881"]:::done
   end
   subgraph PLAN["plan_mcp_groups(第 9 页)"]
-    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员&lt;br/&gt;展开只在网关能完成时开启:有执行器的客户端格式(现在只有 Responses)、工具已解析、受保护集合为空;需要审批的服务器仍保持 not written 警告,等 E2&lt;br/&gt;E1a 第 2 部分 · #1883;展开的开启 · #1885 #1886"]:::done
+    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员&lt;br/&gt;展开只在网关能完成时开启:有执行器的客户端格式(现在只有 Responses)、工具已解析;需要审批的服务器也展开,调用被扣下等批准;打开了 allow_permission_widening 的 provider 不拦截并记 WIDENED&lt;br/&gt;E1a 第 2 部分 · #1883;展开的开启 · #1885 #1886 #1887"]:::done
     SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval&lt;br/&gt;C2 · #1878"]:::done
   end
   subgraph PIPE["管线"]
@@ -721,7 +721,7 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["今天的缺口:OpenAI 档 shim 之外的目标,只有 Responses 客户端、不要审批、工具已解析的声明才被展开和执行;其余情形(要审批的声明——也就是 OpenAI 缺省值 always,Anthropic 与 Interactions 与 generateContent 客户端的声明)仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示&lt;br/&gt;实测:缺省声明经 Chat 上游,模型凭记忆回答并给出过时的链接&lt;br/&gt;chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字&lt;br/&gt;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通;Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示&lt;br/&gt;mcp_call 的 error 现在写成字符串,规格要求是对象(mcp_protocol_error、mcp_tool_execution_error、http_error);超过 1 MiB 的工具回答被拒绝并显示成含糊的“fetch failed”;网关自己处理过的审批在日志里仍有一条“dropped”警告&lt;br/&gt;chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表&lt;br/&gt;C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径&lt;br/&gt;Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED&lt;br/&gt;E1a 第 1 部分 · #1882"]:::done
@@ -729,7 +729,7 @@ flowchart TB
   end
   subgraph APPROVAL["审批(第 9 页):没有网关执行"]
     OAI["OpenAI 原生:缺省即 always;批准后 mcp_call 带 approval_request_id;拒绝时没有任何 item;全历史写法可行,store 为 true 时要连同 reasoning 重放&lt;br/&gt;已实测"]:::done
-    ENFORCE["拦截:被保护的调用被扣下,用真实参数构造审批请求;批准后网关执行,上游接着往下;拒绝成为错误结果;一次批准一次调用&lt;br/&gt;实测:DeepSeek 模型常跳过申请或写坏参数,所以强制不能依赖模型复述的参数;注入 request_approval 推迟,有自己的开关&lt;br/&gt;E2:在做(plan 去掉 approval 跳过并加 allow_permission_widening 退出口,再做循环里的 held 到审批请求,最后做恢复路径)"]:::doing
+    ENFORCE["拦截:被保护的调用被扣下,用模型真实调用的工具和参数构造 mcp_approval_request;客户端带回请求和回复后,网关在第一步上游调用前原样执行被携带的调用(批准)或写入 denied by user 的错误结果(拒绝);一次批准一次调用;无服务端状态;三种 400(回复找不到请求、批准指向未声明或不受保护的工具、末尾有没回答的请求)&lt;br/&gt;实测(2026-11-30,Agents SDK,Chat 上游,缺省 always):批准与拒绝都走通,流式也一样;拒绝时工具没有运行,返回 status failed 的 mcp_call&lt;br/&gt;E2 · #1887"]:::done
   end
   subgraph BACK["响应腿"]
     SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传&lt;br/&gt;F"]:::todo
@@ -755,7 +755,7 @@ flowchart TB
   CHK -.-&gt; ADMIN
   PLN --&gt; WOAI
   PLN --&gt; EXP
-  WGAP -.-&gt;|"E2 与适配器解决"| ENFORCE
+  WGAP -.-&gt;|"错误形状与大小上限:在修;适配器:等你开口"| EXP
   EXP --&gt; ENFORCE
   OAI --&gt; ENFORCE
   EXP --&gt; SYN
