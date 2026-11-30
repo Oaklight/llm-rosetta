@@ -305,6 +305,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "TYPE_PARAM_KEYS",
             "BatchDeclaration",
             "ConnectionConfig",
+            "McpSupport",
             "ProviderShim",
             "QuotaDeclaration",
             "ReasoningCapability",
@@ -316,7 +317,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "VendorManifest",
             "load_providers_from_dir",
         ],
-        "max_count": 13,
+        "max_count": 14,
     },
     "llm_rosetta.contracts.extension": {
         "items": [
