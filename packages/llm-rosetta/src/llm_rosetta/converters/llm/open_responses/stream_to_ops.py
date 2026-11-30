@@ -90,6 +90,36 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
 
     # --- to_provider handlers ---
 
+    def _handle_ir_passthrough_to_p(
+        self,
+        event: Any,
+        context: StreamContext | None,
+    ) -> dict[str, Any]:
+        """Replay an opaque frame and remember the item it carries.
+
+        The completed response lists every output item, and an opaque item
+        (``mcp_list_tools``, ``mcp_approval_request``) has no other record
+        here: without this the terminal ``output`` omitted what the stream had
+        just announced, and a client that reads the completed response (the
+        Agents SDK) never saw the approval request.
+        """
+        chunk = super()._handle_ir_passthrough_to_p(event, context)
+        item = event.get("item")
+        position = event.get("position")
+        if (
+            chunk
+            and isinstance(context, OpenResponsesStreamContext)
+            and isinstance(item, dict)
+            and isinstance(position, int)
+        ):
+            context._passthrough_items[position] = dict(item)
+            # The upstream numbered this item; an index allocated here must
+            # not repeat it, or two items of the turn share one position.
+            context._output_item_counter = max(
+                context._output_item_counter, position + 1
+            )
+        return chunk
+
     def _handle_ir_stream_start_to_p(
         self,
         event: StreamStartEvent,

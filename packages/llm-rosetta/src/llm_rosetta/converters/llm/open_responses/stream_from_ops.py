@@ -298,14 +298,21 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         (:meth:`is_portable_response_output_item`): ``tool_search_*``,
         ``compaction`` and the implementor-prefixed types the spec allows
         (``acme:search_result``).  The stream leg keeps the same set (#1740),
-        less the server result items it turns into IR events itself.  An item
+        less the server result items it turns into IR events itself.  An
+        ``mcp_call`` is kept too: the body leg rebuilds it from a tool call and
+        its result, but a stream has no IR event for a call the provider ran,
+        and a Responses client of the native path needs the item (an approved
+        call comes back as one).  An item
         with no type is malformed, not an unknown type, and is dropped.
         """
         item_type = item.get("type")
         return (
             isinstance(item_type, str)
             and bool(item_type)
-            and not self.message_ops.is_portable_response_output_item(item)
+            and (
+                item_type == "mcp_call"
+                or not self.message_ops.is_portable_response_output_item(item)
+            )
             and item_type not in _SERVER_RESULT_ITEM_TYPES
         )
 

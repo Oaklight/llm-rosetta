@@ -84,6 +84,15 @@ class OpenResponsesStreamContext(StreamContext):
         default_factory=list, repr=False
     )
 
+    # Opaque items the stream replayed as passthrough frames (an
+    # ``mcp_list_tools``, an ``mcp_approval_request``, ...), by the output
+    # index each was announced at.  The frames carry the whole item and no
+    # delta follows, so the completed response learns about it here or not at
+    # all; a later frame of the same index replaces the earlier one.
+    _passthrough_items: dict[int, dict[str, Any]] = field(
+        default_factory=dict, repr=False
+    )
+
     # Group of each tool call (call_id → group), for tools that were
     # flattened out of a `namespace` container on the request leg.  Recorded
     # at tool_call_start so the later completed/done items can restore it.
