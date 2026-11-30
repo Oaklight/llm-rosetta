@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from llm_rosetta.converters.base.errors import UnrepresentableFinishReason
+from llm_rosetta.pipeline.mcp_plan import plan_mcp_groups
 from llm_rosetta.ir.passes import (
     dedupe_tool_definitions,
     qualify_tool_names,
@@ -511,6 +512,15 @@ class ConversionPipeline(PipelineIntrospection):
         body = self._read_request_body
         t_total = self._read_started
         request_id = ctx.options.get("request_id", "-")
+
+        # How the target gets each MCP server the request declares (see
+        # ``plan_mcp_groups``): natively, or expanded into function members.
+        mcp_plan = plan_mcp_groups(
+            ir_request,
+            support=self._target_mcp,
+            listings=ctx.options.get("mcp_listings"),
+        )
+        ctx.options["mcp_gated"] = mcp_plan.gated
 
         # A call an MCP server already ran, in the history, goes to a target that
         # cannot replay it as the function call pair it amounts to.
