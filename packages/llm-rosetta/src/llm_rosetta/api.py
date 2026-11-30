@@ -144,6 +144,7 @@ from llm_rosetta.shims._loader import (
 
 from llm_rosetta.contracts.transform import flatten_system_content
 from llm_rosetta.ir.model import is_image_part, is_tool_result_part
+from llm_rosetta.ir.tools.mcp_listing import listed_tool
 
 
 __all__ = [
@@ -250,6 +251,7 @@ __all__ = [
     "ToolNameMap",
     "is_image_part",
     "is_tool_result_part",
+    "listed_tool",
     "read_tool_declarations",
     "strip_internal_metadata",
     # Version

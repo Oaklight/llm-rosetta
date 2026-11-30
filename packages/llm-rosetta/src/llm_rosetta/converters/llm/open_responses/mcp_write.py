@@ -19,6 +19,7 @@ What the IR can say and this wire cannot is reported, never dropped quietly:
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, WIDENED, report_loss
@@ -31,23 +32,35 @@ _ORIGIN_FIELD = {
 }
 
 
-def write_mcp_groups(groups: dict[str, ToolGroupDecl]) -> list[dict[str, Any]]:
-    """The ``mcp`` tool objects for every group that is an MCP server."""
+def write_mcp_groups(
+    groups: dict[str, ToolGroupDecl],
+    listings: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    """The ``mcp`` tool objects for every group that is an MCP server.
+
+    Args:
+        groups: ``IRRequest.tool_groups``.
+        listings: The tools each server listed, by group name, when they were
+            resolved.  With a listing, a deny list is written as the allow
+            list it amounts to; without one it cannot be.
+    """
     return [
-        _write_server(name, group)
+        _write_server(name, group, (listings or {}).get(name))
         for name, group in groups.items()
         if group.get("source") is not None
     ]
 
 
-def _write_server(name: str, group: ToolGroupDecl) -> dict[str, Any]:
+def _write_server(
+    name: str, group: ToolGroupDecl, listing: Sequence[Mapping[str, Any]] | None = None
+) -> dict[str, Any]:
     decl: McpServerDecl = group["source"]  # type: ignore[typeddict-item]
     tool: dict[str, Any] = {"type": "mcp", "server_label": name}
     tool[_ORIGIN_FIELD[decl["origin"]["kind"]]] = decl["origin"]["value"]
     if group.get("description"):
         tool["server_description"] = group["description"]
     _write_auth(name, decl, tool)
-    _write_filters(name, decl, tool)
+    _write_filters(name, decl, tool, listing)
     tool["require_approval"] = _write_approval(name, decl.get("approval"))
     if "defer_loading" in decl:
         tool["defer_loading"] = decl["defer_loading"]
@@ -76,8 +89,27 @@ def _write_auth(name: str, decl: McpServerDecl, tool: dict[str, Any]) -> None:
         )
 
 
-def _write_filters(name: str, decl: McpServerDecl, tool: dict[str, Any]) -> None:
+def _write_filters(
+    name: str,
+    decl: McpServerDecl,
+    tool: dict[str, Any],
+    listing: Sequence[Mapping[str, Any]] | None,
+) -> None:
     allowed = decl.get("allowed_tools")
+    denied = decl.get("denied_tools")
+    if denied and listing is not None:
+        # The server's tools are known, so the denial is an allow list: the
+        # tools the server lists that the request allows and does not deny.
+        # The list is a snapshot; a tool the server adds later is not in it,
+        # which is the narrower side.
+        denied_names = set(denied)
+        allowed = [
+            str(t["name"])
+            for t in listing
+            if (decl.get("allowed_tools") is None or t["name"] in decl["allowed_tools"])
+            and t["name"] not in denied_names
+        ]
+        denied = None
     if decl.get("read_only") is not None:
         filters: dict[str, Any] = {"read_only": decl["read_only"]}
         if allowed is not None:
@@ -85,9 +117,9 @@ def _write_filters(name: str, decl: McpServerDecl, tool: dict[str, Any]) -> None
         tool["allowed_tools"] = filters
     elif allowed is not None:
         tool["allowed_tools"] = allowed
-    if decl.get("denied_tools"):
+    if denied:
         report_loss(
-            f"The MCP server {name!r} denies {len(decl['denied_tools'])} tool(s), "
+            f"The MCP server {name!r} denies {len(denied)} tool(s), "
             "and this wire has no deny list; without the server's tool list the "
             "denial cannot be written as an allow list",
             code=WIDENED,

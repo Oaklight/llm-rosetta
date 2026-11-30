@@ -651,7 +651,9 @@ class OpenResponsesConverter(
                 tools, ctx, ir_request.get("tool_groups")
             )
         if self._mcp_groups_written(ctx):
-            servers = write_mcp_groups(ir_request.get("tool_groups") or {})
+            servers = write_mcp_groups(
+                ir_request.get("tool_groups") or {}, ctx.options.get("mcp_listings")
+            )
             if servers:
                 result["tools"] = [*result.get("tools", []), *servers]
         tool_choice = ir_request.get("tool_choice")

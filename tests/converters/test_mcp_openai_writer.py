@@ -221,3 +221,72 @@ class TestSecrets:
         assert TOKEN not in repr(pipe.ir_request) and HEADER not in repr(
             pipe.ir_request
         )
+
+
+_DENY_REQUEST: dict[str, Any] = {
+    "model": "m",
+    "max_tokens": 10,
+    "messages": [{"role": "user", "content": "hi"}],
+    "mcp_servers": [{"type": "url", "url": "https://m.example", "name": "ex"}],
+    "tools": [
+        {
+            "type": "mcp_toolset",
+            "mcp_server_name": "ex",
+            "configs": {"danger": {"enabled": False}},
+        }
+    ],
+}
+
+
+def _listing(*names: str) -> list[dict[str, Any]]:
+    return [{"name": n, "input_schema": {"type": "object"}} for n in names]
+
+
+class TestAResolvedListing:
+    """With the server's tools known, a deny list is an allow list."""
+
+    def _write(self, listing: Any) -> tuple[dict[str, Any], ConversionPipeline]:
+        pipe = ConversionPipeline("messages", OPENAI, baseline=False)
+        ir = pipe.read_request(copy.deepcopy(_DENY_REQUEST))
+        body = pipe.write_request(ir, mcp_listings=listing)
+        return body, pipe
+
+    def test_the_denial_is_written_as_the_allow_list_it_amounts_to(self) -> None:
+        body, pipe = self._write({"ex": _listing("safe", "danger", "other")})
+        assert _mcp_tools(body)[0]["allowed_tools"] == ["safe", "other"]
+        assert not [w for w in pipe.warnings if w.code == "widened"]
+
+    def test_an_unresolved_server_cannot_be_compiled_and_is_widening(self) -> None:
+        with pytest.raises(ConversionError, match="allow_permission_widening"):
+            self._write(None)
+
+    def test_a_resolved_server_with_no_tools_is_not_an_unresolved_one(self) -> None:
+        """Zero listed tools: the allow list is empty, and nothing is widened."""
+        body, pipe = self._write({"ex": []})
+        assert _mcp_tools(body)[0]["allowed_tools"] == []
+        assert not [w for w in pipe.warnings if w.code == "widened"]
+
+    def test_the_group_is_marked_resolved_only_when_a_listing_came(self) -> None:
+        pipe = ConversionPipeline("messages", OPENAI, baseline=False)
+        ir = pipe.read_request(copy.deepcopy(_DENY_REQUEST))
+        pipe.write_request(ir, mcp_listings={"ex": []})
+        assert ir["tool_groups"]["ex"]["resolved"] is True
+
+        pipe = ConversionPipeline("messages", OPENAI, baseline=False)
+        ir = pipe.read_request(copy.deepcopy(_DENY_REQUEST))
+        with pytest.raises(ConversionError):
+            pipe.write_request(ir)
+        assert "resolved" not in ir["tool_groups"]["ex"]
+
+    def test_the_allow_list_is_intersected_with_the_listing(self) -> None:
+        request = copy.deepcopy(_DENY_REQUEST)
+        request["tools"][0]["default_config"] = {"enabled": False}
+        request["tools"][0]["configs"] = {
+            "a": {"enabled": True},
+            "b": {"enabled": True},
+        }
+        pipe = ConversionPipeline("messages", OPENAI, baseline=False)
+        ir = pipe.read_request(request)
+        ir["tool_groups"]["ex"]["source"]["denied_tools"] = ["b"]
+        body = pipe.write_request(ir, mcp_listings={"ex": _listing("a", "b", "c")})
+        assert _mcp_tools(body)[0]["allowed_tools"] == ["a"]

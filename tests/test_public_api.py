@@ -197,6 +197,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "ToolNameMap",
             "is_image_part",
             "is_tool_result_part",
+            "listed_tool",
             "read_tool_declarations",
             "strip_internal_metadata",
             # Version
