@@ -454,6 +454,8 @@ def parse_model_overrides(
     dict[str, bool],
     dict[str, float],
     dict[str, int],
+    dict[str, int],
+    dict[str, int],
 ]:
     """Extract per-model URL templates, reasoning overrides, flatten_system, timeouts, and max_tool_description_length."""
     url_templates: dict[str, str] = {}
@@ -462,6 +464,8 @@ def parse_model_overrides(
     flatten_system: dict[str, bool] = {}
     timeouts: dict[str, float] = {}
     max_tool_desc_lengths: dict[str, int] = {}
+    context_windows: dict[str, int] = {}
+    max_tokens: dict[str, int] = {}
     for model_name, value in raw_models.items():
         if isinstance(value, dict):
             if "url_template" in value:
@@ -474,6 +478,12 @@ def parse_model_overrides(
                 flatten_system[model_name] = bool(value["flatten_system"])
             if "timeout" in value:
                 timeouts[model_name] = float(value["timeout"])
+            cw = value.get("context_window", value.get("contextWindow"))
+            if cw is not None:
+                context_windows[model_name] = int(cw)
+            mt = value.get("max_tokens", value.get("maxTokens"))
+            if mt is not None:
+                max_tokens[model_name] = int(mt)
             if (
                 "max_tool_description_length" in value
                 and value["max_tool_description_length"] is not None
@@ -492,6 +502,8 @@ def parse_model_overrides(
         flatten_system,
         timeouts,
         max_tool_desc_lengths,
+        context_windows,
+        max_tokens,
     )
 
 
