@@ -42,11 +42,11 @@ flowchart TB
     WGAP["今天没有任何 writer 写 MCP 声明:写出前每个声明记一条 DROPPED(只写服务器名)<br/>经 openai--open_responses 目标时,OpenAI 格式客户端的 MCP 声明被丢掉(C1b 之前也是丢掉;neutral open_responses 同格式目标原样保留,我只测了这两个目标)<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字,mcp_srv_get_weather 变成 weather<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer(声明 · approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret)<br/>C2"]:::todo
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径<br/>Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
-    EXP["函数路径:列表展开成 function,调用还原成 mcp 形状<br/>E1"]:::todo
+    EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用(声明 MCP 的客户端把执行交给了提供方),响应带已执行的调用(mcp_call 等),循环有步数、时间、大小上限<br/>2026-11-30 的决定,取代之前的“由客户端执行”<br/>E1"]:::todo
   end
   subgraph APPROVAL["审批(第 9 页):没有网关执行"]
     OAI["OpenAI 原生:缺省即 always;批准后 mcp_call 带 approval_request_id;拒绝时没有任何 item;全历史写法可行,store 为 true 时要连同 reasoning 重放<br/>已实测"]:::done
-    ENFORCE["网关强制 + 可选的注入 request_approval:拦截被保护的调用,用真实参数构造审批请求<br/>实测:DeepSeek 模型常跳过申请或写坏参数,所以强制不能依赖模型复述的参数<br/>E2,注入的默认值等用户决定"]:::todo
+    ENFORCE["拦截:被保护的调用被扣下,用真实参数构造审批请求;批准后网关执行,上游接着往下;拒绝成为错误结果<br/>实测:DeepSeek 模型常跳过申请或写坏参数,所以强制不能依赖模型复述的参数;注入 request_approval 推迟,有自己的开关<br/>E2"]:::todo
   end
   subgraph BACK["响应腿"]
     SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传<br/>F"]:::todo
