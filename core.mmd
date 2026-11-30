@@ -37,7 +37,7 @@ flowchart TB
     FMT["formats/<br/>catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py<br/>再导出 ir 原语<br/>contracts 里唯一导入 ir.primitives 的模块"]
-      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · formats · retired_names(都按纯数据)"]
+      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · retired_names(都按纯数据);不再导入 formats(方向已反过来:formats 导入 contracts.usage.semantics)"]
     end
     VOCAB["model_vocabulary · retired_names · conversion_warnings"]
   end
@@ -51,13 +51,13 @@ flowchart TB
   PIPE -.->|"按需加载"| FID
   DEV -.->|"按需加载"| SHIM
   EXTS --> CDECL
-  CVT --> CDECL
   IROPS --> IRMODEL
   CXF --> IROPS
   DEV -->|"ext new / check 的 ExtVerb 记录"| EXTS
   PIPE --> CVT
   CDECL -->|"IREffort · IRMode · IR_VERSION"| IRMODEL
-  CDECL -->|"usage.semantics"| FMT
+  FMT -->|"usage.semantics:formats/__init__ 注册标准用量形状"| CDECL
+  INIT -->|"加载已安装的扩展(带保护的导入)"| EXTS
   CVT --> IROPS
   REF -->|"转发(带警告)"| IRMODEL
   CAP -->|"转发 enforcement"| PIPE
@@ -70,9 +70,8 @@ flowchart TB
   TOOL --> CVT
   CDECL -->|"retired_names"| VOCAB
   INIT --> TOOL
-  FMT --> IRMODEL
 
   linkStyle 3 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
-  linkStyle 10 stroke:#d33,stroke-width:2.5px,color:#d33
+  linkStyle 9 stroke:#d33,stroke-width:2.5px,color:#d33
   linkStyle 19 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
   linkStyle 22 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c

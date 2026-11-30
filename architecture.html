@@ -155,7 +155,7 @@ flowchart TB
     FMT["formats/&lt;br/&gt;catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py&lt;br/&gt;再导出 ir 原语&lt;br/&gt;contracts 里唯一导入 ir.primitives 的模块"]
-      CDECL["声明层&lt;br/&gt;shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)&lt;br/&gt;依赖 ir.model · formats · retired_names(都按纯数据)"]
+      CDECL["声明层&lt;br/&gt;shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)&lt;br/&gt;依赖 ir.model · retired_names(都按纯数据);不再导入 formats(方向已反过来:formats 导入 contracts.usage.semantics)"]
     end
     VOCAB["model_vocabulary · retired_names · conversion_warnings"]
   end
@@ -169,13 +169,13 @@ flowchart TB
   PIPE -.-&gt;|"按需加载"| FID
   DEV -.-&gt;|"按需加载"| SHIM
   EXTS --&gt; CDECL
-  CVT --&gt; CDECL
   IROPS --&gt; IRMODEL
   CXF --&gt; IROPS
   DEV --&gt;|"ext new / check 的 ExtVerb 记录"| EXTS
   PIPE --&gt; CVT
   CDECL --&gt;|"IREffort · IRMode · IR_VERSION"| IRMODEL
-  CDECL --&gt;|"usage.semantics"| FMT
+  FMT --&gt;|"usage.semantics:formats/__init__ 注册标准用量形状"| CDECL
+  INIT --&gt;|"加载已安装的扩展(带保护的导入)"| EXTS
   CVT --&gt; IROPS
   REF --&gt;|"转发(带警告)"| IRMODEL
   CAP --&gt;|"转发 enforcement"| PIPE
@@ -188,10 +188,9 @@ flowchart TB
   TOOL --&gt; CVT
   CDECL --&gt;|"retired_names"| VOCAB
   INIT --&gt; TOOL
-  FMT --&gt; IRMODEL
 
   linkStyle 3 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
-  linkStyle 10 stroke:#d33,stroke-width:2.5px,color:#d33
+  linkStyle 9 stroke:#d33,stroke-width:2.5px,color:#d33
   linkStyle 19 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
   linkStyle 22 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
 </pre></div></div>
@@ -245,13 +244,12 @@ flowchart TB
     APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context"]
   end
   ADMIN --&gt;|"唯一允许"| ADMINAPI
-  ADMIN --&gt; JOBS
-  ADMIN --&gt; MAINT
-  ADMIN --&gt; UPD
   APP -.-&gt;|"只有 factory.py"| ADMIN
   APP --&gt;|"适配器 admin_context.py"| ADMINAPI
+  APP --&gt; JOBS
   APP --&gt;|"内置类型处理函数表 BUILTIN_HANDLERS"| PIPES
   APP --&gt; SURF
+  APP --&gt; UPD
   CLI -.-&gt;|"serve"| APP
   CONFIG --&gt; MW
   CONFIG --&gt; MT
@@ -281,7 +279,7 @@ flowchart TB
 </section>
 <section id="admin">
   <h2><span class="num">03</span>admin 页面与组件的关系</h2>
-  <p class="sub">已核对:页面→脚本、脚本→API 分组(来自各 JS 里的 /admin/api 调用)、9 个标签页及子区域(admin.html)。</p><details class="notes"><summary>说明(1 条)</summary><ul><li>未核对:右半段“API 分组→后端组件”按名字推断;settings 页的 JS 接线只确认了文件;components/ 是否也被 models 等其他页使用。</li></ul></details><div class="panel">
+  <p class="sub">已核对:页面→脚本、脚本→API 分组(来自各 JS 里的 /admin/api 调用)、9 个标签页及子区域(admin.html)。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>2026-11-30 复核:自上次起 JS 与 html 只有 providers.js(登出提示)和 i18n 的小改动,页面结构未变;后端组件现在只经 AdminContext 访问。</li><li>未核对:右半段“API 分组→后端组件”按名字推断;settings 页的 JS 接线只确认了文件;components/ 是否也被 models 等其他页使用。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="admin"> <span id="z-admin">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-admin"><pre class="mmd-src" id="m-admin">---
@@ -319,7 +317,7 @@ flowchart TB
     P_DASH["dashboard 仪表盘"]
     P_MOD["models 模型"]
   end
-  subgraph BACK["后端组件(对应关系按名字推断)"]
+  subgraph BACK["后端组件(admin 只经 AdminContext 访问;对应关系按名字推断)"]
     B_UPD["updates"]
     B_ROUTE["routing + quota"]
     B_MW["middleware"]
@@ -444,7 +442,7 @@ flowchart TB
   UP(["上游提供方"])
   subgraph SERVING["serving"]
     ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability"]
-    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html&lt;br/&gt;只导入 admin_api;仍有 107 处读 request.app.&lt;attr&gt;(61 对,shrink-only 清单),其中包含对 gateway_config 的直接读取(A1)"]
+    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html&lt;br/&gt;只导入 admin_api/admin;不读 request.app.&lt;attr&gt;,已生效配置经 AdminContext.served_config()"]
     APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;已生效配置只有一个家 app.gateway_config"]
   end
   ADMIN --&gt;|"唯一允许"| ADMINAPI
@@ -470,7 +468,6 @@ flowchart TB
   QUOTA --&gt; OBS
   QUOTA --&gt; TRANSPORT
   ROUTING --&gt; QUOTA
-  ADMIN --&gt;|"读 request.app.*(A1)"| APP
   CONFIG --&gt; CORE
   TRANSPORT --&gt;|HTTP/SSE · ACP stdio| UP
   OBS --&gt; CORE
@@ -478,7 +475,6 @@ flowchart TB
   TRANSPORT --&gt; CORE
   CLIENT --&gt;|HTTP| APP
   PROXY --&gt; CORE
-  linkStyle 23 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
   </div></div><div class="half"><h3>gateway 理想:最终的架构</h3><p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>这是目标态,每一项落地后,左图对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1830</span>
@@ -675,7 +671,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">06</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 9 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(11 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 9 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已分配。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -721,9 +717,10 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通,大页面的结果截断到结果上限,错误是规格要求的对象形状(#1888,2026-11-30 实测);Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示&lt;br/&gt;流式路径里网关自己处理过的审批在日志里仍有一条 dropped 警告(非流式已安静)&lt;br/&gt;chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通,大页面的结果截断到结果上限,错误是规格要求的对象形状(#1888,2026-11-30 实测);Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示&lt;br/&gt;流式路径里网关自己处理过的审批在日志里仍有一条 dropped 警告(非流式已安静)&lt;br/&gt;原生路径(openai--open_responses)流式时,终态 response.completed 的 output 缺 mcp_list_tools 与 mcp_approval_request(只在 output_item.done 帧里);Agents SDK 流式因此拿不到批准请求,回调不被调用,最终输出为空;直连 OpenAI 正常;2026-11-30 实测,修复已分配,是否回归未验证&lt;br/&gt;chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表&lt;br/&gt;C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径&lt;br/&gt;Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
+    FIX["冒烟(四个上游 × 五种格式)发现并已合并的修正,2026-11-30&lt;br/&gt;Google functionResponse 的 response 对象整体保留并写回原对象(#1891)&lt;br/&gt;历史里的 function_call 只在紧邻它的 reasoning 项在场时写 fc_ item id,否则 OpenAI Responses 返回 400(#1892)&lt;br/&gt;Chat 的 allowed_tools 写成 API 接受的嵌套形状,读取也读它(#1893)&lt;br/&gt;网关代执行 MCP 时 mcp_call 保留模型的 call_id,不再被 fc_ item id 覆盖(#1894)"]:::done
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED&lt;br/&gt;E1a 第 1 部分 · #1882"]:::done
     EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用,响应带已执行的调用(Responses 的 mcp_call,带 output 与 error)&lt;br/&gt;循环:每步是完整的 handle_non_streaming,状态就是客户端的请求体;步数 · 总时间 · 单次调用时间 · 结果大小 · 调用数都有上限;预算用完再做一次不带工具的调用;后面某步失败返回已执行的调用,状态 incomplete;混合轮先执行 MCP 调用再一起返回&lt;br/&gt;流式:内部各步非流式,完成后缓冲并重放成事件序列,每 10 秒一条 keep-alive 注释&lt;br/&gt;executor 核心与 call_tool · #1884;非流式接入 · #1885;流式 · #1886"]:::done
   end
@@ -735,7 +732,7 @@ flowchart TB
     SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传&lt;br/&gt;F"]:::todo
   end
   TESTS["特征测试固定今天的行为,修复时逐个翻转:工具呈现 56 个 #1860;MCP 75 个 #1870"]:::done
-  OPEN["未决的问题&lt;br/&gt;Chat 的 allowed_tools 嵌套形状(已分配,尚无 PR)· Google functionResponse 的完整保留 · 并行同名调用的配对规则&lt;br/&gt;tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
+  OPEN["未决的问题&lt;br/&gt;并行同名调用的配对规则&lt;br/&gt;tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
 
   DECL --&gt; RDR
   MCPIN --&gt; RDR

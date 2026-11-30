@@ -58,7 +58,7 @@ current_header = '''flowchart TB
     FMT["formats/<br/>catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py<br/>再导出 ir 原语<br/>contracts 里唯一导入 ir.primitives 的模块"]
-      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · formats · retired_names(都按纯数据)"]
+      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · retired_names(都按纯数据);不再导入 formats(方向已反过来:formats 导入 contracts.usage.semantics)"]
     end
     VOCAB["model_vocabulary · retired_names · conversion_warnings"]
   end
@@ -81,7 +81,8 @@ current_edges = [
  ("PIPE", "CVT", "", "solid", None),
  ("CAP", "CVT", "", "solid", None),
  ("CDECL", "IRMODEL", "IREffort · IRMode · IR_VERSION", "solid", None),
- ("CDECL", "FMT", "usage.semantics", "solid", None),
+ ("FMT", "CDECL", "usage.semantics:formats/__init__ 注册标准用量形状", "solid", None),
+ ("INIT", "EXTS", "加载已安装的扩展(带保护的导入)", "solid", None),
  ("PIPE", "IROPS", "", "solid", None),
  ("CVT", "IROPS", "", "solid", None),
  ("PIPE", "CDECL", "", "solid", None),

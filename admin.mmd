@@ -33,7 +33,7 @@ flowchart TB
     P_DASH["dashboard 仪表盘"]
     P_MOD["models 模型"]
   end
-  subgraph BACK["后端组件(对应关系按名字推断)"]
+  subgraph BACK["后端组件(admin 只经 AdminContext 访问;对应关系按名字推断)"]
     B_UPD["updates"]
     B_ROUTE["routing + quota"]
     B_MW["middleware"]

@@ -41,9 +41,10 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通,大页面的结果截断到结果上限,错误是规格要求的对象形状(#1888,2026-11-30 实测);Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示<br/>流式路径里网关自己处理过的审批在日志里仍有一条 dropped 警告(非流式已安静)<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WGAP["今天的缺口:Responses 客户端的 MCP 声明(上游不支持 MCP)展开、代位执行,要审批的也能走通,大页面的结果截断到结果上限,错误是规格要求的对象形状(#1888,2026-11-30 实测);Anthropic、Interactions、generateContent 客户端的声明仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示<br/>流式路径里网关自己处理过的审批在日志里仍有一条 dropped 警告(非流式已安静)<br/>原生路径(openai--open_responses)流式时,终态 response.completed 的 output 缺 mcp_list_tools 与 mcp_approval_request(只在 output_item.done 帧里);Agents SDK 流式因此拿不到批准请求,回调不被调用,最终输出为空;直连 OpenAI 正常;2026-11-30 实测,修复已分配,是否回归未验证<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字;单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表<br/>C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径<br/>Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
+    FIX["冒烟(四个上游 × 五种格式)发现并已合并的修正,2026-11-30<br/>Google functionResponse 的 response 对象整体保留并写回原对象(#1891)<br/>历史里的 function_call 只在紧邻它的 reasoning 项在场时写 fc_ item id,否则 OpenAI Responses 返回 400(#1892)<br/>Chat 的 allowed_tools 写成 API 接受的嵌套形状,读取也读它(#1893)<br/>网关代执行 MCP 时 mcp_call 保留模型的 call_id,不再被 fc_ item id 覆盖(#1894)"]:::done
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED<br/>E1a 第 1 部分 · #1882"]:::done
     EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用,响应带已执行的调用(Responses 的 mcp_call,带 output 与 error)<br/>循环:每步是完整的 handle_non_streaming,状态就是客户端的请求体;步数 · 总时间 · 单次调用时间 · 结果大小 · 调用数都有上限;预算用完再做一次不带工具的调用;后面某步失败返回已执行的调用,状态 incomplete;混合轮先执行 MCP 调用再一起返回<br/>流式:内部各步非流式,完成后缓冲并重放成事件序列,每 10 秒一条 keep-alive 注释<br/>executor 核心与 call_tool · #1884;非流式接入 · #1885;流式 · #1886"]:::done
   end
@@ -55,7 +56,7 @@ flowchart TB
     SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传<br/>F"]:::todo
   end
   TESTS["特征测试固定今天的行为,修复时逐个翻转:工具呈现 56 个 #1860;MCP 75 个 #1870"]:::done
-  OPEN["未决的问题<br/>Chat 的 allowed_tools 嵌套形状(已分配,尚无 PR)· Google functionResponse 的完整保留 · 并行同名调用的配对规则<br/>tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
+  OPEN["未决的问题<br/>并行同名调用的配对规则<br/>tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
 
   DECL --> RDR
   MCPIN --> RDR
