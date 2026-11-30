@@ -804,11 +804,11 @@ class BaseConverter(ABC):
         """
         ...
 
-    def _mcp_groups_written(self, ctx: ConversionContext) -> bool:
-        """Whether this converter writes MCP server declarations for this target.
+    def _writes_mcp_group(self, ctx: ConversionContext, group: Any) -> bool:
+        """Whether this converter writes this server's declaration for this target.
 
-        ``False`` unless a converter that has a writer says so: the target
-        shim's ``tools.mcp`` must also be ``native`` or ``approval``.
+        ``False`` unless a converter that has a writer says so.  Servers the
+        plan expanded are not written; they are tools.
         """
         return False
 
@@ -821,10 +821,12 @@ class BaseConverter(ABC):
         converter does not write it for this target, saying so keeps a
         declaration from vanishing quietly.
         """
-        if self._mcp_groups_written(ctx):
-            return
         for name, group in (ir_request.get("tool_groups") or {}).items():
-            if group.get("source") is not None:
+            if (
+                group.get("source") is not None
+                and group.get("mode") != "expanded"
+                and not self._writes_mcp_group(ctx, group)
+            ):
                 report_loss(
                     f"The MCP server {name!r} was not written: this target does "
                     "not take MCP server declarations",

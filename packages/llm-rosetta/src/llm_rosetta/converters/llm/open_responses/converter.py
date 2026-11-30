@@ -650,12 +650,16 @@ class OpenResponsesConverter(
             result["tools"] = self._tools_to_p(
                 tools, ctx, ir_request.get("tool_groups")
             )
-        if self._mcp_groups_written(ctx):
-            servers = write_mcp_groups(
-                ir_request.get("tool_groups") or {}, ctx.options.get("mcp_listings")
-            )
-            if servers:
-                result["tools"] = [*result.get("tools", []), *servers]
+        servers = write_mcp_groups(
+            {
+                name: group
+                for name, group in (ir_request.get("tool_groups") or {}).items()
+                if self._writes_mcp_group(ctx, group)
+            },
+            ctx.options.get("mcp_listings"),
+        )
+        if servers:
+            result["tools"] = [*result.get("tools", []), *servers]
         tool_choice = ir_request.get("tool_choice")
         if tool_choice:
             allowed_tools = (ir_request.get("provider_extensions") or {}).get(
@@ -671,9 +675,17 @@ class OpenResponsesConverter(
             tc_fields = self.tool_ops.ir_tool_config_to_p(tool_config)
             result.update(tc_fields)
 
-    def _mcp_groups_written(self, ctx: ConversionContext) -> bool:
-        """The Responses wire carries an MCP server when the shim says so."""
-        return ctx.options.get("mcp_support") in ("native", "approval")
+    def _writes_mcp_group(self, ctx: ConversionContext, group: Any) -> bool:
+        """The Responses wire carries an MCP server the plan made native.
+
+        The shim must declare ``tools.mcp``.  A converter used without the
+        pipeline has no plan (``mcp_gated`` is absent), and then an undecided
+        server is written as it is.
+        """
+        if ctx.options.get("mcp_support") not in ("native", "approval"):
+            return False
+        mode = group.get("mode")
+        return mode == "native" or (mode is None and "mcp_gated" not in ctx.options)
 
     def _tools_to_p(
         self,
