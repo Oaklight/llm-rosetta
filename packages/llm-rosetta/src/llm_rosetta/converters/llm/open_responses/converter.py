@@ -76,6 +76,32 @@ _SERVER_ITEM_INTRINSIC_KINDS: frozenset[str] = frozenset(_ITEM_TO_INTRINSIC_KIND
 _SERVER_RESULT_ITEM_TYPES: frozenset[str] = frozenset(_INTRINSIC_RESULT_TYPES)
 
 
+_INPUT_ROLES = frozenset({"user", "system", "developer"})
+
+
+def _without_orphan_item_ids(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the ``id`` of a ``function_call`` whose reasoning item is absent.
+
+    The Responses API refuses a history ``function_call`` that carries its
+    ``fc_`` item id when the ``reasoning`` item the model produced beside it was
+    not replayed (400 "was provided without its required 'reasoning' item").
+    ``call_id`` alone pairs the call with its output, so the id is written only
+    while a reasoning item stands in the same assistant turn, which a
+    ``function_call_output`` or an input message ends.
+    """
+    reasoned = False
+    for item in items:
+        kind = item.get("type")
+        if kind == "reasoning":
+            reasoned = True
+        elif kind == "function_call":
+            if not reasoned:
+                item.pop("id", None)
+        elif kind == "function_call_output" or item.get("role") in _INPUT_ROLES:
+            reasoned = False
+    return items
+
+
 class OpenResponsesConverter(
     OpenResponsesResponseMixin,
     OpenResponsesStreamFromMixin,
@@ -211,7 +237,7 @@ class OpenResponsesConverter(
             ir_messages, target_provider=self._CONVERTER_TAG
         )
         ctx.warnings.extend(msg_warnings)
-        result["input"] = items
+        result["input"] = _without_orphan_item_ids(items)
 
         # 3-5. Tools + tool_choice + tool_config
         self._apply_tool_config(ir_request, result, ctx)
