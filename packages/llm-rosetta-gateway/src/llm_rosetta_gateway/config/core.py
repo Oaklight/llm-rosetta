@@ -73,6 +73,25 @@ if TYPE_CHECKING:
     from ..transport.mcp_fetch import FetchPolicy
 
 
+def _apply_model_defaults(
+    defaults: Any,
+    models: Any,
+    context_windows: dict[str, int],
+    max_tokens: dict[str, int],
+) -> None:
+    """Apply the top-level ``model_defaults`` block to models that declare nothing."""
+    if not isinstance(defaults, dict):
+        return
+    cw = defaults.get("context_window", defaults.get("contextWindow"))
+    mt = defaults.get("max_tokens", defaults.get("maxTokens"))
+    if cw is not None:
+        for name in models:
+            context_windows.setdefault(name, int(cw))
+    if mt is not None:
+        for name in models:
+            max_tokens.setdefault(name, int(mt))
+
+
 class GatewayConfig:
     """Parsed and validated gateway configuration."""
 
@@ -129,6 +148,8 @@ class GatewayConfig:
     model_failover: Any
     model_flatten_system: Any
     model_max_tool_description_length: Any
+    model_max_tokens: Any
+    model_context_windows: Any
     model_reasoning_overrides: Any
     model_stream_url_templates: Any
     model_timeouts: Any
@@ -331,7 +352,15 @@ class GatewayConfig:
             self.model_flatten_system,
             self.model_timeouts,
             self.model_max_tool_description_length,
+            self.model_context_windows,
+            self.model_max_tokens,
         ) = parse_model_overrides(raw_models)
+        _apply_model_defaults(
+            raw.get("model_defaults"),
+            self.models,
+            self.model_context_windows,
+            self.model_max_tokens,
+        )
         self.model_failover = parse_model_failover(raw_models)
 
         _server = raw.get("server", {})

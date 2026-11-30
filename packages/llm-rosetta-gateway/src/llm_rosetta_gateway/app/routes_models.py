@@ -92,6 +92,14 @@ async def handle_list_models(request: Any) -> Response:
                 "display_name": name,
                 "created_at": "1970-01-01T00:00:00Z",
             }
+            _cw = getattr(config, "model_context_windows", {}).get(name)
+            if _cw is not None:
+                entry["contextWindow"] = _cw
+                entry["context_length"] = _cw
+            _mt = getattr(config, "model_max_tokens", {}).get(name)
+            if _mt is not None:
+                entry["maxTokens"] = _mt
+                entry["max_output_tokens"] = _mt
             if model_route.is_multi:
                 entry["providers"] = [
                     {"name": p.name, "weight": p.weight} for p in model_route.providers
