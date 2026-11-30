@@ -32,7 +32,7 @@ flowchart TB
     RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别<br/>connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝<br/>D · #1880 #1881"]:::done
   end
   subgraph PLAN["plan_mcp_groups(第 9 页)"]
-    PLN["write_request 最前面的同步核心 pass:判定原生还是展开,要审批的走函数路径加注入,过滤编译<br/>今天没有这一步<br/>E1"]:::todo
+    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员<br/>展开由 MCP_EXPANSION_ENABLED 守着(滚动发布保护,不是用户开关),E1b 打开并删除它;在那之前展开的组保持 not written 警告<br/>E1a 第 2 部分 · #1883"]:::done
     SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval<br/>C2 · #1878"]:::done
   end
   subgraph PIPE["管线"]
