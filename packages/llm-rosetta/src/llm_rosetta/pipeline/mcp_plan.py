@@ -37,7 +37,7 @@ A server is expanded only when the gateway can finish what expansion starts
 (:func:`why_not_expandable`).  An expanded server whose calls nobody runs would
 hand the client a function call it did not declare, so a server the gateway
 cannot yet serve is ``skipped``: not written, not expanded, reported by name
-with the reason.  Today that is a streaming request, a server that needs
+with the reason.  Today that is a server that needs
 approval (its tools are held until the approval flow exists; nothing may run a
 tool that needs approval), and a server whose tools were not resolved.
 """
@@ -138,18 +138,14 @@ def why_not_expandable(
     """Why the gateway cannot serve an expanded server yet; ``None`` if it can.
 
     Each reason is a limit of today's gateway, and each is lifted by the work
-    named in it (#1862): streaming by the buffered replay, approval by the
-    interception that turns a held call into an approval request.
+    named in it (#1862): approval by the interception that turns a held call
+    into an approval request.  A streaming request is served too: the loop's
+    steps are whole bodies and the answer is replayed as a stream.
     """
     if not executor:
         return (
             "this target cannot run MCP itself and nothing here runs the calls "
             "of this client's format"
-        )
-    if (ir_request.get("stream") or {}).get("enabled"):
-        return (
-            "this target cannot run MCP itself and the gateway does not run the "
-            "calls of a streaming request yet"
         )
     if listing is None:
         return "its tools were not resolved"

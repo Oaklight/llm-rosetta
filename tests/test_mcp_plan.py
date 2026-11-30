@@ -144,10 +144,12 @@ class TestTheModeTable:
         assert ir["tool_groups"]["wiki"]["mode"] == "skipped" and "tools" not in ir
         assert "nothing here runs the calls" in plan.skipped["wiki"]
 
-    def test_a_streaming_request_is_not_expanded(self) -> None:
+    def test_a_streaming_request_is_expanded_too(self) -> None:
+        # Flipped (#1862 E1b-3): it was skipped until the loop could answer a
+        # stream.  The loop's steps are whole bodies and the answer is replayed.
         ir, plan = _plan("none", stream=True)
-        assert ir["tool_groups"]["wiki"]["mode"] == "skipped" and "tools" not in ir
-        assert "streaming" in plan.skipped["wiki"]
+        assert ir["tool_groups"]["wiki"]["mode"] == "expanded"
+        assert plan.expanded == {"wiki"} and not plan.skipped
 
     def test_a_request_that_asks_for_no_stream_is_expanded(self) -> None:
         ir = _groups()
