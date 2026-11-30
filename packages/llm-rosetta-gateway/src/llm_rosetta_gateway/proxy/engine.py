@@ -575,6 +575,7 @@ async def handle_non_streaming(  # noqa: C901
             entry_id=entry_id,
             selection=selection,
             profile=profile,
+            config=config,
         )
     except RequestRefused as refused:
         return refused.response, refused.profile

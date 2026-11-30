@@ -17,6 +17,8 @@ from llm_rosetta.api import (
     ConversionError,
     ConversionPipeline,
     ProviderType,
+    get_shim,
+    resolve_format,
 )
 from llm_rosetta.contracts.routing import ResolvedRoute
 
@@ -41,10 +43,12 @@ from ..transport import (
 from .errors import (
     error_response_for_source,
 )
+from ..transport.mcp_fetch import FetchPolicy
 from .fidelity import (
     _fidelity_check_and_dump,
 )
 from .image_fetch import fetch_image
+from .mcp_resolve import resolve_mcp_groups
 from .metadata import (
     ProviderMetadataStore,
 )
@@ -110,6 +114,25 @@ def _apply_request_stages(ctx: SelectionContext) -> ProviderInfo:
     return provider_info
 
 
+async def _resolve_mcp(
+    ir_request: dict[str, Any], route: ResolvedRoute, config: Any | None
+) -> dict[str, list[dict[str, Any]]] | None:
+    """Resolve the MCP servers a request declares; ``None`` when it declares none."""
+    groups = ir_request.get("tool_groups") or {}
+    if not any(g.get("source") is not None for g in groups.values()):
+        return None
+    shim = get_shim(route.shim_name) if route.shim_name else None
+    takes_non_url = (
+        resolve_format(route.target_provider) == "open_responses"
+        and shim is not None
+        and shim.tools.mcp != "none"
+    )
+    policy = getattr(config, "mcp_fetch_policy", None) or FetchPolicy()
+    return await resolve_mcp_groups(
+        ir_request, policy=policy, carries_non_url_origins=takes_non_url
+    )
+
+
 @dataclass
 class PreparedRequest:
     """What both request handlers need before their transports diverge.
@@ -147,6 +170,7 @@ async def prepare_request(
     entry_id: str | None,
     selection: SelectionContext,
     profile: dict[str, Any],
+    config: Any | None = None,
 ) -> PreparedRequest:
     """Build the pipeline and the target body both handlers send.
 
@@ -171,6 +195,8 @@ async def prepare_request(
         entry_id: The request-log entry this request is recorded under.
         selection: The routing context the request stages read and fill.
         profile: The per-request profile dict, updated in place.
+        config: The live config, for the MCP fetch policy.  ``None`` means the
+            default policy (public addresses only, nothing allowlisted).
 
     Returns:
         The pipeline, the converted body, the provider info the stages chose,
@@ -198,9 +224,11 @@ async def prepare_request(
 
     # Phase 1+2: Source → IR → Target
     try:
-        target_body = pipeline.convert_request(
+        ir_request = pipeline.read_request(
             body, on_ir_ready=metadata_store.inject_into_request
         )
+        listings = await _resolve_mcp(ir_request, route, config)
+        target_body = pipeline.write_request(ir_request, mcp_listings=listings)
     except ConversionError as exc:
         await dump_error(
             persistence,
