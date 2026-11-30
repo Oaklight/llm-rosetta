@@ -236,6 +236,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         # Server results are whole items, announced once with no delta to
         # follow; they carry their own index.
         entries.extend(context._result_items)
+        entries.extend(context._passthrough_items.items())
 
         # Only reorder when every item knows its index; otherwise keep the
         # historical reasoning → message → tool-calls order.  sort() is
