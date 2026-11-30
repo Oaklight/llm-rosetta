@@ -74,6 +74,7 @@ class _World:
         self.script = list(script)
         self.upstream_bodies: list[dict[str, Any]] = []
         self.mcp_calls: list[tuple[str, dict]] = []
+        self.call_policies: list[Any] = []
         self.mcp_answer: Any = lambda name, args: CalledTool(
             [{"type": "text", "text": f"result of {name}"}], None, False
         )
@@ -94,6 +95,7 @@ class _World:
 
     async def call(self, url, name, arguments, **kw):
         self.mcp_calls.append((name, dict(arguments)))
+        self.call_policies.append(kw.get("policy"))
         answer = self.mcp_answer(name, arguments)
         if isinstance(answer, Exception):
             raise answer

@@ -20,6 +20,11 @@ class ExecPolicy:
     total_time_s: float = 120.0
     call_time_s: float = 30.0
     result_bytes: int = 64 * 1024
+    #: The most one server answer may hold.  Apart from ``result_bytes``: the
+    #: model reads at most that much, but a doc page arrives as one answer far
+    #: larger than the cap it is cut to, and the fetch's 1 MiB limit is the
+    #: wrong bound for it.  ``concurrency`` of them can be in memory at once.
+    response_bytes: int = 4 * 1024 * 1024
     total_result_bytes: int = 256 * 1024
     max_calls: int = 16
     concurrency: int = 4

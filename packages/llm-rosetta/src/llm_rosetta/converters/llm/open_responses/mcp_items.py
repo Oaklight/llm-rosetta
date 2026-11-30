@@ -167,8 +167,7 @@ def call_result_to_ir(item: dict[str, Any]) -> Any | None:
     error = item.get("error")
     output = item.get("output")
     if error:
-        text = error if isinstance(error, str) else json.dumps(error)
-        result: Any = text
+        result: Any = error_text(error)
         is_error = True
     elif output is not None:
         result = output
@@ -183,7 +182,37 @@ def call_result_to_ir(item: dict[str, Any]) -> Any | None:
     }
     if is_error:
         part["is_error"] = True
+        if isinstance(error, dict):
+            # The object a client carried back, so a same-format target gets it
+            # as it was (``http_error`` stays ``http_error``).
+            part["provider_metadata"] = {ERROR_KEY: error}
     return part
+
+
+#: Where a result part keeps the ``mcp_call.error`` object it was read from.
+ERROR_KEY = "mcp_error"
+
+
+def error_text(error: Any) -> str:
+    """The text a model reads for an ``mcp_call.error``.
+
+    The field is a string in older clients and an object (``MCPToolCallError``:
+    ``mcp_tool_execution_error``, ``mcp_protocol_error`` or ``http_error``) in
+    OpenAI's schema.  A tool error's ``content`` is the text; the other two
+    carry a ``message``.
+    """
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        content = error.get("content")
+        if isinstance(content, str):
+            return content
+        message = error.get("message")
+        if isinstance(message, str):
+            return message
+        if content is not None:
+            return json.dumps(content)
+    return json.dumps(error)
 
 
 def merge_call_result(item: dict[str, Any], result: Any) -> None:
@@ -191,7 +220,12 @@ def merge_call_result(item: dict[str, Any], result: Any) -> None:
     value = result.get("result")
     text = value if isinstance(value, str) else json.dumps(value)
     if result.get("is_error"):
-        item["error"] = text
+        carried = (result.get("provider_metadata") or {}).get(ERROR_KEY)
+        item["error"] = (
+            carried
+            if isinstance(carried, dict)
+            else {"type": "mcp_tool_execution_error", "content": text}
+        )
         item["status"] = "failed"
     else:
         item["output"] = text

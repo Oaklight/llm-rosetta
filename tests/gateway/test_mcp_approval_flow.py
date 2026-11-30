@@ -92,7 +92,10 @@ class TestHoldAndRelease:
         assert w.mcp_calls == []
         call = data["output"][0]
         assert call["type"] == "mcp_call" and call["status"] == "failed"
-        assert call["error"] == "denied by user: not now"
+        assert call["error"] == {
+            "type": "mcp_tool_execution_error",
+            "content": "denied by user: not now",
+        }
         assert "denied by user" in json.dumps(w.upstream_bodies[-1]["messages"][-1])
 
     def test_a_settled_denial_leaves_no_warning_in_the_conversion(self) -> None:
@@ -336,3 +339,16 @@ class TestArgumentsThatAreNotJson:
         _, data, _ = _run(w, _answer([output[0]]))
         assert w.mcp_calls == []
         assert data["output"][0]["status"] == "failed"
+
+
+class TestWhatIsLogged:
+    @pytest.mark.parametrize("approve", [True, False])
+    def test_an_approval_the_gateway_settled_is_not_reported_as_dropped(
+        self, world, caplog: pytest.LogCaptureFixture, approve: bool
+    ) -> None:
+        w = world([_chat(calls=[("c1", "ask", {})]), _chat("ok")])
+        request = _ask(w, [])[0]
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            _run(w, _answer([request], approve=approve))
+        assert not [r for r in caplog.records if "pproval" in r.getMessage()]

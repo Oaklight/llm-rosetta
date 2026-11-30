@@ -71,6 +71,24 @@ class TestReading:
         _, result = _parts(_read(_call(error="boom", output=None)))
         assert result["is_error"] is True and result["result"] == "boom"
 
+    @pytest.mark.parametrize(
+        "error,text",
+        [
+            (
+                {"type": "http_error", "code": 502, "message": "bad gateway"},
+                "bad gateway",
+            ),
+            ({"type": "mcp_protocol_error", "code": 1, "message": "nope"}, "nope"),
+            ({"type": "mcp_tool_execution_error", "content": "no page"}, "no page"),
+            ({"type": "mcp_tool_execution_error", "content": [{"a": 1}]}, '[{"a": 1}]'),
+        ],
+    )
+    def test_the_object_form_of_error_reads_as_text_for_the_model(
+        self, error: dict, text: str
+    ) -> None:
+        _, result = _parts(_read(_call(error=error, output=None)))
+        assert result["is_error"] is True and result["result"] == text
+
     def test_a_call_with_no_result_is_only_a_call(self) -> None:
         (call,) = _parts(_read(_call(status="in_progress")))
         assert call["tool_type"] == "mcp"
@@ -101,8 +119,23 @@ class TestANativeTargetReplaysTheItem:
     def test_an_error_is_written_in_the_error_field(self) -> None:
         body, _ = _convert(OPENAI, _call(error="boom", output=None))
         item = body["input"][-1]
-        assert item["error"] == "boom" and "output" not in item
-        assert item["status"] == "failed"
+        # Flipped (#1862): the OpenAI schema makes ``error`` an object.
+        assert item["error"] == {"type": "mcp_tool_execution_error", "content": "boom"}
+        assert "output" not in item and item["status"] == "failed"
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            {"type": "http_error", "code": 502, "message": "bad gateway"},
+            {"type": "mcp_protocol_error", "code": -32602, "message": "bad params"},
+            {"type": "mcp_tool_execution_error", "content": "no such page"},
+        ],
+    )
+    def test_an_error_object_a_client_carried_comes_back_as_it_was(
+        self, error: dict
+    ) -> None:
+        body, _ = _convert(OPENAI, _call(error=error, output=None))
+        assert body["input"][-1]["error"] == error
 
     def test_approval_items_are_replayed_beside_the_call(self) -> None:
         request = {

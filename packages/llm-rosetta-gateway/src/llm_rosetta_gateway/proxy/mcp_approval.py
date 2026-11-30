@@ -46,7 +46,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .mcp_loop import Budget, Caller, McpCall, McpRequestState, execute_calls
+from .mcp_loop import (
+    Budget,
+    Caller,
+    McpCall,
+    McpRequestState,
+    McpResult,
+    error_object,
+    execute_calls,
+)
 
 APPROVAL_REQUEST = "mcp_approval_request"
 APPROVAL_RESPONSE = "mcp_approval_response"
@@ -203,9 +211,7 @@ def to_call(item: Mapping[str, Any], request_id: str) -> McpCall:
     )
 
 
-def executed_item(
-    call: McpCall, request_id: str, text: str, is_error: bool
-) -> dict[str, Any]:
+def executed_item(call: McpCall, request_id: str, result: McpResult) -> dict[str, Any]:
     """The ``mcp_call`` item for a call that ran (or was refused) under an approval."""
     item: dict[str, Any] = {
         "type": "mcp_call",
@@ -217,11 +223,11 @@ def executed_item(
         else call.raw_arguments,
         "approval_request_id": request_id,
     }
-    if is_error:
-        item["error"] = text
+    if result.is_error:
+        item["error"] = error_object(result)
         item["status"] = "failed"
     else:
-        item["output"] = text
+        item["output"] = result.text
         item["status"] = "completed"
     return item
 
@@ -284,8 +290,8 @@ async def release(
         call = calls[request_id]
         response = found.responses[request_id][1]
         if response.get("approve") is True:
-            result = results[call.call_id]
-            out.append(executed_item(call, request_id, result.text, result.is_error))
+            out.append(executed_item(call, request_id, results[call.call_id]))
         else:
-            out.append(executed_item(call, request_id, denial_text(response), True))
+            denied = McpResult(call.call_id, denial_text(response), True)
+            out.append(executed_item(call, request_id, denied))
     return out, budget

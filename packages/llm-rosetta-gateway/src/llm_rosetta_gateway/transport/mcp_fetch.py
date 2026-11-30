@@ -80,6 +80,10 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 BLOCKED_ADDRESS = "blocked address"
 FETCH_FAILED = "fetch failed"
 TIMEOUT = "timeout"
+#: A tool call's answer past the response cap.  The model reads it, so it can
+#: ask for less; a listing refusal reports it as ``fetch failed`` instead
+#: (a declaration's refusal has the four categories of #1862 only).
+TOO_LARGE = "the server's answer exceeded the size limit"
 
 
 class FetchRefused(Exception):
@@ -87,7 +91,8 @@ class FetchRefused(Exception):
 
     The message names the host and the reason.  It never holds the URL's path
     or query, a header, or anything a server sent.  ``category`` is one of
-    :data:`BLOCKED_ADDRESS`, :data:`FETCH_FAILED` and :data:`TIMEOUT`.
+    :data:`BLOCKED_ADDRESS`, :data:`FETCH_FAILED`, :data:`TIMEOUT` and
+    :data:`TOO_LARGE`.
     """
 
     def __init__(self, message: str, category: str = FETCH_FAILED) -> None:
@@ -439,7 +444,8 @@ async def _run_pinned(
         except mcp.MCPResponseTooLargeError:
             raise FetchRefused(
                 f"the MCP server {target.host!r} answered with more than "
-                f"{policy.max_response_size} bytes"
+                f"{policy.max_response_size} bytes",
+                TOO_LARGE,
             ) from None
         except mcp.MCPError:
             if redirects:

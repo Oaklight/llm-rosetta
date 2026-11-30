@@ -17,6 +17,7 @@ import pytest
 
 from llm_rosetta_gateway.transport.mcp_fetch import (
     FetchPolicy,
+    TOO_LARGE,
     FetchRefused,
     call_tool,
     check_url,
@@ -457,12 +458,13 @@ class TestFetch:
             max_response_size=1000,
         )
         async with _Server("big") as server:
-            with pytest.raises(FetchRefused):
+            with pytest.raises(FetchRefused) as info:
                 await fetch_tools(
                     f"http://mcp.test:{server.port}/mcp",
                     policy=small,
                     resolver=_resolver({"mcp.test": ["127.0.0.1"]}),
                 )
+        assert info.value.category == TOO_LARGE
 
     @pytest.mark.parametrize(
         "ttl_ms,expected",

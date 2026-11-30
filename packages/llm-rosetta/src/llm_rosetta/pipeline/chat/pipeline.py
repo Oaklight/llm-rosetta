@@ -146,6 +146,7 @@ class ConversionPipeline(PipelineIntrospection):
         supports_custom_tools: bool | None = None,
         allow_permission_widening: bool = False,
         mcp_executor: bool = False,
+        log_warnings: bool = True,
         max_tool_description_length: int | None = None,
         hoist_system_messages: bool = True,
         baseline: bool = False,
@@ -208,6 +209,7 @@ class ConversionPipeline(PipelineIntrospection):
         # receive, for this client's format (the gateway does; a library
         # caller does not).  Without it a server is never expanded.
         self._mcp_executor = mcp_executor
+        self._log_warnings = log_warnings
         self._max_tool_description_length = max_tool_description_length
         self._hoist_system_messages = hoist_system_messages
         self._metadata_mode = metadata_mode
@@ -400,6 +402,7 @@ class ConversionPipeline(PipelineIntrospection):
         # and which pair it was converting between.
         ctx.warnings.leg = "request"
         ctx.warnings.converter = self._conversion_label
+        ctx.warnings.log = self._log_warnings
 
         # Baseline mode: skip IR round-trip, apply only shim body-level
         # transforms.  Used for fidelity shadow-testing (diffing against

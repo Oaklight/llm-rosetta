@@ -39,6 +39,7 @@ from ..transport.mcp_fetch import (
     FETCH_FAILED,
     FetchedListing,
     FetchPolicy,
+    TOO_LARGE,
     FetchRefused,
     fetch_tools,
 )
@@ -223,7 +224,8 @@ async def _resolve_url(
     try:
         fetched = await fetch(url, headers=credential_headers(auth), policy=budget)
     except FetchRefused as exc:
-        raise refusal(name, exc.category) from None
+        category = FETCH_FAILED if exc.category == TOO_LARGE else exc.category
+        raise refusal(name, category) from None
     except Exception:  # noqa: BLE001 - a fetch must not take the request down with it
         raise refusal(name, FETCH_FAILED) from None
     tools: list[dict[str, Any]] = []
