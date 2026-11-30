@@ -414,6 +414,23 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
         if items_meta:
             ctx.store_output_items_meta(items_meta)
 
+    @staticmethod
+    def _restore_item_identity(item: dict[str, Any], meta: dict[str, Any]) -> None:
+        """Put a captured ``id`` and ``status`` back on the item they came from.
+
+        An ``mcp_call`` is named by its call id, which the writer took from the
+        IR call: for a call the gateway restored from a ``function_call`` the
+        captured id is that call's ``fc_`` item id, and putting it on the item
+        would make the replayed history name the call by it.  The restore is by
+        position, so the item's own kind is what it can go by.  (The shared
+        metadata list also feeds the Messages writer, so it is not given a
+        ``type`` key.)
+        """
+        if item.get("type") != "mcp_call" and "id" in meta:
+            item["id"] = meta["id"]
+        if "status" in meta:
+            item["status"] = meta["status"]
+
     def _apply_preserve_metadata(
         self,
         provider_response: dict[str, Any],
@@ -451,10 +468,7 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
             if i >= len(output):
                 break
             item = output[i]
-            if "id" in meta:
-                item["id"] = meta["id"]
-            if "status" in meta:
-                item["status"] = meta["status"]
+            self._restore_item_identity(item, meta)
             # Restore per-content-part metadata
             content_meta = meta.get("content_meta", [])
             content = item.get("content", [])
