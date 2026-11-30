@@ -113,13 +113,17 @@ class TestAllowedToolsToolChoice:
         assert "provider_extensions" not in ir
 
     def test_cross_format_drop_warns_the_restriction_is_lost(self):
+        # Chat states an auto/required restriction itself (#1862); mode
+        # ``none`` is the one it cannot, so that is the drop that warns.
+        body = self._body()
+        body["tool_choice"] = dict(_ALLOWED_TOOLS, mode="none")
         pipe = ConversionPipeline(
             "open_responses",
             "chat_completions",
             baseline=False,
             allow_permission_widening=True,
         )
-        pipe.convert_request(self._body())
+        pipe.convert_request(body)
         assert any(
             "allowed_tools" in w and "any declared tool" in w for w in pipe.warnings
         ), pipe.warnings
@@ -132,7 +136,15 @@ class TestAllowedToolsToolChoice:
             baseline=False,
             allow_permission_widening=True,
         )
-        assert out["tool_choice"] == "auto"
+        # Chat carries the restriction in its own nested spelling (#1862); the
+        # Responses-shaped object must not escape onto its wire.
+        assert out["tool_choice"] == {
+            "type": "allowed_tools",
+            "allowed_tools": {
+                "mode": "auto",
+                "tools": [{"type": "function", "function": {"name": "get_weather"}}],
+            },
+        }
         assert "allowed_tools" not in out
         assert "_open_responses_allowed_tools" not in out
 

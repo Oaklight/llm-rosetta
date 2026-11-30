@@ -302,7 +302,12 @@ class TestAllowedToolsAcrossFormats:
             {"type": "custom", "name": "apply_patch"}
         ]
 
-    def test_chat_target_warns_and_widens(self):
+    def test_chat_target_carries_the_restriction(self):
+        """Chat states an auto/required restriction in its nested shape (#1862).
+
+        It used to warn and widen to the bare mode; the live API takes the
+        nested form, so nothing is lost and nothing is reported.
+        """
         conv = ChatCompletionsConverter()
         ir = OpenAIResponsesConverter().request_from_provider(
             _responses_body(
@@ -316,8 +321,14 @@ class TestAllowedToolsAcrossFormats:
         )
         ctx = ConversionContext()
         out, _ = conv.request_to_provider(ir, context=ctx)
-        assert out["tool_choice"] == "auto"
-        assert any("allowed_tools" in w for w in ctx.warnings), ctx.warnings
+        assert out["tool_choice"] == {
+            "type": "allowed_tools",
+            "allowed_tools": {
+                "mode": "auto",
+                "tools": [{"type": "function", "function": {"name": "get_weather"}}],
+            },
+        }
+        assert not ctx.warnings, ctx.warnings
 
     def test_messages_target_warns_and_widens(self):
         conv = MessagesConverter()
