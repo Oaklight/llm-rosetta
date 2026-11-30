@@ -32,7 +32,7 @@ flowchart TB
     RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别<br/>connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝<br/>D · #1880 #1881"]:::done
   end
   subgraph PLAN["plan_mcp_groups(第 9 页)"]
-    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员<br/>展开由 MCP_EXPANSION_ENABLED 守着(滚动发布保护,不是用户开关),E1b 打开并删除它;在那之前展开的组保持 not written 警告<br/>E1a 第 2 部分 · #1883"]:::done
+    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员<br/>展开只在网关能完成时开启:有执行器的客户端格式(现在只有 Responses)、工具已解析、受保护集合为空;需要审批的服务器仍保持 not written 警告,等 E2<br/>E1a 第 2 部分 · #1883;展开的开启 · #1885 #1886"]:::done
     SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval<br/>C2 · #1878"]:::done
   end
   subgraph PIPE["管线"]
@@ -41,15 +41,15 @@ flowchart TB
     ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
   end
   subgraph WRITE["从 IR 写出"]
-    WGAP["写出方面今天的状态:经 openai--open_responses(它声明了 tools.mcp)的目标会写 MCP 声明;其余目标没有原生 writer,声明写出前每个记一条 DROPPED(只写服务器名),要等 E1 的展开与执行<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字,mcp_srv_get_weather 变成 weather<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
+    WGAP["今天的缺口:OpenAI 档 shim 之外的目标,只有 Responses 客户端、不要审批、工具已解析的声明才被展开和执行;其余情形(要审批的声明——也就是 OpenAI 缺省值 always,Anthropic 与 Interactions 与 generateContent 客户端的声明)仍记 not written,客户端拿到一份没用工具的回答,响应里没有任何提示<br/>实测:缺省声明经 Chat 上游,模型凭记忆回答并给出过时的链接<br/>chat · ACP 把 mcp 调用写成普通 function 调用;ACP 读取调用时按最后一个下划线截断名字<br/>单独用 messages converter、不经管线时仍静默写出光秃的 function"]:::gap
     WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表<br/>C2 · #1879 #1880"]:::done
     WOTH["Anthropic · Interactions · generateContent 的原生 writer:先不写,走展开路径<br/>Anthropic 需要按请求加 beta 头的机制,Interactions 的服务器名不能含 -,generateContent 没有文档化的调用与结果部件;各自先做实机探测"]:::todo
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED<br/>E1a 第 1 部分 · #1882"]:::done
-    EXP["函数路径:plan_mcp_groups 把列表展开成 function(E1a 第 2 部分,在做);网关代位执行这些成员的调用,响应带已执行的调用(mcp_call 等),循环有步数、时间、大小上限(E1b)<br/>2026-11-30 的决定,取代之前的“由客户端执行”;展开开关随 E1b 一起打开,之前保持 DROPPED"]:::todo
+    EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用,响应带已执行的调用(Responses 的 mcp_call,带 output 与 error)<br/>循环:每步是完整的 handle_non_streaming,状态就是客户端的请求体;步数 · 总时间 · 单次调用时间 · 结果大小 · 调用数都有上限;预算用完再做一次不带工具的调用;后面某步失败返回已执行的调用,状态 incomplete;混合轮先执行 MCP 调用再一起返回<br/>流式:内部各步非流式,完成后缓冲并重放成事件序列,每 10 秒一条 keep-alive 注释<br/>executor 核心与 call_tool · #1884;非流式接入 · #1885;流式 · #1886"]:::done
   end
   subgraph APPROVAL["审批(第 9 页):没有网关执行"]
     OAI["OpenAI 原生:缺省即 always;批准后 mcp_call 带 approval_request_id;拒绝时没有任何 item;全历史写法可行,store 为 true 时要连同 reasoning 重放<br/>已实测"]:::done
-    ENFORCE["拦截:被保护的调用被扣下,用真实参数构造审批请求;批准后网关执行,上游接着往下;拒绝成为错误结果<br/>实测:DeepSeek 模型常跳过申请或写坏参数,所以强制不能依赖模型复述的参数;注入 request_approval 推迟,有自己的开关<br/>E2"]:::todo
+    ENFORCE["拦截:被保护的调用被扣下,用真实参数构造审批请求;批准后网关执行,上游接着往下;拒绝成为错误结果;一次批准一次调用<br/>实测:DeepSeek 模型常跳过申请或写坏参数,所以强制不能依赖模型复述的参数;注入 request_approval 推迟,有自己的开关<br/>E2:在做(plan 去掉 approval 跳过并加 allow_permission_widening 退出口,再做循环里的 held 到审批请求,最后做恢复路径)"]:::doing
   end
   subgraph BACK["响应腿"]
     SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传<br/>F"]:::todo
@@ -75,7 +75,7 @@ flowchart TB
   CHK -.-> ADMIN
   PLN --> WOAI
   PLN --> EXP
-  WGAP -.->|"E1 解决"| EXP
+  WGAP -.->|"E2 与适配器解决"| ENFORCE
   EXP --> ENFORCE
   OAI --> ENFORCE
   EXP --> SYN
