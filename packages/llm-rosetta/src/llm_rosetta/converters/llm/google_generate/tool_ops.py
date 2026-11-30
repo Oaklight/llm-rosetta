@@ -14,6 +14,7 @@ Google-specific:
 - Tool choice uses ToolConfig → FunctionCallingConfig (mode: NONE/AUTO/ANY)
 """
 
+import json
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -137,14 +138,50 @@ def _get_result_content(ir_tool_result: ToolResultPart) -> Any:
             return convert_ir_content_blocks_to_p(
                 result_content, GoogleGenerateContentOps
             )
-        import json
-
         return json.dumps(result_content)
     if isinstance(result_content, dict):
-        import json
-
         return json.dumps(result_content)
     return result_content
+
+
+#: ``provider_metadata["google"]`` flag on a tool result whose ``result`` is the
+#: JSON text of a whole ``functionResponse.response`` object (one that had
+#: neither ``output`` nor ``error``), so a Google target can write that object
+#: back instead of wrapping its text in ``{"output": ...}``.
+_RESPONSE_OBJECT = "response_object"
+
+
+def _response_object(ir_tool_result: ToolResultPart) -> dict[str, Any] | None:
+    """The original ``response`` object an IR tool result stands for, or ``None``.
+
+    Only a result the Google reader itself flagged qualifies, and only while
+    its text still parses to the same kind of object: a result another dialect
+    produced, or one a pass has since rewritten, is an ``output`` like any
+    other.
+    """
+    metadata = ir_tool_result.get("provider_metadata") or {}
+    google = metadata.get("google")
+    if not isinstance(google, dict) or not google.get(_RESPONSE_OBJECT):
+        return None
+    result = ir_tool_result.get("result")
+    if ir_tool_result.get("is_error") or not isinstance(result, str):
+        return None
+    try:
+        parsed = json.loads(result)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) and parsed else None
+
+
+def _response_data(ir_tool_result: ToolResultPart) -> dict[str, Any]:
+    """The ``functionResponse.response`` object to write for an IR tool result."""
+    kept = _response_object(ir_tool_result)
+    if kept is not None:
+        return kept
+    result_content = _get_result_content(ir_tool_result)
+    if ir_tool_result.get("is_error"):
+        return {"error": result_content}
+    return {"output": result_content}
 
 
 def _warn_intrinsic_dropped(
@@ -546,15 +583,9 @@ class GoogleGenerateToolOps(BaseToolOps):
         """
         tool_name = ir_tool_result.get("tool_call_id", "")
 
-        result_content = _get_result_content(ir_tool_result)
-
-        response_data: dict[str, Any] = {"output": result_content}
-        if ir_tool_result.get("is_error"):
-            response_data = {"error": result_content}
-
         func_response: dict[str, Any] = {
             "name": tool_name,
-            "response": response_data,
+            "response": _response_data(ir_tool_result),
         }
         tool_call_id = ir_tool_result.get("tool_call_id")
         if tool_call_id:
@@ -638,15 +669,9 @@ class GoogleGenerateToolOps(BaseToolOps):
             return cast(
                 dict[str, Any], cls.ir_tool_result_to_p(ir_tool_result, **kwargs)
             )
-        result_content = _get_result_content(ir_tool_result)
-
-        response_data: dict[str, Any] = {"output": result_content}
-        if ir_tool_result.get("is_error"):
-            response_data = {"error": result_content}
-
         func_response: dict[str, Any] = {
             "name": tool_name,
-            "response": response_data,
+            "response": _response_data(ir_tool_result),
         }
         tool_call_id = ir_tool_result.get("tool_call_id")
         if tool_call_id:
@@ -673,6 +698,24 @@ class GoogleGenerateToolOps(BaseToolOps):
         ) or provider_tool_result.get("functionResponse")
         response_data = func_response.get("response", {})
 
+        if (
+            isinstance(response_data, dict)
+            and response_data
+            and "output" not in response_data
+            and "error" not in response_data
+        ):
+            # ``response`` is a free-form object; ``output`` and ``error`` are
+            # only the spelling some clients use.  Keep the whole object, as
+            # JSON text every dialect can read, and flag it so a Google target
+            # writes the object back.
+            return ToolResultPart(
+                type="tool_result",
+                tool_call_id=func_response.get("id", func_response.get("name", "")),
+                result=json.dumps(response_data),
+                is_error=False,
+                provider_metadata={"google": {_RESPONSE_OBJECT: True}},
+            )
+
         is_error = "error" in response_data
         content = response_data.get("error" if is_error else "output", "")
 
@@ -686,8 +729,6 @@ class GoogleGenerateToolOps(BaseToolOps):
                 content, GoogleGenerateContentOps
             )
         elif isinstance(content, (list, dict)):
-            import json
-
             result = json.dumps(content)
         else:
             result = str(content)
