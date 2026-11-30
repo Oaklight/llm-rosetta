@@ -110,7 +110,12 @@ class TestFailures:
         _, data, _ = _run(w, _body())
         call = data["output"][0]
         assert call["status"] == "failed"
-        assert call["error"] == "MCP server 'wiki' call failed: timeout"
+        # Flipped (#1862): the error is the OpenAI object, not a string.
+        assert call["error"] == {
+            "type": "http_error",
+            "code": 504,
+            "message": "MCP server 'wiki' call failed: timeout",
+        }
         assert "secret detail" not in json.dumps(data)
         assert "call failed: timeout" in json.dumps(w.upstream_bodies[1])
 
@@ -120,8 +125,61 @@ class TestFailures:
             [{"type": "text", "text": "no such page"}], None, True
         )
         _, data, _ = _run(w, _body())
-        assert data["output"][0]["error"] == "no such page"
+        assert data["output"][0]["error"] == {
+            "type": "mcp_tool_execution_error",
+            "content": "no such page",
+        }
         assert data["output"][0]["status"] == "failed"
+        # The model reads the text, not the object.
+        assert "no such page" in json.dumps(w.upstream_bodies[1]["messages"][-1])
+        assert "mcp_tool_execution_error" not in json.dumps(w.upstream_bodies[1])
+
+    def test_an_answer_over_the_size_limit_says_so_to_the_client_and_the_model(
+        self, world
+    ) -> None:
+        from llm_rosetta_gateway.transport.mcp_fetch import TOO_LARGE
+
+        w = world([_chat(calls=[("c", "ask", {})]), _chat("ok")])
+        w.mcp_answer = lambda n, a: FetchRefused(
+            "answered with more than 4 bytes", TOO_LARGE
+        )
+        _, data, _ = _run(w, _body())
+        error = data["output"][0]["error"]
+        assert error["type"] == "mcp_protocol_error" and error["code"] == -32603
+        assert error["message"] == (
+            "MCP server 'wiki' call failed: the server's answer exceeded the size limit"
+        )
+        assert "exceeded the size limit" in json.dumps(w.upstream_bodies[1])
+
+    def test_a_call_may_be_answered_with_more_than_the_listing_fetch_allows(
+        self, world
+    ) -> None:
+        w = world([_chat(calls=[("c", "ask", {})]), _chat("ok")])
+        _run(w, _body(), ExecPolicy(response_bytes=3 * 1024 * 1024))
+        assert w.call_policies[0].max_response_size == 3 * 1024 * 1024
+        w2 = world([_chat(calls=[("c", "ask", {})]), _chat("ok")])
+        _run(w2, _body())
+        assert w2.call_policies[0].max_response_size == ExecPolicy().response_bytes
+        assert ExecPolicy().response_bytes > 1024 * 1024 > ExecPolicy().result_bytes
+
+    def test_a_listing_that_is_too_large_is_a_fetch_failure_of_the_declaration(
+        self, world, monkeypatch
+    ) -> None:
+        from llm_rosetta_gateway.proxy import mcp_resolve
+        from llm_rosetta_gateway.transport.mcp_fetch import TOO_LARGE
+
+        w = world([_chat("never")])
+
+        async def fetch(url, *, headers, policy):
+            raise FetchRefused("answered with more than 1 bytes", TOO_LARGE)
+
+        monkeypatch.setattr(mcp_resolve, "fetch_tools", fetch)
+        status, data, _ = _run(w, _body())
+        assert status == 400
+        assert "MCP server 'wiki' was refused: fetch failed" in json.dumps(data)
+
+    def test_the_response_cap_is_an_exec_config_key(self) -> None:
+        assert ExecPolicy.from_config({"response_bytes": 2048}).response_bytes == 2048
 
     def test_when_a_later_step_fails_what_ran_is_still_returned(self, world) -> None:
         w = world(

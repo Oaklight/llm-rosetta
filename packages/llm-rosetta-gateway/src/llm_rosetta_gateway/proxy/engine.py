@@ -710,6 +710,7 @@ async def _look_at_mcp(
             selection=options["selection"],
             profile=profile,
             config=options["config"],
+            quiet=True,
         )
     except RequestRefused as refused:
         return None, (refused.response, refused.profile)

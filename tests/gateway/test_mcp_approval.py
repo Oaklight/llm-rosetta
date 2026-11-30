@@ -25,7 +25,7 @@ from llm_rosetta_gateway.proxy.mcp_approval import (
     scan,
     to_call,
 )
-from llm_rosetta_gateway.proxy.mcp_loop import McpCall, McpServer
+from llm_rosetta_gateway.proxy.mcp_loop import McpCall, McpResult, McpServer
 
 SERVERS = {"wiki": McpServer("https://m.example", {}, frozenset({"ask", "danger"}))}
 GATED: dict[str, Any] = {"wiki": {"danger"}}
@@ -177,12 +177,14 @@ class TestRunningAnApproval:
 
     def test_an_executed_item_carries_its_approval_and_result(self) -> None:
         call = _call("mcp_1")
-        ok = executed_item(call, "mcpr_1", "fine", False)
-        bad = executed_item(call, "mcpr_1", "boom", True)
+        ok = executed_item(call, "mcpr_1", McpResult("mcp_1", "fine", False))
+        bad = executed_item(call, "mcpr_1", McpResult("mcp_1", "boom", True))
         assert ok["approval_request_id"] == "mcpr_1" and ok["output"] == "fine"
         assert ok["status"] == "completed" and "error" not in ok
         assert (
-            bad["error"] == "boom" and bad["status"] == "failed" and "output" not in bad
+            bad["error"] == {"type": "mcp_tool_execution_error", "content": "boom"}
+            and bad["status"] == "failed"
+            and "output" not in bad
         )
 
     def test_a_denial_is_text_for_the_model(self) -> None:

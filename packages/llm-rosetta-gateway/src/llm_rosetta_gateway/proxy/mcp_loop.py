@@ -47,6 +47,7 @@ no proxy; a credential is revealed only for the request it authorizes.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -54,7 +55,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..transport.mcp_exec import ExecPolicy
-from ..transport.mcp_fetch import CalledTool, FetchPolicy, FetchRefused, call_tool
+from ..transport.mcp_fetch import (
+    BLOCKED_ADDRESS,
+    FETCH_FAILED,
+    TIMEOUT,
+    TOO_LARGE,
+    CalledTool,
+    FetchPolicy,
+    FetchRefused,
+    call_tool,
+)
 from .mcp_resolve import credential_headers
 
 #: Marks the end of a result that was cut at the cap.
@@ -114,6 +124,39 @@ class McpResult:
     call_id: str
     text: str
     is_error: bool
+    #: Why the gateway could not run the call; ``None`` for a result the server
+    #: gave (a tool-level error included) and for a denial.
+    category: str | None = None
+
+
+#: How an ``mcp_call.error`` names each failure the gateway itself had: the
+#: OpenAI form (``MCPProtocolError`` or ``HTTPError``) and its code.  Only the
+#: category is said, never what a server or the network answered.
+_FAILURE_FORMS: dict[str, tuple[str, int]] = {
+    BLOCKED_ADDRESS: ("http_error", 403),
+    TIMEOUT: ("http_error", 504),
+    FETCH_FAILED: ("http_error", 502),
+    TOO_LARGE: ("mcp_protocol_error", -32603),
+    "calls": ("http_error", 429),
+    "time": ("http_error", 429),
+    "results": ("http_error", 429),
+    "unknown": ("mcp_protocol_error", -32602),
+    "arguments": ("mcp_protocol_error", -32602),
+}
+
+
+def error_object(result: McpResult) -> dict[str, Any]:
+    """The ``mcp_call.error`` object of a failed result (the OpenAI schema).
+
+    A tool-level error the server reported, and a denial, are
+    ``mcp_tool_execution_error`` with the text as ``content``.  A failure of the
+    gateway's own is ``http_error`` or ``mcp_protocol_error`` with a code and
+    the message the model read (server name and category only).
+    """
+    if result.category is None:
+        return {"type": "mcp_tool_execution_error", "content": result.text}
+    kind, code = _FAILURE_FORMS.get(result.category, ("http_error", 502))
+    return {"type": kind, "code": code, "message": result.text}
 
 
 @dataclass
@@ -125,8 +168,8 @@ class ExecOutcome:
     held: list[McpCall] = field(default_factory=list)
 
 
-def _failed(call: McpCall, text: str) -> McpResult:
-    return McpResult(call.call_id, text, True)
+def _failed(call: McpCall, text: str, category: str) -> McpResult:
+    return McpResult(call.call_id, text, True, category)
 
 
 def render(
@@ -216,7 +259,7 @@ async def execute_calls(
         elif refusal == "held":
             outcome.held.append(call)
         else:
-            results[index] = _failed(call, NOT_RUN[refusal])
+            results[index] = _failed(call, NOT_RUN[refusal], refusal)
 
     async def run(index: int, call: McpCall) -> None:
         async with semaphore:
@@ -263,22 +306,32 @@ async def _run_one(
 ) -> McpResult:
     limit = min(budget.policy.call_time_s, budget.remaining_s())
     if limit <= 0:
-        return _failed(call, NOT_RUN["time"])
+        return _failed(call, NOT_RUN["time"], "time")
     try:
         answer = await caller(
             server.url,
             call.tool,
             dict(call.arguments),
             headers=credential_headers(server.auth),
-            policy=fetch_policy,
+            policy=dataclasses.replace(
+                fetch_policy, max_response_size=budget.policy.response_bytes
+            ),
             timeout=limit,
         )
     except FetchRefused as exc:
         # A category and the server's name; nothing the server or the gateway
         # knows about the failure.
-        return _failed(call, f"MCP server {call.server!r} call failed: {exc.category}")
+        return _failed(
+            call,
+            f"MCP server {call.server!r} call failed: {exc.category}",
+            exc.category,
+        )
     except Exception:  # noqa: BLE001 - one bad call must not end the request
-        return _failed(call, f"MCP server {call.server!r} call failed: fetch failed")
+        return _failed(
+            call,
+            f"MCP server {call.server!r} call failed: {FETCH_FAILED}",
+            FETCH_FAILED,
+        )
     room = max(
         0,
         min(
@@ -429,7 +482,7 @@ class ResponsesAdapter:
             if item.get("type") == "mcp_call" and result is not None:
                 item = dict(item)
                 if result.is_error:
-                    item["error"] = result.text
+                    item["error"] = error_object(result)
                     item["status"] = "failed"
                 else:
                     item["output"] = result.text

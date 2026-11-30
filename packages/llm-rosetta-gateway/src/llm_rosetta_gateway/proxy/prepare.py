@@ -172,6 +172,7 @@ async def prepare_request(
     selection: SelectionContext,
     profile: dict[str, Any],
     config: Any | None = None,
+    quiet: bool = False,
 ) -> PreparedRequest:
     """Build the pipeline and the target body both handlers send.
 
@@ -198,6 +199,8 @@ async def prepare_request(
         profile: The per-request profile dict, updated in place.
         config: The live config, for the MCP fetch policy.  ``None`` means the
             default policy (public addresses only, nothing allowlisted).
+        quiet: Do not log the conversion's losses.  Set for a look that only
+            reads state; the step that follows reports them.
 
     Returns:
         The pipeline, the converted body, the provider info the stages chose,
@@ -219,6 +222,7 @@ async def prepare_request(
         supports_custom_tools=route.supports_custom_tools,
         allow_permission_widening=route.allow_permission_widening,
         mcp_executor=has_mcp_adapter(route.source_provider),
+        log_warnings=not quiet,
         max_tool_description_length=route.max_tool_description_length,
         hoist_system_messages=route.hoist_system_messages,
         image_fetcher=fetch_image,
