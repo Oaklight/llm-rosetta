@@ -560,7 +560,7 @@ flowchart TB
 </section>
 <section id="caps_actual">
   <h2><span class="num">05</span>capabilities 与 transforms 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li><li>2026-11-30 按 origin/master 重核:红色的四处冲突仍然成立(行号随代码移动,enforcement.py 现在是 180 与 308,eligibility.py 仍是 377);变化的是运行顺序:请求方向拆成 read_request 与 write_request,网关在两段之间解析 MCP 工具列表,write_request 以 plan_mcp_groups 开头,随后重建 MCP 历史,响应方向多一步 restore_mcp_calls,还有一道拒绝放宽权限(WIDENED 警告变 400)。</li><li>第 7 页的目标还没有开工,这一页的红色冲突一处都没有消除。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -578,7 +578,7 @@ flowchart TB
   end
   subgraph POLICY["策略层(读 model_capabilities 或 shim 声明)"]
     ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
-    PASSES["ir/passes/&lt;br/&gt;description_limit · intrinsic history · tool names · request constraints&lt;br/&gt;不导入 converters 与 contracts"]
+    PASSES["ir/passes/&lt;br/&gt;description_limit · intrinsic history · tool names · request constraints&lt;br/&gt;不导入 converters 与 contracts&lt;br/&gt;新增 mcp_history(rebuild_mcp_history · restore_mcp_calls)"]
   end
   subgraph PRIM["原语层"]
     BODY["ir/primitives/body.py&lt;br/&gt;body 级工厂:strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
@@ -586,13 +586,13 @@ flowchart TB
     CT["contracts/transform.py&lt;br/&gt;重新导出给 shim"]
   end
   subgraph RUN["运行(pipeline/chat/pipeline.py)"]
-    REQ["请求方向&lt;br/&gt;enforce_reasoning → 源 pre_ir → 源→IR → enforce_vision → strip_reasoning → backfill_reasoning_replay&lt;br/&gt;→ resolve_intrinsic_tools → drop_nameless_tools → degrade_intrinsic_history → enforce_custom_tools&lt;br/&gt;→ qualify_tool_names → dedupe → relocate_oversized_tool_descriptions → apply_ir_transforms(converter 先,shim 后)&lt;br/&gt;→ 工具名映射 → request_constraints → IR→目标 → 目标 post_ir"]
-    RESPN["响应方向&lt;br/&gt;目标 response_body → 目标 pre_ir → 目标→IR → restore_custom_tool_calls → restore_client_tool_names&lt;br/&gt;→ IR→源 → 源 post_ir&lt;br/&gt;没有 IR 级变换,没有能力策略"]
+    REQ["请求方向,拆成两段:read_request(网关在两段之间解析 MCP 工具列表)&lt;br/&gt;读:enforce_reasoning → 源 pre_ir → 源→IR&lt;br/&gt;写:plan_mcp_groups → rebuild_mcp_history → enforce_vision → strip_reasoning → backfill_reasoning_replay&lt;br/&gt;→ resolve_intrinsic_tools → drop_nameless_tools → degrade_intrinsic_history → enforce_custom_tools&lt;br/&gt;→ qualify_tool_names → dedupe → relocate_oversized_tool_descriptions → apply_ir_transforms(converter 先,shim 后)&lt;br/&gt;→ 工具名映射 → IR→目标 → 拒绝放宽权限(WIDENED 警告 → 400,除非 allow_permission_widening) → 目标 post_ir&lt;br/&gt;request_constraints 在 IR→目标 之前合并"]
+    RESPN["响应方向&lt;br/&gt;目标 response_body → 目标 pre_ir → 目标→IR → restore_custom_tool_calls → restore_client_tool_names&lt;br/&gt;→ restore_mcp_calls(展开过的 MCP 组还原成 mcp_call)→ IR→源 → 源 post_ir&lt;br/&gt;没有 IR 级变换,没有能力策略"]
     STR["streaming.py&lt;br/&gt;对每个 chunk 应用 body 变换"]
   end
   CONVERT["converters&lt;br/&gt;从 ctx.options 读 reasoning_cap(messages/converter.py · message_ops.py)&lt;br/&gt;pipeline 把 multimodal_result · tool_groups 等 shim 字段传进去"]
   ROUTE["gateway routing/eligibility.py&lt;br/&gt;按条目 capabilities 判断请求需要什么"]
-  PREP["gateway proxy/prepare.py&lt;br/&gt;构造 pipeline;之后 flatten_system_content"]
+  PREP["gateway proxy/prepare.py&lt;br/&gt;构造 pipeline(read_request → mcp_resolve → write_request);之后 flatten_system_content&lt;br/&gt;MCP 展开且需要代执行时由 proxy/mcp_loop.py 接管"]
 
   YAML --&gt; ENF
   YAML --&gt; CONVERT
@@ -610,7 +610,7 @@ flowchart TB
   BODY --&gt; STR
   REQ --&gt; CONVERT
   RESPN --&gt; CONVERT
-  ENF -.-&gt;|"model_capabilities is None → 放行(enforcement.py:172,300)"| ENF
+  ENF -.-&gt;|"model_capabilities is None → 放行(enforcement.py:180,308)"| ENF
   GWCAP ==&gt;|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格"| ENF
   GWCAP ==&gt;|"capabilities is None → 对任何请求都合格(eligibility.py:377)"| ROUTE
   ENF ==&gt;|"reasoning_cap is None → 跳过回填,converter 再套 DEFAULT_REASONING_CAPS"| CONVERT
