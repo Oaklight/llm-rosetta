@@ -691,8 +691,10 @@ flowchart TB
     L3["未开始"]:::todo
     L4["今天仍然成立的缺口"]:::gap
   end
-  subgraph CLIENT["客户端请求(任一格式):线上形状与第 9 页相同,未变"]
-    WIRE["五个格式的工具形状:function · custom · intrinsic · Responses 的 namespace · 四家的 MCP 声明 · 历史里的 MCP 项&lt;br/&gt;(第 9 页逐个列出)"]:::done
+  subgraph CLIENT["客户端请求(任一格式)"]
+    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · Responses 的 namespace 容器"]
+    MCPIN["四家的 MCP 声明形状&lt;br/&gt;OpenAI:一个工具对象 {type:mcp, server_label, server_url | connector_id | tunnel_id, authorization, headers, allowed_tools, require_approval, defer_loading}&lt;br/&gt;Anthropic:mcp_servers[{url, name, authorization_token}] + tools 里一一对应的 {type:mcp_toolset, default_config, configs, tools}&lt;br/&gt;Google Interactions:{type:mcp_server, name, url, headers, allowed_tools, defer_loading, credential}&lt;br/&gt;Google generateContent:Tool.mcpServers[{name, streamableHttpTransport{url, headers, timeout}}]"]
+    HIST["对话历史里的项&lt;br/&gt;OpenAI:mcp_list_tools · mcp_call · mcp_approval_request / response&lt;br/&gt;Anthropic:mcp_tool_listing(beta) · mcp_tool_use · mcp_tool_result&lt;br/&gt;Google:mcp_server_tool_call / result step,没有列表项"]
   end
   subgraph READ["读进 IR:read_request / write_request 已拆开 #1873"]
     RDR["四个 reader 把 MCP 声明读进 IRRequest.tool_groups,不再产生 ToolDefinition type=mcp&lt;br/&gt;namespace 展开成成员,描述只存在组表里&lt;br/&gt;#1875 #1876"]:::done
@@ -735,7 +737,9 @@ flowchart TB
   TESTS["特征测试固定今天的行为,修复时逐个翻转:工具呈现 56 个 #1860;MCP 75 个 #1870"]:::done
   OPEN["未决的问题&lt;br/&gt;Chat 的 allowed_tools 嵌套形状(已分配,尚无 PR)· Google functionResponse 的完整保留 · 并行同名调用的配对规则&lt;br/&gt;tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
 
-  WIRE --&gt; RDR
+  DECL --&gt; RDR
+  MCPIN --&gt; RDR
+  HIST --&gt; RDR
   RDR --&gt; GROUPS
   RDR --&gt; SPEC
   ITEMS --&gt; PARTS
