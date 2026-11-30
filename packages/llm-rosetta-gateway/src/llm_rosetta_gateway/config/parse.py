@@ -527,6 +527,40 @@ def _model_routing(model_name: str, value: Any, members: set[str]):
     return routing
 
 
+def _apply_model_override_entry(
+    model_name: str,
+    value: dict[str, Any],
+    url_templates: dict[str, str],
+    stream_url_templates: dict[str, str],
+    reasoning_overrides: dict[str, dict[str, Any]],
+    flatten_system: dict[str, bool],
+    timeouts: dict[str, float],
+    max_tool_desc_lengths: dict[str, int],
+    context_windows: dict[str, int],
+    max_tokens: dict[str, int],
+) -> None:
+    """Fold one model's override keys into the accumulator dicts."""
+    if "url_template" in value:
+        url_templates[model_name] = value["url_template"]
+    if "stream_url_template" in value:
+        stream_url_templates[model_name] = value["stream_url_template"]
+    if value.get("reasoning_override"):
+        reasoning_overrides[model_name] = value["reasoning_override"]
+    if "flatten_system" in value:
+        flatten_system[model_name] = bool(value["flatten_system"])
+    if "timeout" in value:
+        timeouts[model_name] = float(value["timeout"])
+    cw = value.get("context_window", value.get("contextWindow"))
+    if cw is not None:
+        context_windows[model_name] = int(cw)
+    mt = value.get("max_tokens", value.get("maxTokens"))
+    if mt is not None:
+        max_tokens[model_name] = int(mt)
+    mtdl = value.get("max_tool_description_length")
+    if mtdl is not None:
+        max_tool_desc_lengths[model_name] = int(mtdl)
+
+
 def parse_model_overrides(
     raw_models: dict[str, Any],
 ) -> tuple[
@@ -550,29 +584,18 @@ def parse_model_overrides(
     max_tokens: dict[str, int] = {}
     for model_name, value in raw_models.items():
         if isinstance(value, dict):
-            if "url_template" in value:
-                url_templates[model_name] = value["url_template"]
-            if "stream_url_template" in value:
-                stream_url_templates[model_name] = value["stream_url_template"]
-            if value.get("reasoning_override"):
-                reasoning_overrides[model_name] = value["reasoning_override"]
-            if "flatten_system" in value:
-                flatten_system[model_name] = bool(value["flatten_system"])
-            if "timeout" in value:
-                timeouts[model_name] = float(value["timeout"])
-            cw = value.get("context_window", value.get("contextWindow"))
-            if cw is not None:
-                context_windows[model_name] = int(cw)
-            mt = value.get("max_tokens", value.get("maxTokens"))
-            if mt is not None:
-                max_tokens[model_name] = int(mt)
-            if (
-                "max_tool_description_length" in value
-                and value["max_tool_description_length"] is not None
-            ):
-                max_tool_desc_lengths[model_name] = int(
-                    value["max_tool_description_length"]
-                )
+            _apply_model_override_entry(
+                model_name,
+                value,
+                url_templates,
+                stream_url_templates,
+                reasoning_overrides,
+                flatten_system,
+                timeouts,
+                max_tool_desc_lengths,
+                context_windows,
+                max_tokens,
+            )
         if model_name not in flatten_system and re.search(
             r"gemini", model_name, re.IGNORECASE
         ):
