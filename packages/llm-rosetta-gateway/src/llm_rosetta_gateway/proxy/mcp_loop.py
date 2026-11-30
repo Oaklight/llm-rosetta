@@ -520,6 +520,8 @@ async def run_loop(
     step: Step,
     *,
     caller: Caller | None = None,
+    earlier: list[dict[str, Any]] | None = None,
+    budget: Budget | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Run the upstream steps of one client request until the model is done.
 
@@ -529,6 +531,9 @@ async def run_loop(
         state: The servers, tools and bounds the first step learned.
         step: Runs one step on a client body: the ordinary request path.
         caller: Replaces :func:`call_tool` (tests).
+        earlier: Items that already ran before the first step (the calls an
+            approval released); they head the client's output.
+        budget: What the request has spent already (the same release).
 
     Returns:
         The one response the client gets, and the profile.  The response holds
@@ -538,8 +543,8 @@ async def run_loop(
         history shows the side effects that happened.
     """
     adapter = ResponsesAdapter
-    budget = Budget(state.exec_policy)
-    earlier: list[dict[str, Any]] = []
+    budget = budget or Budget(state.exec_policy)
+    earlier = list(earlier or [])
     usage: dict[str, Any] = {}
     response, profile = first
     stats = {"steps": 1, "calls": 0, "failed": 0}
@@ -570,7 +575,18 @@ async def run_loop(
         results = {r.call_id: r for r in outcome.results}
         stats["calls"] += len(results)
         stats["failed"] += sum(1 for r in results.values() if r.is_error)
-        earlier.extend(adapter.complete(data, results))
+        done = adapter.complete(data, results)
+        if outcome.held:
+            # Interception: a call that needs approval is not run.  The client
+            # is asked about the very call the model made, and what ran in this
+            # step is returned with the question (#1862, record 7271795156).
+            earlier.extend(_ask(adapter, done, outcome.held))
+            tail = dict(data)
+            tail["output"] = []
+            return _finish(
+                adapter.merge(earlier, tail, usage), profile, stats, response
+            )
+        earlier.extend(done)
         if adapter.has_client_calls(data):
             # A mixed turn: the model also called a tool the client declared.
             # What the gateway could run has run; the client runs the rest and
@@ -611,6 +627,23 @@ async def run_loop(
             return _finish(merged, profile, stats, response)
         stats["steps"] += 1
         profile = _merge_profile(profile, profile_k)
+
+
+def _ask(
+    adapter: type[ResponsesAdapter],
+    output: list[dict[str, Any]],
+    held: list[McpCall],
+) -> list[dict[str, Any]]:
+    """The step's output with each held call replaced by its approval request."""
+    from .mcp_approval import approval_request_item
+
+    by_id = {c.call_id: c for c in held}
+    return [
+        approval_request_item(by_id[str(i.get("id") or "")])
+        if i.get("type") == "mcp_call" and str(i.get("id") or "") in by_id
+        else i
+        for i in output
+    ]
 
 
 def _merge_profile(first: dict[str, Any], later: dict[str, Any]) -> dict[str, Any]:

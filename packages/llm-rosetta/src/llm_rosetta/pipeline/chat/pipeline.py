@@ -528,6 +528,7 @@ class ConversionPipeline(PipelineIntrospection):
             listings=ctx.options.get("mcp_listings"),
             warnings=ctx.warnings,
             executor=self._mcp_executor,
+            enforce_approval=not self._allow_permission_widening,
         )
         ctx.options["mcp_gated"] = mcp_plan.gated
         ctx.options["mcp_plan"] = mcp_plan

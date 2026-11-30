@@ -141,10 +141,10 @@ class TestAStreamingClient:
         }
         assert events[-1]["response"]["output"][0]["type"] == "mcp_call"
 
-    def test_a_request_that_needs_approval_is_not_looped_and_streams_normally(
+    def test_a_request_that_needs_approval_is_looped_too(
         self, world, monkeypatch
     ) -> None:
-        """Not expanded, so the ordinary path runs (here it needs a streaming transport)."""
+        """Flipped (#1862 E2): it was not expanded, so the ordinary path ran."""
         w = world([_chat("from memory")])
         called: list[Any] = []
 
@@ -157,7 +157,7 @@ class TestAStreamingClient:
         monkeypatch.setattr(streaming_module, "serve_mcp_stream", fake)
         with pytest.raises(Exception):
             _stream(w, _body(approval=None, stream=True))
-        assert called == []
+        assert called == [1]
 
     def test_a_streaming_request_with_no_mcp_server_never_looks(
         self, world, monkeypatch
@@ -205,3 +205,39 @@ class TestKeepalive:
         from llm_rosetta_gateway._vendor import httpserver
 
         assert engine.MCP_KEEPALIVE_S < httpserver._STREAMING_DISCONNECT_CHECK_INTERVAL
+
+
+class TestApprovalOverAStream:
+    """The held call and its release work for a streaming client too (#1862 E2)."""
+
+    def test_a_gated_call_is_asked_and_then_run_when_approved(self, world) -> None:
+        w = world([_chat(calls=[("c1", "ask", {"q": "x"})]), _chat("done")])
+        body = {**_body(approval=None), "stream": True}
+        _, _, chunks = _stream(w, body)
+        done = [
+            e for e in _events(chunks) if e.get("type") == "response.output_item.done"
+        ]
+        request = [
+            e["item"] for e in done if e["item"]["type"] == "mcp_approval_request"
+        ]
+        assert len(request) == 1 and w.mcp_calls == []
+        again = {
+            **body,
+            "input": [
+                {"type": "message", "role": "user", "content": "q"},
+                request[0],
+                {
+                    "type": "mcp_approval_response",
+                    "approval_request_id": request[0]["id"],
+                    "approve": True,
+                },
+            ],
+        }
+        _, _, chunks = _stream(w, again)
+        assert w.mcp_calls == [("ask", {"q": "x"})]
+        kinds = [
+            e["item"]["type"]
+            for e in _events(chunks)
+            if e.get("type") == "response.output_item.done"
+        ]
+        assert kinds == ["mcp_call", "message"]

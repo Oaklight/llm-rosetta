@@ -191,15 +191,16 @@ class TestBounds:
 
 
 class TestWhatIsNotExpanded:
-    def test_a_server_that_needs_approval_is_not_run_and_is_reported(
+    def test_a_server_that_needs_approval_is_held_and_the_client_is_asked(
         self, world
     ) -> None:
-        w = world([_chat("answer from memory")])
+        # Flipped (#1862 E2): it was skipped and reported until interception.
+        w = world([_chat(calls=[("c1", "ask", {"q": "x"})]), _chat("never")])
         body = _body(approval=None)  # OpenAI's default: always
         status, data, _ = _run(w, body)
-        assert status == 200 and _types(data) == ["message"]
+        assert status == 200 and _types(data) == ["mcp_approval_request"]
+        request = data["output"][0]
+        assert request["server_label"] == "wiki" and request["name"] == "ask"
+        assert json.loads(request["arguments"]) == {"q": "x"}
         assert len(w.upstream_bodies) == 1
-        assert not any(
-            "ask" in json.dumps(t) for t in w.upstream_bodies[0].get("tools", [])
-        )
         assert w.mcp_calls == []

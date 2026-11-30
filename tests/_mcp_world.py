@@ -127,12 +127,18 @@ class _Config:
         self.mcp_exec_policy = exec_policy or ExecPolicy()
 
 
-def _run(w: _World, body: dict[str, Any], exec_policy: ExecPolicy | None = None):
+def _run(
+    w: _World,
+    body: dict[str, Any],
+    exec_policy: ExecPolicy | None = None,
+    **route_options: Any,
+):
     route = ResolvedRoute(
         source_provider="open_responses",
         target_provider="chat_completions",
         provider_name="up",
         upstream_model="m",
+        **route_options,
     )
     info = MagicMock()
     info.upstream_url.return_value = "https://api.example.com/v1/chat/completions"

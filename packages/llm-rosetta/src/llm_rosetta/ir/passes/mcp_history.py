@@ -58,7 +58,8 @@ def _survey(messages: list[Any], warnings: Any) -> _Context:
                     str(part.get("tool_group") or ""),
                     str(part.get("tool_name") or ""),
                 )
-            elif kind == "approval_response" and part.get("approved"):
+            elif kind == "approval_response":
+                # Granted or denied: either is settled once its call has a result.
                 approved.add(part["approval_id"])
             elif kind == "tool_result":
                 answered.add(part["tool_call_id"])
@@ -93,6 +94,7 @@ def rebuild_mcp_history(
         return ir_request
     out: list[Any] = []
     ctx = _survey(messages, warnings)
+    gap = False
     for message in messages:
         for rebuilt in _rebuild(message, ctx):
             # A message that held only approval parts has nothing left to say;
@@ -103,10 +105,33 @@ def rebuild_mcp_history(
                 and rebuilt.get("content") == []
                 and not rebuilt.get("metadata")
             ):
+                gap = True
                 continue
-            out.append(rebuilt)
+            if gap and _joins(out, rebuilt):
+                # The approval that stood between two turns of the assistant is
+                # gone, and they are one turn again (a target that wants the
+                # reasoning on the turn that calls the tool needs them joined).
+                out[-1] = {
+                    **out[-1],
+                    "content": [*out[-1]["content"], *rebuilt["content"]],
+                }
+            else:
+                out.append(rebuilt)
+            gap = False
     ir_request["messages"] = out
     return ir_request
+
+
+def _joins(out: list[Any], message: Any) -> bool:
+    """Whether ``message`` continues the assistant turn that ends ``out``."""
+    return (
+        bool(out)
+        and isinstance(out[-1], dict)
+        and isinstance(message, dict)
+        and out[-1].get("role") == message.get("role") == "assistant"
+        and isinstance(out[-1].get("content"), list)
+        and isinstance(message.get("content"), list)
+    )
 
 
 def _rebuild(message: Any, ctx: _Context) -> list[Any]:

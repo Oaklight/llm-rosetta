@@ -60,7 +60,15 @@ from .metadata import (
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
-from .mcp_loop import McpRequestState, run_loop, state_from_pipeline
+from .mcp_approval import ApprovalError, carries_approvals, release
+from .mcp_loop import (
+    Budget,
+    McpRequestState,
+    ResponsesAdapter,
+    declares_mcp,
+    run_loop,
+    state_from_pipeline,
+)
 from .prepare import (
     RequestRefused,
     _inject_stream_flags,
@@ -591,7 +599,6 @@ async def handle_non_streaming(
         per-phase timing data merged from the conversion pipeline and
         gateway-level measurements (upstream latency).
     """
-    found: list[McpRequestState] = []
     options: dict[str, Any] = {
         "transport": transport,
         "metadata_store": metadata_store,
@@ -602,15 +609,10 @@ async def handle_non_streaming(
         "selection": selection,
         "config": config,
     }
-    first = await _non_streaming_step(
-        route,
-        provider_info,
-        body,
-        _failover_budget=_failover_budget,
-        _mcp_state=found,
-        **options,
+    first, state, earlier, spent = await _start_mcp(
+        route, provider_info, body, options, _failover_budget
     )
-    if not found:
+    if state is None:
         return first
 
     async def step(next_body: dict[str, Any]) -> tuple[Response, dict[str, Any]]:
@@ -622,7 +624,98 @@ async def handle_non_streaming(
             **options,
         )
 
-    return await run_loop(first, body, found[0], step)
+    return await run_loop(first, body, state, step, earlier=earlier, budget=spent)
+
+
+async def _start_mcp(
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    options: dict[str, Any],
+    failover_budget: FailoverBudget | None = None,
+) -> tuple[
+    tuple[Response, dict[str, Any]],
+    McpRequestState | None,
+    list[dict[str, Any]],
+    Budget | None,
+]:
+    """Run the first upstream step of a request, after any approvals it carries.
+
+    A client that answers an approval request sends the request and its answer
+    back (decision record 7271795156, interception).  Before the first step the
+    calls those answers release are run (or, if denied, answered with an
+    error), and the step reads them as history.  Without approvals the first
+    step is the request as it came.
+
+    Returns:
+        The first step's response, the loop's state (``None`` when there is no
+        loop and the response is final), the items that already ran, and what
+        they spent.
+    """
+    if declares_mcp(route.source_provider, body) and carries_approvals(body):
+        looked, refused = await _look_at_mcp(route, provider_info, body, options)
+        if refused is not None:
+            return refused, None, [], None
+        if looked is not None:
+            try:
+                earlier, spent = await release(body, looked)
+            except ApprovalError as exc:
+                refusal = error_response_for_source(
+                    route.source_provider, 400, str(exc)
+                )
+                return (refusal, {}), None, [], None
+            next_body = ResponsesAdapter.next_body(body, earlier, looked.listings)
+            first = await _non_streaming_step(
+                route,
+                provider_info,
+                next_body,
+                _failover_budget=failover_budget,
+                **options,
+            )
+            return first, looked, earlier, spent
+    found: list[McpRequestState] = []
+    first = await _non_streaming_step(
+        route,
+        provider_info,
+        body,
+        _failover_budget=failover_budget,
+        _mcp_state=found,
+        **options,
+    )
+    return first, (found[0] if found else None), [], None
+
+
+async def _look_at_mcp(
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    options: dict[str, Any],
+) -> tuple[McpRequestState | None, tuple[Response, dict[str, Any]] | None]:
+    """Prepare the request only to learn its MCP state (servers, gates, bounds).
+
+    Returns:
+        ``(state, None)``; the state is ``None`` when no server is expanded
+        (the target asks for approval itself).  ``(None, refusal)`` when the
+        conversion refused the request.
+    """
+    profile: dict[str, Any] = {}
+    try:
+        prepared = await prepare_request(
+            route,
+            provider_info,
+            body,
+            metadata_store=options["metadata_store"] or _default_metadata_store,
+            persistence=options["persistence"],
+            entry_id=options["entry_id"],
+            selection=options["selection"],
+            profile=profile,
+            config=options["config"],
+        )
+    except RequestRefused as refused:
+        return None, (refused.response, refused.profile)
+    found: list[McpRequestState] = []
+    _note_mcp_state(found, prepared.pipeline, options["config"])
+    return (found[0] if found else None), None
 
 
 #: Seconds between the comments that keep a streaming client's connection warm
@@ -656,9 +749,8 @@ async def serve_mcp_stream(
 
     non_streaming = json.loads(json.dumps(body))
     non_streaming["stream"] = False
-    found: list[McpRequestState] = []
-    first = await _non_streaming_step(
-        route, provider_info, non_streaming, _mcp_state=found, **options
+    first, state, earlier, spent = await _start_mcp(
+        route, provider_info, non_streaming, options
     )
     response, profile = first
     if response.status_code != 200:
@@ -668,9 +760,11 @@ async def serve_mcp_stream(
         return await _non_streaming_step(route, provider_info, next_body, **options)
 
     async def finish() -> tuple[Response, dict[str, Any]]:
-        if not found:
+        if state is None:
             return first
-        return await run_loop(first, non_streaming, found[0], step)
+        return await run_loop(
+            first, non_streaming, state, step, earlier=earlier, budget=spent
+        )
 
     task = asyncio.ensure_future(finish())
     format_sse = SSE_FORMATTERS[route.source_provider]

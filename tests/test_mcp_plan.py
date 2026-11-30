@@ -113,12 +113,12 @@ class TestTheModeTable:
             ("approval", None, "native"),
             ("native", None, "native"),
             ("native", {"default": "never"}, "native"),
-            # The target cannot ask, so approval is needed: the gateway cannot
-            # hold the call for it yet, and says so.
-            ("native", {"default": "always"}, "skipped"),
+            # The target cannot ask, so approval is needed: the gateway expands
+            # the server and holds its calls for the client's approval (#1862 E2).
+            ("native", {"default": "always"}, "expanded"),
             ("none", None, "expanded"),
             ("none", {"default": "never"}, "expanded"),
-            ("none", {"default": "always"}, "skipped"),
+            ("none", {"default": "always"}, "expanded"),
         ],
     )
     def test_the_table(self, support: str, approval: Any, mode: str) -> None:
@@ -177,7 +177,9 @@ class TestTheModeTable:
         assert ir["tool_groups"]["wiki"]["mode"] == "expanded"
         assert ir.get("tools", []) == []
 
-    def test_one_ungated_and_one_gated_server_expand_the_first_only(self) -> None:
+    def test_an_ungated_and_a_gated_server_both_expand_and_only_one_is_gated(
+        self,
+    ) -> None:
         ir: Any = {
             "tool_groups": {
                 "free": _server(approval={"default": "never"}),
@@ -190,9 +192,10 @@ class TestTheModeTable:
             listings={"free": _listing("a"), "asks": _listing("b")},
             executor=True,
         )
-        assert plan.expanded == {"free"} and set(plan.skipped) == {"asks"}
-        assert [t["name"] for t in ir["tools"]] == ["a"]
-        assert "approval" in plan.skipped["asks"]
+        # Flipped (#1862 E2): the gated server was skipped until interception.
+        assert plan.expanded == {"free", "asks"} and not plan.skipped
+        assert [t["name"] for t in ir["tools"]] == ["a", "b"]
+        assert plan.gated == {"free": set(), "asks": {"b"}}
 
     def test_a_skipped_server_is_reported_by_name_with_the_reason(self) -> None:
         from llm_rosetta.conversion_warnings import WarningSink
@@ -202,13 +205,37 @@ class TestTheModeTable:
         plan_mcp_groups(
             ir,
             support="none",
-            listings={"wiki": _listing("a")},
+            listings={},  # unresolved: the reason is no longer approval
             warnings=sink,
             executor=True,
         )
         (w,) = sink
         assert w.code == "dropped" and w.subject == "wiki"
-        assert "'wiki'" in str(w) and "approval" in str(w)
+        assert "'wiki'" in str(w) and "not resolved" in str(w)
+
+    def test_the_opt_out_does_not_ask_and_says_so_as_widened(self) -> None:
+        from llm_rosetta.conversion_warnings import WarningSink
+
+        sink = WarningSink()
+        ir = _groups(approval={"default": "always"})
+        plan = plan_mcp_groups(
+            ir,
+            support="none",
+            listings={"wiki": _listing("a")},
+            warnings=sink,
+            executor=True,
+            enforce_approval=False,
+        )
+        assert plan.gated == {"wiki": set()} and plan.expanded == {"wiki"}
+        (w,) = sink
+        assert w.code == "widened" and w.subject == "wiki"
+
+    def test_enforcement_is_on_unless_the_opt_out_is_given(self) -> None:
+        ir = _groups(approval={"default": "always"})
+        plan = plan_mcp_groups(
+            ir, support="none", listings={"wiki": _listing("a")}, executor=True
+        )
+        assert plan.gated == {"wiki": {"a"}}
 
 
 REQUEST: dict[str, Any] = {
@@ -249,15 +276,15 @@ class TestThroughThePipeline:
         assert any("ask" in n for n in names) and any("write" in n for n in names)
         assert not any("not written" in str(w) for w in pipe.warnings)
 
-    def test_a_server_that_needs_approval_is_skipped_and_the_client_is_told(
-        self,
-    ) -> None:
+    def test_a_server_that_needs_approval_is_expanded_and_held(self) -> None:
+        # Flipped (#1862 E2): it was skipped and reported until interception.
         request = copy.deepcopy(REQUEST)
         del request["tools"][1]["require_approval"]  # OpenAI's default: always
         body, pipe = _convert("chat_completions", {"wiki": _listing("ask")}, request)
-        assert [t["function"]["name"] for t in body["tools"]] == ["mine"]
-        texts = [str(w) for w in pipe.warnings if w.subject == "wiki"]
-        assert texts and "approval" in texts[0]
+        assert len(body["tools"]) == 2
+        assert pipe.warnings == [] or not any(
+            w.subject == "wiki" for w in pipe.warnings
+        )
 
     def test_an_expanded_server_is_not_written_by_the_openai_writer(self) -> None:
         ir = {"tool_groups": {"wiki": _server(approval={"default": "never"})}}
