@@ -119,9 +119,22 @@ test('an unknown unit keeps the worker spelling instead of a raw key', () => {
 
 test('the created column reads like the log, not like an ISO string', () => {
   // The raw value has microseconds and an offset; the column shows the same
-  // shape the request log uses and keeps the raw value in the title.
-  const shown = jobTimeText('2026-11-14T01:56:20.781379+00:00');
-  assert.match(shown, /^\d{2}\/\d{2}, \d{2}:\d{2}:\d{2}/);
+  // shape the request log uses and keeps the raw value in the title.  The
+  // separator is locale-dependent (en-US inserts a comma, zh-CN does not,
+  // de-DE puts the day first), so the expectation is built with the same
+  // Intl call rather than one locale's text.
+  const iso = '2026-11-14T01:56:20.781379+00:00';
+  const shown = jobTimeText(iso);
+  assert.equal(
+    shown,
+    new Date(iso).toLocaleString(undefined, {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+  );
   assert.ok(!shown.includes('T') && !shown.includes('+00:00'));
   assert.equal(jobTimeText(''), '');
   assert.equal(jobTimeText('not a date'), 'not a date');
