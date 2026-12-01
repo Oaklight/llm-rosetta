@@ -133,9 +133,12 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         result_on_call=True,
         result_field="action",
         result_types=("web_search_call_output",),
-        # Measured live 2026-12-01: a captured ``web_search_call`` replayed
-        # in ``input`` is a 200 on api.openai.com.
-        cross_call=True,
+        # Measured 2026-12-01: a captured ``web_search_call`` replays only
+        # beside its own ``reasoning`` item (a bare one is 400 ``was provided
+        # without its required 'reasoning' item``), and ``web_search`` forbids
+        # ``reasoning.effort: "minimal"``, so the item cannot be dropped.  A
+        # call read from another format has none: same-format replay only.
+        cross_call=False,
         cross_result=False,
         extras=("action", "action_type"),
     ),
@@ -208,11 +211,12 @@ _MESSAGES_ROWS: tuple[IntrinsicRow, ...] = (
         call_type="server_tool_use",
         result_type="web_search_tool_result",
         requires_result=True,
-        # Measured live 2026-12-01: a captured ``server_tool_use`` +
-        # ``web_search_tool_result`` pair replayed in history is a 200 on
-        # api.anthropic.com.  The result itself is not translated: no other
-        # format produces a result block to give it.
-        cross_call=True,
+        # Measured 2026-12-01: the pair replays (200), but neither half can
+        # cross.  A call alone is 400 ``was found without a corresponding
+        # ``web_search_tool_result`` block``, and a foreign result cannot be
+        # synthesised because every ``web_search_result`` entry requires
+        # ``encrypted_content`` (400 ``Field required``).
+        cross_call=False,
         cross_result=False,
         extras=(
             "max_uses",
@@ -230,8 +234,9 @@ _MESSAGES_ROWS: tuple[IntrinsicRow, ...] = (
         result_type="code_execution_tool_result",
         requires_result=True,
     ),
-    # Anthropic reports these two under their own name; they have no canonical
-    # kind yet, so their row is a same-format replay only.
+    # Anthropic reports these two under their own name.  ``web_fetch`` is the
+    # Messages spelling of the ``url_context`` capability; the text editor has
+    # no counterpart in any other dialect.
     IntrinsicRow(
         kind="web_fetch",
         fmt="messages",
@@ -239,8 +244,10 @@ _MESSAGES_ROWS: tuple[IntrinsicRow, ...] = (
         call_type="server_tool_use",
         result_type="web_fetch_tool_result",
         requires_result=True,
-        cross_call=False,
-        cross_result=False,
+        # Measured 2026-12-01: a synthesized ``web_fetch_result`` pair is a
+        # 200 on api.anthropic.com.
+        cross_call=True,
+        cross_result=True,
     ),
     IntrinsicRow(
         kind="text_editor_code_execution",
@@ -284,6 +291,12 @@ _GOOGLE_GENERATE_ROWS: tuple[IntrinsicRow, ...] = (
 # google_interactions
 # ---------------------------------------------------------------------------
 
+# Cross-format facts measured live 2026-12-01.  This API accepts a server call
+# with no paired result and with its ``signature`` stripped, so a call read from
+# another format lands; a result lands only where the schema can hold a foreign
+# payload.  There is no ``retrieval`` row: the API rejects that declaration
+# (``'retrieval' is not supported … on the Gemini API``) and no real step can
+# exist to replay.
 _GOOGLE_INTERACTIONS_ROWS: tuple[IntrinsicRow, ...] = tuple(
     IntrinsicRow(
         kind=kind,
@@ -292,16 +305,36 @@ _GOOGLE_INTERACTIONS_ROWS: tuple[IntrinsicRow, ...] = tuple(
         declared_types=(kind,),
         call_type=call_type,
         result_type=result_type,
-        cross_call=(kind == "code_execution"),
-        cross_result=(kind == "code_execution"),
+        cross_call=cross_call,
+        cross_result=cross_result,
     )
-    for kind, call_type, result_type in (
-        ("google_search", "google_search_call", "google_search_result"),
-        ("code_execution", "code_execution_call", "code_execution_result"),
-        ("google_maps", "google_maps_call", "google_maps_result"),
-        ("file_search", "file_search_call", "file_search_result"),
-        ("retrieval", "retrieval_call", "retrieval_result"),
-        ("url_context", "url_context_call", "url_context_result"),
+    for kind, call_type, result_type, cross_call, cross_result in (
+        # A call-only history is a 200; the result is not translated because
+        # ``google_search_result`` carries ``search_suggestions`` only — a
+        # foreign ``{title, url}`` is 400 ``Unknown parameter 'title'``.
+        ("google_search", "google_search_call", "google_search_result", True, False),
+        # Synthesized ``{is_error, result}`` is a 200; #1933 measured the fold.
+        (
+            "code_execution",
+            "code_execution_call",
+            "code_execution_result",
+            True,
+            True,
+        ),
+        # A call-only history is a 200; the result is not translated because
+        # ``google_maps_result`` needs ``places[{place_id, name, url}]`` and a
+        # foreign place has no ``place_id`` (400 on a foreign shape).
+        ("google_maps", "google_maps_call", "google_maps_result", True, False),
+        # A store name belongs to the account that provisioned it: same format.
+        ("file_search", "file_search_call", "file_search_result", False, False),
+        # A minimal ``[{url, status}]`` result is a 200 (its content is not).
+        (
+            "url_context",
+            "url_context_call",
+            "url_context_result",
+            True,
+            True,
+        ),
     )
 )
 

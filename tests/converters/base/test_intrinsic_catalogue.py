@@ -48,19 +48,48 @@ def test_a_known_binding_resolves(fmt, kind):
     assert CATALOGUE.row(fmt, kind) is not None
 
 
-def test_code_execution_is_the_only_kind_that_translates_across_formats():
+def test_code_execution_translates_on_every_dialect_that_holds_it():
     for fmt in ("messages", "google_generate", "google_interactions"):
         row = CATALOGUE.row(fmt, "code_execution")
         assert row is not None
         assert row.cross_call and row.cross_result
 
 
-def test_web_search_call_translates_but_its_result_does_not():
+def test_web_search_never_translates_history():
+    # Measured 2026-12-01: OpenAI Responses needs the vendor's own reasoning
+    # item beside the call, and Messages needs the call's paired result, whose
+    # every entry requires ``encrypted_content``.  A foreign history has
+    # neither, so neither side crosses.
     for fmt in ("open_responses", "messages"):
         row = CATALOGUE.row(fmt, "web_search")
         assert row is not None
-        assert row.cross_call is True
+        assert row.cross_call is False
         assert row.cross_result is False
+
+
+def test_the_measured_cross_format_rows_match_their_probe():
+    # Measured 2026-12-01 against the Interactions API (call-only history 200)
+    # and api.anthropic.com (synthesized ``web_fetch_result`` pair 200).
+    google_search = CATALOGUE.row("google_interactions", "google_search")
+    assert google_search is not None
+    assert google_search.cross_call and not google_search.cross_result
+    google_maps = CATALOGUE.row("google_interactions", "google_maps")
+    assert google_maps is not None
+    assert google_maps.cross_call and not google_maps.cross_result
+    url_context = CATALOGUE.row("google_interactions", "url_context")
+    assert url_context is not None
+    assert url_context.cross_call and url_context.cross_result
+    web_fetch = CATALOGUE.row("messages", "web_fetch")
+    assert web_fetch is not None
+    assert web_fetch.cross_call and web_fetch.cross_result
+
+
+def test_the_rejected_retrieval_declaration_has_no_row():
+    # Measured 2026-12-01: the Interactions API rejects ``retrieval`` (it is
+    # allowed only on the Gemini Enterprise Agent Platform), so no step exists
+    # that a row could describe.
+    assert CATALOGUE.row("google_interactions", "retrieval") is None
+    assert "retrieval" not in CATALOGUE.rows("google_interactions")
 
 
 def test_a_same_format_only_row_is_marked_both_ways():
