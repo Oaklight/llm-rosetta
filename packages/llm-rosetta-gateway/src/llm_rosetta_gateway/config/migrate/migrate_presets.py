@@ -1,7 +1,7 @@
 """``shims.presets`` spelled as ``shims.install`` entries.
 
 The gateway stopped reading ``shims.presets``, ``shims.include``,
-``shims.exclude`` and the preset-derived remotes in 0.15.0.  This module is the
+``shims.exclude`` and the preset-derived remotes in 0.14.0.  This module is the
 one place that still knows what the five legacy preset keys stood for, so
 ``llm-rosetta gateway migrate`` can rewrite an old config into the manifest-source
 form (:mod:`llm_rosetta_gateway.shims.manifest_sources`).
