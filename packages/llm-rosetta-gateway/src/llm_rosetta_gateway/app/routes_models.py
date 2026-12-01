@@ -21,6 +21,31 @@ from .models_limits import advertised_limits
 logger = get_logger()
 
 
+def _advertised_capabilities(config: Any, name: str, api_standard: str) -> list[str]:
+    """What the listing shows for *name*: declared, or the one resolved default.
+
+    A model's own ``capabilities`` (or its shim's ``default_capabilities``)
+    wins outright.  An undeclared model is not advertised as the old
+    hardcoded ``["text"]``: it resolves through the same function routing
+    and the proxy use — the target shim's own declaration, then the wire
+    format's baseline — so the listing, routing and enforcement agree on one
+    answer (#1908).
+    """
+    from llm_rosetta.api import resolve_capabilities, resolve_shim
+
+    declared = (
+        config.model_capabilities.get(name)
+        if name in config.declared_capability_models
+        else None
+    )
+    if declared is not None:
+        return declared
+    model_route = config.models[name]
+    shim_name = config.provider_shim_names.get(model_route.providers[0].name)
+    shim = resolve_shim(shim_name) if shim_name else None
+    return list(resolve_capabilities(shim=shim, format=api_standard).items)
+
+
 def _type_filter(request: Any) -> tuple[str | None, Response | None]:
     """The ``?type=`` filter of a listing, or a 400 for a retired spelling.
 
@@ -110,7 +135,7 @@ async def handle_list_models(request: Any) -> Response:
             model_route = config.models[name]
             provider_name = model_route.providers[0].name
             api_standard = config.provider_types.get(provider_name, "unknown")
-            capabilities = config.model_capabilities.get(name, ["text"])
+            capabilities = _advertised_capabilities(config, name, api_standard)
             entry: dict[str, Any] = {
                 "id": name,
                 "object": "model",
