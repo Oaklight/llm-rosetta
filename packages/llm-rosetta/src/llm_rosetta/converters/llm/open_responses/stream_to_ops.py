@@ -327,11 +327,18 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                         content_part_type,
                         phase=phase,
                         source_item_id=source_item_id,
+                        block_index=event["block_index"],
                     )
                 )
                 return results
             # Another content part of the item already open (Responses
             # carries several per item, e.g. output text then a refusal).
+            # The new part is open from here; the block that opened it is
+            # the one whose end closes it.
+            current.content_part_type = content_part_type
+            current.content_part_open = True
+            current.content_part_done_emitted = False
+            current.block_index = event["block_index"]
             return {
                 "type": ResponsesEventType.CONTENT_PART_ADDED,
                 "item_id": current.item_id,
@@ -384,6 +391,15 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         event: ContentBlockEndEvent,
         context: OpenResponsesStreamContext | None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
+        """Close what the block held: a tool call, or a message content part.
+
+        A tool-call block closes its call here, as soon as its arguments are
+        complete, rather than at the turn's finish: the client can act on a
+        call the moment the stream says its input is done, and a later block
+        (another call, more text) must not have to wait for it.  A message
+        block closes the content part it opened, once — a tool block's end
+        closes no part, and a second end of the same block closes nothing.
+        """
         if not isinstance(context, OpenResponsesStreamContext):
             return {
                 "type": ResponsesEventType.CONTENT_PART_DONE,
@@ -391,8 +407,17 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                     "type": "output_text",
                 },
             }
+        call_id = context.block_index_to_tool_call_id.get(event["block_index"], "")
+        if call_id:
+            return self._close_tool_call_events(context, call_id)
         item = context.current_message_item
         if item is None:
+            return {}
+        # A block that is not a message part (a tool call, a thinking block)
+        # ends no part of the item that happens to be current.
+        if context.current_block_type not in (None, "text", "refusal"):
+            return {}
+        if not item.content_part_open:
             return {}
         item.content_part_type = (
             "refusal" if context.current_block_type == "refusal" else "output_text"
