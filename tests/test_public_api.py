@@ -201,11 +201,14 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "is_tool_result_part",
             "listed_tool",
             "read_tool_declarations",
+            "responses_approval_request_from_item",
+            "responses_approval_request_to_item",
+            "responses_approval_response_from_item",
             "strip_internal_metadata",
             # Version
             "__version__",
         ],
-        "max_count": 97,
+        "max_count": 100,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count

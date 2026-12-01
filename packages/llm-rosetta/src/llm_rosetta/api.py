@@ -149,6 +149,11 @@ from llm_rosetta.ir.model import (
     is_image_part,
     is_tool_result_part,
 )
+from llm_rosetta.converters.llm.open_responses.mcp_items import (
+    approval_request_to_ir as responses_approval_request_from_item,
+    approval_request_to_p as responses_approval_request_to_item,
+    approval_response_to_ir as responses_approval_response_from_item,
+)
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
 
 
@@ -260,6 +265,9 @@ __all__ = [
     "is_tool_result_part",
     "listed_tool",
     "read_tool_declarations",
+    "responses_approval_request_from_item",
+    "responses_approval_request_to_item",
+    "responses_approval_response_from_item",
     "strip_internal_metadata",
     # Version
     "__version__",

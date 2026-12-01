@@ -186,7 +186,7 @@ def approval_response_to_ir(item: dict[str, Any]) -> ApprovalResponsePart:
     part: ApprovalResponsePart = {
         "type": "approval_response",
         "approval_id": str(item.get("approval_request_id") or ""),
-        "approved": bool(item.get("approve")),
+        "approved": item.get("approve") is True,
     }
     if isinstance(item.get("reason"), str) and item["reason"]:
         part["reason"] = item["reason"]

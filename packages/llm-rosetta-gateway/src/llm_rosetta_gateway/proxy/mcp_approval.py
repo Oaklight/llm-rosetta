@@ -44,7 +44,13 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
+
+from llm_rosetta.api import (
+    responses_approval_request_from_item,
+    responses_approval_request_to_item,
+    responses_approval_response_from_item,
+)
 
 from .mcp_loop import (
     Budget,
@@ -90,20 +96,27 @@ def approval_id(call: McpCall) -> str:
     return "mcpr_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:24]
 
 
+def approval_request_part(call: McpCall) -> dict[str, Any]:
+    """The approval request (an IR part) for a held call.
+
+    The part is the question in no client's spelling: the format's adapter
+    writes it as its own item (:func:`approval_request_item` for Responses).
+    """
+    part: dict[str, Any] = {
+        "type": "approval_request",
+        "approval_id": approval_id(call),
+        "tool_name": call.tool,
+        "tool_input": dict(call.arguments),
+        "tool_group": call.server,
+    }
+    if call.raw_arguments is not None:
+        part["raw_arguments"] = call.raw_arguments
+    return part
+
+
 def approval_request_item(call: McpCall) -> dict[str, Any]:
     """The client's ``mcp_approval_request`` for a held call."""
-    arguments = (
-        call.raw_arguments
-        if call.raw_arguments is not None
-        else json.dumps(dict(call.arguments))
-    )
-    return {
-        "type": APPROVAL_REQUEST,
-        "id": approval_id(call),
-        "server_label": call.server,
-        "name": call.tool,
-        "arguments": arguments,
-    }
+    return responses_approval_request_to_item(cast(Any, approval_request_part(call)))
 
 
 def call_id_for(approval: str) -> str:
@@ -115,9 +128,9 @@ def call_id_for(approval: str) -> str:
 class Approvals:
     """What the client's history says about approvals."""
 
-    #: Requests by id, with the position of their item.
+    #: Request parts by id, with the position of their item.
     requests: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
-    #: Responses by the id of the request they answer.
+    #: Response parts by the id of the request they answer.
     responses: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
     #: Ids of requests an ``mcp_call`` already ran (spent).
     spent: set[str] = field(default_factory=set)
@@ -136,9 +149,11 @@ def scan(items: list[Any]) -> Approvals:
             continue
         kind = item.get("type")
         if kind == APPROVAL_REQUEST and item.get("id"):
-            found.requests[str(item["id"])] = (position, item)
+            request = responses_approval_request_from_item(item)
+            found.requests[request["approval_id"]] = (position, dict(request))
         elif kind == APPROVAL_RESPONSE and item.get("approval_request_id"):
-            found.responses[str(item["approval_request_id"])] = (position, item)
+            response = responses_approval_response_from_item(item)
+            found.responses[response["approval_id"]] = (position, dict(response))
         elif kind == "mcp_call" and item.get("approval_request_id"):
             found.spent.add(str(item["approval_request_id"]))
     return found
@@ -161,8 +176,8 @@ def check(
                 "An approval response answers a request that is not in the history"
             )
     for request_id in found.pending:
-        item = found.requests[request_id][1]
-        server, tool = str(item.get("server_label") or ""), str(item.get("name") or "")
+        part = found.requests[request_id][1]
+        server, tool = str(part.get("tool_group") or ""), str(part["tool_name"])
         if server not in servers or tool not in servers[server].tools:
             raise ApprovalError(
                 f"An approval names the tool {tool!r} of the MCP server {server!r}, "
@@ -183,32 +198,28 @@ def check(
             break
     for request_id in tail:
         if request_id not in found.responses and request_id not in found.spent:
-            item = found.requests[request_id][1]
+            part = found.requests[request_id][1]
             raise ApprovalError(
-                f"The approval request for the tool {item.get('name')!r} of the MCP "
-                f"server {item.get('server_label')!r} is not answered"
+                f"The approval request for the tool {part['tool_name']!r} of the MCP "
+                f"server {part.get('tool_group')!r} is not answered"
             )
 
 
-def to_call(item: Mapping[str, Any], request_id: str) -> McpCall:
-    """The call an approval request carries, to be run with its own arguments."""
-    raw = item.get("arguments")
-    arguments: Any = {}
-    raw_arguments = None
-    if isinstance(raw, str) and raw.strip():
-        try:
-            arguments = json.loads(raw)
-        except ValueError:
-            arguments = None
-        if not isinstance(arguments, dict):
-            arguments, raw_arguments = {}, raw
+def call_of(part: Mapping[str, Any], request_id: str) -> McpCall:
+    """The call an approval request part carries, to be run with its own arguments."""
+    raw = part.get("raw_arguments")
     return McpCall(
         call_id_for(request_id),
-        str(item.get("server_label") or ""),
-        str(item.get("name") or ""),
-        arguments,
-        raw_arguments,
+        str(part.get("tool_group") or ""),
+        str(part["tool_name"]),
+        dict(part.get("tool_input") or {}),
+        raw if isinstance(raw, str) else None,
     )
+
+
+def to_call(item: Mapping[str, Any], request_id: str) -> McpCall:
+    """The call an ``mcp_approval_request`` item carries."""
+    return call_of(responses_approval_request_from_item(dict(item)), request_id)
 
 
 def executed_item(call: McpCall, request_id: str, result: McpResult) -> dict[str, Any]:
@@ -269,10 +280,8 @@ async def release(
     check(items, found, state.servers, state.gated)
     budget = Budget(state.exec_policy)
     released = sorted(found.pending, key=lambda i: found.requests[i][0])
-    calls = {i: to_call(found.requests[i][1], i) for i in released}
-    approved = [
-        calls[i] for i in released if found.responses[i][1].get("approve") is True
-    ]
+    calls = {i: call_of(found.requests[i][1], i) for i in released}
+    approved = [calls[i] for i in released if found.responses[i][1]["approved"]]
     # No gating here: the approval is the gate.  Servers and members are still
     # checked by the executor, so a carried item cannot reach another tool.
     outcome = await execute_calls(
@@ -289,7 +298,7 @@ async def release(
     for request_id in released:
         call = calls[request_id]
         response = found.responses[request_id][1]
-        if response.get("approve") is True:
+        if response["approved"]:
             out.append(executed_item(call, request_id, results[call.call_id]))
         else:
             denied = McpResult(call.call_id, denial_text(response), True)
