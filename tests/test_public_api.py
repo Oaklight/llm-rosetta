@@ -464,8 +464,10 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "batch_to_ir",
             "ir_to_batch",
             "ir_to_batch_results",
+            "render_job_counts",
+            "render_job_state",
         ],
-        "max_count": 7,
+        "max_count": 9,
     },
 }
 

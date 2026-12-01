@@ -16,6 +16,12 @@ Four entry points, one per direction:
 * :func:`batch_results_to_ir` — a format's result container → ``BatchResultItem`` s.
 * :func:`ir_to_batch_results` — ``BatchResultItem`` s → a format's result container.
 
+Two renderers cover the job envelope itself: :func:`render_job_state` and
+:func:`render_job_counts` put a job's normalized state and counters into the
+client dialect's own words.  They never invent a state word a dialect does
+not publish — a partial completion renders as that dialect's terminal word,
+with the partiality carried by the counts and the per-item results.
+
 Every read function is a generator: a line that cannot become an item is
 reported as a :class:`BatchReadError` instead of raising out of the middle of
 a 200 MB file, and the caller decides what a bad line is worth. Ordering is
@@ -29,7 +35,7 @@ raises :class:`~llm_rosetta.batch.errors.UnsupportedBatchFormat` for it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from types import ModuleType
 from typing import Any
 
@@ -40,6 +46,8 @@ from llm_rosetta.ir.model import BatchItem, BatchResultItem
 from ._read_error import BatchReadError
 from .codecs import CODECS
 from .errors import UnsupportedBatchFormat
+from .job import render_counts as _render_counts
+from .job import render_state as _render_state
 
 __all__ = [
     "BatchReadError",
@@ -49,6 +57,8 @@ __all__ = [
     "batch_to_ir",
     "ir_to_batch",
     "ir_to_batch_results",
+    "render_job_counts",
+    "render_job_state",
 ]
 
 
@@ -201,3 +211,55 @@ def ir_to_batch_results(
     converter = get_converter_for_provider(format)
     resolved_endpoint = endpoint or spec.supported_endpoints[0]
     return codec.write_results(results, converter=converter, endpoint=resolved_endpoint)
+
+
+def render_job_state(format: str, state: str, *, dialect: str | None = None) -> str:
+    """A normalized job state, in *format*'s own words.
+
+    Args:
+        format: The client dialect's wire format.
+        state: A normalized :data:`~llm_rosetta.ir.model.batch.BatchJobState`.
+        dialect: See :func:`batch_spec_and_codec`.
+
+    Returns:
+        The word the dialect publishes for the state.  A state the dialect
+        has no word for renders as its terminal word — ``partially_completed``
+        becomes ``completed`` (OpenAI), ``ended`` (Anthropic) or
+        ``JOB_STATE_SUCCEEDED`` (Gemini) — because the partiality belongs in
+        the counts and the per-item results, not in an invented state.
+
+    Raises:
+        UnsupportedBatchFormat: *format* has no batch surface at all.
+        ValueError: *state* is not a normalized state, or *dialect* names a
+            container this format does not own.
+    """
+    spec, _codec = batch_spec_and_codec(format, dialect=dialect)
+    return _render_state(spec.dialect, state)
+
+
+def render_job_counts(
+    format: str,
+    counts: Mapping[str, int],
+    *,
+    dialect: str | None = None,
+) -> dict[str, int]:
+    """A job's normalized counts, in *format*'s own counter keys.
+
+    Args:
+        format: The client dialect's wire format.
+        counts: The job's counts.  A key that is absent means "not reported"
+            and is never rendered as zero.
+        dialect: See :func:`batch_spec_and_codec`.
+
+    Returns:
+        The counter mapping the dialect publishes.  Gemini publishes none, so
+        its result is empty; OpenAI's three keys are derived from the
+        normalized ones (``completed`` is ``succeeded``, ``failed`` sums
+        ``errored``, ``cancelled`` and ``expired``).
+
+    Raises:
+        UnsupportedBatchFormat: *format* has no batch surface at all.
+        ValueError: *dialect* names a container this format does not own.
+    """
+    spec, _codec = batch_spec_and_codec(format, dialect=dialect)
+    return _render_counts(spec.dialect, counts)
