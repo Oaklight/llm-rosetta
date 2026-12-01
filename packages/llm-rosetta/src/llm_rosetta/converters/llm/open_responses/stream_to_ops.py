@@ -33,6 +33,7 @@ from ...base.tools import (
 )
 from .stream_context import MessageItemState, OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
+from . import mcp_items
 from ._constants import (
     RESPONSES_FAILURE_ERROR,
     RESPONSES_TERMINAL_EVENT_BY_STATUS,
@@ -179,7 +180,61 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 "type": ResponsesEventType.RESPONSE_IN_PROGRESS,
                 "response": response,
             },
+            *self._mcp_listing_events(context),
         ]
+
+    def _mcp_listing_events(
+        self, context: StreamContext | None
+    ) -> list[dict[str, Any]]:
+        """The ``mcp_list_tools`` items the turn opens with, as events.
+
+        The real API announces a declared server's tools as the first output
+        item of the turn (measured 2026-11-30): ``output_item.added`` with an
+        empty ``tools``, the item's own ``in_progress`` and ``completed``,
+        then ``output_item.done`` carrying the tools.  The completed response
+        lists it in the same place, so the item is recorded where the finish
+        assembly reads the items a stream replayed whole.
+
+        The data arrives as ``mcp_listings_to_write`` (the pipeline's
+        decision); a writer that does not know the option writes nothing.
+        """
+        if not isinstance(context, OpenResponsesStreamContext):
+            return []
+        events: list[dict[str, Any]] = []
+        for entry in context.options.get("mcp_listings_to_write") or ():
+            if not isinstance(entry, dict):
+                continue
+            server = str(entry.get("server") or "")
+            if not server:
+                continue
+            item = mcp_items.listing_item(server, entry.get("tools"))
+            index = context.next_output_index()
+            context._passthrough_items[index] = item
+            events.extend(
+                [
+                    {
+                        "type": ResponsesEventType.OUTPUT_ITEM_ADDED,
+                        "output_index": index,
+                        "item": {**item, "tools": []},
+                    },
+                    {
+                        "type": ResponsesEventType.MCP_LIST_TOOLS_IN_PROGRESS,
+                        "item_id": str(item["id"]),
+                        "output_index": index,
+                    },
+                    {
+                        "type": ResponsesEventType.MCP_LIST_TOOLS_COMPLETED,
+                        "item_id": str(item["id"]),
+                        "output_index": index,
+                    },
+                    {
+                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                        "output_index": index,
+                        "item": item,
+                    },
+                ]
+            )
+        return events
 
     def _handle_ir_stream_end_to_p(
         self,

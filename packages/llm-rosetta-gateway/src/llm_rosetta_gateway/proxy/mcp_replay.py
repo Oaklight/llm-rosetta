@@ -58,8 +58,19 @@ def _item_events(index: int, item: dict[str, Any]) -> Iterator[dict[str, Any]]:
         opened.pop("error", None)
     elif kind == "reasoning":
         opened.update(summary=[])
+    elif kind == "mcp_list_tools":
+        # The API announces a listing with empty tools and fills them in by
+        # its ``done`` frame (measured 2026-11-30).
+        opened.update(tools=[])
     yield {"type": "response.output_item.added", "output_index": index, "item": opened}
-    if kind == "message":
+    if kind == "mcp_list_tools":
+        for event in ("in_progress", "completed"):
+            yield {
+                "type": f"response.mcp_list_tools.{event}",
+                "item_id": item_id,
+                "output_index": index,
+            }
+    elif kind == "message":
         yield from _message_events(index, item_id, item)
     elif kind in ("function_call", "mcp_call"):
         prefix = (

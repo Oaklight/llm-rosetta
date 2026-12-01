@@ -22,6 +22,10 @@ class ResponsesEventType:
     ERROR = "error"
     OUTPUT_ITEM_ADDED = "response.output_item.added"
     OUTPUT_ITEM_DONE = "response.output_item.done"
+    # An ``mcp_list_tools`` item's own pair, between ``output_item.added`` and
+    # ``output_item.done`` (measured 2026-11-30).
+    MCP_LIST_TOOLS_IN_PROGRESS = "response.mcp_list_tools.in_progress"
+    MCP_LIST_TOOLS_COMPLETED = "response.mcp_list_tools.completed"
     CONTENT_PART_ADDED = "response.content_part.added"
     CONTENT_PART_DONE = "response.content_part.done"
     OUTPUT_TEXT_DELTA = "response.output_text.delta"

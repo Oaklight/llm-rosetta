@@ -73,6 +73,32 @@ def _survey(messages: list[Any], warnings: Any) -> _Context:
     return ctx
 
 
+def listed_servers(ir_request: Any) -> set[str]:
+    """The MCP servers whose tool listing the request's own history carries.
+
+    A client that declared a server and got its listing back sends that
+    ``mcp_list_tools`` item along with the rest of the history.  The listing
+    is then already on the client's side, so a response written for it must
+    not list the same server again (#1862 F).
+
+    Args:
+        ir_request: The IR request.
+
+    Returns:
+        The server names, from the ``mcp_listing`` parts of any message.
+    """
+    names: set[str] = set()
+    messages = ir_request.get("messages") if isinstance(ir_request, dict) else None
+    for message in messages or ():
+        content = message.get("content") if isinstance(message, dict) else None
+        for part in content or ():
+            if isinstance(part, dict) and part.get("type") == "mcp_listing":
+                server = part.get("server")
+                if isinstance(server, str) and server:
+                    names.add(server)
+    return names
+
+
 def rebuild_mcp_history(
     ir_request: dict[str, Any],
     *,
