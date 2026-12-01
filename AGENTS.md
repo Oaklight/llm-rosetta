@@ -135,7 +135,7 @@ declare the differences.
 | Component | File | Purpose |
 |-----------|------|---------|
 | `ProviderShim` and the declaration data classes | `contracts/shim.py` | What a shim declares (plus `load_providers_from_dir`, the plugin registration call) |
-| Registry | `shims/provider_shim.py` | `register_shim`, `get_shim`, ...; re-exports the data classes until 0.15.0 |
+| Registry | `shims/provider_shim.py` | `register_shim`, `get_shim`, ...; the 0.13.0 data-class re-exports were removed in 0.14.0 |
 | `AuthExchange` | `contracts/auth.py` | Credential-exchange contract a shim ships in `auth.py` |
 | `QuotaProbe` | `contracts/quota.py` | Allowance-probe contract a shim ships in `quota.py` |
 | `Transform` types and primitives | `contracts/transform.py` | `NamedTransform`, `strip_fields`, `hoist_late_system_messages`, ... (implementations in `ir/primitives/`) |
@@ -217,8 +217,8 @@ has its own IR types: chat (`request.py`, `response.py`), embedding
 (`embedding.py`), rerank (`rerank.py`), and decision (`decision.py`).
 Provider shapes for reference (documentation, not runtime) live in
 `types/messages/`, `types/openai/`, and `types/google/`.
-`llm_rosetta.types.ir` shipped in 0.13.0 and stays as a deprecated forwarder to
-`ir.model` until 0.15.0.
+`llm_rosetta.types.ir` shipped in 0.13.0 as a forwarder to `ir.model`; the
+forwarder was removed in 0.14.0.
 
 The logic that operates on IR values lives beside the model in `ir/`:
 
@@ -261,7 +261,7 @@ Core modules (`packages/llm-rosetta/src/llm_rosetta/`):
 | Module | Holds |
 |--------|-------|
 | `__init__.py` | Public API: `convert()`, `get_converter_for_provider()` |
-| `auto_detect.py` | The 0.13.0 module, kept as a forwarder (deprecated, removed in 0.15.0): `detect_provider`, `get_converter_for_provider` and the converter cache live in `converters/registry.py`, `convert` and `convert_response` in `pipeline/facade.py`; all are importable from `llm_rosetta` |
+| `auto_detect.py` | The 0.13.0 forwarder, removed in 0.14.0: `detect_provider`, `get_converter_for_provider` and the converter cache live in `converters/registry.py`, `convert` and `convert_response` in `pipeline/facade.py`; all are importable from `llm_rosetta` |
 | `tool_ops.py` | The toolregistry entry convenience: cross-provider tool-call conversion (`from llm_rosetta import tool_ops`); entry level, imported by the package root only |
 | `model_vocabulary.py` | The model-type and format vocabulary |
 | `retired_names.py` | The table of renamed provider types, shims and model types, and the error each one raises (an error table, never an alias) |
@@ -269,18 +269,18 @@ Core modules (`packages/llm-rosetta/src/llm_rosetta/`):
 | `formats/` | `spec.py` (record type), `catalog.py` (records and `BY_PAIR`), `detect.py` (body detectors) |
 | `converters/` | One package per `(model_type, format)`; `base/` is the abstract contract; `registry.py` binds formats to classes |
 | `ir/` | The IR: `model/` (data), `primitives/`, `tools/`, `passes/` (logic) |
-| `types/` | Provider shapes for reference in `types/messages/`, `types/openai/`, `types/google/`; `types/ir/` is the deprecated 0.13.0 forwarder to `ir/model/` |
+| `types/` | Provider shapes for reference in `types/messages/`, `types/openai/`, `types/google/`; the 0.13.0 `types/ir/` forwarder to `ir/model/` was removed in 0.14.0 |
 | `contracts/` | The extension contracts: `shim.py`, `transform.py`, `auth.py`, `quota.py`, `routing.py`, `command.py` (a subcommand a distribution adds to `llm-rosetta`), `usage/` |
 | `cli/` | The `llm-rosetta` dispatcher (`python -m llm_rosetta`; `cli/__init__.py`): it owns `ext` (`list`, `show`, `install`, `remove`, `update`, `doctor`, `new`, `check`, `migrate`; `extensions/_cli.py`) and `help`, runs every other command from the `llm_rosetta.commands` entry point group or `register_command`, and runs an extension's command as `llm-rosetta <id> <verb>` (the id with hyphens; the manifest's `provides.commands` maps each verb to its summary and `llm_rosetta_ext.<id>.commands` exposes `COMMANDS`; `cli/areas.py` registers the `commands` kind handler with the extension loader and reads the areas, verbs and summaries from manifests without importing the extension, so help works in a build that strips docstrings); an unhandled exception is one line and exit 1 (`LLM_ROSETTA_DEBUG` raises it); it never starts a server; `tests/gateway/test_cli_inventory.py` lists every console script and `python -m` entry point with its area, and a new entry fails it until it is listed there |
 | `extensions/` | Discovery, the loader (one handler per `provides` kind: `shims` from the shim layer, `commands` from `cli/areas.py`; registering a handler also applies it to extensions already loaded, and an optional undo removes what an earlier kind registered when a later one fails), the stdlib wheel installer (`_install.py`: `install_wheel`, `inspect_wheel`, `fetch_bytes`; it refuses a wheel whose `Requires-Python` this interpreter fails), the extension index (`_index.py`: `ext install <id>` and `ext update` read an `index.json` of release wheels with their `sha256`, from `--index`, `$LLM_ROSETTA_EXTENSION_INDEX` or the official repository), the child-process import probe `ext doctor` runs (`_probe.py`; in process where no Python interpreter can be spawned), and the `ext` commands (`_cli.py`: `--json` on `list`/`show`/`doctor`, `--dry-run` on `install`/`remove`/`update`) |
-| `shims/` | `provider_shim.py` (the registry), `_loader/` (the code that reads a shim tree), `builtin/` (the bundled vendor data: one manifest per vendor/model-type/format), and `providers/` (the 0.13.0 loader path: forwards its names, deprecated, until 0.15.0) |
+| `shims/` | `provider_shim.py` (the registry), `_loader/` (the code that reads a shim tree), and `builtin/` (the bundled vendor data: one manifest per vendor/model-type/format); the 0.13.0 `providers/` forwarder was removed in 0.14.0 |
 | `authoring/` | Extension authoring: `ext new`, `ext check` and `ext migrate` (`ext_scaffold.py`, handed to the CLI as `ExtVerb` records; `ext new <id> --provides shims,transports,commands` renders `_ext_template/`, a sample folder with one subfolder per kind (`base/`, `transports/`, `commands/`, and `shims/`, whose files come from the shim tree generator of `scaffold.py` and its `_shim_template/tree` templates, the same ones `scripts/dev/new_shim.py` uses) that the renderer walks), the shim tree contract (`tree_contract.py`: `check_tree`, `plan_migration`, `apply_migration`; `ext check` applies it with the extension folder as the one vendor, `ext migrate [--write]` moves a tree onto it), the per-kind rules `ext check` applies (`kinds/`: `shims`, `transports`, `commands`, each `problems(folder, manifest)`) and the shim tree generator (`scaffold.py` with its `_shim_template/tree` templates: the layout rules, `vendor_manifest_text`, `leaf_text`, `scaffold()`), which `scripts/dev/new_shim.py` drives with the prompts, the base-URL probe and the icon lookup that an installed package has no use for |
 | `pipeline/` | Chat and typed conversion pipelines |
 | `fidelity/` | Fidelity baseline and checker |
 | `profiling/` | The profiler |
-| `observability/` | Deprecated 0.13 package: alias finder for the telemetry that moved to the gateway |
+| `observability/` | The 0.13 package was removed in 0.14.0; telemetry lives in `llm_rosetta_gateway.observability` |
 | `_tiers.py` | The tier of each public module (user, extension, compat, removed) |
-| `gateway/` | Deprecated forward shim to `llm_rosetta_gateway`; it warns on import and will be removed in 0.15.0 |
+| `gateway/` | The deprecated forward shim to `llm_rosetta_gateway` was removed in 0.14.0 |
 | `_vendor/` | Vendored modules (DO NOT EDIT) |
 
 Other top-level paths:
@@ -295,8 +295,8 @@ Other top-level paths:
 
 Conventions the filesystem does not show:
 
-- `llm_rosetta/gateway/` forwards to `llm_rosetta_gateway`; it is deprecated
-  and will be removed in 0.15.0. Do not add code to it.
+- `llm_rosetta/gateway/` was removed in 0.14.0. Import
+  `llm_rosetta_gateway` directly.
 - Provider-type, shim and model-type names that were renamed have no alias.
   A retired spelling raises, naming its replacement and the
   `llm-rosetta gateway migrate` command (`retired_names.py`); to retire another name,

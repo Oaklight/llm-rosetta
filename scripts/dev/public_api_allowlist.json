@@ -14,22 +14,6 @@
       "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
-      "key": "llm_rosetta.observability::DEFAULT_ERROR_MAX::removed",
-      "reason": "0.14.0 renamed it to DEFAULT_DUMP_MAX as part of the retention policy. Landed before this check existed."
-    },
-    {
-      "key": "llm_rosetta.observability::PersistenceManager::removed-parameter::error_max",
-      "reason": "0.14.0 renamed it to dump_max as part of the retention policy. Landed before this check existed."
-    },
-    {
-      "key": "llm_rosetta.auto_detect::convert::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
-    },
-    {
-      "key": "llm_rosetta.auto_detect::convert_response::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
-    },
-    {
       "key": "llm_rosetta.pipeline::ConversionPipeline::removed-parameter::force_conversion",
       "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
@@ -39,35 +23,35 @@
     },
     {
       "key": "llm_rosetta.pipeline::enforce_custom_tools::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::enforce_reasoning::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::enforce_vision::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::get_custom_tool_names::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::relocate_oversized_tool_descriptions::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::restore_custom_tool_calls::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::strip_reasoning_for_non_reasoning::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::unwrap_custom_tool_input::removed",
-      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.15.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
+      "reason": "pipeline only imported the capability passes for internal use. A 0.13.0 caller reaches them through llm_rosetta.capabilities, a deprecated forwarder that is removed in 0.14.0; after that they have no public home (the pipeline runs them; llm_rosetta.ir.passes is internal). Tracked by #1115 and #1657."
     },
     {
       "key": "llm_rosetta.pipeline::ProviderShim::removed",
@@ -178,32 +162,580 @@
       "reason": "Removed in 0.14.0 (issue 919, P6): the deprecated alias is gone; use llm_rosetta.shims.resolve_format."
     },
     {
+      "key": "llm_rosetta.shims::TransformContext::removed-parameter::model_capabilities",
+      "reason": "#1908: nothing in this repository read TransformContext.model_capabilities, and a capability decision belongs to pipeline/enforcement.py, not a transform. A third-party transform that read it must move the decision to the policy layer."
+    },
+    {
+      "key": "llm_rosetta.auto_detect::convert::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta instead."
+    },
+    {
+      "key": "llm_rosetta.auto_detect::convert_response::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta instead."
+    },
+    {
+      "key": "llm_rosetta.auto_detect::detect_provider::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta instead."
+    },
+    {
+      "key": "llm_rosetta.auto_detect::get_converter_for_provider::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta instead."
+    },
+    {
+      "key": "llm_rosetta.capabilities::ConversionContext::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::ProviderShim::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::ReasoningCapability::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::enforce_custom_tools::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::enforce_reasoning::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::enforce_vision::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::get_custom_tool_names::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::relocate_oversized_tool_descriptions::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::resolve_shim::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::restore_custom_tool_calls::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::strip_reasoning_for_non_reasoning::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.capabilities::unwrap_custom_tool_input::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; the capability passes are internal; the pipeline runs them."
+    },
+    {
+      "key": "llm_rosetta.converters.base.context::ConversionContext::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.context instead."
+    },
+    {
+      "key": "llm_rosetta.converters.base.context::StreamContext::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.context instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::ConfigIO::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::GatewayConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::GatewayExtensions::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::JsoncConfigIO::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::ProviderMetadataStore::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::create_app::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::discover_config::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::load_config::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.gateway::main::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway instead."
+    },
+    {
+      "key": "llm_rosetta.observability::CaptureState::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::CapturedRequest::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::DEFAULT_ERROR_MAX::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::DEFAULT_MAX_AGE_DAYS::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::DEFAULT_SUCCESS_MAX::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::MetricsCollector::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::PersistenceManager::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::ProfilerState::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::RequestLog::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::RequestLogEntry::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::compress_body::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::compute_body_hash::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::decompress_body::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::dump_error::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.observability::offload_images::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta_gateway.observability instead."
+    },
+    {
+      "key": "llm_rosetta.routing::ProviderType::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.contracts.routing instead."
+    },
+    {
+      "key": "llm_rosetta.routing::ResolvedRoute::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.contracts.routing instead."
+    },
+    {
+      "key": "llm_rosetta.routing::Router::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.contracts.routing instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::ProviderShim::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::ReasoningCapability::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::get_model_list_transform::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::load_providers::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::load_providers_from_dir::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::register_model_list_transform::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::register_shim::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.shims.providers::yaml_load::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.api instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::AssistantContentPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::AssistantMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::AudioData::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::AudioPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::BaseMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::CacheConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ChoiceInfo::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::CitationPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ContentBlockEndEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ContentBlockStartEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ContentPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::EmbeddingEncodingFormat::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::EmbeddingItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::EmbeddingTaskType::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::EmbeddingUsageInfo::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ExtensionItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::FileData::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::FilePart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::FinishEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::FinishReason::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::GenerationConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IREmbeddingRequest::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IREmbeddingResponse::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRInput::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRInputItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRInputSimple::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRRequest::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRRerankRequest::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRRerankResponse::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRResponse::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::IRStreamEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ImageData::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ImagePart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::LegacyMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::Message::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::MessageMetadata::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ProviderPassthroughEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ProviderPassthroughItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ReasoningConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ReasoningDeltaEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ReasoningEffortLevel::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ReasoningPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::RefusalDeltaEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::RefusalPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::RerankDocument::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::RerankResultItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::RerankUsageInfo::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ResponseFormatConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::StreamConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::StreamEndEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::StreamStartEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::StreamingMetadata::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::SystemContentPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::SystemMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::TextDeltaEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::TextPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolCallConfig::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolCallDeltaEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolCallPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolCallStartEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolChoice::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolContentPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolDefinition::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::ToolResultPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::UsageEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::UsageInfo::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::UserContentPart::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::UserMessage::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::experimental::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::is_provider_passthrough_event::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir::is_provider_passthrough_item::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::BatchMarker::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::EXTENSION_TYPE_MAP::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::ExtensionItem::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::SessionControl::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::SystemEvent::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::ToolChainNode::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::get_extension_type::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::is_extension_item::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::is_extension_type::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
+      "key": "llm_rosetta.types.ir.extensions::isinstance_extension::module-removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the 0.13.0 forwarder path is gone; use llm_rosetta.ir.model.extensions_experimental instead."
+    },
+    {
       "key": "llm_rosetta.shims.provider_shim::resolve_base::removed",
       "reason": "Removed in 0.14.0 (issue 919, P6): the deprecated alias is gone; use llm_rosetta.shims.resolve_format. Listed once shims.provider_shim joined the compared modules (compat tier, #1657)."
     },
     {
-      "key": "llm_rosetta.shims.providers::yaml_load::removed",
-      "reason": "Not forwarded (#1660 M1): in 0.13.0 the loader imported the vendored YAML parser (llm_rosetta._vendor.yaml.load) for its own use, and the inferred surface counts that import as a re-export. The compat module forwards the loader names 0.13.0 defined or re-exported from the shim layer; a YAML parser was never part of it."
+      "key": "llm_rosetta.shims.provider_shim::IREffort::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.ir.model.configs instead."
     },
     {
-      "key": "llm_rosetta.capabilities::enforce_vision::removed-parameter::model_capabilities",
-      "reason": "#1908: the capability is now a required ResolvedCapabilities, so 'unknown' can no longer mean 'allow everything' (#990/#1862). Reachable only through this deprecated forwarder, removed in 0.15.0; the replacement parameter is capabilities=ResolvedCapabilities(...)."
+      "key": "llm_rosetta.shims.provider_shim::IRMode::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.ir.model.configs instead."
     },
     {
-      "key": "llm_rosetta.capabilities::enforce_vision::added-required-parameter::capabilities",
-      "reason": "#1908: enforce_vision now requires capabilities: ResolvedCapabilities instead of an optional list, so there is no None-means-permissive state. Same change as the removed-parameter entry above."
+      "key": "llm_rosetta.shims.provider_shim::IRTransform::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.contracts.transform instead."
     },
     {
-      "key": "llm_rosetta.capabilities::strip_reasoning_for_non_reasoning::removed-parameter::model_capabilities",
-      "reason": "#1908: same as enforce_vision — a required ResolvedCapabilities replaces the optional list; the deprecated forwarder goes in 0.15.0."
+      "key": "llm_rosetta.shims.provider_shim::ProviderShim::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.contracts.shim instead."
     },
     {
-      "key": "llm_rosetta.capabilities::strip_reasoning_for_non_reasoning::added-required-parameter::capabilities",
-      "reason": "#1908: same as enforce_vision — capabilities is required now, so no caller can pass an unknown value."
+      "key": "llm_rosetta.shims.provider_shim::ReasoningCapability::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.contracts.shim instead."
     },
     {
-      "key": "llm_rosetta.shims::TransformContext::removed-parameter::model_capabilities",
-      "reason": "#1908: nothing in this repository read TransformContext.model_capabilities, and a capability decision belongs to pipeline/enforcement.py, not a transform. A third-party transform that read it must move the decision to the policy layer."
+      "key": "llm_rosetta.shims.provider_shim::Transform::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.contracts.transform instead."
+    },
+    {
+      "key": "llm_rosetta.shims.provider_shim::resolve_shim::removed",
+      "reason": "Removed in 0.14.0 (issue 919, forwarder removal): the deprecated data-class re-export is gone; use llm_rosetta.contracts.resolver instead."
     }
   ]
 }

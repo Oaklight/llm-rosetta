@@ -321,6 +321,16 @@ RETIRED_MODULES: tuple[RetiredModule, ...] = (
     RetiredModule("llm_rosetta.shims.quota_probe", "llm_rosetta.contracts.quota"),
     RetiredModule("llm_rosetta.routing", "llm_rosetta.contracts.routing"),
     RetiredModule("llm_rosetta.observability.usage", "llm_rosetta.contracts.usage"),
+    # -- 0.13.0 forwarders, removed in 0.14.0 -------------------------------
+    # Each replacement is the home the forwarder's warning named.  `routing`
+    # and `capabilities` already have rows above; keep the older, more
+    # specific answers instead of adding a second path.
+    RetiredModule("llm_rosetta.auto_detect", "llm_rosetta"),
+    RetiredModule("llm_rosetta.converters.base.context", "llm_rosetta.ir.context"),
+    RetiredModule("llm_rosetta.gateway", "llm_rosetta_gateway"),
+    RetiredModule("llm_rosetta.observability", "llm_rosetta_gateway.observability"),
+    RetiredModule("llm_rosetta.shims.providers", "llm_rosetta.api"),
+    RetiredModule("llm_rosetta.types.ir", "llm_rosetta.ir.model"),
 )
 
 _BY_KIND: dict[tuple[str, str], RetiredName] = {

@@ -9,10 +9,11 @@ import logging
 from llm_rosetta.contracts.shim import ConnectionConfig
 
 
-# The literal keeps log records under the pre-split name: the flat module used
-# ``getLogger(__name__)``, which resolved to ``llm_rosetta.shims.providers``,
-# and ``__name__`` here would be ``...providers._constants``.  Do not change it
-# back to ``__name__``; log filters key on the old name.
+# The literal keeps log records under the pre-split channel name: the 0.13.0
+# flat module used ``getLogger(__name__)``, which resolved to
+# ``llm_rosetta.shims.providers``, and ``__name__`` here would be
+# ``...providers._constants``.  The module was removed in 0.14.0 but the log
+# channel stays; log filters key on the old name.
 logger = logging.getLogger("llm_rosetta.shims.providers")
 
 #: The spelling follows the endpoint a type serves (``/v1/embeddings``,

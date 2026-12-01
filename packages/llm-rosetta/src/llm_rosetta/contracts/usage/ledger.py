@@ -1,6 +1,6 @@
 """The usage ledger without a store: usage for one process, kept in memory.
 
-The gateway's ledger is SQLite (:class:`~llm_rosetta.observability.PersistenceManager`);
+The gateway's ledger is SQLite (:class:`~llm_rosetta_gateway.observability.persistence.PersistenceManager`);
 this is the same ledger for a process that has no database — a script, a batch
 job, a test — and it answers with the same report, so the two are one subsystem
 rather than two spellings of one.

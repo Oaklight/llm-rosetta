@@ -20,7 +20,7 @@ Sub-package           Holds
 
 Dependency direction::
 
-    types.ir  <-  ir.primitives  <-  ir.passes  <-  converters
+    types.ir (removed in 0.14.0)  <-  ir.primitives  <-  ir.passes  <-  converters
                   ir.tools      <-
 
 No module in ``ir`` imports anything from ``converters`` — the direction is

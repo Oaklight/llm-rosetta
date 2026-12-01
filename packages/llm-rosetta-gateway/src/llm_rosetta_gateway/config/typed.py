@@ -691,7 +691,7 @@ def resolve_endpoint_shim(cfg: dict[str, Any], *, type_name: str, shim_key: str)
             (e.g. ``"embeddings_shim"``).
 
     Returns:
-        The effective :class:`~llm_rosetta.shims.provider_shim.ProviderShim`,
+        The effective :class:`~llm_rosetta.contracts.shim.ProviderShim`,
         or ``None``.
 
     Raises:

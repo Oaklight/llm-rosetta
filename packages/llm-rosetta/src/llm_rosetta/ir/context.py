@@ -2,7 +2,8 @@
 LLM-Rosetta - Conversion Context
 
 Lives in ``ir`` (not ``converters.base``) so ``ir.passes`` can use it without
-depending on the converter layer; ``converters.base.context`` is a deprecated forwarder to it (removed in 0.15.0).
+depending on the converter layer; the 0.13.0 forwarder at
+``converters.base.context`` was removed in 0.14.0.
 
 Provides the context hierarchy for conversion pipelines:
 

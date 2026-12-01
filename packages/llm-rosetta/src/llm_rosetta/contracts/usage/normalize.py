@@ -184,7 +184,7 @@ def token_total(
     it computed additively: input + output + cache read + cache write, each read
     through the field the model type declares for that role.
 
-    :meth:`~llm_rosetta.observability.persistence.PersistenceManager.backfill_total_tokens`
+    :meth:`~llm_rosetta_gateway.observability.persistence.PersistenceManager.backfill_total_tokens`
     applies the same rule to rows an older writer left blank or derived too low,
     which is why a stored total survives a restart unchanged.
 
