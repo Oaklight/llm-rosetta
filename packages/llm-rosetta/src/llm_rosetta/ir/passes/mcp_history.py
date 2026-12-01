@@ -74,20 +74,29 @@ def _survey(messages: list[Any], warnings: Any) -> _Context:
 
 
 def rebuild_mcp_history(
-    ir_request: dict[str, Any], *, keep_native: bool, warnings: Any = None
+    ir_request: dict[str, Any],
+    *,
+    keep_native: bool,
+    warnings: Any = None,
+    approvals_replayed: bool = True,
 ) -> dict[str, Any]:
     """Rewrite the MCP calls of the history for a target that cannot replay them.
 
     Args:
         ir_request: The IR request; the history is rewritten in place.
         keep_native: Whether the target replays an MCP call as it is.  Then
-            nothing changes.
+            the calls stay as they are.
         warnings: The sink the losses are recorded to.
+        approvals_replayed: Whether a native target also replays approval
+            requests and responses.  One that does not (Anthropic and Gemini
+            have no approval concept) has them removed, with the message they
+            stood in when that leaves it empty, as for a target that takes no
+            MCP.
 
     Returns:
         ``ir_request``.
     """
-    if keep_native:
+    if keep_native and approvals_replayed:
         return ir_request
     messages = ir_request.get("messages")
     if not messages:
@@ -96,7 +105,12 @@ def rebuild_mcp_history(
     ctx = _survey(messages, warnings)
     gap = False
     for message in messages:
-        for rebuilt in _rebuild(message, ctx):
+        pieces = (
+            [_without_approvals(message, ctx, kinds=_APPROVAL_TYPES)]
+            if keep_native
+            else _rebuild(message, ctx)
+        )
+        for rebuilt in pieces:
             # A message that held only approval parts has nothing left to say;
             # one that was empty to begin with (it may carry metadata) stays.
             if (
@@ -201,16 +215,18 @@ def _note_dropped(part: dict[str, Any], ctx: _Context) -> None:
     report_loss(message, code=DROPPED, subject=server, warnings=ctx.warnings)
 
 
-def _without_approvals(message: Any, ctx: _Context) -> Any:
+def _without_approvals(
+    message: Any, ctx: _Context, kinds: frozenset[str] | set[str] = _NATIVE_ONLY
+) -> Any:
     """A message with its native-only parts removed, or ``message`` untouched."""
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, list) or not any(
-        isinstance(p, dict) and p.get("type") in _NATIVE_ONLY for p in content
+        isinstance(p, dict) and p.get("type") in kinds for p in content
     ):
         return message
     kept = []
     for part in content:
-        if isinstance(part, dict) and part.get("type") in _NATIVE_ONLY:
+        if isinstance(part, dict) and part.get("type") in kinds:
             _note_dropped(part, ctx)
         else:
             kept.append(part)

@@ -52,6 +52,14 @@ reasoning:
       thinking_modes: {auto: adaptive, enabled: adaptive}
 
 tools:
+  # A client's MCP declaration goes to Anthropic as the connector (#1862): the
+  # request carries mcp_servers + an mcp_toolset, Anthropic runs the call and
+  # returns mcp_tool_use + mcp_tool_result.  The connector has no approval
+  # concept, so this is `native`, never `approval`; a server with a tool that
+  # needs approval is expanded and intercepted by the gateway instead.  The
+  # shapes need `anthropic-beta: mcp-client-2025-11-20`, which the writer asks
+  # for per request (measured 2026-12-01; see #1862).
+  mcp: native
   intrinsic_tools:
     - web_search
     - code_execution

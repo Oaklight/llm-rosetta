@@ -77,6 +77,30 @@ class ConversionContext:
         """
         return self.options.get("metadata_mode", "strip")
 
+    def require_upstream_header(self, name: str, token: str) -> None:
+        """Say that the body just written needs *token* in the header *name*.
+
+        The writer knows what it wrote; the transport sends the header.  A
+        header whose value is a comma list of tokens (``anthropic-beta``) is
+        asked for one token at a time, and the transport merges the asked
+        tokens with the provider's static value.  A body that needs nothing
+        asks for nothing.
+
+        Args:
+            name: The header's name, lower case.
+            token: One token of the header's value.
+        """
+        tokens = self.metadata.setdefault("_required_headers", {}).setdefault(name, [])
+        if token not in tokens:
+            tokens.append(token)
+
+    def required_upstream_headers(self) -> dict[str, list[str]]:
+        """The header tokens the written body asked for, by header name."""
+        return {
+            name: list(tokens)
+            for name, tokens in self.metadata.get("_required_headers", {}).items()
+        }
+
     def store_request_echo(self, params: dict[str, Any]) -> None:
         """Store request echo-back fields for later injection.
 

@@ -118,6 +118,19 @@ class PipelineIntrospection:
         return self._ctx.warnings
 
     @property
+    def required_upstream_headers(self) -> dict[str, list[str]]:
+        """The header tokens the written request body needs, by header name.
+
+        A writer that emits a shape the upstream accepts only under a header
+        (Anthropic's MCP blocks, under ``anthropic-beta``) asks for it while
+        writing; the caller that sends the request adds it.  Empty before
+        :meth:`convert_request` and for a body that needs nothing.
+        """
+        if self._ctx is None:
+            return {}
+        return self._ctx.required_upstream_headers()
+
+    @property
     def _conversion_label(self) -> str:
         """The conversion a warning belongs to, as ``<source>-><target>``."""
         return f"{self._source_provider}->{self._target_provider}"
