@@ -318,9 +318,16 @@ class TestOpenResponsesResponseLeg:
             call = out["choices"][0]["message"]["tool_calls"][0]
             assert call["function"]["name"] == "ask_question"
         else:
-            call = next(b for b in out["content"] if b["type"] == "tool_use")
+            # Flipped (#1862): Messages has its own spelling of a call its
+            # server ran, so it gets the connector's pair, not a ``tool_use``
+            # the client would be asked to answer.
+            call = next(b for b in out["content"] if b["type"] == "mcp_tool_use")
             assert call["name"] == "ask_question"
+            assert call["server_name"] == "deepwiki"
             assert call["input"] == {"q": 1}
+            result = next(b for b in out["content"] if b["type"] == "mcp_tool_result")
+            assert result["tool_use_id"] == call["id"]
+            assert out["stop_reason"] == "end_turn"
         assert _records(pipe) == []
 
     @pytest.mark.parametrize(
@@ -346,7 +353,12 @@ class TestOpenResponsesResponseLeg:
         )
         assert "mcp" not in json.dumps(out)
         # The subject is empty: the warning does not say what was dropped.
-        assert _records(pipe) == [("dropped", "response", "")]
+        # Flipped (#1862): a Messages client also hears about a listing by its
+        # server, since the connector's listing block needs a beta header.
+        expected = [("dropped", "response", "")]
+        if src == "messages" and item is MCP_LIST:
+            expected = [("dropped", "response", "deepwiki"), *expected]
+        assert _records(pipe) == expected
 
 
 class TestOpenResponsesCallWriter:
@@ -447,6 +459,13 @@ def _messages_history() -> dict[str, Any]:
     }
 
 
+def _messages_history_ir() -> dict[str, Any]:
+    """The IR the Messages reader makes of ``_messages_history()``."""
+    from llm_rosetta.converters.llm.messages import MessagesConverter
+
+    return dict(MessagesConverter().request_from_provider(_messages_history()))
+
+
 class TestMessagesRequest:
     @pytest.mark.parametrize(
         "dst", ["messages", "open_responses", "chat_completions"], ids=str
@@ -496,41 +515,70 @@ class TestMessagesRequest:
         )
         assert _records(pipe) == [("dropped", "request", "example")]
 
-    def test_KNOWN_QUIET_an_mcp_tool_use_block_in_history_is_not_read(self):
-        pipe, body = _request("messages", "messages", _messages_history())
-        assert "mcp_tool_use" not in json.dumps(body)
-        assert "mcp_tool_use" not in json.dumps(pipe.ir_request)
-        assert "echo" not in json.dumps(pipe.ir_request)
+    def test_an_mcp_tool_use_block_in_history_is_read_as_an_mcp_call(self):
+        # Flipped (#1862, was ``KNOWN_QUIET``): nobody read the block.  It is
+        # an MCP call of its server now, the IR a Responses ``mcp_call`` is.
+        ir = _messages_history_ir()
+        call = ir["messages"][1]["content"][0]
+        assert call["type"] == "tool_call"
+        assert call["tool_type"] == "mcp"
+        assert call["tool_group"] == "example"
+        assert call["tool_name"] == "echo"
+        assert call["tool_input"] == {"text": "x"}
 
-    def test_an_mcp_tool_result_block_is_read_as_an_intrinsic_mcp_result(self):
-        pipe, _ = _request("messages", "messages", _messages_history())
-        result = pipe.ir_request["messages"][1]["content"][0]
+    def test_an_mcp_tool_result_block_is_read_as_an_mcp_result(self):
+        # Flipped (#1862): it used to be read as a built-in server tool's
+        # result (``tool_type: "intrinsic"``, kind ``mcp``).
+        ir = _messages_history_ir()
+        result = ir["messages"][1]["content"][1]
         assert result["type"] == "tool_result"
-        assert result["tool_type"] == "intrinsic"
-        assert result["intrinsic_kind"] == "mcp"
+        assert result["tool_type"] == "mcp"
+        assert "intrinsic_kind" not in result
         assert result["tool_call_id"] == "mcptoolu_1"
+        assert result["is_error"] is False
 
-    def test_the_mcp_result_is_dropped_on_a_messages_write_with_a_warning(self):
+    def test_the_mcp_pair_is_a_function_pair_on_a_messages_write_without_mcp(self):
+        # Flipped (#1862): the result used to be dropped with a warning and
+        # the call never read.  A Messages shim that does not declare MCP
+        # gets the function pair the ``mcp_history`` pass rebuilds.
         pipe, body = _request("messages", "messages", _messages_history())
-        assert [b["type"] for b in body["messages"][1]["content"]] == ["text"]
-        assert _records(pipe) == [("dropped", "request", "mcp")]
+        assert [b["type"] for b in body["messages"][1]["content"]] == [
+            "tool_use",
+            "text",
+        ]
+        assert body["messages"][1]["content"][0]["name"] == "echo"
+        assert body["messages"][2]["content"][0]["type"] == "tool_result"
+        assert body["messages"][2]["content"][0]["tool_use_id"] == "mcptoolu_1"
+        assert _records(pipe) == []
 
-    def test_KNOWN_WRONG_the_mcp_result_reaches_responses_as_an_orphan_output(self):
-        # Its call was never read, so the output answers nothing.
+    def test_the_mcp_result_reaches_responses_beside_its_call(self):
+        # Flipped (#1862, was ``KNOWN_WRONG``): the call was never read, so the
+        # output answered nothing.  Now the call is written, with its output.
         pipe, body = _request("messages", "open_responses", _messages_history())
         assert _types(body["input"]) == [
             "message",
-            "function_call_output",
+            "function_call",
             "message",
+            "function_call_output",
             "message",
         ]
         assert body["input"][1]["call_id"] == "mcptoolu_1"
+        assert body["input"][3]["call_id"] == "mcptoolu_1"
         assert _records(pipe) == []
 
-    def test_the_mcp_result_is_dropped_for_chat_with_a_warning(self):
+    def test_the_mcp_pair_reaches_chat_as_a_tool_call_and_its_answer(self):
+        # Flipped (#1862): the result used to be dropped with a warning.  Chat
+        # writes an MCP call as the plain function it expands to (by design).
         pipe, body = _request("messages", "chat_completions", _messages_history())
-        assert [m["role"] for m in body["messages"]] == ["user", "assistant", "user"]
-        assert _records(pipe) == [("dropped", "request", "tool_result")]
+        assert [m["role"] for m in body["messages"]] == [
+            "user",
+            "assistant",
+            "tool",
+            "user",
+        ]
+        assert body["messages"][1]["tool_calls"][0]["function"]["name"] == "echo"
+        assert body["messages"][2]["tool_call_id"] == "mcptoolu_1"
+        assert _records(pipe) == [("downgraded", "request", "part_order")]
 
 
 class TestMessagesResponseLeg:
@@ -545,22 +593,36 @@ class TestMessagesResponseLeg:
         "usage": {"input_tokens": 1, "output_tokens": 1},
     }
 
-    def test_KNOWN_QUIET_both_mcp_blocks_vanish_from_a_messages_reply(self):
+    def test_both_mcp_blocks_survive_a_messages_reply(self):
+        # Flipped (#1862, was ``KNOWN_QUIET``): both blocks vanished.  The turn
+        # also ends, because its call was run; it is not a ``tool_use`` stop.
         pipe, out = _response("messages", "messages", self._REPLY)
-        assert [b["type"] for b in out["content"]] == ["text"]
+        assert [b["type"] for b in out["content"]] == [
+            "mcp_tool_use",
+            "mcp_tool_result",
+            "text",
+        ]
+        assert out["content"][0]["server_name"] == "example"
+        assert out["stop_reason"] == "end_turn"
         assert _records(pipe) == []
 
-    def test_KNOWN_QUIET_both_mcp_blocks_vanish_from_a_chat_reply(self):
+    def test_the_mcp_call_reaches_a_chat_reply_as_a_tool_call(self):
+        # Flipped (#1862, was ``KNOWN_QUIET``): the call vanished.  Chat writes
+        # it as the plain function it expands to (by design).
         pipe, out = _response("chat_completions", "messages", self._REPLY)
         message = out["choices"][0]["message"]
         assert message["content"] == "done"
-        assert "tool_calls" not in message
+        assert message["tool_calls"][0]["function"]["name"] == "echo"
         assert _records(pipe) == []
 
-    def test_the_mcp_blocks_are_dropped_for_a_responses_reply_with_a_warning(self):
+    def test_the_mcp_pair_reaches_a_responses_reply_as_an_mcp_call(self):
+        # Flipped (#1862): the pair used to be dropped with a warning.
         pipe, out = _response("open_responses", "messages", self._REPLY)
-        assert _types(out["output"]) == ["message"]
-        assert _records(pipe) == [("dropped", "response", "mcp")]
+        assert _types(out["output"]) == ["mcp_call", "message"]
+        call = out["output"][0]
+        assert call["server_label"] == "example" and call["name"] == "echo"
+        assert call["status"] == "completed"
+        assert _records(pipe) == []
 
 
 # ---------------------------------------------------------------------------

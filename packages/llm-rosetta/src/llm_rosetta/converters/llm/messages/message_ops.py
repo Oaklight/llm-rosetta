@@ -39,6 +39,7 @@ from ...base.helpers.citations import report_dropped_citation
 from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
 from ...base.tools import intrinsic_kind_of, is_intrinsic_part
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids, merge_tool_messages
+from . import mcp_blocks
 from .content_ops import MessagesContentOps
 from .tool_ops import MessagesToolOps
 
@@ -57,6 +58,10 @@ def _server_call_owners(messages: list[Any]) -> dict[str, int]:
                 and MessagesToolOps.intrinsic_renderable(
                     intrinsic_kind_of(part), {}, leg="history"
                 )
+            ) or (
+                mcp_blocks.is_mcp_part(part)
+                and part.get("type") == "tool_call"
+                and part.get("tool_group")
             ):
                 owner[part.get("tool_call_id", "")] = i
     return owner
@@ -67,7 +72,7 @@ def _is_movable_server_result(part: Any, owner: dict[str, int], at: int) -> int 
     if not (
         isinstance(part, dict)
         and part.get("type") == "tool_result"
-        and is_intrinsic_part(part)
+        and (is_intrinsic_part(part) or mcp_blocks.is_mcp_part(part))
     ):
         return None
     idx = owner.get(part.get("tool_call_id", ""))
@@ -143,6 +148,7 @@ class MessagesMessageOps(BaseMessageOps):
             reasoning_cap = None
 
         ir_messages = _inline_server_results(merge_tool_messages(ir_messages))
+        ir_messages = mcp_blocks.prepare_history(ir_messages, warnings=warnings)
 
         for item in ir_messages:
             passthrough_warnings = self._restore_provider_passthrough_item(
@@ -271,8 +277,11 @@ class MessagesMessageOps(BaseMessageOps):
         Anthropic supports mixed content blocks (text, tool_use, thinking).
         """
         anthropic_content: list[dict[str, Any]] = []
+        mcp_paired = mcp_blocks.paired_call_ids(content)
 
         for part in content:
+            if mcp_blocks.append_part(part, anthropic_content, mcp_paired, warnings):
+                continue
             if is_text_part(part):
                 anthropic_content.append(self.content_ops.ir_text_to_p(part))
             elif is_tool_call_part(part):
@@ -549,18 +558,18 @@ class MessagesMessageOps(BaseMessageOps):
             return None
 
         if role == "assistant":
+            # A server result (a built-in server tool's, or an MCP server's)
+            # was produced inside the turn and stays in it.
             displaced = [
                 p
                 for p in ir_content
-                if is_tool_result_part(p) and not is_intrinsic_part(p)
+                if is_tool_result_part(p)
+                and not is_intrinsic_part(p)
+                and not mcp_blocks.is_mcp_part(p)
             ]
             if not displaced:
                 return None
-            other_parts = [
-                p
-                for p in ir_content
-                if not is_tool_result_part(p) or is_intrinsic_part(p)
-            ]
+            other_parts = [p for p in ir_content if p not in displaced]
             if not other_parts:
                 return cast(Message, {"role": "tool", "content": ir_content})
             # Client results into a tool message, the rest stays in assistant.
@@ -597,6 +606,10 @@ class MessagesMessageOps(BaseMessageOps):
             return []
 
         part_type = provider_part.get("type")
+
+        mcp_reader = mcp_blocks.READERS.get(part_type)
+        if mcp_reader is not None:
+            return [mcp_reader(provider_part)]
 
         if part_type == "text":
             parts: list[ContentPart] = [self.content_ops.p_text_to_ir(provider_part)]
