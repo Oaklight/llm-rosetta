@@ -15,7 +15,7 @@ flowchart TB
   subgraph IRBOX["IR · ir/model/parts.py"]
     IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)<br/>ToolResultPart:tool_call_id · content · is_error · tool_type<br/>没有 status · caller · 内联标志 · server_label<br/>参数统一:tool_input 总是对象,解析失败时另存 raw_arguments(#1871)<br/>流事件:tool_call_start / delta,没有 done"]
   end
-  L1["MCP 读写:Messages · Interactions · generateContent 都已读写调用与结果<br/>Messages(#1896 body · #1902 流式);Interactions(#1904 body · #1910 流式;名字 server:tool,结果 call_tool_result_json,流里的参数与结果在一个 step.delta 里);generateContent(#1915:toolCall / toolResponse 部件,按 toolConfig.includeServerSideToolInvocations 开关,缺省只有文本;历史是相邻 functionCall + functionResponse,冒号名)<br/>仍有的缺口:mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃<br/>(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
+  L1["MCP 读写:Messages · Interactions · generateContent 都已读写调用与结果<br/>Messages(#1896 body · #1902 流式);Interactions(#1904 body · #1910 流式;名字 server:tool,结果 call_tool_result_json,流里的参数与结果在一个 step.delta 里);generateContent(#1915:toolCall / toolResponse 部件,按 toolConfig.includeServerSideToolInvocations 开关,缺省只有文本;历史是相邻 functionCall + functionResponse,冒号名;客户端适配器也已服务,#1917)<br/>仍有的缺口:mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃<br/>(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
   L2["Google 配对仍靠名字<br/>response 对象现已整体保留(#1891;只有空 {} 仍读成空结果)<br/>无 id 的调用生成 call_<hex> 并写回 · 结果按名字先进先出配对"]
   L3["状态与归属<br/>Responses 的 status 一律写 completed · caller 与 async 丢失<br/>arguments.done 与 output_item.done 在流末一起发"]
   L5["内置调用回放不稳<br/>image_generation · local_shell · apply_patch 及输出在请求输入里被跳过<br/>file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
