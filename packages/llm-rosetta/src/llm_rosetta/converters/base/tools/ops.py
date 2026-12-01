@@ -98,6 +98,11 @@ class BaseToolOps(ABC):
     definition → choice → call → result → config.
     """
 
+    #: The format this ops class serves, as the intrinsic catalogue names it.
+    #: Empty for a dialect with no intrinsic vocabulary (chat_completions):
+    #: every intrinsic question then answers "no native form".
+    INTRINSIC_FORMAT: str = ""
+
     # ==================== Intrinsic hooks ====================
     #
     # The default of every hook is "this dialect has no native form for an
@@ -149,9 +154,7 @@ class BaseToolOps(ABC):
         return default
 
     @classmethod
-    def intrinsic_renderable(
-        cls, kind: str, fields: Mapping[str, Any], *, leg: IntrinsicLeg
-    ) -> bool:
+    def intrinsic_renderable(cls, kind: str, fields: Any, *, leg: IntrinsicLeg) -> bool:
         """Whether this dialect can write *kind* natively on this leg.
 
         The one predicate behind both the native and the non-native outcome,
@@ -169,7 +172,14 @@ class BaseToolOps(ABC):
         Returns:
             True when :meth:`ir_intrinsic_call_to_p` can render it.
         """
-        return False
+        from .intrinsic_catalogue import CATALOGUE
+
+        return CATALOGUE.renderable(
+            cls.INTRINSIC_FORMAT,
+            kind,
+            leg=leg,
+            fields=fields if isinstance(fields, Mapping) else None,
+        )
 
     @classmethod
     def intrinsic_renderable_part(cls, part: Any, *, leg: IntrinsicLeg) -> bool:
@@ -213,7 +223,10 @@ class BaseToolOps(ABC):
         Returns:
             True when the dialect needs the paired result in history.
         """
-        return False
+        from .intrinsic_catalogue import CATALOGUE
+
+        row = CATALOGUE.row(cls.INTRINSIC_FORMAT, kind)
+        return bool(row is not None and row.requires_result)
 
     @classmethod
     def ir_intrinsic_call_to_p(

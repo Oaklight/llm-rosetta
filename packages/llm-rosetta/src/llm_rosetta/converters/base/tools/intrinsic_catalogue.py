@@ -129,6 +129,7 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         declared_types=("web_search", "web_search_preview"),
         call_type="web_search_call",
         call_payload=("query", "action_type"),
+        id_prefix="ws_",
         result_on_call=True,
         result_field="action",
         result_types=("web_search_call_output",),
@@ -144,7 +145,7 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         declaration={"type": "code_interpreter", "container": {"type": "auto"}},
         declared_types=("code_interpreter",),
         call_type="code_interpreter_call",
-        call_payload=("container_id", "code"),
+        call_payload=("code", "outputs", "container_id"),
         id_prefix="ci_",
         result_type="code_interpreter_call_output",
         history_requires=("container_id",),
@@ -157,7 +158,6 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         fmt="open_responses",
         declared_types=("file_search",),
         call_type="file_search_call",
-        call_payload=("queries", "results"),
         id_prefix="fs_",
         result_type="file_search_call_output",
         history_requires_complete_results=True,
@@ -169,7 +169,6 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         kind="shell",
         fmt="open_responses",
         call_type="shell_call",
-        id_prefix="sh_",
         result_type="shell_call_output",
         history_replay=False,
         cross_call=False,
@@ -180,7 +179,6 @@ _OPEN_RESPONSES_ROWS: tuple[IntrinsicRow, ...] = (
         kind="computer_use",
         fmt="open_responses",
         call_type="computer_call",
-        id_prefix="cu_",
         result_type="computer_call_output",
         history_replay=False,
         cross_call=False,
@@ -343,6 +341,18 @@ class IntrinsicCatalogue:
                 or wire_type in row.read_call_types()
                 or wire_type in row.read_result_types()
             ):
+                return kind
+        return None
+
+    def declared_kind_of(self, fmt: str, wire_type: str) -> str | None:
+        """The kind a *declaration* spelling reads as in *fmt* (no call/result).
+
+        Separate from :meth:`kind_of` because a tool definition is matched by
+        its own spellings only: ``server_tool_use`` is a call type, not a
+        declaration, and must not fold a definition onto a kind.
+        """
+        for kind, row in self._by_fmt.get(fmt, {}).items():
+            if wire_type in row.declared_types:
                 return kind
         return None
 
