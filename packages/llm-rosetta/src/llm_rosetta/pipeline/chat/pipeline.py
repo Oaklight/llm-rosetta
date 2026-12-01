@@ -550,7 +550,7 @@ class ConversionPipeline(PipelineIntrospection):
             keep_native=self._target_mcp != "none"
             and not mcp_plan.expanded
             and resolve_format(self._target_provider)
-            in ("open_responses", "messages", "google_interactions"),
+            in ("open_responses", "messages", "google_interactions", "google_generate"),
             warnings=ctx.warnings,
             approvals_replayed=resolve_format(self._target_provider)
             == "open_responses",

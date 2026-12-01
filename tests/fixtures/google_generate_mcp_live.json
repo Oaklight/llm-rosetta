@@ -1,0 +1,382 @@
+{
+ "source": "generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent (the API reports modelVersion gemini-3.8-flash), repo .env, tools [{mcpServers: [deepwiki]}] with the MCP server https://mcp.deepwiki.com/mcp, captured 2026-12-01",
+ "with_flag": {
+  "request": {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "Use the deepwiki tool read_wiki_structure for repo facebook/react, then say one short sentence."
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "mcpServers": [
+      {
+       "name": "deepwiki",
+       "streamableHttpTransport": {
+        "url": "https://mcp.deepwiki.com/mcp"
+       }
+      }
+     ]
+    }
+   ],
+   "toolConfig": {
+    "includeServerSideToolInvocations": true
+   }
+  },
+  "response": {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "thoughtSignature": "EvwDCvkDCAIS9AMBWNUHe7qHacl41uGJ9gtV296JiqtlnnRw0sKUZb+KvRHLI745/O5Zhh9D/yJ+xF114WInFn7OstoktQjOmY01TfWON4AJiQB/UaFxivVPk2iQHSU16E8hXjBncaGksQ9c/Rbits09OgI5e3kf8dCBYdvlH08dpjsvAJXxUp1abKtJSzC+LyJi5wXjeKrRCup/vYj/hIxrxccDUUmWgKVnscmQXAKocykoFRgcsh334BOzYYIHY4Dj83RDONn1JP2WFffAt20tYs0U1WFiOQ8fLu7AUzNWk61by/oq8vwyXRI/tG50e+0NmnyuevPK2v8s6SUa4B/JmzmrAr6yYNlVCNWHzZvQCLwyeztjESpFpplvdDB/ma3HaF4Y1NQUDA9FKDZah2aTjFu590pbDLl0/bvirJSmi7iBaxrx9gIlZjPNrvyWz0pr4nYPKPj+1zjenjXNcKSBKI1Fmf9awzhKH+1PcBNar6al/LcqB9TIReKHX58i0dLTNniLG3DOj9noFoBuNFrVmrDCGRHl37BiKwvmUTwcAxsraoGzlB9oKGfzP+dyaNIWyUFAkVYqJnRz9ijUjnF40rxlg7Fw8Ztr41lJoURUHKxCOjS6N6xBj/oxG94USc++JVhYGlJIUevwV49/MDGguOXVYrMPvPNztlaJwA==",
+        "toolCall": {
+         "args": {
+          "repoName": "facebook/react"
+         },
+         "id": "call_12761595802424732490",
+         "toolName": "deepwiki:read_wiki_structure"
+        }
+       },
+       {
+        "thoughtSignature": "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",
+        "toolResponse": {
+         "response": {
+          "result": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary",
+          "structured_content": {
+           "result": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary"
+          },
+          "call_tool_result_json": "{\"_meta\":{\"fastmcp\":{\"wrap_result\":true}},\"content\":[{\"type\":\"text\",\"text\":\"Available pages for facebook/react:\\n\\n- 1 React Repository Overview\\n  - 1.1 Repository Structure and Packages\\n  - 1.2 Feature Flags System\\n- 2 Core Reconciler Architecture\\n  - 2.1 Fiber Work Loop and Scheduling\\n  - 2.2 Hooks Implementation\\n  - 2.3 Host Configurations and Renderer Interface\\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\\n  - 2.5 Scheduler Package\\n- 3 Rendering Targets\\n  - 3.1 React DOM: Client Rendering\\n  - 3.2 React DOM: Event System\\n  - 3.3 Server-Side Rendering: Fizz\\n  - 3.4 React Server Components: Flight Protocol\\n  - 3.5 React Native Renderer (Fabric)\\n  - 3.6 View Transitions and Gesture Scheduling\\n- 4 React Compiler\\n  - 4.1 Compiler Pipeline and HIR\\n  - 4.2 Compiler Validation Passes\\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\\n  - 4.4 Compiler Rust Port\\n- 5 React DevTools\\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\\n- 6 Build System and Tooling\\n  - 6.1 Rollup Build Pipeline\\n  - 6.2 Jest Test Infrastructure\\n  - 6.3 ESLint, Flow, and Code Quality\\n  - 6.4 Release Process and CI/CD\\n- 7 Additional Packages and Utilities\\n  - 7.1 React Refresh (Fast Refresh)\\n  - 7.2 Test Renderer, react-is, and Utility Packages\\n  - 7.3 Fixtures and Integration Examples\\n- 8 Glossary\"}],\"structuredContent\":{\"result\":\"Available pages for facebook/react:\\n\\n- 1 React Repository Overview\\n  - 1.1 Repository Structure and Packages\\n  - 1.2 Feature Flags System\\n- 2 Core Reconciler Architecture\\n  - 2.1 Fiber Work Loop and Scheduling\\n  - 2.2 Hooks Implementation\\n  - 2.3 Host Configurations and Renderer Interface\\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\\n  - 2.5 Scheduler Package\\n- 3 Rendering Targets\\n  - 3.1 React DOM: Client Rendering\\n  - 3.2 React DOM: Event System\\n  - 3.3 Server-Side Rendering: Fizz\\n  - 3.4 React Server Components: Flight Protocol\\n  - 3.5 React Native Renderer (Fabric)\\n  - 3.6 View Transitions and Gesture Scheduling\\n- 4 React Compiler\\n  - 4.1 Compiler Pipeline and HIR\\n  - 4.2 Compiler Validation Passes\\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\\n  - 4.4 Compiler Rust Port\\n- 5 React DevTools\\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\\n- 6 Build System and Tooling\\n  - 6.1 Rollup Build Pipeline\\n  - 6.2 Jest Test Infrastructure\\n  - 6.3 ESLint, Flow, and Code Quality\\n  - 6.4 Release Process and CI/CD\\n- 7 Additional Packages and Utilities\\n  - 7.1 React Refresh (Fast Refresh)\\n  - 7.2 Test Renderer, react-is, and Utility Packages\\n  - 7.3 Fixtures and Integration Examples\\n- 8 Glossary\"},\"isError\":false}"
+         },
+         "id": "call_12761595802424732490"
+        }
+       },
+       {
+        "text": "The documentation structure for facebook/react covers eight comprehensive sections spanning repository overview, core reconciliation, rendering targets, compiler, DevTools, build tooling, utilities, and a glossary.",
+        "thoughtSignature": "EsgBCsUBAVjVB3uiIdCoHJ5ouZrVKFsiL+qDBiBoRjOeUQebR8+BysC+id1FA8iygXUbojd9XYg0q9v8OFRW5RS4BPjFMDHmZNVlrMr+DywI3r2gDEhzgUn9zVn/ltH/Mq1dnSuhOToAbacmiK2vUk5SAHxP/5/5YngdidwuOBZFWnm+gft6DqP7HLfczTC1YB9AciiefSi4OInEmICyOPY0AGEHyHwj0luQimrTVXO5+9YR8uQuSkCijDFMDf3qJ1JpohDFNXD34tE="
+       }
+      ],
+      "role": "model"
+     },
+     "finishReason": "STOP",
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 83,
+    "candidatesTokenCount": 55,
+    "totalTokenCount": 2325,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 83
+     }
+    ],
+    "toolUsePromptTokenCount": 2121,
+    "toolUsePromptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 2121
+     }
+    ],
+    "thoughtsTokenCount": 66,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "tiMOa6-PH7GcjrEPk6jKuQs"
+  }
+ },
+ "without_flag": {
+  "request": {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "Use the deepwiki tool read_wiki_structure for repo facebook/react, then say one short sentence."
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "mcpServers": [
+      {
+       "name": "deepwiki",
+       "streamableHttpTransport": {
+        "url": "https://mcp.deepwiki.com/mcp"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "response": {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "text": "The documentation structure for `facebook/react` has been successfully retrieved.",
+        "thoughtSignature": "EvMBCvABAVjVB3sEO+xUBsgd0wM/oZVDqMaFA2lt+Gqyg4GzHm4V4wxVXXJlR37qlJnk8qMAzY5+j56yM7EQcqp80PQdouuHw7A6ukep8ja7lec9SlLLnBdwcw9LTe44mtdKrAwGF/KA3kSCCJEuHu1kkIt79h5dDUUTSriMzsJttauZdVrEsJYtE5a3kvR9805meR89d+uBzFtkkRNQGFipzHev612xCJhXd4YUvT5GcWP6UPCGXB4yrjv99XbA3DbQfFlRqbuEmVGOuIOdHCpO6V/qMJnzNQehrz9ULd1v6U7ZPToNnIwa9Q14KWJaoGHU50zC"
+       }
+      ],
+      "role": "model"
+     },
+     "finishReason": "STOP",
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 67,
+    "candidatesTokenCount": 34,
+    "totalTokenCount": 2265,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 67
+     }
+    ],
+    "toolUsePromptTokenCount": 2105,
+    "toolUsePromptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 2105
+     }
+    ],
+    "thoughtsTokenCount": 59,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "nCMOa5-5Nrmp_uMPqoS8iAI"
+  },
+  "note": "the same request without toolConfig.includeServerSideToolInvocations: the MCP call ran, the candidate holds only text"
+ },
+ "stream_with_flag": [
+  {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "thoughtSignature": "EvoDCvcDCAIS8gMBWNUHe5oKYezIgwyUwz+nm/dvufwatb6A4yV6FJdEF7hiewZNM9duNZ0Lzzs/kbg9RPIY5TRO1G/YUV8UO24Azo9wqPi1r8BLdHHvQ43kKhJz9JKCHF5d9CFhgSRSh/RshEDMuHmYa47qaCtYB1EuOd3MkttuFB2FwJui6essopjJvQsxhscYtWHIKS0ESTVdTuELw+/51nDZvIt0eqpKnpCSOGjP8EomLvvrumkneIFpCZQyCFRHszWrQ4B3EXVCWv7yjv6Uj9aCcXZJl/21iUPsYQsJw6SQIuKEzUz8rsJepKefPVdTCa3kRj6upIKdir1O/ZPDH+4u7+V6sgHE/RGbzR8AuWlI5+/QSh9zDbUeoCjy05ALI2+7yJgUmV/UlozAkm2jxrbiyLZgUIchqgqi7afh3KZ/PBCdOARu5ebgJ/rE6nporcP4G5sKdgms//drTqETqpM4hlLBd29YFztmFDo40tWy6P8b3NVA6VPUFMvYVFc5ahvhZN5u+fNRWI5GeWEWXapjOo82KrqbE5b4Wuvjn+6Rn2jqdOC8FRJriFmpZujBmr1qUOQ9Xy9KbJCSKLqlIKP0p62IFWdH1ohk89OlmyXnRZEJToQU9/ct1PpfdJph7OIGICnO0v8IVqEW3gauJIIqLzfDNrWVrvQ=",
+        "toolCall": {
+         "args": {
+          "repoName": "facebook/react"
+         },
+         "id": "call_4493649880990056897",
+         "toolName": "deepwiki:read_wiki_structure"
+        }
+       }
+      ],
+      "role": "model"
+     },
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 23,
+    "candidatesTokenCount": 20,
+    "totalTokenCount": 82,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 23
+     }
+    ],
+    "thoughtsTokenCount": 39,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "wyMOa_STMdysuMYPmfDv2Q8"
+  },
+  {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "thoughtSignature": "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",
+        "toolResponse": {
+         "response": {
+          "result": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary",
+          "structured_content": {
+           "result": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary"
+          },
+          "call_tool_result_json": "{\"_meta\":{\"fastmcp\":{\"wrap_result\":true}},\"content\":[{\"type\":\"text\",\"text\":\"Available pages for facebook/react:\\n\\n- 1 React Repository Overview\\n  - 1.1 Repository Structure and Packages\\n  - 1.2 Feature Flags System\\n- 2 Core Reconciler Architecture\\n  - 2.1 Fiber Work Loop and Scheduling\\n  - 2.2 Hooks Implementation\\n  - 2.3 Host Configurations and Renderer Interface\\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\\n  - 2.5 Scheduler Package\\n- 3 Rendering Targets\\n  - 3.1 React DOM: Client Rendering\\n  - 3.2 React DOM: Event System\\n  - 3.3 Server-Side Rendering: Fizz\\n  - 3.4 React Server Components: Flight Protocol\\n  - 3.5 React Native Renderer (Fabric)\\n  - 3.6 View Transitions and Gesture Scheduling\\n- 4 React Compiler\\n  - 4.1 Compiler Pipeline and HIR\\n  - 4.2 Compiler Validation Passes\\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\\n  - 4.4 Compiler Rust Port\\n- 5 React DevTools\\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\\n- 6 Build System and Tooling\\n  - 6.1 Rollup Build Pipeline\\n  - 6.2 Jest Test Infrastructure\\n  - 6.3 ESLint, Flow, and Code Quality\\n  - 6.4 Release Process and CI/CD\\n- 7 Additional Packages and Utilities\\n  - 7.1 React Refresh (Fast Refresh)\\n  - 7.2 Test Renderer, react-is, and Utility Packages\\n  - 7.3 Fixtures and Integration Examples\\n- 8 Glossary\"}],\"structuredContent\":{\"result\":\"Available pages for facebook/react:\\n\\n- 1 React Repository Overview\\n  - 1.1 Repository Structure and Packages\\n  - 1.2 Feature Flags System\\n- 2 Core Reconciler Architecture\\n  - 2.1 Fiber Work Loop and Scheduling\\n  - 2.2 Hooks Implementation\\n  - 2.3 Host Configurations and Renderer Interface\\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\\n  - 2.5 Scheduler Package\\n- 3 Rendering Targets\\n  - 3.1 React DOM: Client Rendering\\n  - 3.2 React DOM: Event System\\n  - 3.3 Server-Side Rendering: Fizz\\n  - 3.4 React Server Components: Flight Protocol\\n  - 3.5 React Native Renderer (Fabric)\\n  - 3.6 View Transitions and Gesture Scheduling\\n- 4 React Compiler\\n  - 4.1 Compiler Pipeline and HIR\\n  - 4.2 Compiler Validation Passes\\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\\n  - 4.4 Compiler Rust Port\\n- 5 React DevTools\\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\\n- 6 Build System and Tooling\\n  - 6.1 Rollup Build Pipeline\\n  - 6.2 Jest Test Infrastructure\\n  - 6.3 ESLint, Flow, and Code Quality\\n  - 6.4 Release Process and CI/CD\\n- 7 Additional Packages and Utilities\\n  - 7.1 React Refresh (Fast Refresh)\\n  - 7.2 Test Renderer, react-is, and Utility Packages\\n  - 7.3 Fixtures and Integration Examples\\n- 8 Glossary\"},\"isError\":false}"
+         },
+         "id": "call_4493649880990056897"
+        }
+       }
+      ],
+      "role": "model"
+     }
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 23,
+    "totalTokenCount": 23,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 23
+     }
+    ],
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "wyMOa_STMdysuMYPmfDv2Q8"
+  },
+  {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "text": "The documentation structure for the React repository covers"
+       }
+      ],
+      "role": "model"
+     },
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 23,
+    "candidatesTokenCount": 8,
+    "totalTokenCount": 45,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 23
+     }
+    ],
+    "thoughtsTokenCount": 14,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "wyMOa_STMdysuMYPmfDv2Q8"
+  },
+  {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "text": " eight main sections spanning core architecture, rendering targets, tooling, and utilities."
+       }
+      ],
+      "role": "model"
+     },
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 23,
+    "candidatesTokenCount": 23,
+    "totalTokenCount": 60,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 23
+     }
+    ],
+    "thoughtsTokenCount": 14,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "wyMOa_STMdysuMYPmfDv2Q8"
+  },
+  {
+   "candidates": [
+    {
+     "content": {
+      "parts": [
+       {
+        "text": "",
+        "thoughtSignature": "EokCCoYCAVjVB3swDvCNH3lNcOxmH4ZIEV4TPUgEFAhoplnWTz2zZ8BIvB1AsIss4e5/iPyD6sRzjb5tKFqA604+HlBP1vFY24KwKii6n/zS5EI5qzyL8wmz9+WxduXCbhiXRtnD/ljtRWGsOXiqakknR+3OMvPBokmD/ZcBbqLqH+t4BCm6aI1vPyBW3NIL40KG5AsDItNMyAqqPZxL9Ek2Y+i2nrotcLn24vgEKmEW9cv5c1xeGdsn04Cnnal4GDOcQ/vHLfVqpGhBeGJurqqX1ba7lDcDoPv8SYmWBwh6YPRLOUJQS+crOOjg0h2LP55t2brKLMzA4b3F0XdGrUUj9E2tzSHVCbOQpA=="
+       }
+      ],
+      "role": "model"
+     },
+     "finishReason": "STOP",
+     "index": 0
+    }
+   ],
+   "usageMetadata": {
+    "promptTokenCount": 62,
+    "candidatesTokenCount": 43,
+    "totalTokenCount": 2258,
+    "promptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 62
+     }
+    ],
+    "toolUsePromptTokenCount": 2100,
+    "toolUsePromptTokensDetails": [
+     {
+      "modality": "TEXT",
+      "tokenCount": 2100
+     }
+    ],
+    "thoughtsTokenCount": 53,
+    "serviceTier": "standard"
+   },
+   "modelVersion": "gemini-3.8-flash",
+   "responseId": "wyMOa_STMdysuMYPmfDv2Q8"
+  }
+ ],
+ "replays": [
+  {
+   "name": "toolCall + toolResponse model turn as returned, flag and mcpServers declared",
+   "status": 400,
+   "error": "contents[1].parts[0]: Tool type of tool_call part does not match with tool call context."
+  },
+  {
+   "name": "the same without the flag, and without any tools",
+   "status": 400,
+   "error": "the same"
+  },
+  {
+   "name": "the same without thoughtSignature",
+   "status": 400,
+   "error": "contents[1].parts[0]: Tool call part is missing thought_signature."
+  },
+  {
+   "name": "toolCall alone / toolResponse alone",
+   "status": 400,
+   "error": "Tool type of tool_call part (tool_response part) does not match with tool call context."
+  },
+  {
+   "name": "toolType MCP / mcp / MCP_SERVER / TOOL_TYPE_MCP on the parts",
+   "status": 400,
+   "error": "Invalid value at 'contents[1].parts[0].tool_call.tool_type' (type.googleapis.com/google.ai.generativelanguage.v1main.ToolType); the error lists no valid values"
+  },
+  {
+   "name": "functionCall name 'deepwiki:read_wiki_structure' + functionResponse in the next user turn",
+   "status": 200,
+   "answer": "4"
+  },
+  {
+   "name": "the same with name 'deepwiki_read_wiki_structure' (underscore)",
+   "status": 400,
+   "error": "Request contains an invalid argument."
+  },
+  {
+   "name": "functionResponse.response as {result: text}, {call_tool_result_json}, {output: text}, or the full real response object",
+   "status": 200,
+   "answer": "4"
+  },
+  {
+   "name": "functionCall without thoughtSignature, with the dummy skip_thought_signature_validator, with the real toolCall signature",
+   "status": 200,
+   "answer": "4"
+  }
+ ]
+}
