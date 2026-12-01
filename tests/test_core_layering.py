@@ -314,6 +314,11 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "converters",
         "pipeline",
     ),
+    "batch": (
+        "converters",
+        "formats",
+        "ir",
+    ),
     "capabilities": (
         "contracts",
         "converters",
