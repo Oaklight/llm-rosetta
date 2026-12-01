@@ -649,7 +649,7 @@ class GoogleInteractionsConverter(BaseConverter):
         step_type = step.get("type", "")
         block_type = _STEP_TYPE_TO_BLOCK_TYPE.get(step_type, step_type)
         if step_type in mcp_steps.STEP_TYPES:
-            mcp_steps.report_streamed_step(step, getattr(context, "warnings", None))
+            return self._stream_mcp_step_start(step, index, context)
         if step_type in SERVER_CALL_TYPES:
             # A server call is a tool block, not a bare step: name it
             # ``server_tool_use`` so the writer defers to the paired
@@ -705,12 +705,32 @@ class GoogleInteractionsConverter(BaseConverter):
         # opened here; ``_stream_step_delta`` emits the ToolResultEvent.
         return events
 
+    @staticmethod
+    def _stream_mcp_step_start(
+        step: dict, index: int, context: StreamContext | None
+    ) -> list[IRStreamEvent]:
+        """An MCP step's ``step.start``: the block, and the call or result it holds."""
+        block_type = (
+            "tool_use" if step.get("type") == mcp_steps.CALL_STEP else step["type"]
+        )
+        opener: list[IRStreamEvent] = [
+            ContentBlockStartEvent(
+                type="content_block_start", block_index=index, block_type=block_type
+            )
+        ]
+        return opener + cast(
+            list[IRStreamEvent], mcp_steps.stream_read_start(step, index, context)
+        )
+
     def _stream_step_delta(
         self, data: dict, context: StreamContext | None = None
     ) -> list[IRStreamEvent]:
         index = data.get("index", 0)
         delta = data.get("delta", {})
         delta_type = delta.get("type", "")
+        mcp_events = mcp_steps.stream_read_delta(delta, index, context)
+        if mcp_events is not None:
+            return cast(list[IRStreamEvent], mcp_events)
         if delta_type == "text":
             return [
                 TextDeltaEvent(
@@ -806,6 +826,7 @@ class GoogleInteractionsConverter(BaseConverter):
         self, data: dict, context: StreamContext | None = None
     ) -> list[IRStreamEvent]:
         index = data.get("index", 0)
+        mcp_steps.stream_read_stop(index, context)
         events: list[IRStreamEvent] = [
             ContentBlockEndEvent(type="content_block_end", block_index=index)
         ]
@@ -943,6 +964,12 @@ class GoogleInteractionsConverter(BaseConverter):
                 else None
             ),
         )
+        if interaction["status"] == "requires_action" and mcp_steps.stream_turn_ran(
+            context
+        ):
+            # Every MCP call written has its result: the client is owed no
+            # answer, so the interaction is complete.
+            interaction["status"] = "completed"
         return {
             "event_type": "interaction.completed",
             "interaction": interaction,
@@ -956,7 +983,7 @@ class GoogleInteractionsConverter(BaseConverter):
         # second, wrong-index ``step.start`` (see ``stream_response_to_provider``).
         if context is not None:
             context.metadata["_interactions_step_started"] = True
-        if block_type in ("tool_use", "server_tool_use"):
+        if block_type in ("tool_use", "server_tool_use", "mcp_tool_use"):
             # The enriched ``step.start`` (carrying id/name/signature) is
             # emitted by ``_handle_ir_tool_call_start_to_p``; emitting a bare
             # one here would duplicate it at the same index.  Callers must
@@ -972,7 +999,11 @@ class GoogleInteractionsConverter(BaseConverter):
                     "block_index"
                 ]
             return {}
-        if block_type in SERVER_RESULT_TYPES:
+        if block_type in (
+            *SERVER_RESULT_TYPES,
+            mcp_steps.RESULT_STEP,
+            "mcp_tool_result",
+        ):
             # The paired ToolResultEvent emits the result step; a bare
             # ``step.start`` here would duplicate it at the same index.
             return {}
@@ -1052,7 +1083,10 @@ class GoogleInteractionsConverter(BaseConverter):
         self, event: ToolCallStartEvent, context: StreamContext | None
     ) -> dict[str, Any]:
         step: dict[str, Any]
-        if event.get("tool_type", "function") == "intrinsic":
+        mcp_step = mcp_steps.stream_call_step(event, context)
+        if mcp_step is not None:
+            step = mcp_step
+        elif event.get("tool_type", "function") == "intrinsic":
             # Mirror ``ir_tool_call_to_p``: a server call re-emits the
             # provider's own step type and carries no ``name`` (the API rejects
             # one).  The kind comes from the event's first-class
@@ -1092,6 +1126,8 @@ class GoogleInteractionsConverter(BaseConverter):
             pending = context.metadata.pop("_interactions_pending_tool_index", None)
             if pending is not None:
                 index = pending
+            if event.get("tool_type", "function") != "intrinsic":
+                mcp_steps.stream_note_step(context, index, mcp=mcp_step is not None)
             if event.get("tool_type", "function") == "intrinsic":
                 # The step delta of a server call needs the provider step type,
                 # which the IR delta event does not carry.
@@ -1115,6 +1151,8 @@ class GoogleInteractionsConverter(BaseConverter):
             # ``arguments`` step that names a step type the API never opened.
             return {}
         index = event.get("block_index", 0)
+        if mcp_steps.is_stream_call_index(context, index):
+            return mcp_steps.stream_call_delta(event, index, context)
         step_type = None
         if context is not None:
             step_type = context.metadata.get("_interactions_intrinsic_steps", {}).get(
@@ -1166,8 +1204,11 @@ class GoogleInteractionsConverter(BaseConverter):
 
     def _handle_ir_tool_result_to_p(
         self, event: ToolResultEvent, context: StreamContext | None
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | list[dict[str, Any]]:
         """Handle ToolResultEvent → step.start for a server-tool result.
+
+        An MCP result is a ``step.start`` and a ``step.delta`` with its payload,
+        the shape the real stream has.
 
         A server result is emitted as the provider's own result step, with the
         whole payload on it.  On the wire the provider splits the payload
@@ -1175,6 +1216,10 @@ class GoogleInteractionsConverter(BaseConverter):
         completed step in one message, and the paired block-start is dropped by
         ``_handle_ir_content_block_start_to_p`` so nothing is duplicated.
         """
+        if event.get("tool_type") == "mcp":
+            if context is not None:
+                context.metadata["_interactions_step_started"] = True
+            return mcp_steps.stream_result_step(event, context)
         # The same writer the non-streaming path uses decides native vs drop
         # (see ``ir_intrinsic_result_to_p``): a server result is emitted as the
         # provider's own result step, and an unrenderable kind is dropped
