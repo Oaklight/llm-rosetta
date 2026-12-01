@@ -448,6 +448,13 @@ async def create_app(
     check_core_surface()
     ext = extensions or GatewayExtensions()
 
+    # A config may switch an extension off.  Core loaded it at import (it
+    # cannot know the config yet), so drop its shims and hide its transports
+    # before the reload path or the transport table reads them.
+    from .extension_state import apply_extension_disable
+
+    apply_extension_disable(config.disabled_extensions)
+
     if shim_source_report is None and load_shim_sources and config.shims:
         from ..config.settings import configure_extensions_for
         from ..shims.shim_sources import apply_shim_section
@@ -457,6 +464,8 @@ async def create_app(
         shim_source_report = apply_shim_section(
             config.shims, config_path, proxy=config.proxy
         )
+        # The rebuild re-ran the loader, so the disabled set is applied again.
+        apply_extension_disable(config.disabled_extensions)
 
     # Expose global proxy as env vars so downstream code (e.g. image
     # downloads in converters) can use it without threading config through.

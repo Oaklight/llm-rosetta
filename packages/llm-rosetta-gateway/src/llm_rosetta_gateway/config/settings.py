@@ -390,6 +390,53 @@ def apply_mcp_settings(config: GatewayConfig, _mcp: Any) -> None:
     )
 
 
+def parse_disabled_extensions(section: Any) -> tuple[str, ...]:
+    """Read the extension ids the top-level ``extensions.disabled`` switches off.
+
+    The record is a config declaration, like ``shims.disabled``: it survives a
+    restart with the document, and the admin writes it through the same lock
+    and reload as every other section.
+
+    Args:
+        section: The ``extensions`` object, or ``None`` when the key is absent.
+
+    Returns:
+        The ids in declaration order, duplicates dropped.
+
+    Raises:
+        ValueError: If the section is not an object or an entry is not a
+            non-empty string.
+    """
+    if section is None:
+        return ()
+    if not isinstance(section, dict):
+        raise ValueError(f"config: extensions must be an object, got {section!r}")
+    unknown = set(section) - {"disabled"}
+    if unknown:
+        raise ValueError(
+            f"config: extensions has unknown key(s): {', '.join(sorted(unknown))}"
+        )
+    ids = section.get("disabled", [])
+    if not isinstance(ids, list) or not all(
+        isinstance(item, str) and item.strip() for item in ids
+    ):
+        raise ValueError("config: extensions.disabled must be a list of extension ids")
+    return tuple(dict.fromkeys(item.strip() for item in ids))
+
+
+def apply_extensions_settings(config: GatewayConfig, section: Any) -> None:
+    """Parse the top-level ``extensions`` section.
+
+    Args:
+        config: The config being built.
+        section: The ``extensions`` object, or ``None`` when it is absent.
+
+    Raises:
+        ValueError: If the section is malformed.
+    """
+    config.disabled_extensions = parse_disabled_extensions(section)
+
+
 def apply_routing_settings(config: GatewayConfig, _routing: Any) -> None:
     """Parse the top-level ``routing`` section.
 
