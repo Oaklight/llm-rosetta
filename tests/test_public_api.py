@@ -125,6 +125,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "list_shims",
             "match_model_reasoning",
             "reasoning_capability",
+            "resolve_capabilities",
             "resolve_format",
             "resolve_model_type",
             "resolve_shim",
@@ -193,6 +194,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "DeepProfiler",
             "FidelityChecker",
             # IR the host inspects
+            "ResolvedCapabilities",
             "ToolDeclaration",
             "ToolNameMap",
             "is_image_part",
@@ -203,14 +205,15 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 95,
+        "max_count": 97,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
         # 99 with the batch job envelope (epic #1509): five record types, the
         # state and mode literals, and the counts mapping; 101 with ``ToolSpec``, 108
-        # with the MCP declaration and its secret type, 109 with ``ToolGroupDecl``, 113 with the MCP listing and approval parts.
-        "max_count": 113,
+        # with the MCP declaration and its secret type, 109 with ``ToolGroupDecl``, 113 with the MCP listing and approval parts,
+        # 114 with ``ResolvedCapabilities`` (#1908 PR1).
+        "max_count": 114,
     },
     "llm_rosetta.types": {
         "items": None,
