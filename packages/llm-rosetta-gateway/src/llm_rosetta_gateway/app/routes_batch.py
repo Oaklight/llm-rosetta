@@ -26,6 +26,7 @@ from llm_rosetta_gateway._vendor.httpserver import App, Response, StreamingRespo
 
 from ..config import GatewayConfig
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
+from ..proxy.batch_cross import BatchUpstreamError
 from ..proxy.batch_relay import (
     ResolvedBatchProvider,
     ResolutionFailure,
@@ -40,6 +41,17 @@ from ..proxy.errors import error_response_for_source
 from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handler
 from ..transport._base import UpstreamConnectionError, UpstreamTimeoutError
 from ..transport.http.transport import HttpRawStream
+from .batch_cross_routes import (
+    CrossRefusal,
+    NoBatchState,
+    cancel_job,
+    create_inline,
+    create_openai,
+    file_store,
+    get_job,
+    results_body,
+    surface_format,
+)
 
 from .google_versions import google_route_paths
 
@@ -280,10 +292,255 @@ def _body_too_large(request: Any, surface: Surface) -> Response | None:
     return response
 
 
+# ===================== Cross-dialect (#1509 B4) =====================
+# A batch whose items route to a provider of another dialect cannot be
+# relayed: its container is translated before it is submitted, its job is
+# read back into the IR, and every answer is rendered in the client's own
+# dialect.  The mapping row in `batch_client_jobs` is what later calls look
+# the client id up in — see `app/batch_cross_routes.py`.
+
+
+def _json_response(body: Any, request_id: str) -> Response:
+    response = Response(
+        body=json.dumps(body).encode("utf-8"),
+        status_code=200,
+        content_type="application/json",
+    )
+    response.headers["x-request-id"] = request_id
+    response.headers["x-rosetta-conversion"] = "batch-cross"
+    return response
+
+
+def _text_response(body: str, request_id: str) -> Response:
+    response = Response(
+        body=body.encode("utf-8"),
+        status_code=200,
+        content_type="text/plain; charset=utf-8",
+    )
+    response.headers["x-request-id"] = request_id
+    response.headers["x-rosetta-conversion"] = "batch-cross"
+    return response
+
+
+def _cross_failure(request: Any, surface: Surface, exc: Exception) -> Response:
+    """The client dialect's error envelope for a cross-dialect failure."""
+    if isinstance(exc, CrossRefusal):
+        status_code, message, error_type = (
+            exc.status_code,
+            str(exc),
+            "invalid_request_error",
+        )
+    elif isinstance(exc, BatchUpstreamError):
+        status_code = 502
+        message = f"Upstream batch error: {exc}"
+        error_type = "upstream_error"
+    elif isinstance(exc, NoBatchState):
+        status_code = 503
+        message = "batch state is unavailable: this gateway runs without persistence"
+        error_type = "server_error"
+    else:  # pragma: no cover - callers list what they catch
+        raise exc
+    response = error_response_for_source(
+        surface_format(surface), status_code, message, error_type=error_type
+    )
+    response.headers["x-request-id"] = get_request_id(request)
+    return response
+
+
+def _note_cross(job_id: str | None) -> None:
+    ctx = current_lifecycle()
+    if ctx is not None:
+        ctx.profile = {"batch_mode": "cross", "batch_job_id": job_id or ""}
+
+
+def _local_file(request: Any, file_id: str) -> Response | None:
+    """A stored client upload's metadata/body, or ``None`` for an upstream id."""
+    if not file_id.startswith("bclf_"):
+        return None
+    try:
+        files = file_store(request.app)
+    except NoBatchState as exc:
+        return _cross_failure(request, "openai", exc)
+    record = files.get(file_id)
+    if record is None:
+        return error_response_for_source(
+            _error_format("openai"),
+            404,
+            "no such file",
+            error_type="invalid_request_error",
+        )
+    return _json_response(
+        {
+            "id": record.file_id,
+            "object": "file",
+            "bytes": record.size,
+            "created_at": record.created_at,
+            "filename": record.filename,
+            "purpose": record.purpose,
+            "status": "processed",
+        },
+        get_request_id(request),
+    )
+
+
+def _local_file_content(request: Any, file_id: str) -> Response | None:
+    if not file_id.startswith("bclf_"):
+        return None
+    try:
+        files = file_store(request.app)
+    except NoBatchState as exc:
+        return _cross_failure(request, "openai", exc)
+    try:
+        data = files.read(file_id)
+    except FileNotFoundError:
+        return error_response_for_source(
+            _error_format("openai"),
+            404,
+            "no such file",
+            error_type="invalid_request_error",
+        )
+    response = Response(
+        body=data, status_code=200, content_type="text/plain; charset=utf-8"
+    )
+    response.headers["x-request-id"] = get_request_id(request)
+    response.headers["x-rosetta-conversion"] = "batch-cross"
+    return response
+
+
+def _local_file_delete(request: Any, file_id: str) -> Response | None:
+    if not file_id.startswith("bclf_"):
+        return None
+    try:
+        files = file_store(request.app)
+    except NoBatchState as exc:
+        return _cross_failure(request, "openai", exc)
+    return _json_response(
+        {"id": file_id, "object": "file", "deleted": files.delete(file_id)},
+        get_request_id(request),
+    )
+
+
+def _first_request_model(data: bytes) -> tuple[str, str] | None:
+    """The client format and model an uploaded JSONL's first line names."""
+    from ..proxy.batch_cross import openai_client_format
+
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(entry, dict):
+            return None
+        body = entry.get("body")
+        model = body.get("model") if isinstance(body, dict) else None
+        if not isinstance(model, str) or not model:
+            return None
+        return openai_client_format(entry.get("url")), model
+    return None
+
+
+async def _local_batch_upload(request: Any, config: GatewayConfig) -> Response | None:
+    """Keep a batch upload the upstream must not see, or ``None`` to relay it.
+
+    The decision is made from the file's first request line: a model that
+    routes to a provider of another dialect makes this a cross-dialect
+    batch, so the file is stored under the gateway's own id.  Anything else —
+    a same-dialect batch, an unconfigured model, a body that is not the
+    gateway's to read — falls through to B3's byte-for-byte relay.
+    """
+    from ..batch.multipart import parse_multipart
+    from ..proxy.batch_cross import (
+        CrossTarget,
+        resolve_cross_target,
+    )
+    from .batch_cross_routes import explicit_provider
+
+    content_type = request.headers.get("content-type", "")
+    if "multipart/form-data" not in content_type or not request.body:
+        return None
+    try:
+        parts = parse_multipart(request.body, content_type)
+    except ValueError:
+        return None
+    file_part = parts.get("file")
+    purpose = parts.get("purpose")
+    if file_part is None or purpose is None or purpose.data.strip() != b"batch":
+        return None
+    first = _first_request_model(file_part.data)
+    if first is None:
+        return None
+    client_format, model = first
+    outcome = resolve_cross_target(
+        config,
+        client_format=client_format,
+        models=[model],
+        explicit_provider=explicit_provider(request),
+    )
+    if not isinstance(outcome, CrossTarget):
+        return None
+    try:
+        files = file_store(request.app)
+    except NoBatchState as exc:
+        return _cross_failure(request, "openai", exc)
+    record = files.put(
+        file_part.data,
+        filename=file_part.filename or "batch.jsonl",
+        purpose="batch",
+    )
+    return _json_response(
+        {
+            "id": record.file_id,
+            "object": "file",
+            "bytes": record.size,
+            "created_at": record.created_at,
+            "filename": record.filename,
+            "purpose": "batch",
+            "status": "processed",
+        },
+        get_request_id(request),
+    )
+
+
+def _gateway_batch_id(batch_id: str) -> bool:
+    return batch_id.startswith("bcl_")
+
+
+def _parsed_json(body: Any) -> Any:
+    try:
+        return json.loads(body or b"{}")
+    except ValueError:
+        return None
+
+
+def _not_found(request: Any, surface: Surface) -> Response:
+    response = error_response_for_source(
+        surface_format(surface),
+        404,
+        "no such batch",
+        error_type="invalid_request_error",
+    )
+    response.headers["x-request-id"] = get_request_id(request)
+    return response
+
+
+def _cross_result(
+    request: Any, surface: Surface, body: dict[str, Any] | None
+) -> Response:
+    """A cross-dialect JSON answer, or the surface's 404 for another id."""
+    if body is None:
+        return _not_found(request, surface)
+    _note_cross(body.get("id") or body.get("name"))
+    return _json_response(body, get_request_id(request))
+
+
 # ===================== OpenAI: Files API =====================
 
 
 async def _openai_files_create(request: Any, config: GatewayConfig) -> Response:
+    if (local := await _local_batch_upload(request, config)) is not None:
+        return local
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -324,6 +581,8 @@ async def _openai_files_list(request: Any, config: GatewayConfig) -> Response:
 async def _openai_files_get(
     request: Any, config: GatewayConfig, file_id: str
 ) -> Response:
+    if (local := _local_file(request, file_id)) is not None:
+        return local
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -342,6 +601,8 @@ async def _openai_files_get(
 async def _openai_files_content(
     request: Any, config: GatewayConfig, file_id: str
 ) -> Response | StreamingResponse:
+    if (local := _local_file_content(request, file_id)) is not None:
+        return local
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -358,6 +619,8 @@ async def _openai_files_content(
 async def _openai_files_delete(
     request: Any, config: GatewayConfig, file_id: str
 ) -> Response:
+    if (local := _local_file_delete(request, file_id)) is not None:
+        return local
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -377,6 +640,13 @@ async def _openai_files_delete(
 
 
 async def _openai_batches_create(request: Any, config: GatewayConfig) -> Response:
+    try:
+        cross = await create_openai(request, config)
+    except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+        return _cross_failure(request, "openai", exc)
+    if cross is not None:
+        _note_cross(cross.get("id"))
+        return _json_response(cross, get_request_id(request))
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -397,6 +667,12 @@ async def _openai_batches_create(request: Any, config: GatewayConfig) -> Respons
 async def _openai_batches_get(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await get_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "openai", exc)
+        return _cross_result(request, "openai", body)
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -415,6 +691,12 @@ async def _openai_batches_get(
 async def _openai_batches_cancel(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await cancel_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "openai", exc)
+        return _cross_result(request, "openai", body)
     gate = _gate(request, config, "openai")
     if gate is not None:
         return gate
@@ -452,6 +734,17 @@ async def _openai_batches_list(request: Any, config: GatewayConfig) -> Response:
 
 
 async def _anthropic_batches_create(request: Any, config: GatewayConfig) -> Response:
+    parsed = _parsed_json(request.body)
+    if isinstance(parsed, dict) and isinstance(parsed.get("requests"), list):
+        try:
+            cross = await create_inline(
+                request, config, client_format="messages", container=parsed
+            )
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "anthropic", exc)
+        if cross is not None:
+            _note_cross(cross.get("id"))
+            return _json_response(cross, get_request_id(request))
     gate = _gate(request, config, "anthropic")
     if gate is not None:
         return gate
@@ -472,6 +765,12 @@ async def _anthropic_batches_create(request: Any, config: GatewayConfig) -> Resp
 async def _anthropic_batches_get(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await get_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "anthropic", exc)
+        return _cross_result(request, "anthropic", body)
     gate = _gate(request, config, "anthropic")
     if gate is not None:
         return gate
@@ -490,6 +789,12 @@ async def _anthropic_batches_get(
 async def _anthropic_batches_cancel(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await cancel_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "anthropic", exc)
+        return _cross_result(request, "anthropic", body)
     gate = _gate(request, config, "anthropic")
     if gate is not None:
         return gate
@@ -508,6 +813,15 @@ async def _anthropic_batches_cancel(
 async def _anthropic_batches_results(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response | StreamingResponse:
+    if _gateway_batch_id(batch_id):
+        try:
+            text = await results_body(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "anthropic", exc)
+        if text is None:
+            return _not_found(request, "anthropic")
+        _note_cross(batch_id)
+        return _text_response(text, get_request_id(request))
     gate = _gate(request, config, "anthropic")
     if gate is not None:
         return gate
@@ -561,6 +875,21 @@ async def gemini_batch_create(
     in it.  The body's own JSON (which carries the request list) is relayed
     verbatim.
     """
+    parsed = _parsed_json(request.body)
+    if isinstance(parsed, dict) and isinstance(parsed.get("batch"), dict):
+        try:
+            cross = await create_inline(
+                request,
+                config,
+                client_format="google_generate",
+                container=parsed,
+                model=model,
+            )
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "google", exc)
+        if cross is not None:
+            _note_cross(cross.get("name"))
+            return _json_response(cross, get_request_id(request))
     gate = _gate(request, config, "google", model=model)
     if gate is not None:
         return gate
@@ -585,6 +914,12 @@ async def gemini_batch_create(
 async def _gemini_batches_get(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await get_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "google", exc)
+        return _cross_result(request, "google", body)
     gate = _gate(request, config, "google")
     if gate is not None:
         return gate
@@ -603,6 +938,12 @@ async def _gemini_batches_get(
 async def _gemini_batches_cancel(
     request: Any, config: GatewayConfig, batch_id: str
 ) -> Response:
+    if _gateway_batch_id(batch_id):
+        try:
+            body = await cancel_job(request, batch_id)
+        except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
+            return _cross_failure(request, "google", exc)
+        return _cross_result(request, "google", body)
     gate = _gate(request, config, "google")
     if gate is not None:
         return gate

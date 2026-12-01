@@ -202,6 +202,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "BatchItemError",
             "BatchJob",
             "BatchJobState",
+            "BatchReadError",
             "BatchResultItem",
             "BatchSpec",
             "batch_results_to_ir",

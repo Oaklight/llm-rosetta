@@ -18,6 +18,7 @@ future upstream cross-check) clears the flag with :meth:`allow_retry`.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -40,8 +41,8 @@ UNKNOWN_OUTCOME = (
 _COLUMNS = (
     "client_batch_id, client_format, client_dialect, provider, "
     "upstream_format, upstream_dialect, upstream_id, model, state, "
-    "retry_safe, last_error, dedupe_key, created_at, submitted_at, "
-    "expires_at, finished_at"
+    "retry_safe, last_error, dedupe_key, client_file_id, item_order, "
+    "created_at, submitted_at, expires_at, finished_at"
 )
 
 
@@ -66,6 +67,12 @@ class BatchClientJob:
         retry_safe: False when the submission outcome is unknown.
         last_error: The failure that finished the row, when there was one.
         dedupe_key: The key a duplicate create is matched on.
+        client_file_id: The gateway file the create read, for a client
+            dialect that arrives as a file (``openai_file``).
+        item_order: The client refs in the order they were submitted.  A
+            positional upstream (``gemini_inline``) returns results in that
+            order only, so this is how the proxy gives each result back its
+            client's own key.
         created_at: When the row was written (ISO 8601, UTC).
         submitted_at: When the upstream id was recorded.
         expires_at: The upstream job's own deadline, when it reported one.
@@ -84,6 +91,8 @@ class BatchClientJob:
     retry_safe: bool
     last_error: str | None
     dedupe_key: str
+    client_file_id: str | None
+    item_order: tuple[str, ...]
     created_at: str
     submitted_at: str | None
     expires_at: str | None
@@ -110,6 +119,8 @@ class BatchClientJobStore:
         upstream_dialect: str,
         model: str,
         dedupe_key: str,
+        client_file_id: str | None = None,
+        item_order: tuple[str, ...] = (),
     ) -> tuple[BatchClientJob, bool]:
         """Record a batch before submitting it.
 
@@ -124,6 +135,9 @@ class BatchClientJobStore:
             upstream_dialect: The upstream's batch codec id.
             model: The model the batch was translated for.
             dedupe_key: The key a duplicate create is matched on.
+            client_file_id: The gateway file the create read, for a client
+                dialect that arrives as a file.
+            item_order: The client refs in the order they are submitted.
 
         Returns:
             ``(job, created)``.  ``created`` is False when an existing row
@@ -137,8 +151,9 @@ class BatchClientJobStore:
                     "INSERT INTO batch_client_jobs ("
                     "client_batch_id, client_format, client_dialect, provider, "
                     "upstream_format, upstream_dialect, model, state, "
-                    "retry_safe, dedupe_key, created_at"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                    "retry_safe, dedupe_key, client_file_id, item_order, "
+                    "created_at"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
                     (
                         client_batch_id,
                         client_format,
@@ -149,6 +164,8 @@ class BatchClientJobStore:
                         model,
                         STATE_SUBMITTING,
                         dedupe_key,
+                        client_file_id,
+                        json.dumps(list(item_order)),
                         _now_iso(),
                     ),
                 )
@@ -320,10 +337,12 @@ def _row_to_job(row: Any) -> BatchClientJob:
         retry_safe=bool(row[9]),
         last_error=row[10],
         dedupe_key=row[11],
-        created_at=row[12],
-        submitted_at=row[13],
-        expires_at=row[14],
-        finished_at=row[15],
+        client_file_id=row[12],
+        item_order=tuple(json.loads(row[13] or "[]")),
+        created_at=row[14],
+        submitted_at=row[15],
+        expires_at=row[16],
+        finished_at=row[17],
     )
 
 

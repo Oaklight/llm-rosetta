@@ -161,12 +161,20 @@ _MSGBATCH = {"id": "msgbatch_1", "type": "message_batch"}
 
 
 class FakeUpstream:
-    """A recording upstream that speaks all three batch dialects at once."""
+    """A recording upstream that speaks all three batch dialects at once.
 
-    def __init__(self) -> None:
+    *override* (``(fake, net, method, path) -> bool``) is tried before the
+    built-in table, so a test can answer one route in its own dialect's shape
+    (a real result body, say) without changing what the other tests see.
+    """
+
+    def __init__(self, override: Any = None) -> None:
         self.requests: list[Recorded] = []
+        self._override = override
 
     def answer(self, net: _Net, method: str, path: str) -> None:
+        if self._override is not None and self._override(self, net, method, path):
+            return
         for surface in (_answer_openai, _answer_anthropic, _answer_gemini):
             if surface(net, method, path):
                 return
@@ -212,9 +220,9 @@ class FakeUpstream:
 
 
 @contextmanager
-def start_batch_upstream() -> Iterator[tuple[FakeUpstream, str]]:
+def start_batch_upstream(override: Any = None) -> Iterator[tuple[FakeUpstream, str]]:
     """Start the fake upstream on a free loopback port, for one test."""
-    fake = FakeUpstream()
+    fake = FakeUpstream(override=override)
     server = ThreadingHTTPServer(("127.0.0.1", 0), fake.handler())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

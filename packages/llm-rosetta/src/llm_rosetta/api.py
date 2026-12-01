@@ -103,6 +103,7 @@ from llm_rosetta.formats import (
     spec_for,
 )
 from llm_rosetta.batch import (
+    BatchReadError,
     batch_results_to_ir,
     batch_to_ir,
     ir_to_batch,
@@ -208,6 +209,7 @@ __all__ = [
     "BatchItemError",
     "BatchJob",
     "BatchJobState",
+    "BatchReadError",
     "BatchResultItem",
     "batch_results_to_ir",
     "batch_to_ir",

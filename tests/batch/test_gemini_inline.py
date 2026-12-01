@@ -74,10 +74,18 @@ class TestRequestRoundTrip:
         with pytest.raises(ValueError, match="requests"):
             list(batch_to_ir("google_generate", {"nope": True}))
 
-    def test_an_entry_missing_request_is_a_read_error(self) -> None:
-        (result,) = list(batch_to_ir("google_generate", [{"metadata": {}}]))
+    def test_a_bare_request_entry_is_read_directly(self) -> None:
+        """The REST create may send a bare ``GenerateContentRequest``."""
+        (item,) = ok_items(
+            batch_to_ir("google_generate", [{"contents": []}], model="m")
+        )
+        assert item["client_ref"] == "0"
+        assert item["request"]["model"] == "m"
+
+    def test_a_non_object_entry_is_a_read_error(self) -> None:
+        (result,) = list(batch_to_ir("google_generate", ["nope"]))
         assert isinstance(result, BatchReadError)
-        assert result.error["code"] == "missing_request"
+        assert result.error["code"] == "malformed_line"
         assert result.client_ref == "0"
 
 

@@ -351,6 +351,8 @@ class _SchemaMixin(_StoreState):
                 "    retry_safe       INTEGER NOT NULL DEFAULT 1,"
                 "    last_error       TEXT,"
                 "    dedupe_key       TEXT NOT NULL,"
+                "    client_file_id   TEXT,"
+                "    item_order       TEXT NOT NULL DEFAULT '[]',"
                 "    created_at       TEXT NOT NULL,"
                 "    submitted_at     TEXT,"
                 "    expires_at       TEXT,"
