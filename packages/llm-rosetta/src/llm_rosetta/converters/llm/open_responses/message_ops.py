@@ -635,6 +635,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
         """
         ir_input: list[Any] = []
         current_message: dict[str, Any] | None = None
+        warnings = kwargs.get("warnings")
 
         for item in provider_messages:
             if isinstance(item, dict) and "type" not in item and "role" in item:
@@ -690,6 +691,19 @@ class OpenResponsesMessageOps(BaseMessageOps):
             elif self._is_passthrough_item_type(item_type):
                 current_message = self._handle_p_extension_item(
                     item, current_message, ir_input
+                )
+
+            elif isinstance(item_type, str) and item_type:
+                # An item type this dialect does not build (``local_shell_call``,
+                # ``image_generation_call``, …) has no IR form, so it used to
+                # vanish without a trace (#1862 phase 2).  It is dropped either
+                # way; now the loss is named.
+                report_loss(
+                    f"OpenAI Responses item of type {item_type!r} has no "
+                    "cross-format form; dropped from the request",
+                    code=DROPPED,
+                    subject=item_type,
+                    warnings=warnings,
                 )
 
         if current_message and (

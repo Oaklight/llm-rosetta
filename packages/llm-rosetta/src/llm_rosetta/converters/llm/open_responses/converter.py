@@ -385,7 +385,9 @@ class OpenResponsesConverter(
 
         if isinstance(input_items, list):
             ir_messages = self.message_ops.p_messages_to_ir(
-                input_items, provider=self._CONVERTER_TAG
+                input_items,
+                provider=self._CONVERTER_TAG,
+                warnings=context.warnings,
             )
             ir_request["messages"] = ir_messages
 

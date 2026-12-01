@@ -39,13 +39,14 @@ from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
 from ...base import BaseConverter
 from ...base.errors import require_representable_finish_reason
 from ...base.helpers.stream import stream_opened_client_call
-from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.conversion_warnings import DROPPED, report_loss
 from ...base.helpers.citations import (
     citation_warning_sink,
     report_dropped_citation,
 )
 from ...base.helpers.extensions import wire_extensions
 from llm_rosetta.ir.context import ConversionContext, StreamContext
+from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of
 from ...base.tools import (
     sanitize_tool_call_id,
 )
@@ -1396,6 +1397,17 @@ class ChatCompletionsConverter(BaseConverter):
         if tool_type == "intrinsic":
             if context is not None:
                 context.drop_intrinsic_call(call_id)
+            # Chat has no server-tool vocabulary, so the call cannot be written
+            # without asking the client to run a tool it never declared.  It is
+            # dropped either way; now the loss is named (#1862 phase 2).
+            kind = intrinsic_kind_of(event)
+            report_loss(
+                f"Server tool call of kind {kind!r} has no Chat Completions "
+                "form; dropped from the streamed response",
+                code=DROPPED,
+                subject=kind or event["tool_call_id"],
+                warnings=getattr(context, "warnings", None),
+            )
             logger.debug(
                 "Intrinsic tool call %s has no Chat Completions form; dropped "
                 "from the streamed response",
