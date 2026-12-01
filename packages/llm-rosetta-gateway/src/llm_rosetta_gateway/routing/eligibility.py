@@ -355,8 +355,6 @@ class EligibilityStage(RoutingStage):
     def run(self, ctx: SelectionContext) -> None:
         """Fill ``ctx.eligibility`` and the two quota views from it."""
         answers: dict[EntryKey, Eligibility] = {}
-        headroom: dict[EntryKey, float] = {}
-        excluded: set[str] = set()
         for entry in ctx.candidates:
             pinfo = ctx.providers.get(entry.name)
             if pinfo is None:
@@ -365,15 +363,22 @@ class EligibilityStage(RoutingStage):
                 answers[entry.key] = Eligibility(
                     name=entry.name, eligible=True, upstream=entry.upstream_model
                 )
-                headroom[entry.key] = 1.0
                 continue
             answer = lane_eligibility(
                 pinfo, entry.name, lane=entry.upstream_model or ctx.model
             )
-            # A provider entry may declare what it serves for this model.  The
+            # What this candidate can serve for the model: the entry's own
+            # declaration when it made one, else what the model itself
+            # declares in the config — the same set the proxy's enforcement
+            # reads, so an image request is not routed to a provider that
+            # would then strip the image (#1908).  An absent model key means
+            # nobody declared anything for this model, so the request is not
+            # narrowed on a ``["text"]`` default nobody asked for.  The
             # comparison is per request: the same entry stays a candidate for
             # every request whose needs it covers.
             declared = entry.capabilities
+            if declared is None:
+                declared = ctx.model_capabilities.get(ctx.model)
             if declared is not None and not ctx.required_capabilities <= set(declared):
                 answer = Eligibility(
                     name=entry.name,
@@ -387,8 +392,12 @@ class EligibilityStage(RoutingStage):
             elif entry.upstream_model:
                 answer = replace(answer, upstream=entry.upstream_model)
             answers[entry.key] = answer
-            headroom[entry.key] = 1.0 if answer.headroom is None else answer.headroom
+
+        headroom: dict[EntryKey, float] = {}
+        excluded: set[str] = set()
+        for key, answer in answers.items():
+            headroom[key] = 1.0 if answer.headroom is None else answer.headroom
             if answer.reason == SPENT:
-                excluded.add(entry.name)
+                excluded.add(answer.name)
         ctx.with_eligibility(answers)
         ctx.with_quota_headroom(headroom, frozenset(excluded))

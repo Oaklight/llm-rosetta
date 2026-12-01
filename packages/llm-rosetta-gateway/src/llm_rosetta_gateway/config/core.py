@@ -36,6 +36,8 @@ from .parse import (
     parse_model_overrides,
     parse_models,
     apply_shim_default_capabilities,
+    declared_capability_models,
+    warn_undeclared_capabilities,
 )
 from .resolve import (
     resolve,
@@ -295,10 +297,25 @@ class GatewayConfig:
             # skipped like a missing one, and the log has to say which it is.
             known_providers=all_providers,
         )
-        apply_shim_default_capabilities(
+        shim_filled_capabilities = apply_shim_default_capabilities(
             raw.get("models", {}),
             self.models,
             self.model_capabilities,
+            self.provider_shim_names,
+        )
+        # Which models actually *declared* capabilities (explicitly, or via a
+        # shim's ``default_capabilities``).  ``model_capabilities`` alone cannot
+        # answer this: ``parse_models`` gives every other model the generic
+        # ``["text"]`` fallback (#1908).
+        self.declared_capability_models = declared_capability_models(
+            raw.get("models", {}), shim_filled_capabilities
+        )
+        # Make a model with no declared capabilities visible at load time: its
+        # requests are not narrowed by capability (#1908).  The warning names
+        # the providers and both ways to declare.
+        self.undeclared_capability_providers = warn_undeclared_capabilities(
+            self.models,
+            self.declared_capability_models,
             self.provider_shim_names,
         )
 

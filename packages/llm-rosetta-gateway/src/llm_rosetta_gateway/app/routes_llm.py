@@ -159,14 +159,24 @@ def _model_rules(config: Any, model: str) -> tuple[Any, ...]:
 
 
 def _entry_capabilities(config: Any, model: str) -> bool:
-    """Whether any candidate for *model* declares its own capabilities.
+    """Whether capability routing is active for *model*.
+
+    True when any candidate declares its own capabilities, **or** when the
+    model itself has declared capabilities in the config (an explicit
+    per-model list, or a shim's ``default_capabilities``).  Either way the
+    request's own needs must be computed, because the eligibility stage
+    compares them against one of those sets (#1908).  A model with neither
+    declaration is left alone, exactly as before.
 
     Duck-typed like :func:`_model_rules`: a model entry may be a bare name in
     a test's raw document, and it has no entries to read.
     """
     route = getattr(config, "models", {}).get(model)
     entries = getattr(route, "providers", None) or ()
-    return any(getattr(entry, "capabilities", None) is not None for entry in entries)
+    if any(getattr(entry, "capabilities", None) is not None for entry in entries):
+        return True
+    declared = getattr(config, "declared_capability_models", None)
+    return isinstance(declared, (set, frozenset)) and model in declared
 
 
 def _rule_facts(source_provider: str, body: dict[str, Any], request: Any):

@@ -135,15 +135,21 @@ async def test_an_image_reaches_the_agent_with_no_capability_override(serve):
     assert {"type": "image", "data": _PNG, "mimeType": "image/png"} in _blocks(agent)
 
 
-async def test_a_text_only_override_still_strips_the_image(serve, caplog):
-    model = {"provider": "agy", "capabilities": ["text"]}
-    with caplog.at_level(logging.WARNING):
-        async with serve(model) as (port, agent):
-            status, _ = await _request(port, "POST", "/v1/messages", _messages(_B64))
+async def test_a_text_only_override_refuses_the_image_at_routing(serve):
+    """A model declared text-only refuses an image before any lane is tried.
 
-    assert status == 200
-    assert all(b["type"] != "image" for b in _blocks(agent))
-    assert "does not have vision capability" in caplog.text
+    #1908 made routing read the model's declared capabilities, so the request
+    is turned away with a 400 that names the missing capability instead of
+    being routed and silently stripped.  The client learns its image cannot be
+    used; it is not handed an answer to a question the model never saw.
+    """
+    model = {"provider": "agy", "capabilities": ["text"]}
+    async with serve(model) as (port, agent):
+        status, body = await _request(port, "POST", "/v1/messages", _messages(_B64))
+
+    assert status == 400
+    assert "vision" in json.dumps(body)
+    assert agent.calls == []
 
 
 async def test_models_listing_shows_the_shim_default(serve):
