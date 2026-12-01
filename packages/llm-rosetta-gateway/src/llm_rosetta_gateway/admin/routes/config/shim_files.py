@@ -35,7 +35,20 @@ _READ_ONLY_REASON = {
     "plugin": (
         "A plugin shim is registered by an installed package: edit it in that package."
     ),
+    "orphan": (
+        "This shim is loaded in this process but no installation record owns it: "
+        "its folder is gone. Restart the gateway to drop it, reinstall it from a "
+        "source, or disable it here."
+    ),
 }
+
+#: Why a loaded shim has no owner: it is in the registry, but no definition
+#: file and no loaded extension accounts for it (an external ``ext remove``, or
+#: a folder deleted by hand, never rebuilt the registry).
+_ORPHAN_REASON = (
+    "loaded in this process but no installation record: its folder is gone. "
+    "Restart the gateway to drop it, or reinstall it from a source, or disable it."
+)
 
 
 def _plugin_source(name: str) -> str | None:
@@ -205,7 +218,15 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
     for shim in list_shims():
         entry = index.get(shim.name) or {}
         plugin = "" if entry else (_plugin_source(shim.name) or "")
-        origin = entry.get("origin", "plugin" if plugin else "builtin")
+        # No file and no loaded owner: the shim outlived what registered it.
+        # Calling it "builtin" hid the one fact the operator needs.
+        orphan = not entry and not plugin
+        if entry:
+            origin = entry["origin"]
+        elif plugin:
+            origin = "plugin"
+        else:
+            origin = "orphan"
         rows[shim.name] = {
             "name": shim.name,
             "display_name": shim.display_name,
@@ -215,6 +236,8 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
             "model_type": shim.model_type,
             "format": shim.format,
             "origin": origin,
+            "orphan": orphan,
+            "reason": _ORPHAN_REASON if orphan else None,
             "source": entry.get("source") or plugin,
             "path": entry.get("path"),
             "manifest_path": (

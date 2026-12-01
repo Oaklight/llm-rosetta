@@ -206,3 +206,31 @@ async def test_disabling_a_shim_a_provider_uses_is_refused(tmp_path):
 
     assert response.status_code == 409
     assert "p" in _body(response)["providers"]
+
+
+@pytest.mark.asyncio
+async def test_a_shim_with_no_file_and_no_owner_is_an_orphan(tmp_path, monkeypatch):
+    """A shim outlives the folder and record that registered it (#1923).
+
+    An external ``ext remove``, or a folder deleted by hand, does not rebuild
+    a running gateway's registry.  Filing the leftover beside the built-ins
+    hid the fact that nothing on disk owns it, so the panel offered no repair.
+    """
+    from llm_rosetta.shims.provider_shim import register_shim, unregister_shim
+
+    name = "ghost--chat_completions"
+    monkeypatch.setattr(shim_files, "_plugin_source", lambda n: None)
+    register_shim(ProviderShim(name=name, format="chat_completions"))
+    try:
+        request = _request(tmp_path, {"providers": {}, "models": {}})
+
+        rows = _body(await get_loaded_shims(request))["shims"]
+        row = next(r for r in rows if r["name"] == name)
+        detail = _body(await get_loaded_shim(request, name))
+
+        assert row["origin"] == "orphan"
+        assert row["orphan"] is True
+        assert "no installation record" in row["reason"]
+        assert "Restart the gateway" in (detail["read_only_reason"] or "")
+    finally:
+        unregister_shim(name)

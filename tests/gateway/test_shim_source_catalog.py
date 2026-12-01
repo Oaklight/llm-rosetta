@@ -182,6 +182,26 @@ class TestVendorView:
 
         assert view["core_provides"] == ["acme--x"]
 
+    def test_a_core_provided_vendor_is_skipped_not_available(self):
+        """The state must agree with core_provides (#1923).
+
+        A release whose shims core already registers cannot be installed; a
+        card that says "available" beside a non-empty core_provides points
+        the operator at a collision.
+        """
+        view = vendor_view(
+            "acme",
+            _releases(_record("0.1.0", shims=["acme--x"])),
+            source_id="x",
+            selectors=[],
+            status=None,
+            core_names={"acme--x"},
+        )
+
+        assert view["core_provides"] == ["acme--x"]
+        assert view["state"] == "skipped"
+        assert "acme--x" in view["skipped"]
+
     def test_an_unreadable_requirement_is_a_problem(self):
         assert release_requires_problem({}) is not None
         assert release_requires_problem(_record("0.1.0")) is None
