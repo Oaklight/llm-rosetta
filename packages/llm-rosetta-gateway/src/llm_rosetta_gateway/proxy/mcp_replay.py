@@ -138,8 +138,32 @@ def replayed(source_provider: str, body: Mapping[str, Any]) -> Iterator[dict[str
     """
     from llm_rosetta.api import get_converter_for_provider, resolve_format
 
-    if resolve_format(source_provider) == "open_responses":
+    fmt = resolve_format(source_provider)
+    if fmt == "open_responses":
         yield from replay_events(body)
         return
     converter = get_converter_for_provider(source_provider)
-    yield from converter.replay_response_stream(dict(body))
+    yield from converter.replay_response_stream(
+        dict(body), options=_REPLAY_OPTIONS.get(fmt, {}) if _shows_mcp(body) else None
+    )
+
+
+#: Options a replay needs so that the stream shows what the body carries.  A
+#: generateContent body carries ``toolCall`` parts only when the client asked
+#: for them (the loop trimmed the rest), so a replay that carries them is one
+#: the client asked to see.
+_REPLAY_OPTIONS: dict[str, dict[str, Any]] = {
+    "google_generate": {"include_server_side_tool_invocations": True},
+}
+
+
+def _shows_mcp(body: Mapping[str, Any]) -> bool:
+    """Whether a response body carries provider-run MCP parts."""
+    for candidate in body.get("candidates") or ():
+        content = candidate.get("content") if isinstance(candidate, Mapping) else None
+        for part in (content or {}).get("parts") or ():
+            if isinstance(part, Mapping) and (
+                "toolCall" in part or "toolResponse" in part
+            ):
+                return True
+    return False

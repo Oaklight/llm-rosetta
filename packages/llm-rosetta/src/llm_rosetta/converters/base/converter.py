@@ -636,7 +636,10 @@ class BaseConverter(ABC):
             pass
 
     def replay_response_stream(
-        self, body: dict[str, Any], context: ConversionContext | None = None
+        self,
+        body: dict[str, Any],
+        context: ConversionContext | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """A finished response body of this format, as the chunks of a stream of it.
 
@@ -650,16 +653,22 @@ class BaseConverter(ABC):
             body: A response body in this converter's format.
             context: The conversion context for reading the body; one is
                 created when omitted.
+            options: Conversion options for both legs (a format whose stream
+                shows a thing only on request, such as Google's
+                ``include_server_side_tool_invocations``, is told here).
 
         Returns:
             The provider stream chunks, in order.
         """
         from ...ir.primitives.expand import expand_response
 
-        ir_response = self.response_from_provider(
-            body, context=context if context is not None else ConversionContext()
-        )
+        ctx = context if context is not None else ConversionContext()
+        if options:
+            ctx.options.update(options)
+        ir_response = self.response_from_provider(body, context=ctx)
         stream_context = self.create_stream_context()
+        if options:
+            stream_context.options.update(options)
         chunks: list[dict[str, Any]] = []
         for event in expand_response(ir_response):
             written = self.stream_response_to_provider(event, stream_context)
