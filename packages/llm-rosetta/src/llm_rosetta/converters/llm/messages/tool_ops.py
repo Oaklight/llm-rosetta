@@ -27,6 +27,7 @@ from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
+from llm_rosetta.ir.tools.code_execution import CodeExecutionResult
 from ...base.tools import (
     convert_nullable_to_type_array,
     get_native_definition,
@@ -112,13 +113,18 @@ def _server_result_content(kind: str, result: Any) -> Any:
 
     ``code_execution_tool_result.content`` must be a result object (live:
     ``Input does not match the expected shape``); another dialect hands over a
-    plain output string, which becomes ``stdout``.
+    plain output string, which becomes ``stdout``.  The coercion is unchanged
+    (#1862 decision 4); it is typed as the canonical ``CodeExecutionResult``
+    on its way into Anthropic's own object shape.
     """
     if kind != "code_execution" or isinstance(result, dict):
         return result
+    normalized: CodeExecutionResult = {
+        "output": result if isinstance(result, str) else json.dumps(result),
+    }
     return {
         "type": "code_execution_result",
-        "stdout": result if isinstance(result, str) else json.dumps(result),
+        "stdout": normalized["output"],
         "stderr": "",
         "return_code": 0,
         "content": [],
