@@ -327,7 +327,9 @@ class TestSchemaVersioning:
         await pm.insert_log_entries([entry.to_dict()])
         await pm._conn.execute("ALTER TABLE request_log DROP COLUMN peer_ip")
         await pm._conn.execute("ALTER TABLE request_log DROP COLUMN forwarded_for")
-        await pm._conn.execute("DELETE FROM schema_version WHERE version = 17")
+        # A store from before either pending step: the runner applies every
+        # version above the highest recorded one, so both records go.
+        await pm._conn.execute("DELETE FROM schema_version WHERE version >= 17")
         await pm._conn.commit()
         await pm.close()
 
