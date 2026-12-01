@@ -149,6 +149,34 @@ def test_an_enforcement_call_site_never_passes_none():
     assert offenders == [], offenders
 
 
+#: The response stages' implementations.  A path that calls one directly has
+#: gone around the declared order (#1908).
+_RESPONSE_STAGE_IMPLS = frozenset(
+    {"restore_custom_tool_calls", "restore_client_tool_names", "restore_mcp_calls"}
+)
+
+
+def _called_names(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+
+
+def test_the_response_body_leg_does_not_bypass_the_order_table():
+    pipeline = _CORE / "pipeline" / "chat" / "pipeline.py"
+    assert "apply_body_stages" in _called_names(pipeline)
+    assert _called_names(pipeline) & _RESPONSE_STAGE_IMPLS == set()
+
+
+def test_the_response_stream_leg_does_not_bypass_the_order_table():
+    streaming = _CORE / "pipeline" / "chat" / "streaming.py"
+    assert "apply_event_stages" in _called_names(streaming)
+    assert _called_names(streaming) & _RESPONSE_STAGE_IMPLS == set()
+
+
 def test_the_conversion_context_can_carry_resolved_capabilities():
     """A guard on the type itself: ``ResolvedCapabilities`` needs no context."""
     caps = ResolvedCapabilities(frozenset({"text"}))

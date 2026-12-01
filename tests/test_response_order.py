@@ -1,0 +1,121 @@
+"""The response leg's IR stages: one table, both paths, one order (#1908).
+
+Before this table the body path ran three restore stages inline and the
+streaming path ran two, with nothing saying which order they ran in — and the
+stream path was in fact missing the third.  These tests pin the table itself,
+the order, and that a body-only stage says so instead of being emulated per
+chunk.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from llm_rosetta.ir.passes import ToolNameMap
+from llm_rosetta.pipeline.chat.response_order import (
+    RESPONSE_LEG_ORDER,
+    RESPONSE_STAGES,
+    ResponseState,
+    apply_body_stages,
+    apply_event_stages,
+)
+from llm_rosetta.pipeline.enforcement import CustomToolRestorer
+
+
+class TestTheTable:
+    def test_the_stage_order_is_declared_once_and_in_order(self):
+        assert [stage.name for stage in RESPONSE_STAGES] == [
+            "restore-custom-tool-calls",
+            "restore-client-tool-names",
+            "restore-mcp-calls",
+        ]
+
+    def test_the_leg_order_names_the_ir_slice(self):
+        assert "ir-stages" in RESPONSE_LEG_ORDER
+        # The IR slice sits between reading the target and writing the source,
+        # on both paths.
+        order = list(RESPONSE_LEG_ORDER)
+        assert order.index("ir-stages") > order.index("target-to-ir")
+        assert order.index("ir-stages") < order.index("ir-to-source")
+
+    def test_every_stage_has_a_body_form(self):
+        assert all(callable(stage.body) for stage in RESPONSE_STAGES)
+
+    def test_only_the_mcp_stage_is_body_only_and_says_why(self):
+        body_only = [s for s in RESPONSE_STAGES if not s.runs_on_stream]
+        assert [s.name for s in body_only] == ["restore-mcp-calls"]
+        assert body_only[0].body_only_reason
+        for stage in RESPONSE_STAGES:
+            if stage.runs_on_stream:
+                assert stage.body_only_reason == ""
+
+
+def _state(
+    *, custom: frozenset[str] = frozenset(), expanded: frozenset[str] = frozenset()
+) -> ResponseState:
+    return ResponseState(
+        custom_tools=CustomToolRestorer(custom),
+        name_map=ToolNameMap(),
+        mcp_expanded=expanded,
+    )
+
+
+def _body(*calls: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "messages": [
+            {"role": "assistant", "content": [c for c in calls]},
+        ]
+    }
+
+
+class TestTheBodyPath:
+    def test_all_three_stages_run_on_one_body(self):
+        state = _state(custom=frozenset({"patch"}), expanded=frozenset({"fs"}))
+        body = _body(
+            {"type": "tool_call", "tool_name": "patch", "tool_call_id": "c1"},
+            {
+                "type": "tool_call",
+                "tool_name": "read",
+                "tool_call_id": "c2",
+                "tool_group": "fs",
+            },
+        )
+
+        apply_body_stages(body, state)
+
+        parts = body["messages"][0]["content"]
+        assert parts[0]["tool_type"] == "custom"
+        assert parts[1]["tool_type"] == "mcp"
+
+    def test_an_empty_state_changes_nothing(self):
+        body = _body({"type": "tool_call", "tool_name": "x", "tool_call_id": "c1"})
+
+        apply_body_stages(body, _state())
+
+        assert "tool_type" not in body["messages"][0]["content"][0]
+
+    def test_the_return_value_is_the_same_body(self):
+        body = _body()
+
+        assert apply_body_stages(body, _state()) is body
+
+
+class TestTheStreamPath:
+    def test_the_stream_capable_stages_run_and_the_body_only_one_is_skipped(self):
+        state = _state(custom=frozenset({"patch"}), expanded=frozenset({"fs"}))
+        events = [
+            {"type": "tool_call_start", "tool_name": "patch", "tool_call_id": "c1"},
+            {
+                "type": "tool_call_start",
+                "tool_name": "read",
+                "tool_call_id": "c2",
+                "tool_group": "fs",
+            },
+        ]
+
+        out = apply_event_stages(events, state)
+
+        assert out[0]["tool_type"] == "custom"
+        # The body-only MCP stage was skipped, not emulated: no writer renders
+        # an MCP call from a stream event, so the mark would be invisible.
+        assert "tool_type" not in out[1]
