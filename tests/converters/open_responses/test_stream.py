@@ -1253,7 +1253,7 @@ class TestStreamResponseFromProviderWithContext:
         assert ctx.is_ended is True
 
     def test_output_item_added_function_call_registers_tool(self):
-        """response.output_item.added (function_call) registers tool in context."""
+        """response.output_item.added (function_call) opens the call's block."""
         ctx = OpenResponsesStreamContext()
         event = {
             "type": "response.output_item.added",
@@ -1269,8 +1269,13 @@ class TestStreamResponseFromProviderWithContext:
             list[Any],
             self.converter.stream_response_from_provider(event, context=ctx),
         )
-        assert len(events) == 1
-        assert events[0]["type"] == "tool_call_start"
+        assert [e["type"] for e in events] == [
+            "content_block_start",
+            "tool_call_start",
+        ]
+        assert events[0]["block_type"] == "tool_use"
+        assert ctx.block_index_to_tool_call_id == {events[0]["block_index"]: "call_abc"}
+        assert events[1]["type"] == "tool_call_start"
         assert ctx.get_tool_name("call_abc") == "get_weather"
 
     def test_output_item_added_message_emits_no_events(self):
@@ -1911,12 +1916,17 @@ class TestCustomToolCallStreaming:
             list[Any],
             self.converter.stream_response_from_provider(event, context=ctx),
         )
-        assert len(events) == 1
-        assert events[0]["type"] == "tool_call_start"
-        assert events[0]["tool_call_id"] == "call_custom_1"
-        assert events[0]["tool_name"] == "my_tool"
-        assert events[0]["tool_type"] == "custom"
-        assert events[0]["tool_call_index"] == 0
+        assert [e["type"] for e in events] == [
+            "content_block_start",
+            "tool_call_start",
+        ]
+        assert events[0]["block_type"] == "tool_use"
+        start = events[1]
+        assert start["type"] == "tool_call_start"
+        assert start["tool_call_id"] == "call_custom_1"
+        assert start["tool_name"] == "my_tool"
+        assert start["tool_type"] == "custom"
+        assert start["tool_call_index"] == 0
         # Context should register the custom tool type
         assert ctx.get_tool_name("call_custom_1") == "my_tool"
         assert ctx.get_tool_type("call_custom_1") == "custom"
@@ -2245,10 +2255,13 @@ class TestCustomToolCallStreaming:
             list[Any],
             self.converter.stream_response_from_provider(added_event, context=ctx_from),
         )
-        assert len(ir_events) == 1
+        assert [e["type"] for e in ir_events] == [
+            "content_block_start",
+            "tool_call_start",
+        ]
         restored = cast(
             dict[str, Any],
-            self.converter.stream_response_to_provider(ir_events[0], context=ctx_to),
+            self.converter.stream_response_to_provider(ir_events[1], context=ctx_to),
         )
         assert restored["item"]["type"] == "custom_tool_call"
         assert restored["item"]["name"] == "my_tool"
@@ -2409,9 +2422,10 @@ class TestFunctionCallItemIdPreservation:
             list[Any],
             self.converter.stream_response_from_provider(added_chunk, context=ctx_from),
         )
+        tool_start = next(e for e in ir_events if e["type"] == "tool_call_start")
         restored = cast(
             dict[str, Any],
-            self.converter.stream_response_to_provider(ir_events[0], context=ctx_to),
+            self.converter.stream_response_to_provider(tool_start, context=ctx_to),
         )
         assert restored["item"]["id"] == "fc_abc123"
         assert restored["item"]["call_id"] == "call_xyz789"

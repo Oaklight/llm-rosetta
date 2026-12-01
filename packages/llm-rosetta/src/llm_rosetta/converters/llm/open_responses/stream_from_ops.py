@@ -352,6 +352,12 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         item echoes beside the name is carried onto the event as the
         first-class ``tool_group``, so the source leg can hand it back to a
         client that grouped the tool.
+
+        The call opens a content block like any other block: the block start
+        precedes the call's start, and the item's ``done`` closes it (see
+        :meth:`_close_client_call_block_ir`).  A writer needs the block
+        because that is where a dialect with content blocks stops the call —
+        without it the tool block stayed open until the turn's finish (#1491).
         """
         call_id = item.get("call_id", "")
         item_id = item.get("id", "")
@@ -361,6 +367,16 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         if context is not None:
             context.register_tool_call(call_id, item.get("name", ""), tool_type)
             context.register_tool_call_item(call_id, item_id)
+            if call_id:
+                block_index = context.next_block_index()
+                context.block_index_to_tool_call_id[block_index] = call_id
+                events.append(
+                    ContentBlockStartEvent(
+                        type="content_block_start",
+                        block_index=block_index,
+                        block_type="tool_use",
+                    )
+                )
 
         start_event = ToolCallStartEvent(
             type="tool_call_start",
@@ -377,6 +393,35 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         if output_index is not None:
             start_event["tool_call_index"] = output_index
         events.append(start_event)
+
+    @staticmethod
+    def _close_client_call_block_ir(
+        call_id: str,
+        context: StreamContext,
+        events: list[IRStreamEvent],
+    ) -> None:
+        """End the block a client call opened, now that its item is complete.
+
+        The call's arguments are final at the item's ``done`` — the wire
+        states them once more there (``response.function_call_arguments.done``
+        and ``response.custom_tool_call_input.done`` precede it) — so the
+        block ends here, before the next item's deltas.  A writer that closes
+        the call at a block's end can then stop it without waiting for the
+        turn's finish (#1491), and the block-index map is what joins the two
+        legs: the end event carries only the index.
+
+        Unlike a message block, the entry stays in the map: the write leg is
+        handed a copy of the map in the same chunk that carries this event.
+        """
+        for block_index, mapped in context.block_index_to_tool_call_id.items():
+            if mapped == call_id:
+                events.append(
+                    ContentBlockEndEvent(
+                        type="content_block_end",
+                        block_index=block_index,
+                    )
+                )
+                return
 
     @staticmethod
     def _emit_server_call_start_ir(
@@ -526,16 +571,17 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         if not isinstance(item, dict):
             return
         item_type = item.get("type", "")
-        if item_type == "function_call":
+        if item_type in ("function_call", "custom_tool_call"):
             if context is not None:
                 call_id = item.get("call_id", "")
                 if call_id:
-                    context.set_tool_call_args(call_id, item.get("arguments", ""))
-        elif item_type == "custom_tool_call":
-            if context is not None:
-                call_id = item.get("call_id", "")
-                if call_id:
-                    context.set_tool_call_args(call_id, item.get("input", ""))
+                    final = (
+                        item.get("arguments", "")
+                        if item_type == "function_call"
+                        else item.get("input", "")
+                    )
+                    context.set_tool_call_args(call_id, final)
+                    self._close_client_call_block_ir(call_id, context, events)
         elif item_type in _SERVER_ITEM_INTRINSIC_KINDS:
             # The full server item only arrives on `done` (its `action` / `code`
             # is absent at `added` time).  Move the payload into the IR as a
