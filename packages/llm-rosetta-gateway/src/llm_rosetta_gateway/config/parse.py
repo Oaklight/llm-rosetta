@@ -454,8 +454,6 @@ def _apply_model_override_entry(
     flatten_system: dict[str, bool],
     timeouts: dict[str, float],
     max_tool_desc_lengths: dict[str, int],
-    context_windows: dict[str, int],
-    max_tokens: dict[str, int],
 ) -> None:
     """Fold one model's override keys into the accumulator dicts."""
     if "url_template" in value:
@@ -468,12 +466,6 @@ def _apply_model_override_entry(
         flatten_system[model_name] = bool(value["flatten_system"])
     if "timeout" in value:
         timeouts[model_name] = float(value["timeout"])
-    cw = value.get("context_window", value.get("contextWindow"))
-    if cw is not None:
-        context_windows[model_name] = int(cw)
-    mt = value.get("max_tokens", value.get("maxTokens"))
-    if mt is not None:
-        max_tokens[model_name] = int(mt)
     mtdl = value.get("max_tool_description_length")
     if mtdl is not None:
         max_tool_desc_lengths[model_name] = int(mtdl)
@@ -488,8 +480,6 @@ def parse_model_overrides(
     dict[str, bool],
     dict[str, float],
     dict[str, int],
-    dict[str, int],
-    dict[str, int],
 ]:
     """Extract per-model URL templates, reasoning overrides, flatten_system, timeouts, and max_tool_description_length."""
     url_templates: dict[str, str] = {}
@@ -498,8 +488,6 @@ def parse_model_overrides(
     flatten_system: dict[str, bool] = {}
     timeouts: dict[str, float] = {}
     max_tool_desc_lengths: dict[str, int] = {}
-    context_windows: dict[str, int] = {}
-    max_tokens: dict[str, int] = {}
     for model_name, value in raw_models.items():
         if isinstance(value, dict):
             _apply_model_override_entry(
@@ -511,8 +499,6 @@ def parse_model_overrides(
                 flatten_system,
                 timeouts,
                 max_tool_desc_lengths,
-                context_windows,
-                max_tokens,
             )
         if model_name not in flatten_system and re.search(
             r"gemini", model_name, re.IGNORECASE
@@ -525,8 +511,6 @@ def parse_model_overrides(
         flatten_system,
         timeouts,
         max_tool_desc_lengths,
-        context_windows,
-        max_tokens,
     )
 
 
