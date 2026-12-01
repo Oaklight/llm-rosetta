@@ -1701,12 +1701,12 @@ class TestDeepSeekReasoningContentBackfill:
         assert "reasoning_content" not in callers[1]
 
     def test_gateway_default_capabilities_do_not_suppress_the_fix(self):
-        """The gateway passes ``["text"]`` when a model declares no caps.
+        """A text-only model's capability list must not suppress the fix.
 
-        ``GatewayConfig.DEFAULT_CAPABILITIES`` is ``["text"]`` and the proxy
-        hands ``route.model_capabilities`` to the pipeline on every request,
-        so gating the pass on that list would silently drop the DeepSeek lane
-        protection for every deployment that relies on the default.
+        The proxy hands ``route.model_capabilities`` to the pipeline on
+        every request; a model resolved to text-only (whether declared or
+        the gateway's own undeclared-model default, see #1908) is exactly
+        the capability shape this guards against gating the pass on.
         """
         from llm_rosetta.pipeline import ConversionPipeline
 
