@@ -32,7 +32,60 @@ from ...base.helpers.opaque import (
 from ._constants import (
     ANTHROPIC_REASON_FROM_PROVIDER,
 )
+from llm_rosetta.conversion_warnings import DROPPED, report_loss
+from . import mcp_blocks
 from .tool_ops import MessagesToolOps, canonical_server_tool_kind
+
+
+def _swallowed(context: StreamContext) -> set[int]:
+    """The source block indexes this stream dropped (listings), in order."""
+    return context.metadata.setdefault("_swallowed_blocks", set())
+
+
+def _shifted(index: int, context: StreamContext | None) -> int:
+    """A source block index, minus the swallowed blocks before it."""
+    if context is None:
+        return index
+    return index - sum(1 for dropped in _swallowed(context) if dropped < index)
+
+
+def _shifted_or_none(index: int | None, context: StreamContext | None) -> int | None:
+    """:func:`_shifted` for a chunk that may carry no index."""
+    return None if index is None else _shifted(index, context)
+
+
+def _mark_mcp_call(start_evt: Any, content_block: dict[str, Any]) -> None:
+    """Say on a call start that it is an MCP call, and of which server.
+
+    Only a ``mcp_tool_use`` block is one: the same marks ``p_tool_call_to_ir``
+    puts on the part, so the writer restores ``mcp_tool_use`` from the event.
+    """
+    if content_block.get("type") != mcp_blocks.CALL_BLOCK:
+        return
+    start_evt["tool_type"] = "mcp"
+    server = content_block.get("server_name")
+    if isinstance(server, str) and server:
+        start_evt["tool_group"] = server
+
+
+def _mcp_result_event(content_block: dict[str, Any], block_index: int) -> Any:
+    """A ``mcp_tool_result`` block as a one-shot result event.
+
+    Whole like a server tool's result, but an MCP result: the part is the one
+    the non-streaming reader makes, and its type says MCP.
+    """
+    part = mcp_blocks.result_to_ir(content_block)
+    event = ToolResultEvent(
+        type="tool_result",
+        tool_call_id=part["tool_call_id"],
+        result=part["result"],
+        is_error=part.get("is_error", False),
+        tool_type="mcp",
+    )
+    if "cache_hint" in part:
+        event["cache_hint"] = part["cache_hint"]
+    event["block_index"] = block_index
+    return event
 
 
 class MessagesStreamReader:
@@ -115,6 +168,31 @@ class MessagesStreamReader:
                 )
             )
 
+    @staticmethod
+    def _swallow_listing(
+        chunk: dict[str, Any],
+        content_block: dict[str, Any],
+        context: StreamContext | None,
+    ) -> None:
+        """Drop a streamed ``mcp_tool_listing`` block, and say so.
+
+        There is no stream event for a listing, and the block takes the
+        ``mcp-client-2026-09-15`` beta to write.  The blocks after it are
+        renumbered (:func:`_shifted`), so a client that appends on start and
+        patches by index still finds its block.
+        """
+        report_loss(
+            f"The tool listing of the MCP server "
+            f"{content_block.get('mcp_server_name')!r} was dropped from the "
+            "stream: it has no stream event, and Anthropic takes the block "
+            "only with the mcp-client-2026-09-15 beta header",
+            code=DROPPED,
+            subject=str(content_block.get("mcp_server_name") or "mcp_listing"),
+            warnings=getattr(context, "warnings", None),
+        )
+        if context is not None:
+            _swallowed(context).add(chunk.get("index", 0))
+
     def _handle_p_content_block_start_to_ir(
         self,
         chunk: dict[str, Any],
@@ -124,7 +202,10 @@ class MessagesStreamReader:
         """Handle content_block_start → ContentBlockStartEvent + optional ToolCallStartEvent."""
         content_block = chunk.get("content_block", {})
         block_type = content_block.get("type", "")
-        block_index = chunk.get("index", 0)
+        if block_type == mcp_blocks.LISTING_BLOCK:
+            self._swallow_listing(chunk, content_block, context)
+            return
+        block_index = _shifted(chunk.get("index", 0), context)
 
         if context is not None:
             context.next_block_index()
@@ -136,7 +217,7 @@ class MessagesStreamReader:
                 )
             )
 
-        if block_type in ("tool_use", "server_tool_use"):
+        if block_type in ("tool_use", "server_tool_use", mcp_blocks.CALL_BLOCK):
             tool_call_id = content_block.get("id", "")
             tool_name = content_block.get("name", "")
             if block_type == "server_tool_use":
@@ -151,6 +232,7 @@ class MessagesStreamReader:
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
             )
+            _mark_mcp_call(start_evt, content_block)
             if block_type == "server_tool_use":
                 # The event has to say which it was, exactly as
                 # ``p_tool_call_to_ir`` does for the non-streaming part: mark
@@ -186,6 +268,9 @@ class MessagesStreamReader:
                 context.block_index_to_tool_call_id[block_index] = tool_call_id
                 start_evt["tool_call_index"] = context.tool_call_count - 1
             events.append(start_evt)
+
+        elif block_type == mcp_blocks.RESULT_BLOCK:
+            events.append(_mcp_result_event(content_block, block_index))
 
         elif isinstance(block_type, str) and block_type.endswith("_tool_result"):
             # Anthropic executes server tools and returns their results whole
@@ -223,7 +308,7 @@ class MessagesStreamReader:
         delta = chunk.get("delta", {})
         delta_type = delta.get("type", "")
         # Preserve provider block index on IR events for lossless round-trip (#246)
-        chunk_block_index: int | None = chunk.get("index")
+        chunk_block_index = _shifted_or_none(chunk.get("index"), context)
 
         if delta_type == "text_delta":
             evt = TextDeltaEvent(
@@ -312,7 +397,9 @@ class MessagesStreamReader:
     ) -> None:
         """Handle content_block_stop → ContentBlockEndEvent."""
         if context is not None:
-            block_index = chunk.get("index", 0)
+            if chunk.get("index", 0) in _swallowed(context):
+                return
+            block_index = _shifted(chunk.get("index", 0), context)
             events.append(
                 ContentBlockEndEvent(
                     type="content_block_end",

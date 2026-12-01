@@ -52,7 +52,12 @@ from ._constants import (
     ANTHROPIC_REASON_TO_PROVIDER,
     AnthropicEventType,
 )
+from . import mcp_blocks
 from .tool_ops import MessagesToolOps
+
+
+#: The content block types a tool call is written as.
+_TOOL_BLOCKS = ("tool_use", "server_tool_use", "mcp_tool_use")
 
 
 @dataclass
@@ -119,6 +124,62 @@ def _close_content_blocks(context: StreamContext) -> list[dict[str, Any]]:
     context.current_block_index = -1
     context.current_block_type = None
     return events
+
+
+def _call_block_type(event: ToolCallStartEvent, context: StreamContext | None) -> str:
+    """``mcp_tool_use`` for an MCP call that names its server, else ``tool_use``.
+
+    A server is required by the block; a call without one is written as the
+    plain call it can be, and reported.
+    """
+    if event.get("tool_type") != "mcp":
+        return "tool_use"
+    if event.get("tool_group"):
+        return "mcp_tool_use"
+    report_loss(
+        f"The MCP call {event['tool_name']!r} names no server, which "
+        "mcp_tool_use requires; it was written as a plain tool_use",
+        code=DOWNGRADED,
+        subject=event["tool_name"],
+        warnings=getattr(context, "warnings", None),
+    )
+    return "tool_use"
+
+
+def _mcp_state(context: StreamContext) -> dict[str, Any]:
+    """The MCP calls this stream wrote, the results it wrote, and plain calls."""
+    state = context.metadata.get("_mcp_blocks")
+    if not isinstance(state, dict):
+        state = {"calls": set(), "results": set(), "plain": False}
+        context.metadata["_mcp_blocks"] = state
+    return state
+
+
+def _note_tool_block(context: StreamContext, block_type: str, tool_id: str) -> None:
+    """Remember what a written call block was, for the turn's stop reason."""
+    state = _mcp_state(context)
+    if block_type == "mcp_tool_use":
+        state["calls"].add(sanitize_tool_call_id(tool_id))
+    elif block_type == "tool_use":
+        state["plain"] = True
+
+
+def _mcp_turn_ran(context: StreamContext | None) -> bool:
+    """Whether every call written was an MCP call that ran, and there was one.
+
+    The client is owed no answer then, so the turn ended; it did not stop on
+    ``tool_use``.  A ``mcp_tool_use`` with no result written is still to run.
+    """
+    if context is None:
+        return False
+    state = context.metadata.get("_mcp_blocks")
+    if not isinstance(state, dict):
+        return False
+    return (
+        bool(state["calls"])
+        and not state["plain"]
+        and state["calls"] <= state["results"]
+    )
 
 
 def _anthropic_stop_reason(
@@ -244,7 +305,7 @@ class MessagesStreamWriter:
             state = _stream_blocks(context)
             state.open(context, block_index, block_type=block_type)
             state.pending_tool_index = (
-                block_index if block_type in ("tool_use", "server_tool_use") else None
+                block_index if block_type in _TOOL_BLOCKS else None
             )
             context.current_block_type = block_type
 
@@ -460,8 +521,8 @@ class MessagesStreamWriter:
         the call id is remembered so the fragments that follow it are dropped
         with it rather than attached to whatever block is open.
         """
-        block_type = "tool_use"
         tool_name = event["tool_name"]
+        block_type = _call_block_type(event, context)
         if event.get("tool_type", "function") == "intrinsic":
             kind = intrinsic_kind_of(event)
             if not self.tool_ops.intrinsic_renderable(kind, {}, leg="response"):
@@ -492,6 +553,8 @@ class MessagesStreamWriter:
                 "input": {},
             },
         }
+        if block_type == "mcp_tool_use":
+            result["content_block"]["server_name"] = event["tool_group"]
         # Mirrors ``ir_tool_call_to_p``'s tail: the cache breakpoint always, and
         # a non-default ``caller`` only on a client ``tool_use`` — the
         # non-streaming writer makes the same restriction.
@@ -508,7 +571,7 @@ class MessagesStreamWriter:
             if state.tool_indices.get(tool_id) in state.open_indices:
                 return {}
             preamble: list[dict[str, Any]] = []
-            if context.current_block_type not in (None, "tool_use", "server_tool_use"):
+            if context.current_block_type not in (None, *_TOOL_BLOCKS):
                 preamble = _close_content_blocks(context)
             index = state.pending_tool_index
             state.pending_tool_index = None
@@ -523,6 +586,7 @@ class MessagesStreamWriter:
                 state.tool_index_to_block[tool_call_index] = index
             context.current_block_type = block_type
             result["index"] = index
+            _note_tool_block(context, block_type, tool_id)
             if preamble:
                 preamble.append(result)
                 return preamble
@@ -594,7 +658,7 @@ class MessagesStreamWriter:
             if (
                 index is None
                 and context.current_block_index >= 0
-                and context.current_block_type in (None, "tool_use", "server_tool_use")
+                and context.current_block_type in (None, *_TOOL_BLOCKS)
             ):
                 if len(state.open_indices) > 1:
                     report_loss(
@@ -610,7 +674,7 @@ class MessagesStreamWriter:
         if (
             index is None
             or index not in state.open_indices
-            or block_type not in ("tool_use", "server_tool_use")
+            or block_type not in _TOOL_BLOCKS
         ):
             report_loss(
                 "Dropping Messages tool-call delta for an unregistered, closed, "
@@ -673,6 +737,8 @@ class MessagesStreamWriter:
             index = state.open(context, index, block_type=content_block.get("type"))
             context.current_block_type = content_block.get("type")
             result["index"] = index
+            if content_block.get("type") == mcp_blocks.RESULT_BLOCK:
+                _mcp_state(context)["results"].add(content_block["tool_use_id"])
         elif index is not None:
             result["index"] = index
         return result
@@ -686,6 +752,8 @@ class MessagesStreamWriter:
         the IR fields.  A ``ToolResultEvent`` is always a server result, so the
         writer never returns ``None`` here.
         """
+        if event.get("tool_type") == "mcp":
+            return mcp_blocks.result_to_p(event)  # ty: ignore[invalid-argument-type]
         block = MessagesToolOps.ir_server_tool_result_to_p(event)
         if block is None:  # pragma: no cover - defensive; events are intrinsic
             # Generic ``tool_result`` shape: the reader only emits this event for
@@ -725,6 +793,8 @@ class MessagesStreamWriter:
         """Handle FinishEvent → buffered message_delta + optional content_block_stop."""
         reason = event["finish_reason"]["reason"]
         pm = event.get("provider_metadata") or {}
+        if reason == "tool_calls" and _mcp_turn_ran(context):
+            reason = "stop"
         stop_reason = _anthropic_stop_reason(
             reason,
             context.response_id if context is not None else "",
