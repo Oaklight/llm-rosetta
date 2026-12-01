@@ -69,10 +69,10 @@ shim 不必放在包内。顶层 `shims` 段会读取**扩展索引**并从中�
 
 网关只读取这些键：`sources`、`install`、`disabled`、`cache_dir`、`remote_ttl`、`strict`。
 
-!!! danger "0.15.0 已移除"
+!!! danger "0.14.0 已移除"
     `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 不再被读取，
     网关也不再读取目录里的 `shims.yaml`。配置里只要还带着其中任何一个非空的键，
-    **加载配置时就会被拒绝**，错误为 `config: 'shims.<key>' was removed in 0.15.0: <建议>`。
+    **加载配置时就会被拒绝**，错误为 `config: 'shims.<key>' was removed in 0.14.0: <建议>`。
     运行 `llm-rosetta gateway migrate --config <path>`（先干跑）再加 `--write`，即可把 `presets`、`include`、`exclude`
     改写成新形式，见 [已移除的键](../guide/shims.md#retired-keys)。`remotes` 条目（显式归档 URL）和 `paths` 目录
     没有对应的改写：请发布一个扩展索引并写进 `shims.sources`，或把该目录变成

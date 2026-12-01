@@ -56,9 +56,9 @@ core（`packages/llm-rosetta`）和网关（`packages/llm-rosetta-gateway`）都
 2. **契约层**（`llm_rosetta.contracts`）：外部方实现或接收的内容（`shim`、`transform`、`auth`、`quota`、`routing`、`resolver`、`command`、`extension`、`transport`、`cli_login`、`usage`）。契约可导入其他契约、`_vendor` 和数据模块（`ir.model`、`formats`、`retired_names`）；只有 `contracts/transform.py` 导入 `ir.primitives`。
 3. **转换层**：`converters`（不导入 `pipeline`）、`pipeline`（含 `pipeline/facade.py` 中的 `convert` 与 `convert_response`、各类型化管线、`enforcement.py` 和 `tool_locations.py`）、`fidelity`、`profiling`。这些层从不导入 `shims` 或 `extensions`；它们通过 shim 层注册的 `contracts.resolver` 读取 shim 名称。把这两个包都屏蔽后，`import llm_rosetta` 仍然可用，且每种 chat 格式都能转换为其他任一种。
 4. **可选层**：`shims`（向 `extensions` 注册自己的 `shims` 处理器）、`extensions`（只管包：清单、发现、安装、索引、状态，以及按 `provides` 类别划分的处理器注册表；它不导入 `shims`、`converters`、`pipeline`、`api` 或 `authoring`）、`routing`、`authoring`（`ext new`、`ext check`、`ext migrate` 使用的内容；shim 目录树契约）、`testing`。
-5. **入口层**：`cli`（一个包：`__init__.py` 中是分发器，`areas.py` 处理扩展区域）、`api`（宿主接口；core 从不导入它）、`tool_ops`（toolregistry 的入口便利层；只由包根导入），以及 0.13.0 的转发器 `auto_detect` 和 `capabilities`，没有任何模块导入它们。
+5. **入口层**：`cli`（一个包：`__init__.py` 中是分发器，`areas.py` 处理扩展区域）、`api`（宿主接口；core 从不导入它）、`tool_ops`（toolregistry 的入口便利层；只由包根导入）。
 
-`auto_detect` 是已弃用的转发器：`detect_provider`、`get_converter_for_provider`、`convert`、`convert_response` 和 `ProviderType` 分别位于 `converters/registry`、`pipeline/facade` 和 `contracts/routing`，并且都可以从 `llm_rosetta` 导入。兼容转发器列在 `llm_rosetta/_tiers.py` 中，将在 0.15.0 移除。
+`auto_detect` 曾是 0.13.0 的转发器：`detect_provider`、`get_converter_for_provider`、`convert`、`convert_response` 和 `ProviderType` 分别位于 `converters/registry`、`pipeline/facade` 和 `contracts/routing`，并且都可以从 `llm_rosetta` 导入。这九个 0.13.0 转发器已在 0.14.0 移除；被移除的模块列在 `_tiers.py` 的 `REMOVED` 中。
 
 **网关**（`tests/gateway/test_layers.py`）：自下而上的层是 foundation、state、policy、operations、engine、serving 和 entry；导入只能向下，模块级图无环。函数内的向上导入冻结在 `LAZY_UPWARD` 中，只能减少；`GATEWAY_EDGES` 列出每一个跨包导入。网关只通过 `llm_rosetta.api` 与 `llm_rosetta.contracts` 访问 core（`tests/gateway/test_core_surface_boundary.py`）；admin 通过 `admin_api.py` 访问网关。
 

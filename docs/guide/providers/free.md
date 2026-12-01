@@ -31,7 +31,7 @@
 }
 ```
 
-`contrib:tag:tier:free` 条目取代了 0.14.x 的 `free` 预设（以及更早的 `opencode_zen_free` 预设），0.15.0 不再读取预设。OpenCode 的 shim 名称未变，因此针对旧包
+`contrib:tag:tier:free` 条目取代了 0.14.x 的 `free` 预设（以及更早的 `opencode_zen_free` 预设），0.14.0 不再读取预设。OpenCode 的 shim 名称未变，因此针对旧包
 写的配置只需改动声明。
 
 ## 速率限制

@@ -533,9 +533,9 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 在面板中保存会把配置文件重写为普通 JSON，注释不会保留。被替换的文件以 `<config>.prev` 保存在同一目录：这是上一次网关写入之前的文件，只保留一份，每次保存都会替换，新建文件时不写。网关从不写 `<config>.bak`，那个名字属于 `llm-rosetta gateway migrate --write`（迁移前的原始文件）以及你自己做的备份。编辑器在区块下方会提示这一点。
 #### 已移除的键 { #retired-keys }
 
-0.15.0 移除了 0.14.x 的安装路径。网关只读取 `sources`、`install`、`disabled`、`cache_dir`、
+0.14.0 移除了 0.14.x 开发版的安装路径。网关只读取 `sources`、`install`、`disabled`、`cache_dir`、
 `remote_ttl` 与 `strict`，别的都不读。下列键在**加载配置时即被拒绝**，错误为
-`config: 'shims.<key>' was removed in 0.15.0: <建议>`。一条错误会列出配置段里所有已移除的键；
+`config: 'shims.<key>' was removed in 0.14.0: <建议>`。一条错误会列出配置段里所有已移除的键；
 值为空（`null`、`[]`、`{}`）的键不算声明，会被接受：
 
 | 已移除的键 | 替代写法 |
@@ -552,7 +552,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 只有当没有任何条目按 id 或 catalog manifest URL 点名某个源时，才会把它加入已声明的 `shims.sources`；未知 URL
 可能是镜像，所以工具只报告它。`remotes` 或 `paths` 条目无法改写：工具会报告它并以退出码 1 结束，交给人决定。
 
-内置 shim 的计划移除机制（公告、`make check-shim-removals` 与 `shim-removal-check` CI 任务）同样已在 0.15.0
+内置 shim 的计划移除机制（公告、`make check-shim-removals` 与 `shim-removal-check` CI 任务）同样已在 0.14.0
 移除；服务方离开 core 走[Shim 归属与成熟度](shim-placement.md)描述的迁移。
 
 !!! warning

@@ -4,8 +4,8 @@ title: 迁移到 0.14
 
 # 迁移到 0.14
 
-!!! warning "0.15.0 已移除 `shims.presets`"
-    本页记录的是 0.14。其中提到的 `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 键自 0.15.0 起不再被读取，配置里带着其中任何一个都会在加载时被拒绝。请改在 `shims.install` 中声明服务方（`argonne:alcf`、`argonne:argo`、`argonne:asksage`、`contrib:tag:tier:free`、`contrib:opendesign`），并运行 `llm-rosetta gateway migrate --config <path>` 改写文件。见[已移除的键](shims.md#retired-keys)。
+!!! warning "0.14.0 已移除 `shims.presets`"
+    本页记录的是 0.14。其中提到的 `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 键在 0.14.0 中不再被读取，配置里带着其中任何一个都会在加载时被拒绝。请改在 `shims.install` 中声明服务方（`argonne:alcf`、`argonne:argo`、`argonne:asksage`、`contrib:tag:tier:free`、`contrib:opendesign`），并运行 `llm-rosetta gateway migrate --config <path>` 改写文件。见[已移除的键](shims.md#retired-keys)。
 
 0.14.0 移除了 0.13.0 为过渡保留一个版本的已弃用导入路径与类别名（epic [#919](https://github.com/Oaklight/llm-rosetta/issues/919)）。被移除的名字会以普通的 `ImportError`、`ModuleNotFoundError` 或 `AttributeError` 失败；[retired-names](#retired-names) 诊断只覆盖提供方、shim 与模型类型名称，不覆盖 Python 导入路径。本页列出已移除的内容、替代写法，以及仍然可用的部分。要改写网关配置和数据库，请使用 [`llm-rosetta gateway migrate`](#llm-rosetta-migrate)；[升级流程](#upgrade-recipe)给出了步骤顺序。
 
@@ -210,7 +210,7 @@ connection:
 
 ## 扩展契约迁入 `llm_rosetta.contracts` {#contracts-home}
 
-在 PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659)（issue [#1657](https://github.com/Oaklight/llm-rosetta/issues/1657)）中变更。宿主或 shim 作者所依赖的模块现在集中在一个包 `llm_rosetta.contracts` 中；见 [core 接口](../api/index.md#the-core-surface)。旧路径中只有 `llm_rosetta.routing`、`llm_rosetta.capabilities` 与 `llm_rosetta.shims.provider_shim` 在 0.13.0 中发布过，也只有这三个保留兼容路径。其余路径只存在于 0.14 开发版，没有转发模块：导入它们会抛 `ModuleNotFoundError`。
+在 PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659)（issue [#1657](https://github.com/Oaklight/llm-rosetta/issues/1657)）中变更。宿主或 shim 作者所依赖的模块现在集中在一个包 `llm_rosetta.contracts` 中；见 [core 接口](../api/index.md#the-core-surface)。旧路径中只有 `llm_rosetta.routing`、`llm_rosetta.capabilities` 与 `llm_rosetta.shims.provider_shim` 在 0.13.0 中发布过，而 0.14.0 连这三个兼容路径也移除了，因此下表所有路径都无法解析。其余路径只存在于 0.14 开发版，从来没有转发模块。
 
 | 旧路径 | 新路径 | 旧路径的处理 |
 | --- | --- | --- |
@@ -219,25 +219,25 @@ connection:
 | `llm_rosetta.shims.auth_exchange` | `llm_rosetta.contracts.auth` | 已移除 |
 | `llm_rosetta.shims.quota_probe` | `llm_rosetta.contracts.quota` | 已移除 |
 | `llm_rosetta.observability.usage`（及其子模块） | `llm_rosetta.contracts.usage`（只导入包本身） | 已移除。`llm_rosetta.observability` 本身上的用量名字仍可解析，指向 `contracts.usage` 中的对象。 |
-| `llm_rosetta.routing` | `llm_rosetta.contracts.routing` | 0.13.0 兼容转发模块，转发 `ProviderType`、`ResolvedRoute`、`Router`。导入时发出 `DeprecationWarning`，0.15.0 移除。 |
-| `llm_rosetta.capabilities` | `ProviderShim`、`ReasoningCapability`：`llm_rosetta.contracts.shim`。`ConversionContext`：`llm_rosetta.converters.base`。能力 pass 在转换管道内部运行，没有公开路径。 | 0.13.0 兼容转发模块，转发 0.13.0 的十二个名字。导入时发出 `DeprecationWarning`，0.15.0 移除。 |
-| `llm_rosetta.types.ir.extensions` | `llm_rosetta.types.ir.extensions_experimental` | 0.13.0 兼容转发模块，转发十个 0.13.0 名字（它在 0.13.0 中已被弃用）。导入时发出 `DeprecationWarning`，在 0.15.0 移除。 |
-| `llm_rosetta.shims.providers`（0.13.0 的 loader） | `load_providers`、`get_model_list_transform`、`register_shim`：`llm_rosetta.api`。`load_providers_from_dir`：`llm_rosetta.shims`。`ProviderShim`、`ReasoningCapability`：`llm_rosetta.contracts.shim`。`register_model_list_transform`、`ModelListTransform`：没有公开位置（由 shim 在 `transforms.py` 中导出 `model_list_transform`）。 | 0.13.0 兼容转发模块，转发八个 0.13.0 名字（PR [#1668](https://github.com/Oaklight/llm-rosetta/pull/1668)）。每个名字第一次被访问时发出 `DeprecationWarning`，导入包本身不发。0.15.0 移除。 |
+| `llm_rosetta.routing` | `llm_rosetta.contracts.routing` | 0.14.0 移除。在 0.13.0 中它是转发 `ProviderType`、`ResolvedRoute`、`Router` 的兼容模块。 |
+| `llm_rosetta.capabilities` | `ProviderShim`、`ReasoningCapability`：`llm_rosetta.contracts.shim`。`ConversionContext`：`llm_rosetta.converters.base`。能力 pass 在转换管道内部运行，没有公开路径。 | 0.14.0 移除。在 0.13.0 中它是转发 0.13.0 十二个名字的兼容模块。 |
+| `llm_rosetta.types.ir.extensions` | `llm_rosetta.types.ir.extensions_experimental` | 0.14.0 移除。在 0.13.0 中它是转发十个 0.13.0 名字的兼容模块（它在 0.13.0 中已被弃用）。 |
+| `llm_rosetta.shims.providers`（0.13.0 的 loader） | `load_providers`、`get_model_list_transform`、`register_shim`：`llm_rosetta.api`。`load_providers_from_dir`：`llm_rosetta.shims`。`ProviderShim`、`ReasoningCapability`：`llm_rosetta.contracts.shim`。`register_model_list_transform`、`ModelListTransform`：没有公开位置（由 shim 在 `transforms.py` 中导出 `model_list_transform`）。 | 0.13.0 兼容转发模块，转发八个 0.13.0 名字（PR [#1668](https://github.com/Oaklight/llm-rosetta/pull/1668)）。每个名字第一次被访问时曾发出 `DeprecationWarning`，导入包本身不发。0.14.0 移除。 |
 | `llm_rosetta.capabilities.description_limit`、`.enforcement`、`.intrinsic_history`、`.tool_names` | 无：这些 pass 是内部实现（`llm_rosetta.ir.passes`） | 已移除 |
-| 从 `llm_rosetta.shims.provider_shim` 导入的 `ProviderShim`、`ConnectionConfig`、`ToolsConfig`、`ReasoningCapability`、`VendorManifest`、`QuotaDeclaration`、`BatchDeclaration`、`SoftErrorPattern`、`TYPE_PARAM_KEYS` 及字面量类型 | `llm_rosetta.contracts.shim` | 已弃用的再导出，是同一批对象，运行时不告警；0.15.0 移除。注册表函数（`register_shim`、`get_shim`、`list_shims` 等）仍在 `llm_rosetta.shims.provider_shim`。 |
+| 从 `llm_rosetta.shims.provider_shim` 导入的 `ProviderShim`、`ConnectionConfig`、`ToolsConfig`、`ReasoningCapability`、`VendorManifest`、`QuotaDeclaration`、`BatchDeclaration`、`SoftErrorPattern`、`TYPE_PARAM_KEYS` 及字面量类型 | `llm_rosetta.contracts.shim` | 这些再导出在 0.14.0 移除；请改从 `llm_rosetta.contracts.shim` 导入同一批对象。注册表函数（`register_shim`、`get_shim`、`list_shims` 等）仍在 `llm_rosetta.shims.provider_shim`。 |
 | `llm_rosetta.api` 中的 `SURFACE_VERSION` | `llm_rosetta.contracts.SURFACE_VERSION` | `llm_rosetta.api` 再导出同一个对象；无需修改 |
 
 shim 包的 `transforms.py`、`auth.py` 与 `quota.py` 只能从 `llm_rosetta.contracts` 导入；见 [shim 可以导入什么](shims.md#what-a-shim-may-import)。
 
-shim 包要和 core 一起升级。shim 包（`alcf`、`argo`、`asksage`、`free`、`opendesign`）不在 PyPI 上：网关通过 `shims.presets` 从它们的 GitHub 仓库安装（见 [shim 指南](shims.md)）。为更早的 0.14 开发版构建的副本会导入已经不存在的 `llm_rosetta.transforms` 或 `llm_rosetta.shims.auth_exchange`；加载器会跳过这个包，并记录一条 WARNING，写明缺失的模块并提示升级 shim 包，网关则在没有这些 shim 的情况下运行。升级 core 后，请在管理面板中该包的卡片上更新它，或刷新 preset。
+shim 包要和 core 一起升级。shim 包（`alcf`、`argo`、`asksage`、`free`、`opendesign`）不在 PyPI 上：网关通过 `shims.install` 从它们的 GitHub 仓库安装（见 [shim 指南](shims.md)）。为更早的 0.14 开发版构建的副本会导入已经不存在的 `llm_rosetta.transforms` 或 `llm_rosetta.shims.auth_exchange`；加载器会跳过这个包，并记录一条 WARNING，写明缺失的模块并提示升级 shim 包，网关则在没有这些 shim 的情况下运行。升级 core 后，请在管理面板中该包的卡片上更新它，或刷新安装条目。
 
-`llm-rosetta gateway migrate --scan`（PR [#1658](https://github.com/Oaklight/llm-rosetta/pull/1658)）把对本表中已移除路径的导入报告为 `import` 条目，并写出替代路径。只有在已安装的 core 中无法解析的路径才会被报告。`llm_rosetta.routing` 与 `llm_rosetta.capabilities` 作为转发模块仍能解析，因此扫描不报告它们，由它们的 `DeprecationWarning` 提示。要找出所有旧路径（包括转发模块）：
+`llm-rosetta gateway migrate --scan`（PR [#1658](https://github.com/Oaklight/llm-rosetta/pull/1658)）把对本表中已移除路径的导入报告为 `import` 条目，并写出替代路径。只有在已安装的 core 中无法解析的路径才会被报告。本表中的每个路径现在都无法解析，所以扫描会报告它找到的每一个。要直接在源码中查找：
 
 ```bash
 grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observability\.usage|routing|capabilities)\b|\b_Named(IR)?Transform\b" .
 ```
 
-本节各行已针对 PR #1659 的 head（commit `cdc6354af3`，版本 `0.14.0.dev35`）核对：每个已移除路径都没有模块 spec，每个转发模块导入时发出 `DeprecationWarning`，每个新路径都能导入。
+本节各行已针对 PR #1659 的 head（commit `cdc6354af3`，版本 `0.14.0.dev35`）核对：每个已移除路径都没有模块 spec，每个新路径都能导入。
 
 ## 迁往 contrib 的 shim 提供方 {#moved-to-contrib}
 
@@ -304,18 +304,18 @@ shim 时，把该服务方作为扩展安装：`llm-rosetta ext install <vendor>
 
 旧的顶层名称没有转发。`llm-rosetta-gateway [选项]` 仍会启动服务器，`llm-rosetta-gateway <verb>` 仍会运行网关的动词。
 
-## 0.15.0 移除 {#removed-in-0150}
+## 0.14.0 移除 {#removed-in-0140}
 
-每个 0.13.0 转发器都会发出 `DeprecationWarning`，并写明 0.15.0 是它的移除版本。这九个模块列在 `llm_rosetta/_tiers.py`（`COMPAT`）中：
+这九个 0.13.0 转发器已不存在：导入其中任何一个都会抛 `ModuleNotFoundError`，对 `llm_rosetta.shims.provider_shim` 上数据类名字的访问会抛 `AttributeError`。它们列在 `llm_rosetta/_tiers.py`（`REMOVED`）中，因此公开 API 差异会把每一个都记录为已确认的移除：
 
 - `llm_rosetta.auto_detect`（已按内容拆分；`detect_provider`、`get_converter_for_provider`、`convert`、`convert_response` 和 `ProviderType` 都可以从 `llm_rosetta` 导入）
 - `llm_rosetta.capabilities`、`llm_rosetta.routing`
 - `llm_rosetta.converters.base.context`
-- `llm_rosetta.types.ir`（及 `.extensions`），转发到 `llm_rosetta.ir.model`
+- `llm_rosetta.types.ir`（及 `.extensions`），替代位置是 `llm_rosetta.ir.model`
 - `llm_rosetta.shims.provider_shim`（数据类的再导出）和 `llm_rosetta.shims.providers`（按名称）
 - `llm_rosetta.gateway`、`llm_rosetta.observability`（按名称）
 
-在网关一侧，非空的 `shims.presets`、`include`、`exclude`、`remotes` 或 `paths` 会被拒绝，错误中写明 “removed in 0.15.0”。
+在网关一侧，非空的 `shims.presets`、`include`、`exclude`、`remotes` 或 `paths` 会在加载时被拒绝，错误中写明 “removed in 0.14.0”；`llm-rosetta gateway migrate --config <path>` 会改写文件。
 
 ## 在代码中查找旧名字 {#find-old-names}
 
@@ -325,9 +325,6 @@ grep -rnE "converters\.(openai_chat|openai_responses|anthropic|google_genai|goog
 
 ## 仍然可用的部分 {#still-works}
 
-- **`llm_rosetta.gateway`** 仍可导入。它会告警并转发到 `llm_rosetta_gateway`；其文字只说明它已弃用、将在后续版本移除，不写具体版本。请现在就直接导入 `llm_rosetta_gateway`。`llm_rosetta.observability` finder 与 `llm-rosetta[gateway]` extra 条件相同。
-- **`llm_rosetta.routing` 与 `llm_rosetta.capabilities`** 仍可导入，名字与 0.13.0 完全相同。导入时各发出 `DeprecationWarning`，0.15.0 移除；见[契约表](#contracts-home)。
-- **`llm_rosetta.shims.providers`** 仍能给出其 0.13.0 loader 导出的八个名字，返回同一对象。每个名字第一次被访问时发出 `DeprecationWarning` 并写出新位置；该模块在 0.15.0 移除。请改从 `llm_rosetta.api` 导入；见[契约表](#contracts-home)。
 - **持久化的内部键**不会改名：`provider_metadata` 标签 `openai_chat`、`google`、`anthropic`，转换器标签，原生工具定义，以及已提交的基准基线，有意保留旧写法。
 - **已退役的提供方、shim 与模型类型名称**（见下节）不再解析。它们会抛错，错误信息写出替代名称。
 

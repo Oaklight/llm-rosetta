@@ -25,7 +25,7 @@ core 在 `llm_rosetta/_tiers.py` 中一次性写明每个公开模块的层级�
 | --- | --- | --- |
 | 用户 API | `llm_rosetta`、`converters`（含 `converters.base`、`converters.registry` 与各格式包）、`fidelity`、`ir.model`、`pipeline`、`retired_names`、`shims`、`tool_ops`、`types` | 库 API：转换请求与响应、转换器类、IR 类型、管道。破坏性变更遵循弃用策略。 |
 | 扩展接口 | `llm_rosetta.api`、`llm_rosetta.contracts` 及其子模块、`llm_rosetta.testing` | 宿主或 shim 作者构建所依赖的接口。在一个次版本内只增加名字。 |
-| 兼容 | `llm_rosetta.auto_detect`、`llm_rosetta.gateway`、`llm_rosetta.observability`、`llm_rosetta.shims.provider_shim`（其中对数据类的再导出）、`llm_rosetta.shims.providers`、`llm_rosetta.routing`、`llm_rosetta.capabilities`、`llm_rosetta.converters.base.context`、`llm_rosetta.types.ir`（及 `.extensions`） | 为曾经发布过它们的版本保留的已弃用路径。每个都写明替代路径和移除版本，即 0.15.0。`auto_detect` 转发 `detect_provider`、`get_converter_for_provider`、`convert`、`convert_response` 和 `ProviderType`，这些都可以从 `llm_rosetta` 导入。 |
+| 兼容 | 0.14.0 中已无 | 最后的兼容路径在 0.14.0 移除，列在 `_tiers.py` 的 `REMOVED` 中；见[0.14.0 移除](../guide/migrating-to-0.14.md#removed-in-0140)。 |
 | 内部 | 其余所有模块 | 任何版本都可能移动。 |
 
 `tests/test_tiers.py` 检查前三个层级的每个模块都能导入。`scripts/dev/public_api_diff.py` 从同一个文件读取要比较的 core 模块列表，并读取每棵被比较的树自己的那份：相对带有 `_tiers.py` 的 base（从 0.14.0 起），base 按它自己声明的模块测量，因此从层级表删掉的模块会被报告为已移除。0.13.0 这个 base 没有该文件，用脚本自带的列表测量；为此，一个测试保存了 v0.13.0 作为公开模块发布的冻结列表，并要求其中每个模块都留在某个层级中。该比较只覆盖模块级名字与构造函数签名：从类上移除的属性（例如 0.14.0 中 `ProviderShim` 的三个属性）不在其范围内，记录在 `tests/test_no_deprecation_bounds.py` 的 `REMOVED_ATTRIBUTES` 中。
@@ -46,7 +46,7 @@ shim 不得导入 `llm_rosetta.api`。扩展与旁挂模块在 `import llm_roset
 | 模块 | 内容 | 原路径（0.14 开发版） |
 | --- | --- | --- |
 | `llm_rosetta.contracts` | `SURFACE_VERSION`、`IR_VERSION`、旁挂模块的文件名（`TRANSFORMS_MODULE`、`AUTH_MODULE`、`QUOTA_MODULE`），以及 shim 加载器从中读取的名字（`PRE_IR_TRANSFORMS`、`POST_IR_TRANSFORMS`、`IR_TRANSFORMS`、`RESPONSE_BODY_TRANSFORMS`、`MODEL_LIST_TRANSFORM`、`QUOTA_PROBES` = `"PROBES"`、`AUTH_EXCHANGE` = `"EXCHANGE"`） | `SURFACE_VERSION` 原定义在 `llm_rosetta.api`，`api` 现在再导出同一个对象 |
-| `llm_rosetta.contracts.shim` | `ProviderShim`、`ConnectionConfig`、`ToolsConfig`、`ReasoningCapability`、`VendorManifest`、`QuotaDeclaration`、`BatchDeclaration`、`SoftErrorPattern`、`TYPE_PARAM_KEYS`、字面量类型 `ToolSearchMode`、`ReplayMissing`、`UnsignedBlocks`，以及 `load_providers_from_dir` | `llm_rosetta.shims.provider_shim`（已弃用的再导出，0.15.0 移除） |
+| `llm_rosetta.contracts.shim` | `ProviderShim`、`ConnectionConfig`、`ToolsConfig`、`ReasoningCapability`、`VendorManifest`、`QuotaDeclaration`、`BatchDeclaration`、`SoftErrorPattern`、`TYPE_PARAM_KEYS`、字面量类型 `ToolSearchMode`、`ReplayMissing`、`UnsignedBlocks`，以及 `load_providers_from_dir` | `llm_rosetta.shims.provider_shim`（再导出已在 0.14.0 移除） |
 | `llm_rosetta.contracts.extension` | 扩展在 `plugin.yaml` 中携带的清单：`ExtensionManifest`、`parse_extension_manifest`、按随包的 `extension_manifest.schema.json` 校验的 `validate_extension_manifest`、兼容性规则 `compatibility_problems`（surface 等于 `SURFACE_VERSION`、IR 不超过 `IR_VERSION`、平台），各类别读取的模块名（`COMMANDS_MODULE`、`TRANSPORT_MODULE`）以及 `resolve_transport` | 0.14.0 新增 |
 | `llm_rosetta.contracts.command` | 发行版向 `llm-rosetta` 分发器添加子命令的契约：`CommandSpec`、`register_command`、`resolve_command`、entry point 组，以及保留名 `CORE_COMMAND_NAMES`（`ext`、`help`）和 `GATEWAY_COMMAND_NAMES`（`gateway`、`serve`） | 0.14.0 新增 |
 | `llm_rosetta.contracts.resolver` | 转换层如何在不导入 shim 层的前提下按名字读取 shim：`lookup_shim`、`resolve_shim`、`resolve_format`、`match_model_reasoning`，以及 shim 层注册的钩子 | 0.14.0 新增 |
@@ -55,7 +55,7 @@ shim 不得导入 `llm_rosetta.api`。扩展与旁挂模块在 `import llm_roset
 | `llm_rosetta.contracts.transform` | 钩子类型 `Transform`、`IRTransform`、`TransformContext`、`NamedTransform`、`NamedIRTransform`；`apply_transforms`、`apply_ir_transforms`；body 原语（`strip_fields`、`rename_field`、`set_defaults`、`force_fields` 等）与 IR 原语（`auto_cache_breakpoints`、`hoist_late_system_messages`、`truncate_images`、`unwind_parallel_tool_calls`） | `llm_rosetta.transforms`（已移除） |
 | `llm_rosetta.contracts.auth` | shim 在 `auth.py` 中提供的凭据交换：`AuthExchange`、`BaseAuthExchange`、`AuthContext`、`AuthExchangeError`、`InteractiveSetupRequired`、`credential_for` 与字段限制常量 | `llm_rosetta.shims.auth_exchange`（已移除） |
 | `llm_rosetta.contracts.quota` | shim 在 `quota.py` 中提供的额度探测：`QuotaProbe`、`QuotaWindow`、`InBandSignal`、`ProbeTarget`、`ProbeMatch`、`resolve_probe`、`probe_fetch` 及辅助函数 | `llm_rosetta.shims.quota_probe`（已移除） |
-| `llm_rosetta.contracts.routing` | `ProviderType`、`ResolvedRoute`、`Router` 协议、`SoftErrorPattern` | `llm_rosetta.routing`（现为 0.13.0 兼容转发模块，0.15.0 移除） |
+| `llm_rosetta.contracts.routing` | `ProviderType`、`ResolvedRoute`、`Router` 协议、`SoftErrorPattern` | `llm_rosetta.routing`（已在 0.14.0 移除） |
 | `llm_rosetta.contracts.usage` | 用量计量语义与报告：`UsageLedger`、`UsageReport`、`token_total`、`usage_columns`、`STANDARD_SHAPES` 等。只导入这个包，不导入它的子模块。 | `llm_rosetta.observability.usage`（已移除） |
 
 ### 网关规则
