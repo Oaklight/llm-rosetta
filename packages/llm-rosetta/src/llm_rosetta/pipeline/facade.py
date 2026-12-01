@@ -8,9 +8,11 @@ constructing a pipeline.  They were in ``llm_rosetta.auto_detect`` until
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
-from llm_rosetta.contracts.resolver import resolve_shim
+from llm_rosetta.contracts.capabilities import resolve_capabilities
+from llm_rosetta.contracts.resolver import resolve_format, resolve_shim
 from llm_rosetta.contracts.routing import ProviderType
 from llm_rosetta.converters.registry import detect_provider
 
@@ -43,6 +45,7 @@ def convert(
     model: str | None = None,
     baseline: bool = False,
     allow_permission_widening: bool = False,
+    capabilities: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Auto-detect source provider and convert to target provider format.
 
@@ -50,6 +53,21 @@ def convert(
     internally, resolving source and target shims from the provider
     names.  For response or streaming conversion, use
     :func:`convert_response` or :class:`ConversionPipeline` directly.
+
+    **Behavior change (#1908), smaller than it may first look:** earlier
+    releases never resolved a capability here, so every conversion skipped
+    every capability-gated pass (reasoning, vision) regardless of target.
+    Now, with no *capabilities* given, the target resolves to its shim's own
+    ``default_capabilities`` when it declared one, or otherwise to its wire
+    *format*'s baseline — what the format itself can carry
+    (:data:`~llm_rosetta.formats.catalog.LLM_FORMAT_BASELINE_CAPABILITIES`),
+    which for every chat format today is everything (``text``, ``vision``,
+    ``tools``, ``reasoning``).  A caller naming no specific model is not
+    "unknown about a model" under the settled #990/#1862 rule — it simply
+    named no model — so nothing the format can already express is stripped
+    by default; a strip only happens when *capabilities* names a model
+    explicitly as lacking it, and every strip is recorded in the
+    conversion's warnings, never silent.
 
     Args:
         source_body: Source provider request body.
@@ -69,6 +87,11 @@ def convert(
             carry) raises :class:`ConversionError` unless this is ``True``,
             because the model would then be free to call tools the request
             ruled out.
+        capabilities: What the target model can do (e.g. ``["text",
+            "vision"]``), when the caller knows better than the target
+            shim's own ``default_capabilities``.  ``None`` (the default)
+            defers to the shim; an explicit list, empty included, always
+            wins outright.  See the behavior-change note above.
 
     Returns:
         Target provider format request body.
@@ -106,14 +129,19 @@ def convert(
         if source_provider is not None
         else resolve_shim(src)
     )
+    target_shim = resolve_shim(str(target_provider))
+    resolved_capabilities = resolve_capabilities(
+        declared=capabilities, shim=target_shim, format=resolve_format(tgt)
+    )
     pipeline = ConversionPipeline(
         src,
         tgt,
         source_shim=source_shim,
-        target_shim=resolve_shim(str(target_provider)),
+        target_shim=target_shim,
         upstream_model=model,
         baseline=baseline,
         allow_permission_widening=allow_permission_widening,
+        model_capabilities=list(resolved_capabilities.items),
         # Library callers expect Google SDK format; gateway uses "rest"
         google_output_format="sdk",
     )
