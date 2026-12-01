@@ -182,6 +182,14 @@ class GatewayAdminContext(_AppStateMembers):
             app.shim_source_signature = signature
             app.shim_update_check = None
 
+        # A disabled extension's shims go before provider recovery reads them,
+        # so a provider that names one is disabled with the reason.  This runs
+        # after any shim rebuild, which re-registers every extension.
+        from ..config.settings import parse_disabled_extensions
+        from .extension_state import apply_extension_disable
+
+        apply_extension_disable(parse_disabled_extensions(raw.get("extensions")))
+
         recovery = OpsProviderValidation(
             getattr(app, "ops_ctx", None) or OpsContext(),
             raw,
@@ -407,7 +415,9 @@ class GatewayAdminContext(_AppStateMembers):
         """Every extension found or installed, one JSON-safe record each."""
         from ..shims.extension_view import extension_listing
 
-        return extension_listing()
+        config = self.served_config()
+        disabled = config.disabled_extensions if config is not None else ()
+        return extension_listing(disabled)
 
     @contextlib.contextmanager
     def _exclusive(self, ext_id: str) -> Iterator[None]:

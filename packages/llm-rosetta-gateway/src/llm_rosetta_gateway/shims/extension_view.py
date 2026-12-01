@@ -11,7 +11,8 @@ runs commands, so the listing blocks.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 from llm_rosetta.api import (
@@ -151,6 +152,24 @@ def _external(
     return rows
 
 
+def _provenance(path: Any, origin: str) -> str:
+    """Where an extension came from, in the three kinds the panel acts on.
+
+    Core's :func:`extension_origin` answers whether the panel may delete the
+    folder.  The panel also needs to tell a pip package in the image from a
+    folder an operator placed by hand: both are ``image`` to core, and their
+    rows offer different hints.  A folder under a ``site-packages`` (or
+    ``dist-packages``) directory is the pip case; anything else outside the
+    extensions directory is a hand-placed folder.
+    """
+    if origin == "directory":
+        return "directory"
+    parts = Path(os.fspath(path)).parts
+    if "site-packages" in parts or "dist-packages" in parts:
+        return "image"
+    return "manual"
+
+
 def _record(
     ext_id: str,
     *,
@@ -162,16 +181,19 @@ def _record(
     manifest: Any,
     shims: tuple[str, ...],
     present: Mapping[str, object],
+    disabled: bool = False,
 ) -> dict[str, Any]:
     origin = extension_origin(path)
+    plan = plan_removal(ext_id, path=path)
     shim_needs = _shim_needs(shims or tuple(manifest.shims if manifest else ()))
     return {
         "id": ext_id,
         "version": version,
         "origin": origin,
-        "remove_hint": plan_removal(ext_id, path=path).hint
-        if origin == "image"
-        else None,
+        "provenance": _provenance(path, origin),
+        "removable": plan.removable,
+        "disabled": bool(disabled),
+        "remove_hint": plan.hint if origin == "image" else None,
         "shim_needs": shim_needs,
         "source": source,
         "state": state,
@@ -189,14 +211,35 @@ def _record(
     }
 
 
-def extension_listing() -> list[dict[str, Any]]:
+def extension_exists(ext_id: str) -> bool:
+    """Whether an extension of *ext_id* is loaded or on disk.
+
+    A cheap answer for the enable switch: unlike ``extension_listing`` it runs
+    no external program's version check.
+    """
+    if any(item.id == ext_id for item in list_extensions()):
+        return True
+    try:
+        on_disk = installed_extensions()
+    except ExtensionInstallError:
+        return False
+    return any(item.id == ext_id for item in on_disk)
+
+
+def extension_listing(disabled: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Return one record per extension, loaded or not.
+
+    Args:
+        disabled: The extension ids the config switches off.  A disabled
+            extension stays in the listing — the panel is where it is
+            switched back on — with ``disabled`` set.
 
     Returns:
         Records in discovery order, then the ones only the extensions
         directory holds, sorted by id.  See
         :meth:`llm_rosetta_gateway.admin_api.AdminExtensions.extension_listing`.
     """
+    off = frozenset(disabled)
     statuses = list(list_extensions())
     try:
         on_disk = installed_extensions()
@@ -217,6 +260,7 @@ def extension_listing() -> list[dict[str, Any]]:
             manifest=item.manifest,
             shims=item.shims,
             present=present,
+            disabled=item.id in off,
         )
         for item in statuses
     ]
@@ -234,6 +278,7 @@ def extension_listing() -> list[dict[str, Any]]:
                 manifest=item.manifest,
                 shims=(),
                 present=present,
+                disabled=item.id in off,
             )
         )
     return rows

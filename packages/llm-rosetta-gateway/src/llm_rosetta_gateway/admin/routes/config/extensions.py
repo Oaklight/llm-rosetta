@@ -10,6 +10,12 @@ The extensions themselves are managed here too (#1829): the plan of a removal,
 the removal (with the programs the extension installed), the update check
 against the manifest sources and the update.  Each write is recorded in the ops
 log, and each one that changes what is installed reloads the shims.
+
+The enable switch (#1923) is the one write that does not touch the installed
+files: it records the id in ``extensions.disabled``, so the extension stays on
+the host and its shims and transports stop resolving until it is switched back
+on.  An enable reloads with ``force_shims=True`` because the loader has to run
+again to register what a disable dropped.
 """
 
 from __future__ import annotations
@@ -18,9 +24,18 @@ import asyncio
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
-from llm_rosetta_gateway.admin_api import ExtensionInstallRefused, admin_context
+from llm_rosetta_gateway.admin_api import (
+    ExtensionInstallRefused,
+    admin_context,
+    catalogue,
+)
 
-from .._shared import _get_config_path, _reload_gateway_config, parse_json_body
+from .._shared import (
+    _get_config_path,
+    _reload_gateway_config,
+    config_mutate,
+    parse_json_body,
+)
 
 
 async def get_extensions(request: Any) -> Response:
@@ -146,6 +161,76 @@ async def post_extension_remove(request: Any, ext_id: str) -> Response:
         return _refusal(exc)
     result["reload_error"] = await _reload_shims(request)
     return JSONResponse(result)
+
+
+async def post_extension_enabled(request: Any, ext_id: str) -> Response:
+    """Switch one installed extension on or off, whatever its origin.
+
+    The body holds only ``enabled`` (a boolean).  The record is
+    ``extensions.disabled`` in the config, written through ``config_mutate``;
+    a disable takes effect on that reload, and an enable forces the shim
+    loader to run so the shims a disable dropped are registered again.  The
+    installed files are not touched: a row the panel cannot remove can still
+    be put away.
+
+    Returns:
+        ``{"ok": True, "extension", "enabled", "disabled", "reload_error"}``;
+        ``{"error", "reason"}`` with 400 or 404 otherwise.
+    """
+    body, error = parse_json_body(request)
+    if error is not None:
+        return error
+    if not isinstance(body, dict) or set(body) != {"enabled"}:
+        return _bad_body("Only 'enabled' may be given")
+    enabled = body["enabled"]
+    if not isinstance(enabled, bool):
+        return _bad_body("'enabled' must be a boolean")
+
+    loop = asyncio.get_running_loop()
+    known = await loop.run_in_executor(None, catalogue().extension_exists, ext_id)
+    if not known:
+        return JSONResponse(
+            {"error": f"no extension {ext_id!r}", "reason": "unknown_extension"},
+            status_code=404,
+        )
+
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return ctx.error
+        section = ctx.data.setdefault("extensions", {})
+        if not isinstance(section, dict):
+            return _bad_body("'extensions' in the config is not an object")
+        current = list(section.get("disabled") or [])
+        if enabled:
+            current = [item for item in current if item != ext_id]
+        elif ext_id not in current:
+            current.append(ext_id)
+        if current:
+            section["disabled"] = current
+        else:
+            section.pop("disabled", None)
+        if not section:
+            ctx.data.pop("extensions", None)
+        ctx.commit()
+
+    if ctx.error:
+        return ctx.error
+
+    reload_error = None
+    if enabled:
+        # A plain reload applies the record but never re-runs the loader, so
+        # the extension's shims would stay unregistered until a restart.
+        reload_error = await _reload_shims(request)
+    disabled = list((ctx.data.get("extensions") or {}).get("disabled") or [])
+    return JSONResponse(
+        {
+            "ok": True,
+            "extension": ext_id,
+            "enabled": enabled,
+            "disabled": disabled,
+            "reload_error": reload_error,
+        }
+    )
 
 
 async def post_extension_check_updates(request: Any) -> Response:
