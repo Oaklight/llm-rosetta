@@ -16,6 +16,7 @@ import llm_rosetta_gateway.app as app_module
 from llm_rosetta_gateway._vendor.httpserver import App
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse
 from llm_rosetta_gateway.config import GatewayConfig
+from llm_rosetta_gateway.app.google_versions import google_route_paths
 from llm_rosetta_gateway.model_types import get_model_type
 
 
@@ -53,7 +54,13 @@ def test_registration_walks_the_descriptor() -> None:
 
     app_module._register_llm_routes(cast(App, app))
 
-    assert app.paths == [spec.path for spec in descriptor.routes]
+    # A Gemini route is registered under both API-version prefixes (#1936);
+    # every other path appears once, exactly as the descriptor declares it.
+    expected = [
+        path for spec in descriptor.routes for path in google_route_paths(spec.path)
+    ]
+    assert app.paths == expected
+    assert len(app.paths) > len(descriptor.routes), "the Gemini twin is missing"
 
 
 def test_an_unknown_source_format_fails_fast(monkeypatch) -> None:

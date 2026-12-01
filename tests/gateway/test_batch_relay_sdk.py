@@ -137,23 +137,24 @@ async def test_the_anthropic_sdk_round_trips_a_batch(batch_upstream):
     assert json.loads(create.body)["requests"][0]["custom_id"] == "a"
 
 
+@pytest.mark.parametrize("api_version", [None, "v1beta"])
 @pytest.mark.asyncio
-async def test_the_gemini_sdk_round_trips_a_batch(batch_upstream):
+async def test_the_gemini_sdk_round_trips_a_batch(batch_upstream, api_version):
+    """Both API versions, because the gateway serves both (#1936).
+
+    ``None`` exercises the SDK's own default (``v1`` in google-genai 3.x,
+    ``v1beta`` in 2.x); ``v1beta`` names the beta channel explicitly.  The
+    upstream call is the same either way.
+    """
     genai = pytest.importorskip("google.genai")
     types = pytest.importorskip("google.genai.types")
     fake, url = batch_upstream
     async with serve(raw_config(("G", google_provider(url)))) as served:
-        # Name the API version the gateway serves: the Gemini route lives
-        # under /v1beta (the catalog's ``route_path``).  google-genai 3.x
-        # defaults to ``v1`` for the Developer API, and the gateway does not
-        # alias that prefix yet — see #1936.  Pinning the version here keeps
-        # this test about the batch surface, not about the SDK's default.
+        options = {"base_url": f"http://127.0.0.1:{served.port}"}
+        if api_version is not None:
+            options["api_version"] = api_version
         client = genai.Client(
-            api_key="client-key",
-            http_options=types.HttpOptions(
-                base_url=f"http://127.0.0.1:{served.port}",
-                api_version="v1beta",
-            ),
+            api_key="client-key", http_options=types.HttpOptions(**options)
         )
         src = [{"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}]
 
