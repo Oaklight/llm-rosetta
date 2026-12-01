@@ -535,7 +535,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 
 0.14.0 移除了 0.14.x 开发版的安装路径。网关只读取 `sources`、`install`、`disabled`、`cache_dir`、
 `remote_ttl` 与 `strict`，别的都不读。下列键在**加载配置时即被拒绝**，错误为
-`config: 'shims.<key>' was removed in 0.14.0: <建议>`。一条错误会列出配置段里所有已移除的键；
+`config: 'shims.<key>' was removed in 0.14.0: <建议>`。拒绝发生在 `load_gateway_config`（构建运行时配置的那一步）；纯文档加载器 `load_config` 原样返回文件，`llm-rosetta gateway migrate` 因此能读取并改写它。一条错误会列出配置段里所有已移除的键；
 值为空（`null`、`[]`、`{}`）的键不算声明，会被接受：
 
 | 已移除的键 | 替代写法 |
