@@ -29,7 +29,7 @@ from typing import Any
 from llm_rosetta.ir.model import BatchItem, BatchItemError, BatchResultItem
 
 from .._read_error import BatchReadError
-from ._gemini_common import read_request_body, request_body
+from ._gemini_common import read_job, read_request_body, request_body
 
 
 def _request_items(container: Any) -> list[Any]:
@@ -179,4 +179,10 @@ def write_results(
     return out
 
 
-__all__ = ["read_requests", "read_results", "write_requests", "write_results"]
+__all__ = [
+    "read_job",
+    "read_requests",
+    "read_results",
+    "write_requests",
+    "write_results",
+]

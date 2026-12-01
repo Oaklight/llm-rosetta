@@ -297,6 +297,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "contracts",
         "converters",
         "authoring",
+        "batch",
         "extensions",
         "fidelity",
         "formats",

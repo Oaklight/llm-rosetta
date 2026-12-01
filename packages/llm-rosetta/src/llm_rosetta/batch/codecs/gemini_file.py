@@ -27,7 +27,7 @@ from llm_rosetta.ir.model import BatchItem, BatchItemError, BatchResultItem
 
 from .._lines import MALFORMED, dump_line, iter_entries
 from .._read_error import BatchReadError
-from ._gemini_common import read_request_body, request_body
+from ._gemini_common import read_job, read_request_body, request_body
 
 
 def read_requests(
@@ -136,4 +136,10 @@ def write_results(
         )
 
 
-__all__ = ["read_requests", "read_results", "write_requests", "write_results"]
+__all__ = [
+    "read_job",
+    "read_requests",
+    "read_results",
+    "write_requests",
+    "write_results",
+]

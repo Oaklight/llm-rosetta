@@ -22,6 +22,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import cast
+
+from llm_rosetta.formats.batch import BatchSpec
+from llm_rosetta.ir.model import BatchJobState
 
 _OPENAI_STATE_WORDS: Mapping[str, str] = MappingProxyType(
     {
@@ -104,6 +108,33 @@ _COUNT_KEYS: tuple[str, ...] = (
     "cancelled",
     "expired",
 )
+
+
+def read_state(spec: BatchSpec, word: str) -> BatchJobState:
+    """The normalized state for the word *spec*'s dialect sent.
+
+    Reading uses the dialect's own published map (the record's ``state_map``),
+    not the reverse of the rendering table: the map is the record of what the
+    vendor actually sends, and two normalized states may share one word
+    (``validating`` and ``queued``), which only the vendor's own map resolves.
+
+    Args:
+        spec: The dialect's batch record.
+        word: The state word from the upstream job object.
+
+    Returns:
+        The normalized state.
+
+    Raises:
+        ValueError: *word* is not one the dialect publishes.
+    """
+    normalized = spec.state_map.get(word)
+    if normalized is None:
+        raise ValueError(
+            f"unknown batch state {word!r} for dialect {spec.dialect!r}; "
+            f"known words are {', '.join(spec.state_map)}"
+        )
+    return cast(BatchJobState, normalized)
 
 
 def render_state(dialect: str, state: str) -> str:

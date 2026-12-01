@@ -19,8 +19,49 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from llm_rosetta.formats.batch import BatchSpec
+from llm_rosetta.ir.model import BatchJob
+
+from .._time import epoch_seconds
+from ..job import read_state
+
 #: The writer profile a batch line is wire-ready in.
 OUTPUT_FORMAT = "rest"
+
+
+def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
+    """Read a Gemini batch job as the IR job envelope.
+
+    The job resource carries no per-item counters, so ``counts`` is never set.
+    Its ``name`` is the fully qualified ``batches/<id>``; the IR id is the
+    bare segment, which is what the retrieve and cancel templates take.
+
+    Args:
+        body: The parsed batch job.
+        spec: The Gemini batch record, for the state vocabulary.
+
+    Returns:
+        The normalized job.
+
+    Raises:
+        ValueError: the job has no ``name`` or ``state``, or the state is not
+            one Gemini publishes.
+    """
+    name = body.get("name")
+    if not isinstance(name, str) or not name:
+        raise ValueError("the batch job has no name")
+    job_id = name[len("batches/") :] if name.startswith("batches/") else name
+    state_word = body.get("state")
+    if not isinstance(state_word, str) or not state_word:
+        raise ValueError(f"batch {job_id!r} has no state")
+    job: BatchJob = {
+        "id": job_id,
+        "state": read_state(spec, state_word),
+        "mode": "native",
+    }
+    if (created := epoch_seconds(body.get("createTime"))) is not None:
+        job["created_at"] = created
+    return job
 
 
 def request_body(converter: Any, ir_request: Mapping[str, Any]) -> dict[str, Any]:

@@ -19,10 +19,19 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
-from llm_rosetta.ir.model import BatchItem, BatchItemError, BatchResultItem
+from llm_rosetta.formats.batch import BatchSpec
+from llm_rosetta.ir.model import (
+    BatchItem,
+    BatchItemCounts,
+    BatchItemError,
+    BatchJob,
+    BatchResultItem,
+)
 
 from .._lines import MALFORMED, dump_line, iter_entries
 from .._read_error import BatchReadError
+from .._time import epoch_seconds
+from ..job import read_state
 
 #: Anthropic's own constraint on ``custom_id`` (the Message Batches API
 #: reference, 2026-11-30).
@@ -204,8 +213,55 @@ def write_results(
 
 __all__ = [
     "CUSTOM_ID_PATTERN",
+    "read_job",
     "read_requests",
     "read_results",
     "write_requests",
     "write_results",
 ]
+
+
+def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
+    """Read an Anthropic message-batch object as the IR job envelope.
+
+    The envelope only: results are served from ``results_url`` once the batch
+    ends, never on the object itself.
+
+    Args:
+        body: The parsed message-batch object.
+        spec: The ``anthropic_inline`` record, for the state vocabulary.
+
+    Returns:
+        The normalized job.
+
+    Raises:
+        ValueError: the object has no ``id`` or ``processing_status``, or the
+            status is not one Anthropic publishes.
+    """
+    job_id = body.get("id")
+    if not isinstance(job_id, str) or not job_id:
+        raise ValueError("the message batch object has no id")
+    status = body.get("processing_status")
+    if not isinstance(status, str) or not status:
+        raise ValueError(f"message batch {job_id!r} has no processing_status")
+    job: BatchJob = {"id": job_id, "state": read_state(spec, status), "mode": "native"}
+    raw_counts = body.get("request_counts")
+    if isinstance(raw_counts, Mapping):
+        counts: BatchItemCounts = {}
+        if isinstance(value := raw_counts.get("processing"), int):
+            counts["processing"] = value
+        if isinstance(value := raw_counts.get("succeeded"), int):
+            counts["succeeded"] = value
+        if isinstance(value := raw_counts.get("errored"), int):
+            counts["errored"] = value
+        if isinstance(value := raw_counts.get("canceled"), int):
+            counts["cancelled"] = value
+        if isinstance(value := raw_counts.get("expired"), int):
+            counts["expired"] = value
+        if counts:
+            job["counts"] = counts
+    if (created := epoch_seconds(body.get("created_at"))) is not None:
+        job["created_at"] = created
+    if (expires := epoch_seconds(body.get("expires_at"))) is not None:
+        job["expires_at"] = expires
+    return job
