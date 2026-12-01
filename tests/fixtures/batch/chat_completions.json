@@ -1,0 +1,51 @@
+{
+  "_source": "OpenAI Batch API guide, measured 2026-11-13 (epic #1509)",
+  "request_lines": [
+    {
+      "custom_id": "request-1",
+      "method": "POST",
+      "url": "/v1/chat/completions",
+      "body": {
+        "model": "gpt-5-nano",
+        "messages": [{"role": "user", "content": "What is 2+2?"}],
+        "max_tokens": 16
+      }
+    },
+    {
+      "custom_id": "request-2",
+      "method": "POST",
+      "url": "/v1/chat/completions",
+      "body": {
+        "model": "gpt-5-nano",
+        "messages": [{"role": "user", "content": "What is 3+3?"}],
+        "max_tokens": 16
+      }
+    }
+  ],
+  "result_lines": [
+    {
+      "id": "batch_req_1",
+      "custom_id": "request-1",
+      "response": {
+        "status_code": 200,
+        "request_id": "req_1",
+        "body": {
+          "id": "chatcmpl-1",
+          "object": "chat.completion",
+          "created": 1730000000,
+          "model": "gpt-5-nano",
+          "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "4"}, "finish_reason": "stop"}
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "id": "batch_req_2",
+      "custom_id": "request-2",
+      "response": null,
+      "error": {"code": "rate_limit_exceeded", "message": "Rate limit reached"}
+    }
+  ]
+}

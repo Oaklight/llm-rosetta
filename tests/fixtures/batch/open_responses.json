@@ -1,0 +1,33 @@
+{
+  "_source": "same openai_file dialect as chat_completions, endpoint /v1/responses",
+  "request_lines": [
+    {
+      "custom_id": "request-1",
+      "method": "POST",
+      "url": "/v1/responses",
+      "body": {"model": "gpt-5-nano", "input": "What is 2+2?"}
+    }
+  ],
+  "result_lines": [
+    {
+      "id": "batch_req_1",
+      "custom_id": "request-1",
+      "response": {
+        "status_code": 200,
+        "request_id": "req_1",
+        "body": {
+          "id": "resp_1",
+          "object": "response",
+          "created_at": 1730000000,
+          "model": "gpt-5-nano",
+          "status": "completed",
+          "output": [
+            {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+             "content": [{"type": "output_text", "text": "4", "annotations": []}]}
+          ]
+        }
+      },
+      "error": null
+    }
+  ]
+}
