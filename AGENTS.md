@@ -432,7 +432,7 @@ result = run_sync(
   tools in git commit messages. Disclose AI usage in PR descriptions instead.
 
 Reviews are tiered by risk, and a PR is checked against in-flight PRs before it
-opens (`python scripts/dev/pr_overlap.py`). Keep one concern per PR, request
+opens (`python scripts/dev/pr_overlap.py`). Keep one PR per coherent piece of work (do not slice it by item, format or step; separate the commits by concern), request
 review only when CI is fully green, and fill in
 `.github/pull_request_template.md`. The rules are in the "Pull requests"
 section of `CONTRIBUTING.md`.
