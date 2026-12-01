@@ -412,7 +412,7 @@ config:
 flowchart TB
   subgraph DECL["声明面"]
     YAML["shim provider.yaml&lt;br/&gt;reasoning · model_reasoning · tools: · request: · hoist_system_messages · default_capabilities"]
-  RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;已合并(#1911):冻结类型,唯一的解析函数,永不返回 None&lt;br/&gt;先看声明列表(空列表也算声明),否则用 shim.default_capabilities,都没有是空集"]
+  RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;已合并(#1911)并被调用(#1916):冻结类型,唯一的解析函数,永不返回 None&lt;br/&gt;显式声明(空列表也算) &gt; shim.default_capabilities(非空才认) &gt; 格式基线 LLM_FORMAT_BASELINE_CAPABILITIES &gt; 空集"]
     SIDE["shim transforms.py&lt;br/&gt;pre_ir / post_ir / ir_transforms / response_body_transforms&lt;br/&gt;core 30 个 yaml,8 个 transforms.py"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
     GWCAP["gateway 配置里 provider 条目的 capabilities&lt;br/&gt;缺省 [text](config/parse.py · resolve.py)"]
@@ -423,7 +423,7 @@ flowchart TB
   end
   subgraph PRIM["原语层"]
     BODY["ir/primitives/body.py&lt;br/&gt;body 级工厂:strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
-    IRP["ir/primitives/ir.py&lt;br/&gt;IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls&lt;br/&gt;TransformContext.model_capabilities 已填充,没有任何变换读它"]
+    IRP["ir/primitives/ir.py&lt;br/&gt;IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls&lt;br/&gt;TransformContext 的 model_capabilities 字段已删除(#1916);需要读能力的改写只在策略层"]
     CT["contracts/transform.py&lt;br/&gt;重新导出给 shim"]
   end
   subgraph RUN["运行(pipeline/chat/pipeline.py)"]
@@ -432,11 +432,12 @@ flowchart TB
     STR["streaming.py&lt;br/&gt;对每个 chunk 应用 body 变换"]
   end
   CONVERT["converters&lt;br/&gt;从 ctx.options 读 reasoning_cap(messages/converter.py · message_ops.py)&lt;br/&gt;pipeline 把 multimodal_result · tool_groups 等 shim 字段传进去"]
-  ROUTE["gateway routing/eligibility.py&lt;br/&gt;按条目 capabilities 判断请求需要什么"]
+  ROUTE["gateway routing/eligibility.py&lt;br/&gt;按 ResolvedCapabilities 判断请求需要什么;只有显式声明过能力的模型参与过滤(#1916),未声明的不受影响"]
   PREP["gateway proxy/prepare.py&lt;br/&gt;构造 pipeline(read_request → mcp_resolve → write_request);之后 flatten_system_content&lt;br/&gt;MCP 展开且需要代执行时由 proxy/mcp_loop.py 接管"]
 
   YAML --&gt; ENF
-  RESOLVED -.-&gt;|"还没有调用方(#1908)"| ENF
+  RESOLVED --&gt; ENF
+  RESOLVED --&gt; ROUTE
   YAML --&gt; CONVERT
   SIDE --&gt; CT
   CT --&gt; BODY
@@ -452,12 +453,8 @@ flowchart TB
   BODY --&gt; STR
   REQ --&gt; CONVERT
   RESPN --&gt; CONVERT
-  ENF -.-&gt;|"model_capabilities is None → 放行(enforcement.py:180,308)"| ENF
-  GWCAP ==&gt;|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格(#1898 之后库的同格式调用也经 IR,这个差异现在对它们也生效)"| ENF
-  GWCAP ==&gt;|"capabilities is None → 对任何请求都合格(eligibility.py:377)"| ROUTE
-  ENF ==&gt;|"reasoning_cap is None → 跳过回填,converter 再套 DEFAULT_REASONING_CAPS"| CONVERT
+  ENF ==&gt;|"reasoning_cap 由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
   CONVERT ==&gt;|"策略读取散在 converter 里,不在策略层"| ENF
-  linkStyle 16,17,18,19,20 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
   </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图;跟踪议题是 #1908(ResolvedCapabilities、唯一的解析函数、六个分片 PR),会改变已部署行为的三点(库入口缺省、路由里 None 条目的兜底、顺序表的声明位置)落地前单独决定。</li><li>2026-11-30 同步:库入口不再同格式直通(baseline 默认 False),库与网关走同一条经过 IR 的路径;请求方向分 read_request 与 write_request 两段;plan_mcp_groups 是策略层的一员,读 shim 的 tools.mcp。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #990</span>
@@ -471,11 +468,12 @@ config:
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
     YAML["shim provider.yaml capabilities&lt;br/&gt;未声明 = 没有;未知 = 未声明"]
+    BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES:模型之外的格式本身能表达什么&lt;br/&gt;库入口没有模型信息时落到这里,不是空集"]
     SIDE["shim transforms.py&lt;br/&gt;只放与模型无关的字段级改动"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;同上,只放与模型无关的改动"]
     GWCAP["gateway provider 条目的 capabilities&lt;br/&gt;和 shim 的声明合成同一份"]
   end
-  RESOLVE["ResolvedCapabilities&lt;br/&gt;类型与解析函数已落地(#1911),调用方迁移中(#1908)&lt;br/&gt;一次解析、冻结、没有 None&lt;br/&gt;库入口与 gateway 用同一个解析函数,缺省都是没有&lt;br/&gt;库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
+  RESOLVE["ResolvedCapabilities&lt;br/&gt;已落地(#1911 · 调用方接入 #1916):库入口、策略层、路由、converter 策略读同一份&lt;br/&gt;一次解析、冻结、没有 None&lt;br/&gt;库入口与 gateway 用同一个解析函数,缺省都是没有&lt;br/&gt;库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
   subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
     ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay · mcp 计划(plan_mcp_groups 按 shim 的 tools.mcp 与已解析列表判定原生或展开,已在 write_request 最前面)&lt;br/&gt;每一条按模型能力改写请求的取舍都在这里"]
     PASSES["ir/passes/&lt;br/&gt;与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
@@ -494,6 +492,7 @@ flowchart TB
   TESTS["每个策略一个测试,一个名字一个家&lt;br/&gt;架构测试:transforms 不读 model_capabilities,converters 不读 capabilities"]
 
   YAML --&gt; RESOLVE
+  BASE --&gt; RESOLVE
   GWCAP --&gt; RESOLVE
   RESOLVE --&gt; ENF
   RESOLVE --&gt; PASSES
@@ -517,7 +516,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 7 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(16 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-12-01:又合并 #1899(ToolChoice 组值)、#1901(适配器接口)、#1902(Messages 的 MCP 流式)、#1903(只带 MCP 服务器的请求不再丢 tool_choice)、#1904(Interactions 的 MCP)、#1905(Anthropic 客户端的 MCP)、#1906(generateContent 未读键)、#1907(ACP 名字);之后 ACP 与插件冻结;决定:MCP URL 只支持公网服务,Anthropic 做原生 MCP(进行中)。</li><li>2026-12-01:合并 #1908 的 PR1(ResolvedCapabilities 类型与解析函数,还没有调用方)、#1909(Responses 的 mcp_call 结果是文本)、#1910(Interactions 的 MCP 流式)、#1914(Anthropic 原生 MCP 与 Interactions 客户端);规则:一件连贯的工作一个 PR,不切碎;MCP URL 只支持公网服务;ACP 与插件冻结。</li><li>2026-11-30 晚:又合并 #1896(Messages 的 MCP body 腿)、#1897(流式审批警告)、#1898(库入口同格式经 IR)。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已合并(#1895)。</li><li>之后的决定(同日):库入口的同格式直通取消(baseline 默认改 False,已分配);MCP 工具在 IR 里透明(列表就是带 tool_group 的 ToolDefinition 成员,原生 writer 由成员合成 mcp_list_tools);审批在响应与流里也是带类型的部件;内置工具以后也要透明可转译(已盘点,见 #1862 评论)。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 7 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(17 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-12-01:又合并 #1899(ToolChoice 组值)、#1901(适配器接口)、#1902(Messages 的 MCP 流式)、#1903(只带 MCP 服务器的请求不再丢 tool_choice)、#1904(Interactions 的 MCP)、#1905(Anthropic 客户端的 MCP)、#1906(generateContent 未读键)、#1907(ACP 名字);之后 ACP 与插件冻结;决定:MCP URL 只支持公网服务,Anthropic 做原生 MCP(进行中)。</li><li>2026-12-01 晚:合并 #1916(ResolvedCapabilities 接入;四条红线消失;已声明 text-only 的模型收到图片改为路由层 400)与 #1890(模型列表带上下文与输出上限)。</li><li>#1908 的 PR1(ResolvedCapabilities 类型与解析函数,还没有调用方)、#1909(Responses 的 mcp_call 结果是文本)、#1910(Interactions 的 MCP 流式)、#1914(Anthropic 原生 MCP 与 Interactions 客户端);规则:一件连贯的工作一个 PR,不切碎;MCP URL 只支持公网服务;ACP 与插件冻结。</li><li>2026-11-30 晚:又合并 #1896(Messages 的 MCP body 腿)、#1897(流式审批警告)、#1898(库入口同格式经 IR)。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已合并(#1895)。</li><li>之后的决定(同日):库入口的同格式直通取消(baseline 默认改 False,已分配);MCP 工具在 IR 里透明(列表就是带 tool_group 的 ToolDefinition 成员,原生 writer 由成员合成 mcp_list_tools);审批在响应与流里也是带类型的部件;内置工具以后也要透明可转译(已盘点,见 #1862 评论)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---

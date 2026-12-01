@@ -7,11 +7,12 @@ config:
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
     YAML["shim provider.yaml capabilities<br/>未声明 = 没有;未知 = 未声明"]
+    BASE["格式基线 contracts/capabilities.py<br/>LLM_FORMAT_BASELINE_CAPABILITIES:模型之外的格式本身能表达什么<br/>库入口没有模型信息时落到这里,不是空集"]
     SIDE["shim transforms.py<br/>只放与模型无关的字段级改动"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>同上,只放与模型无关的改动"]
     GWCAP["gateway provider 条目的 capabilities<br/>和 shim 的声明合成同一份"]
   end
-  RESOLVE["ResolvedCapabilities<br/>类型与解析函数已落地(#1911),调用方迁移中(#1908)<br/>一次解析、冻结、没有 None<br/>库入口与 gateway 用同一个解析函数,缺省都是没有<br/>库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
+  RESOLVE["ResolvedCapabilities<br/>已落地(#1911 · 调用方接入 #1916):库入口、策略层、路由、converter 策略读同一份<br/>一次解析、冻结、没有 None<br/>库入口与 gateway 用同一个解析函数,缺省都是没有<br/>库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
   subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
     ENF["pipeline/enforcement.py<br/>reasoning · vision · intrinsic tools · custom tools · reasoning replay · mcp 计划(plan_mcp_groups 按 shim 的 tools.mcp 与已解析列表判定原生或展开,已在 write_request 最前面)<br/>每一条按模型能力改写请求的取舍都在这里"]
     PASSES["ir/passes/<br/>与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
@@ -30,6 +31,7 @@ flowchart TB
   TESTS["每个策略一个测试,一个名字一个家<br/>架构测试:transforms 不读 model_capabilities,converters 不读 capabilities"]
 
   YAML --> RESOLVE
+  BASE --> RESOLVE
   GWCAP --> RESOLVE
   RESOLVE --> ENF
   RESOLVE --> PASSES

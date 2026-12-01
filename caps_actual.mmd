@@ -7,7 +7,7 @@ config:
 flowchart TB
   subgraph DECL["声明面"]
     YAML["shim provider.yaml<br/>reasoning · model_reasoning · tools: · request: · hoist_system_messages · default_capabilities"]
-  RESOLVED["ResolvedCapabilities · resolve_capabilities<br/>已合并(#1911):冻结类型,唯一的解析函数,永不返回 None<br/>先看声明列表(空列表也算声明),否则用 shim.default_capabilities,都没有是空集"]
+  RESOLVED["ResolvedCapabilities · resolve_capabilities<br/>已合并(#1911)并被调用(#1916):冻结类型,唯一的解析函数,永不返回 None<br/>显式声明(空列表也算) > shim.default_capabilities(非空才认) > 格式基线 LLM_FORMAT_BASELINE_CAPABILITIES > 空集"]
     SIDE["shim transforms.py<br/>pre_ir / post_ir / ir_transforms / response_body_transforms<br/>core 30 个 yaml,8 个 transforms.py"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>messages · google_generate · google_interactions"]
     GWCAP["gateway 配置里 provider 条目的 capabilities<br/>缺省 [text](config/parse.py · resolve.py)"]
@@ -18,7 +18,7 @@ flowchart TB
   end
   subgraph PRIM["原语层"]
     BODY["ir/primitives/body.py<br/>body 级工厂:strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
-    IRP["ir/primitives/ir.py<br/>IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls<br/>TransformContext.model_capabilities 已填充,没有任何变换读它"]
+    IRP["ir/primitives/ir.py<br/>IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls<br/>TransformContext 的 model_capabilities 字段已删除(#1916);需要读能力的改写只在策略层"]
     CT["contracts/transform.py<br/>重新导出给 shim"]
   end
   subgraph RUN["运行(pipeline/chat/pipeline.py)"]
@@ -27,11 +27,12 @@ flowchart TB
     STR["streaming.py<br/>对每个 chunk 应用 body 变换"]
   end
   CONVERT["converters<br/>从 ctx.options 读 reasoning_cap(messages/converter.py · message_ops.py)<br/>pipeline 把 multimodal_result · tool_groups 等 shim 字段传进去"]
-  ROUTE["gateway routing/eligibility.py<br/>按条目 capabilities 判断请求需要什么"]
+  ROUTE["gateway routing/eligibility.py<br/>按 ResolvedCapabilities 判断请求需要什么;只有显式声明过能力的模型参与过滤(#1916),未声明的不受影响"]
   PREP["gateway proxy/prepare.py<br/>构造 pipeline(read_request → mcp_resolve → write_request);之后 flatten_system_content<br/>MCP 展开且需要代执行时由 proxy/mcp_loop.py 接管"]
 
   YAML --> ENF
-  RESOLVED -.->|"还没有调用方(#1908)"| ENF
+  RESOLVED --> ENF
+  RESOLVED --> ROUTE
   YAML --> CONVERT
   SIDE --> CT
   CT --> BODY
@@ -47,9 +48,5 @@ flowchart TB
   BODY --> STR
   REQ --> CONVERT
   RESPN --> CONVERT
-  ENF -.->|"model_capabilities is None → 放行(enforcement.py:180,308)"| ENF
-  GWCAP ==>|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格(#1898 之后库的同格式调用也经 IR,这个差异现在对它们也生效)"| ENF
-  GWCAP ==>|"capabilities is None → 对任何请求都合格(eligibility.py:377)"| ROUTE
-  ENF ==>|"reasoning_cap is None → 跳过回填,converter 再套 DEFAULT_REASONING_CAPS"| CONVERT
+  ENF ==>|"reasoning_cap 由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
   CONVERT ==>|"策略读取散在 converter 里,不在策略层"| ENF
-  linkStyle 16,17,18,19,20 stroke:#c0392b,stroke-width:2px
