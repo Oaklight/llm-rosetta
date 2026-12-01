@@ -302,7 +302,7 @@ class TestThroughThePipeline:
         from llm_rosetta.converters.llm.open_responses.converter import (
             OpenResponsesConverter,
         )
-        from llm_rosetta.converters.base.context import ConversionContext
+        from llm_rosetta.ir.context import ConversionContext
 
         ctx = ConversionContext()
         ctx.options["mcp_support"] = "native"

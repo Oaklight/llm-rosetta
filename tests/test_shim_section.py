@@ -46,11 +46,11 @@ class TestParseShimsSection:
         ],
     )
     def test_a_retired_key_is_refused_by_name(self, key, value):
-        with pytest.raises(ValueError, match=rf"'shims\.{key}'.*0\.15\.0"):
+        with pytest.raises(ValueError, match=rf"'shims\.{key}'.*0\.14\.0"):
             parse_shims_section({key: value})
 
     def test_a_retired_key_is_refused_even_when_not_strict(self):
-        with pytest.raises(ValueError, match="0.15.0"):
+        with pytest.raises(ValueError, match="0.14.0"):
             parse_shims_section({"presets": ["alcf"]}, on_unknown="skip")
 
     def test_a_declared_install_selector_reaches_the_manifest_plan(self):
@@ -117,9 +117,9 @@ class TestLoaderAndApplyAgree:
 
     def test_a_retired_key_stops_the_loader_and_the_apply_alike(self):
         document = {"shims": {"presets": ["alcf"]}}
-        with pytest.raises(ValueError, match="0.15.0"):
+        with pytest.raises(ValueError, match="0.14.0"):
             apply_shim_sources(document, None)
-        with pytest.raises(ValueError, match="0.15.0"):
+        with pytest.raises(ValueError, match="0.14.0"):
             GatewayConfig(document)
 
     def test_the_config_keeps_the_parsed_section(self):

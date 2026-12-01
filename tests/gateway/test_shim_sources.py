@@ -189,10 +189,10 @@ class TestReportInstallation:
 
 
 class TestRetiredKeys:
-    """A key 0.15.0 removed stops the section; the rest is not applied."""
+    """A key 0.14.0 removed stops the section; the rest is not applied."""
 
     def test_a_retired_key_is_refused_with_its_replacement(self, tmp_path: Path):
-        with pytest.raises(ValueError, match=r"'shims\.presets'.*0\.15\.0"):
+        with pytest.raises(ValueError, match=r"'shims\.presets'.*0\.14\.0"):
             apply_shim_section(
                 {"presets": ["alcf"], "disabled": ["x--chat_completions"]},
                 str(tmp_path / "config.jsonc"),
@@ -401,12 +401,12 @@ class TestAdminHelpers:
         "key", ["presets", "include", "exclude", "remotes", "paths"]
     )
     def test_validate_rejects_a_retired_key(self, key, tmp_path: Path):
-        """The admin PUT refuses a key 0.15.0 removed, naming the release."""
+        """The admin PUT refuses a key 0.14.0 removed, naming the release."""
         cfg = str(tmp_path / "config.jsonc")
         response = _validate_shim_sources_body({key: {"x": ["y"]}}, cfg)
         assert response is not None
         assert response.status_code == 400
-        assert b"0.15.0" in response.body
+        assert b"0.14.0" in response.body
 
     @pytest.mark.parametrize(
         "key", ["presets", "include", "exclude", "remotes", "paths"]

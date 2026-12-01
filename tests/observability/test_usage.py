@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-import llm_rosetta.observability as observability
+import llm_rosetta.contracts.usage as core_usage
 from llm_rosetta_gateway.observability import PersistenceManager
 from llm_rosetta.contracts.usage import (
     ADDITIVE_CACHE_STANDARDS,
@@ -49,7 +49,7 @@ def _windows(**counters) -> dict[str, dict[str, int]]:
     """One row's worth of windows, every window alike."""
     window = {
         "request_count": 1,
-        **{name: counters.get(name, 0) for name in observability.LEDGER_COLUMNS},
+        **{name: counters.get(name, 0) for name in core_usage.LEDGER_COLUMNS},
     }
     return dict.fromkeys(USAGE_WINDOW_LABELS, dict(window))
 
@@ -266,7 +266,7 @@ class TestTheModelTypesAreTheRegistrys:
 
     def test_a_maps_columns_are_ledger_columns(self):
         for fields in MODEL_TYPE_FIELDS.values():
-            assert set(fields) <= set(observability.LEDGER_COLUMNS)
+            assert set(fields) <= set(core_usage.LEDGER_COLUMNS)
             assert all(field for field in fields.values())
 
 
@@ -650,11 +650,11 @@ class TestThePackageStandsAlone:
 
     @staticmethod
     def _usage_dir() -> Path:
-        return Path(observability.__file__).parent / "usage"
+        return Path(core_usage.__file__).parent
 
     @staticmethod
-    def _observability_dir() -> Path:
-        return Path(observability.__file__).parent
+    def _core_usage_dir() -> Path:
+        return Path(core_usage.__file__).parent
 
     def test_no_usage_module_imports_the_gateway(self):
         """A static guard, so new code cannot quietly add the dependency."""
@@ -667,25 +667,20 @@ class TestThePackageStandsAlone:
         ]
         assert not offenders, f"usage must not depend on the gateway: {offenders}"
 
-    def test_importing_observability_pulls_in_no_gateway_module(self):
-        """The whole package, at module level.
-
-        One function-local import exists in ``error_dump`` (credential
-        scrubbing, which lives with the gateway's sanitizer) and is not a
-        module-level dependency; a new one at module level would be.
-        """
+    def test_importing_usage_pulls_in_no_gateway_module(self):
+        """The whole core usage package, at module level."""
         offenders = [
             f"{path.name}: {module}"
-            for path in self._observability_dir().glob("*.py")
+            for path in self._core_usage_dir().glob("*.py")
             for module in _gateway_imports(
                 ast.parse(path.read_text(), filename=str(path)), everywhere=False
             )
         ]
         assert not offenders, f"module-level gateway import: {offenders}"
 
-    def test_importing_observability_does_not_pull_in_the_gateway(self):
+    def test_importing_usage_does_not_pull_in_the_gateway(self):
         """Transitively too: a fresh interpreter that only meters usage."""
-        src = str(self._observability_dir().parent.parent)
+        src = str(self._core_usage_dir().parents[2])
         code = (
             "import sys; import llm_rosetta.contracts.usage as u; "
             "u.token_total({'prompt_tokens': 1}); "

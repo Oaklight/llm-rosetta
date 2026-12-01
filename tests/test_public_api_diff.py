@@ -450,7 +450,8 @@ def test_the_script_runs_against_a_clean_tree(tmp_path):
 
     surface = api.dump_in_subprocess(tree)
     assert {name: entry["status"] for name, entry in surface.items()} == {
-        name: "ok" for name in api.COMPARED_MODULES
+        name: "absent" if name in api.REMOVED_MODULES else "ok"
+        for name in api.COMPARED_MODULES
     }
     status = api.main(
         ["--base", str(tree), "--head", str(tree), "--allowlist", str(allowlist)]

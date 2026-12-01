@@ -1,5 +1,5 @@
-"""Tests for the llm_rosetta.observability package.
+"""Tests for the core usage meter that survived the 0.14.0 removal.
 
-Verifies that the observability layer is importable and functional
-independently of the gateway.
+The telemetry tests live with ``llm_rosetta_gateway.observability``; the 0.13.0
+alias package they used existed here until 0.14.0.
 """

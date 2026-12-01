@@ -21,9 +21,9 @@ from _import_scan import absolute_module, dynamic_target, import_hits, package_p
 
 _PKG_ROOT = Path(__file__).parents[1] / "packages/llm-rosetta/src/llm_rosetta"
 _GATEWAY = "llm_rosetta_gateway"
-#: The deprecation shim in the core tree resolves to the same package.
+#: The removed 0.13.0 alias: a core module that reaches for it is importing a
+#: path that no longer exists, so the guard still names it.
 _GATEWAY_ALIAS = "llm_rosetta.gateway"
-
 # Modules the core may never initialize by accident.  ``usage`` is
 # deliberately absent: it is the core-side metering subsystem and
 # ``pipeline.chat`` reads its semantics.  The HTTP client is gateway-side
@@ -45,31 +45,10 @@ _GATEWAY_SIDE = {
     "llm_rosetta.shims.catalog",
 }
 
-#: The telemetry modules' old paths.  They still import through a deprecation
-#: alias that resolves to the gateway package (#1161), so a core module
-#: reaching for one is the same regression as importing the gateway directly.
-_GATEWAY_TELEMETRY_ALIASES = {
-    "llm_rosetta.observability.capture",
-    "llm_rosetta.observability.error_dump",
-    "llm_rosetta.observability.maintenance",
-    "llm_rosetta.observability.metrics",
-    "llm_rosetta.observability.ops_log",
-    "llm_rosetta.observability.persistence",
-    "llm_rosetta.observability.profiling",
-    "llm_rosetta.observability.request_log",
-    "llm_rosetta.observability.retention",
-    "llm_rosetta.observability.sanitize",
-}
-
 
 def _is_gateway(name: str) -> bool:
-    if name in (_GATEWAY, _GATEWAY_ALIAS) or name.startswith(
+    return name in (_GATEWAY, _GATEWAY_ALIAS) or name.startswith(
         (_GATEWAY + ".", _GATEWAY_ALIAS + ".")
-    ):
-        return True
-    return any(
-        name == moved or name.startswith(moved + ".")
-        for moved in _GATEWAY_TELEMETRY_ALIASES
     )
 
 
@@ -94,11 +73,11 @@ def test_guard_catches_absolute_relative_and_dynamic_imports():
     assert _gateway_imports(probe, "from llm_rosetta_gateway import x")
     assert _gateway_imports(probe, "from ..gateway.proxy import x")
     assert _gateway_imports(probe, "from .. import gateway as _gw")
+    assert _gateway_imports(probe, "from llm_rosetta import gateway as _gw")
     assert _gateway_imports(
         probe, 'import importlib\nimportlib.import_module("llm_rosetta_gateway.x")'
     )
     assert _gateway_imports(probe, '__import__("llm_rosetta_gateway.x")')
-    assert _gateway_imports(probe, "from llm_rosetta import gateway as _gw")
     assert _gateway_imports(probe, "from .usage.semantics import shape_for") == []
 
 
@@ -119,27 +98,6 @@ print("\\n".join(bad))
 """
     out = subprocess.check_output([sys.executable, "-c", code], text=True).strip()
     assert out == "", out
-
-
-def test_observability_facade_still_exposes_every_public_name():
-    import llm_rosetta.observability as observability
-
-    missing = [
-        name for name in observability.__all__ if not hasattr(observability, name)
-    ]
-    assert missing == []
-
-    # The literal ``__all__`` and the two resolution maps must agree; a name
-    # added to one and not the other is invisible until someone imports it.
-    declared = set(observability._LAZY) | set(observability._MOVED)
-    assert set(observability.__all__) == declared
-
-    try:
-        observability.__getattr__("does_not_exist")
-    except AttributeError:
-        pass
-    else:  # pragma: no cover - defensive
-        raise AssertionError("unknown names must raise AttributeError")
 
 
 #: The host-facing surface (#1630).  Core code must not import it: the

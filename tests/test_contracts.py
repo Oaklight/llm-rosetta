@@ -55,20 +55,21 @@ def test_the_loader_reads_the_names_from_contracts():
             assert literal not in source, f"{loader} restates {literal}"
 
 
-def test_provider_shim_forwards_the_013_data_classes_it_had():
-    # 0.13.0 shipped ProviderShim and ReasoningCapability in shims.provider_shim;
-    # the module forwards them, as the same objects and with a deprecation
-    # warning, until 0.15.0.  (The forward tests are in test_compat_forwarders.)
+def test_provider_shim_no_longer_reexports_the_013_data_classes():
+    # 0.13.0 shipped the data classes here; their re-exports were removed in
+    # 0.14.0.  Reading an old name raises AttributeError, without a warning.
     import warnings
 
     import llm_rosetta.contracts.shim as shim
     import llm_rosetta.shims.provider_shim as provider_shim
 
+    assert "0.13.0" in (provider_shim.__doc__ or "")
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        assert provider_shim.ProviderShim is shim.ProviderShim
-        assert provider_shim.ReasoningCapability is shim.ReasoningCapability
-    assert "0.15.0" in (provider_shim.__doc__ or "")
+        warnings.simplefilter("error", DeprecationWarning)
+        for name in ("ProviderShim", "ReasoningCapability", "IRMode", "resolve_shim"):
+            assert not hasattr(provider_shim, name), name
+        for name in ("register_shim", "get_shim", "list_shims", "staging_registry"):
+            assert callable(getattr(provider_shim, name)), name
     # The registry stays internal: the contract holds values, not state.
     for name in ("register_shim", "get_shim", "list_shims", "staging_registry"):
         assert not hasattr(shim, name)

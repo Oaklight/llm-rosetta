@@ -36,31 +36,6 @@ SOURCES = [
 KEPT_DEPRECATIONS = dict(
     [
         (
-            "llm_rosetta/gateway/__init__.py",
-            "the llm_rosetta.gateway import root forwards to llm_rosetta_gateway (C01)",
-        ),
-        (
-            "llm_rosetta/observability/__init__.py",
-            "the llm_rosetta.observability finder forwards to the gateway (C02)",
-        ),
-        (
-            "llm_rosetta/shims/providers/__init__.py",
-            "0.13.0 shim loader path, forwards its names to llm_rosetta.shims._loader "
-            "for one minor",
-        ),
-        (
-            "llm_rosetta/auto_detect.py",
-            "0.13.0 module, forwards its five names to their current homes for one minor",
-        ),
-        (
-            "llm_rosetta/routing.py",
-            "0.13.0 flat module, forwards to llm_rosetta.contracts.routing for one minor",
-        ),
-        (
-            "llm_rosetta/capabilities.py",
-            "0.13.0 flat module, forwards to the passes' current homes for one minor",
-        ),
-        (
             "llm_rosetta/pipeline/chat/ir_transforms.py",
             "apply_ir_transforms keeps its older signature for external callers",
         ),
@@ -69,55 +44,16 @@ KEPT_DEPRECATIONS = dict(
             "ConversionPipeline(shim=...) is the older spelling of target_shim",
         ),
         (
-            "llm_rosetta/converters/base/context.py",
-            "0.13.0 module, forwards the context classes to ir.context for one minor",
-        ),
-        (
-            "llm_rosetta/shims/provider_shim.py",
-            "0.13.0 names that moved to contracts forward with a warning for one minor",
-        ),
-        (
-            "llm_rosetta/types/ir/__init__.py",
-            "0.13.0 package, forwards to llm_rosetta.ir.model for one minor",
-        ),
-        (
-            "llm_rosetta/types/ir/extensions.py",
-            "0.13.0 module, forwards to extensions_experimental for one minor",
-        ),
-        (
             "llm_rosetta_gateway/observability/persistence/manager.py",
             "PersistenceManager(error_max=...) is the older spelling of dump_max",
         ),
     ]
 )
 
-#: Forwarding shells that stay, each for one minor after the 0.13.0 release that
-#: shipped it (decided 2026-11-21 for ``types/ir/extensions.py``, 2026-11-20 for
-#: the other two).  Shrink only.
-KEPT_SHELLS = dict(
-    [
-        (
-            "llm_rosetta/converters/base/context.py",
-            "0.13.0 module kept for one minor (#1706)",
-        ),
-        (
-            "llm_rosetta/types/ir/extensions.py",
-            "0.13.0 module kept for one minor (2026-11-21 compat decision)",
-        ),
-        (
-            "llm_rosetta/auto_detect.py",
-            "0.13.0 module kept for one minor (#1796)",
-        ),
-        (
-            "llm_rosetta/routing.py",
-            "0.13.0 flat module kept for one minor (#1657 compat decision)",
-        ),
-        (
-            "llm_rosetta/capabilities.py",
-            "0.13.0 flat module kept for one minor (#1657 compat decision)",
-        ),
-    ]
-)
+#: No module is a re-export-and-warning shell any more: the 0.13.0 forwarders
+#: were removed in 0.14.0.  The table stays as the gate's floor.
+KEPT_SHELLS: dict[str, str] = {}
+
 
 #: A deadline written into source goes stale.  The shim-removal tests carry the
 #: release numbers they need as data, and live under ``tests/``, not here.
@@ -235,6 +171,17 @@ def test_the_shell_detector_sees_a_shell() -> None:
 #: Paths and symbols removed in 0.14.0 that must not import again.  The rest of
 #: the removed public names come from ``public_api_allowlist.json`` below.
 REMOVED_MODULES = [
+    # The 0.13.0 forwarders removed in 0.14.0.  Each is also in _tiers.REMOVED
+    # and, except where an older row already covered it, in RETIRED_MODULES.
+    "llm_rosetta.auto_detect",
+    "llm_rosetta.capabilities",
+    "llm_rosetta.converters.base.context",
+    "llm_rosetta.gateway",
+    "llm_rosetta.observability",
+    "llm_rosetta.routing",
+    "llm_rosetta.shims.providers",
+    "llm_rosetta.types.ir",
+    "llm_rosetta.types.ir.extensions",
     "llm_rosetta.provider_names",
     "llm_rosetta.shims.transforms",
     "llm_rosetta.converters.openai_chat",

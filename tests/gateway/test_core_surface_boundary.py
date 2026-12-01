@@ -249,8 +249,8 @@ def test_the_scan_sees_every_import_form():
         ("llm_rosetta", "__version__")
     }
     assert modules(
-        "def f():\n    from llm_rosetta.auto_detect import detect_provider"
-    ) == {("llm_rosetta.auto_detect", "detect_provider")}
+        "def f():\n    from llm_rosetta.converters.registry import detect_provider"
+    ) == {("llm_rosetta.converters.registry", "detect_provider")}
     assert modules(
         "from typing import TYPE_CHECKING\n"
         "if TYPE_CHECKING:\n    from llm_rosetta.contracts.routing import ResolvedRoute"
@@ -293,7 +293,7 @@ def test_the_surface_rule():
         assert _is_allowed(f"llm_rosetta.contracts.{module}")
     assert not _is_allowed("llm_rosetta.contracts.usage.report")
     assert not _is_allowed("llm_rosetta.contractsx")
-    # The 0.13.0 forwarders are compat for outside users, not for the gateway.
+    # The removed 0.13.0 paths are not gateway surface either.
     assert not _is_allowed("llm_rosetta.routing")
     assert not _is_allowed("llm_rosetta.capabilities")
     assert not _is_allowed("llm_rosetta.observability")
