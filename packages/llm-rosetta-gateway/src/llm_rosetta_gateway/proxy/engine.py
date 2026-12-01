@@ -64,8 +64,7 @@ from .mcp_approval import ApprovalError, carries_approvals, release
 from .mcp_loop import (
     Budget,
     McpRequestState,
-    ResponsesAdapter,
-    declares_mcp,
+    adapter_for,
     run_loop,
     state_from_pipeline,
 )
@@ -624,7 +623,15 @@ async def handle_non_streaming(
             **options,
         )
 
-    return await run_loop(first, body, state, step, earlier=earlier, budget=spent)
+    return await run_loop(
+        first,
+        body,
+        state,
+        step,
+        earlier=earlier,
+        budget=spent,
+        adapter=adapter_for(route.source_provider),
+    )
 
 
 async def _start_mcp(
@@ -652,7 +659,13 @@ async def _start_mcp(
         loop and the response is final), the items that already ran, and what
         they spent.
     """
-    if declares_mcp(route.source_provider, body) and carries_approvals(body):
+    adapter = adapter_for(route.source_provider)
+    if (
+        adapter is not None
+        and adapter.approvals
+        and adapter.declares_mcp(body)
+        and carries_approvals(body)
+    ):
         looked, refused = await _look_at_mcp(route, provider_info, body, options)
         if refused is not None:
             return refused, None, [], None
@@ -664,7 +677,7 @@ async def _start_mcp(
                     route.source_provider, 400, str(exc)
                 )
                 return (refusal, {}), None, [], None
-            next_body = ResponsesAdapter.next_body(body, earlier, looked.listings)
+            next_body = adapter.next_body(body, earlier, looked.listings)
             first = await _non_streaming_step(
                 route,
                 provider_info,
@@ -764,7 +777,13 @@ async def serve_mcp_stream(
         if state is None:
             return first
         return await run_loop(
-            first, non_streaming, state, step, earlier=earlier, budget=spent
+            first,
+            non_streaming,
+            state,
+            step,
+            earlier=earlier,
+            budget=spent,
+            adapter=adapter_for(route.source_provider),
         )
 
     task = asyncio.ensure_future(finish())
