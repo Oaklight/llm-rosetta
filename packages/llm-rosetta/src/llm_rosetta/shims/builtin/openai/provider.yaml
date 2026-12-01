@@ -2,3 +2,128 @@
 # lanes carry ``/v1``, so ``base_url`` stays on each leaf; the key does not.
 connection:
   api_key_env: OPENAI_API_KEY
+
+# The token limits of OpenAI's models, which its own /v1/models does not
+# publish.  Keyed by upstream model id.  Figures are the vendors' published
+# windows and caps as listed by OpenRouter's public catalogue on 2026-11-30; a
+# cap that came back as (nearly) the whole window is left out rather than
+# advertised as an output limit.  A provider that starts publishing them wins:
+# an upstream value is read before this table.  Add a model here when a config
+# routes it and the listing shows no limit.
+model_limits:
+  gpt-4.1:
+    context_window: 1047576
+    max_output_tokens: 32768
+  gpt-4.1-mini:
+    context_window: 1047576
+    max_output_tokens: 32768
+  gpt-4.1-nano:
+    context_window: 1047576
+  gpt-4o:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-4o-2024-05-13:
+    context_window: 128000
+    max_output_tokens: 4096
+  gpt-4o-2024-08-06:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-4o-2024-11-20:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-4o-mini:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-4o-mini-2024-07-18:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-5:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5-mini:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5-nano:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5-pro:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.1:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.1-codex:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.1-codex-max:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.1-codex-mini:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.2:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.2-chat:
+    context_window: 128000
+    max_output_tokens: 32000
+  gpt-5.2-codex:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.2-pro:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.3-codex:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.4:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.4-mini:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.4-nano:
+    context_window: 400000
+    max_output_tokens: 128000
+  gpt-5.4-pro:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.5:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.5-pro:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-luna:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-luna-pro:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-sol:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-sol-pro:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-terra:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-5.6-terra-pro:
+    context_window: 1050000
+    max_output_tokens: 128000
+  gpt-audio:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-audio-mini:
+    context_window: 128000
+    max_output_tokens: 16384
+  gpt-chat-latest:
+    context_window: 400000
+    max_output_tokens: 128000
+  o3:
+    context_window: 200000
+    max_output_tokens: 100000
+  o3-pro:
+    context_window: 200000
+    max_output_tokens: 100000
