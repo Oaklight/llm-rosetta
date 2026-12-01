@@ -4,8 +4,8 @@ title: Migrating to 0.14
 
 # Migrating to 0.14
 
-!!! warning "0.15.0 removed `shims.presets`"
-    This page records 0.14. The `shims.presets`, `shims.include`, `shims.exclude`, `shims.remotes` and `shims.paths` keys it mentions are no longer read as of 0.15.0, and a config that carries one is refused at load. Declare the vendor in `shims.install` instead (`argonne:alcf`, `argonne:argo`, `argonne:asksage`, `contrib:tag:tier:free`, `contrib:opendesign`) and run `llm-rosetta gateway migrate --config <path>` to rewrite the file. See [Retired keys](shims.md#retired-keys).
+!!! warning "0.14.0 removed `shims.presets`"
+    This page records 0.14. The `shims.presets`, `shims.include`, `shims.exclude`, `shims.remotes` and `shims.paths` keys it mentions are not read by 0.14.0, and a config that carries one is refused at load. Declare the vendor in `shims.install` instead (`argonne:alcf`, `argonne:argo`, `argonne:asksage`, `contrib:tag:tier:free`, `contrib:opendesign`) and run `llm-rosetta gateway migrate --config <path>` to rewrite the file. See [Retired keys](shims.md#retired-keys).
 
 Release 0.14.0 removes the deprecated import paths and class aliases that 0.13.0 kept for one release (epic [#919](https://github.com/Oaklight/llm-rosetta/issues/919)). A removed name fails with a plain `ImportError`, `ModuleNotFoundError` or `AttributeError`; the [retired-names](#retired-names) diagnostic covers provider, shim and model-type names, not Python import paths. This page lists what is gone, what replaces it, and what still works. To rewrite a gateway config and database, use [`llm-rosetta gateway migrate`](#llm-rosetta-migrate); the [upgrade recipe](#upgrade-recipe) gives the order.
 
@@ -210,7 +210,7 @@ A database row written under a retired tag is not misread and does not stop the 
 
 ## The extension contracts move to `llm_rosetta.contracts` {#contracts-home}
 
-Changed in PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659) (issue [#1657](https://github.com/Oaklight/llm-rosetta/issues/1657)). The modules a host or a shim author builds on now live in one package, `llm_rosetta.contracts`; see [The core surface](../api/index.md#the-core-surface). Of the old paths, only `llm_rosetta.routing`, `llm_rosetta.capabilities` and `llm_rosetta.shims.provider_shim` shipped in 0.13.0, and only those three keep a compat path. The other paths existed only in 0.14 development releases and have no forwarder: importing one raises `ModuleNotFoundError`.
+Changed in PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659) (issue [#1657](https://github.com/Oaklight/llm-rosetta/issues/1657)). The modules a host or a shim author builds on now live in one package, `llm_rosetta.contracts`; see [The core surface](../api/index.md#the-core-surface). Of the old paths, only `llm_rosetta.routing`, `llm_rosetta.capabilities` and `llm_rosetta.shims.provider_shim` shipped in 0.13.0, and 0.14.0 removes their compat paths as well, so none of the paths below resolves. The other paths existed only in 0.14 development releases and never had a forwarder.
 
 | Old path | New path | What happens to the old path |
 | --- | --- | --- |
@@ -219,25 +219,25 @@ Changed in PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659) (issue 
 | `llm_rosetta.shims.auth_exchange` | `llm_rosetta.contracts.auth` | Removed |
 | `llm_rosetta.shims.quota_probe` | `llm_rosetta.contracts.quota` | Removed |
 | `llm_rosetta.observability.usage` (and its submodules) | `llm_rosetta.contracts.usage` (the package only) | Removed. The usage names on `llm_rosetta.observability` itself still resolve, to the `contracts.usage` objects. |
-| `llm_rosetta.routing` | `llm_rosetta.contracts.routing` | 0.13.0-compat forwarder of `ProviderType`, `ResolvedRoute`, `Router`. It emits a `DeprecationWarning` on import and is removed in 0.15.0. |
-| `llm_rosetta.capabilities` | `ProviderShim`, `ReasoningCapability`: `llm_rosetta.contracts.shim`. `ConversionContext`: `llm_rosetta.converters.base`. The capability passes run inside the conversion pipeline and have no public home. | 0.13.0-compat forwarder of the twelve 0.13.0 names. It emits a `DeprecationWarning` on import and is removed in 0.15.0. |
-| `llm_rosetta.types.ir.extensions` | `llm_rosetta.types.ir.extensions_experimental` | 0.13.0-compat forwarder of the ten 0.13.0 names (it was already deprecated in 0.13.0). It emits a `DeprecationWarning` on import and is removed in 0.15.0. |
-| `llm_rosetta.shims.providers` (the 0.13.0 loader) | `load_providers`, `get_model_list_transform`, `register_shim`: `llm_rosetta.api`. `load_providers_from_dir`: `llm_rosetta.shims`. `ProviderShim`, `ReasoningCapability`: `llm_rosetta.contracts.shim`. `register_model_list_transform`, `ModelListTransform`: no public home (a shim exports `model_list_transform` from `transforms.py`). | 0.13.0-compat forwarder of the eight 0.13.0 names (PR [#1668](https://github.com/Oaklight/llm-rosetta/pull/1668)). The first access to each name emits a `DeprecationWarning`; importing the package does not. Removed in 0.15.0. |
+| `llm_rosetta.routing` | `llm_rosetta.contracts.routing` | Removed in 0.14.0. In 0.13.0 it was a compat forwarder of `ProviderType`, `ResolvedRoute`, `Router`. |
+| `llm_rosetta.capabilities` | `ProviderShim`, `ReasoningCapability`: `llm_rosetta.contracts.shim`. `ConversionContext`: `llm_rosetta.converters.base`. The capability passes run inside the conversion pipeline and have no public home. | Removed in 0.14.0. In 0.13.0 it was a compat forwarder of the twelve 0.13.0 names. |
+| `llm_rosetta.types.ir.extensions` | `llm_rosetta.types.ir.extensions_experimental` | Removed in 0.14.0. In 0.13.0 it was a compat forwarder of the ten 0.13.0 names (it was already deprecated in 0.13.0). |
+| `llm_rosetta.shims.providers` (the 0.13.0 loader) | `load_providers`, `get_model_list_transform`, `register_shim`: `llm_rosetta.api`. `load_providers_from_dir`: `llm_rosetta.shims`. `ProviderShim`, `ReasoningCapability`: `llm_rosetta.contracts.shim`. `register_model_list_transform`, `ModelListTransform`: no public home (a shim exports `model_list_transform` from `transforms.py`). | 0.13.0-compat forwarder of the eight 0.13.0 names (PR [#1668](https://github.com/Oaklight/llm-rosetta/pull/1668)). The first access to each name emitted a `DeprecationWarning`; importing the package did not. Removed in 0.14.0. |
 | `llm_rosetta.capabilities.description_limit`, `.enforcement`, `.intrinsic_history`, `.tool_names` | None: the passes are internal (`llm_rosetta.ir.passes`) | Removed |
-| `ProviderShim`, `ConnectionConfig`, `ToolsConfig`, `ReasoningCapability`, `VendorManifest`, `QuotaDeclaration`, `BatchDeclaration`, `SoftErrorPattern`, `TYPE_PARAM_KEYS` and the literal types, imported from `llm_rosetta.shims.provider_shim` | `llm_rosetta.contracts.shim` | Deprecated re-exports of the same objects, with no runtime warning; removed in 0.15.0. The registry functions (`register_shim`, `get_shim`, `list_shims`, …) stay in `llm_rosetta.shims.provider_shim`. |
+| `ProviderShim`, `ConnectionConfig`, `ToolsConfig`, `ReasoningCapability`, `VendorManifest`, `QuotaDeclaration`, `BatchDeclaration`, `SoftErrorPattern`, `TYPE_PARAM_KEYS` and the literal types, imported from `llm_rosetta.shims.provider_shim` | `llm_rosetta.contracts.shim` | Re-exports removed in 0.14.0; import the same objects from `llm_rosetta.contracts.shim`. The registry functions (`register_shim`, `get_shim`, `list_shims`, …) stay in `llm_rosetta.shims.provider_shim`. |
 | `SURFACE_VERSION` in `llm_rosetta.api` | `llm_rosetta.contracts.SURFACE_VERSION` | `llm_rosetta.api` re-exports the same object; nothing to change |
 
-Upgrade shim packages together with core. The shim packages (`alcf`, `argo`, `asksage`, `free`, `opendesign`) are not on PyPI: the gateway installs them from their GitHub repositories through `shims.presets` (see the [shims guide](shims.md)). A copy built for an earlier 0.14 development release imports `llm_rosetta.transforms` or `llm_rosetta.shims.auth_exchange`, which are gone; the loader skips that package with a WARNING that names the missing module and asks for an upgrade of the shim package, and the gateway serves without its shims. Update the package from its card in the admin panel, or refresh the preset, after upgrading core.
+Upgrade shim packages together with core. The shim packages (`alcf`, `argo`, `asksage`, `free`, `opendesign`) are not on PyPI: the gateway installs them from their GitHub repositories through `shims.install` (see the [shims guide](shims.md)). A copy built for an earlier 0.14 development release imports `llm_rosetta.transforms` or `llm_rosetta.shims.auth_exchange`, which are gone; the loader skips that package with a WARNING that names the missing module and asks for an upgrade of the shim package, and the gateway serves without its shims. Update the package from its card in the admin panel, or refresh the install entry, after upgrading core.
 
 A shim package's `transforms.py`, `auth.py` and `quota.py` must import from `llm_rosetta.contracts` only; see [What a shim may import](shims.md#what-a-shim-may-import).
 
-`llm-rosetta gateway migrate --scan` (PR [#1658](https://github.com/Oaklight/llm-rosetta/pull/1658)) reports an import of a removed path in this table as an `import` item that names the replacement. It reports a path only when the path does not resolve in the installed core. `llm_rosetta.routing` and `llm_rosetta.capabilities` still resolve as forwarders, so the scan does not report them; their `DeprecationWarning` does. To find every old path, including the forwarders:
+`llm-rosetta gateway migrate --scan` (PR [#1658](https://github.com/Oaklight/llm-rosetta/pull/1658)) reports an import of a removed path in this table as an `import` item that names the replacement. It reports a path only when the path does not resolve in the installed core. Every path in the table above now fails to resolve, so the scan reports each one it finds. To find them in source regardless:
 
 ```bash
 grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observability\.usage|routing|capabilities)\b|\b_Named(IR)?Transform\b" .
 ```
 
-These rows were checked against the head of PR #1659 (commit `cdc6354af3`, version `0.14.0.dev35`): each removed path has no module spec, each forwarder imports with a `DeprecationWarning`, and each new path imports.
+These rows were checked against the head of PR #1659 (commit `cdc6354af3`, version `0.14.0.dev35`): each removed path has no module spec and each new path imports.
 
 ## Shim vendors that moved to contrib {#moved-to-contrib}
 
@@ -315,18 +315,18 @@ The gateway distribution ships one console script, `llm-rosetta-gateway`. The `l
 
 The old top-level names have no forwarder. `llm-rosetta-gateway [options]` still starts the server, and `llm-rosetta-gateway <verb>` still runs a gateway verb.
 
-## Removed in 0.15.0 {#removed-in-0150}
+## Removed in 0.14.0 {#removed-in-0140}
 
-Every 0.13.0 forwarder emits a `DeprecationWarning` that names 0.15.0 as its removal. The nine modules are listed in `llm_rosetta/_tiers.py` (`COMPAT`):
+The nine 0.13.0 forwarders are gone: importing one raises `ModuleNotFoundError`, and the data-class names on `llm_rosetta.shims.provider_shim` raise `AttributeError`. They are listed in `llm_rosetta/_tiers.py` (`REMOVED`), so the public-API diff records each one as an acknowledged removal:
 
 - `llm_rosetta.auto_detect` (split by what it holds; `detect_provider`, `get_converter_for_provider`, `convert`, `convert_response` and `ProviderType` are importable from `llm_rosetta`)
 - `llm_rosetta.capabilities`, `llm_rosetta.routing`
 - `llm_rosetta.converters.base.context`
-- `llm_rosetta.types.ir` (and `.extensions`), which forward to `llm_rosetta.ir.model`
+- `llm_rosetta.types.ir` (and `.extensions`), whose replacement is `llm_rosetta.ir.model`
 - `llm_rosetta.shims.provider_shim` (the data-class re-exports) and `llm_rosetta.shims.providers` (per name)
 - `llm_rosetta.gateway`, `llm_rosetta.observability` (per name)
 
-On the gateway side, a non-empty `shims.presets`, `include`, `exclude`, `remotes` or `paths` is refused with an error that says "removed in 0.15.0".
+On the gateway side, a non-empty `shims.presets`, `include`, `exclude`, `remotes` or `paths` is refused at load with an error that says "removed in 0.14.0"; `llm-rosetta gateway migrate --config <path>` rewrites the file.
 
 ## Find the old names in your code {#find-old-names}
 
@@ -336,9 +336,6 @@ grep -rnE "converters\.(openai_chat|openai_responses|anthropic|google_genai|goog
 
 ## What still works {#still-works}
 
-- **`llm_rosetta.gateway`** is still importable. It warns and forwards to `llm_rosetta_gateway`; its text says it is deprecated and removed in a later release, with no version. Import `llm_rosetta_gateway` directly now. The `llm_rosetta.observability` finder and the `llm-rosetta[gateway]` extra stay on the same terms.
-- **`llm_rosetta.routing` and `llm_rosetta.capabilities`** still import, with exactly their 0.13.0 names. Each emits a `DeprecationWarning` on import and is removed in 0.15.0; see [the contracts table](#contracts-home).
-- **`llm_rosetta.shims.providers`** still answers the eight names its 0.13.0 loader exported, as the same objects. The first access to each name emits a `DeprecationWarning` that names its new home; the module is removed in 0.15.0. Import from `llm_rosetta.api` instead; see [the contracts table](#contracts-home).
 - **Persisted internal keys** are not renamed: the `provider_metadata` tags `openai_chat`, `google` and `anthropic`, the converter tag, native tool definitions and the committed benchmark baselines keep their old spellings on purpose.
 - **Retired provider, shim and model-type names** (next section) no longer resolve at all. They raise, and the error names the replacement.
 

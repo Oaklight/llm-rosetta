@@ -38,7 +38,7 @@ All four are OpenAI Chat Completions lanes, all are `keyless`, and all carry
 ```
 
 The `contrib:tag:tier:free` entry replaces the 0.14.x `free` preset (and the
-earlier `opencode_zen_free` one), which 0.15.0 no longer reads. The OpenCode
+earlier `opencode_zen_free` one), which 0.14.0 no longer reads. The OpenCode
 shim name is unchanged, so a config written against that package only needs its
 declaration switched.
 

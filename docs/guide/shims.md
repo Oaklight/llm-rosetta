@@ -664,10 +664,10 @@ pre-migration original) and to any copy you make yourself. The editor states
 this under its blocks.
 #### Retired keys { #retired-keys }
 
-0.15.0 removed the 0.14.x install path. The gateway reads `sources`,
+0.14.0 removed the 0.14.x development install path. The gateway reads `sources`,
 `install`, `disabled`, `cache_dir`, `remote_ttl` and `strict` and
 nothing else. These keys are **refused when the config loads**, with
-`config: 'shims.<key>' was removed in 0.15.0: <advice>`. One error names every
+`config: 'shims.<key>' was removed in 0.14.0: <advice>`. One error names every
 retired key the section carries, and a key that holds nothing (`null`, `[]`,
 `{}`) is not a declaration and is accepted:
 
@@ -689,7 +689,7 @@ a mirror, so the tool reports it instead. A `remotes` or `paths` entry cannot be
 rewritten: the tool reports it and exits 1 so a person decides.
 
 The scheduled removal of built-in shims (advisories, `make check-shim-removals`
-and the `shim-removal-check` CI job) was removed in 0.15.0 as well; a vendor
+and the `shim-removal-check` CI job) was removed in 0.14.0 as well; a vendor
 leaves core through the move described in
 [Shim Placement and Maturity](shim-placement.md).
 

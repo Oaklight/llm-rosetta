@@ -11,7 +11,7 @@ title: Converters
 
 ## Convenience Functions
 
-These are importable from `llm_rosetta` (`llm_rosetta.convert()`, `llm_rosetta.get_converter_for_provider()`); the deprecated `llm_rosetta.auto_detect` only forwards them and is removed in 0.15.0.
+These are importable from `llm_rosetta` (`llm_rosetta.convert()`, `llm_rosetta.get_converter_for_provider()`); the deprecated `llm_rosetta.auto_detect` only forwarded them and is removed in 0.14.0.
 
 ::: llm_rosetta.pipeline.convert
 
