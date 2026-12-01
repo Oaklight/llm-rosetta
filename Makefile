@@ -63,6 +63,14 @@ theme-matrix:
 	python -m tools.theme_matrix --out theme-matrix-out
 
 
+# Drive the permission-widening switch and the MCP settings pane against a
+# throwaway gateway, then ask the live gateway whether the reload took effect.
+# Needs Playwright, as theme-matrix does.
+admin-settings-check:
+	@echo "Checking the admin widening switch and MCP settings..."
+	python -m tools.admin_settings_check --out admin-settings-out
+
+
 # ──────────────────────────────────────────────
 # Shim source drift
 # ──────────────────────────────────────────────
