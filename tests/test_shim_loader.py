@@ -2122,6 +2122,42 @@ class TestDeclaredFields:
         )
 
 
+class TestBuiltinModelLimits:
+    """The vendors that publish no limits declare them in their manifest."""
+
+    @pytest.fixture(autouse=True)
+    def _loaded(self):
+        load_providers()
+        yield
+        _reset_registry()
+        load_providers()
+
+    def test_openai_declares_a_window_and_a_cap(self):
+        shim = get_shim("openai--chat_completions")
+        assert shim is not None and shim.model_limits is not None
+        limits = shim.model_limits["gpt-5"]
+        assert limits.context_window == 400000
+        assert limits.max_output_tokens == 128000
+
+    def test_the_openai_table_reaches_the_responses_lane_too(self):
+        shim = get_shim("openai--open_responses")
+        assert shim is not None and shim.model_limits is not None
+        assert shim.model_limits["gpt-4o"].context_window == 128000
+
+    def test_minimax_declares_its_models(self):
+        shim = get_shim("minimax--chat_completions")
+        assert shim is not None and shim.model_limits is not None
+        assert shim.model_limits["minimax-m3"].context_window == 1048576
+
+    def test_every_declared_value_is_a_positive_integer(self):
+        for name in ("openai--chat_completions", "minimax--chat_completions"):
+            shim = get_shim(name)
+            assert shim is not None and shim.model_limits is not None
+            for limits in shim.model_limits.values():
+                for value in (limits.context_window, limits.max_output_tokens):
+                    assert value is None or (isinstance(value, int) and value > 0)
+
+
 class TestBuiltinVendorManifests:
     """The shipped tree keeps one credential declaration per vendor."""
 

@@ -2,3 +2,18 @@
 # ``base_url`` stays on each leaf; the credential does not.
 connection:
   api_key_env: MINIMAX_API_KEY
+
+# The token limits of MiniMax's models, which its own listing does not publish.
+# Keyed by upstream model id; see the OpenAI manifest for the rule.
+model_limits:
+  minimax-m2.5:
+    context_window: 65536
+  minimax-m2.7:
+    context_window: 196608
+    max_output_tokens: 131072
+  minimax-m3:
+    context_window: 1048576
+    max_output_tokens: 512000
+  minimax-m3.1-flash:
+    context_window: 1048576
+    max_output_tokens: 524288
