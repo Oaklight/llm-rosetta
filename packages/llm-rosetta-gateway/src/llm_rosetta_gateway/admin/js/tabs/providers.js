@@ -1797,6 +1797,10 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // Preflight token count checkbox: config value only (no shim default)
   const preflightCb = document.getElementById('provPreflightTokens');
   preflightCb.checked = !!(provCfg && provCfg.preflight_token_count);
+  // Permission widening: config value only (no shim default).  Off is the
+  // safe state, so an absent key reads as unchecked.
+  document.getElementById('provAllowWidening').checked =
+    !!(provCfg && provCfg.allow_permission_widening);
   document.getElementById('provTimeout').value = (provCfg && provCfg.timeout != null) ? provCfg.timeout : '';
   document.getElementById('provTimeout').placeholder = (S.configData.server && S.configData.server.upstream_timeout) || 300;
   const maxToolDescEl = document.getElementById('provMaxToolDescLen');
@@ -3257,6 +3261,7 @@ async function _saveProvider() {
   body.supports_custom_tools = document.getElementById('provCustomTools').checked;
   body.hoist_system_messages = document.getElementById('provHoistSystem').checked;
   body.preflight_token_count = document.getElementById('provPreflightTokens').checked;
+  body.allow_permission_widening = document.getElementById('provAllowWidening').checked;
   // Non-LLM endpoint config (data-driven from model_types metadata)
   for (const desc of S.configData?.model_types?.filter(d => !d.is_llm) || []) {
     const chk = document.getElementById(`provCap${_capitalize(desc.name)}`);

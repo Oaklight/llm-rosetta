@@ -261,7 +261,7 @@ function activateTab(tab, opts = {}) {
 // ---- Settings groups ----
 // One pane at a time on the settings tab; the choice outlives the visit.
 // 'shims' moved to its own page (#1526); a stored value for it falls back.
-const SETTINGS_PANES = ['appearance', 'behavior', 'rateLimit', 'retention', 'security', 'about'];
+const SETTINGS_PANES = ['appearance', 'behavior', 'mcp', 'rateLimit', 'retention', 'security', 'about'];
 const SETTINGS_PANE_KEY = 'llm-rosetta-settings-pane';
 
 function setSettingsPane(name) {
