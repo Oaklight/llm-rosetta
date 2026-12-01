@@ -95,8 +95,8 @@
 <div class="wrap">
 <header>
   <div class="eyebrow">LLM-Rosetta · Architecture</div>
-  <h1>现状:core、gateway 与 admin 的组件和依赖,以及 gateway 的理想与现实</h1>
-  <p class="lede">前三张图画 master 的实际结构,不画目标态;后面几组都是“现状”与“理想”的并排对照:gateway 的现实与理想(#1830),capabilities 与 transforms,tools,以及 tool call 与 tool result。理想图中标“草案”的尚未经过确认。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
+  <h1>现状:core、gateway 与 admin 的组件和依赖,以及 capabilities · tools · tool call 的现状与理想</h1>
+  <p class="lede">前三张图画 master 的实际结构,不画目标态;后面三部分:capabilities 与 transforms 一页、tools 一页,tool call 与 tool result 保留“现状/理想”对照(前两者已无剩余工作,设计原则并入说明)。理想图中标“草案”的尚未经过确认。红色表示还没解决的反向依赖,绿色表示 core 与扩展之间的接线,虚线是函数内的懒加载。合并任一分层 PR 后,本页按 master 更新。</p>
   <div class="meta">
     <span>现状快照:<code>master @ master</code></span>
     <span>分支:<code>docs_arch</code></span>
@@ -109,7 +109,7 @@
     <span><i class="green"></i>接线(注册处理器)</span>
   </div>
 </header>
-<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#caps_actual">04 capabilities 与 transforms 的现状与理想</a><a href="#tools_actual">05 tools 的现状与理想</a><a href="#calls_actual">06 tool call 与 tool result 的现状与理想</a></nav>
+<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#caps_actual">04 capabilities 与 transforms:策略层、原语层与运行顺序</a><a href="#tools_actual">05 tools:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</a><a href="#calls_actual">06 tool call 与 tool result 的现状与理想</a></nav>
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
@@ -198,7 +198,7 @@ flowchart TB
 </section>
 <section id="gateway">
   <h2><span class="num">02</span>gateway 后端的组件与关系</h2>
-  <p class="sub">这一页同时是现状和目标:#1830(A1 到 A13)已全部完成,原来的“gateway 现实”与“gateway 理想”两页逐边对照后边集合完全相同、没有红线,说明文字也已并入各节点,所以合并成这一页(2026-11-30)。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>后面的页码因此各提前两页。</li><li>分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</li><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li></ul></details><div class="panel">
+  <p class="sub">这一页同时是现状和目标:#1830(A1 到 A13)已全部完成,原来的“gateway 现实”与“gateway 理想”两页逐边对照后边集合完全相同、没有红线,说明文字也已并入各节点,所以合并成这一页(2026-11-30)。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>后面的页码因此各提前两页。</li><li>分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</li><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li><li>2026-12-02:APP 记上 routes_batch,PROXY 记上 batch_relay(批次 epic #1509 的 B3 已合并);Google 的同一份路由同时挂 /v1 与 /v1beta,共享 URL 按 x-goog-api-key 分流(#1939)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gateway"> <span id="z-gateway">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gateway"><pre class="mmd-src" id="m-gateway">---
@@ -226,7 +226,7 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;batch_relay:按格式解析批次提供方,把请求原样转给上游(批次 epic #1509 的 B3)&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
@@ -241,7 +241,7 @@ flowchart TB
   subgraph SERVING["serving"]
     ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability&lt;br/&gt;admin 到 gateway 的唯一通道,含 reload_config"]
     ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html&lt;br/&gt;只导入 admin_api / admin;不读 request.app.&lt;attr&gt;,已生效配置经 AdminContext.served_config()"]
-    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;已生效配置只有一个家 app.gateway_config;热重载在这里"]
+    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models · routes_batch&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;Google 路由同一份路径同时挂 /v1 与 /v1beta;共享 URL 按 x-goog-api-key 分流(#1939)&lt;br/&gt;已生效配置只有一个家 app.gateway_config;热重载在这里"]
   end
   ADMIN --&gt;|"唯一允许"| ADMINAPI
   APP -.-&gt;|"只有 factory.py"| ADMIN
@@ -399,8 +399,8 @@ flowchart TB
   </div>
 </section>
 <section id="caps_actual">
-  <h2><span class="num">04</span>capabilities 与 transforms 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">与第 5 页共用同一份节点骨架(caps.base.mmd):同样的 6 个组、18 个节点、同一批边,两页可以逐组对照,只有状态着色与说明不同。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,红色自环是今天仍然存在的差距。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>2026-12-02:#1919 补上了响应方向与流式:响应腿的 IR 级阶段与整条腿的顺序表在同一处声明,正文与流式两条路径都经它(#1919),架构测试断言直接调用阶段即红;唯一只能对完整 body 做的阶段(restore-mcp-calls)在表里记录原因并按现状跳过。</li><li>2026-12-02(#1930):网关的两套默认来源合一——`extract_model_metadata` 不再写死 [text],未声明的模型经 `config/resolve.py` 调 `resolve_capabilities()` 解析,`/v1/models` 的展示走同一条路径;GWCAP→BASE 的红线消失,#1908 issue 已关闭。</li><li>仍是橙色的只剩一处,而且是复核后确认永久保留的:converter 仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独调用 converter 类时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底)。</li><li>复核结论(2026-12-02):不是“测试多”的权宜,是 ChatCompletionsConverter/MessagesConverter/OpenResponsesConverter/GoogleGenerateConverter 作为 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底会让这条路径的推理配置静默丢失,是真实行为倒退,不是零成本清理——第 5 页据此把这一条也标成目标态里的永久例外,不再承诺消除。</li></ul></details><div class="panel">
+  <h2><span class="num">04</span>capabilities 与 transforms:策略层、原语层与运行顺序</h2>
+  <p class="sub">节点骨架来自 caps.base.mmd:6 个组、18 个节点。</p><details class="notes"><summary>说明(9 条)</summary><ul><li>2026-12-02 起 caps 不再分“现状/理想”两页(理想页已无剩余工作),设计原则并入本页说明。</li><li>绿色 = 目标态已达成;橙色 = 仍未完成的部分或单向工作;红色自环 = 缺口或未决;今天全部绿色。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>2026-12-02:#1919 补上了响应方向与流式:响应腿的 IR 级阶段与整条腿的顺序表在同一处声明,正文与流式两条路径都经它(#1919),架构测试断言直接调用阶段即红;唯一只能对完整 body 做的阶段(restore-mcp-calls)在表里记录原因并按现状跳过。</li><li>2026-12-02(#1930):网关的两套默认来源合一——`extract_model_metadata` 不再写死 [text],未声明的模型经 `config/resolve.py` 调 `resolve_capabilities()` 解析,`/v1/models` 的展示走同一条路径;GWCAP→BASE 的红线消失,#1908 issue 已关闭。</li><li>按目标态画成绿色的一处是 converter:它仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独调用 converter 类时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底)。</li><li>复核结论(2026-12-02):不是“测试多”的权宜,是 ChatCompletionsConverter/MessagesConverter/OpenResponsesConverter/GoogleGenerateConverter 作为 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底会让这条路径的推理配置静默丢失,是真实行为倒退,不是零成本清理——这是有意的设计(USER 层公开 API 的直调路径靠它才正确),按目标态画成绿色,不再当作例外或欠账。</li><li>设计原则(合并前的理想页):凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>#1908 的全部清单(#1911 · #1916 · #1919 · #1930)已完成。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -466,88 +466,15 @@ flowchart TB
   ENF --&gt; TESTS
   ROUTE --&gt; TESTS
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  classDef part fill:#fde8c8,stroke:#e08a00,color:#4a2c00
-  classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS done
-  class CONVERT part
-  CONVERT ==&gt;|"reasoning_cap 已由策略层算好传入(#1916);DEFAULT_REASONING_CAPS 兜底有意保留(#1908 复核,2026-12-02):四个格式 61 处直调用不传 reasoning_cap,且 ChatCompletions/Messages/OpenResponses/GoogleGenerate 是 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底 = 让推理配置在那条路径上静默丢失,不是零成本清理"| CONVERT
+  class CONVERT done
+  CONVERT ==&gt;|"reasoning_cap 由策略层算好传入(#1916);DEFAULT_REASONING_CAPS 是直调 converter 时的兜底(2026-12-02 复核):ChatCompletions/Messages/OpenResponses/GoogleGenerate 是 USER 层公开 API,绕过 pipeline 直调是合法路径,兜底让那条路径的推理配置正确,是有意的设计"| CONVERT
 </pre></div></div>
-  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">与第 4 页共用同一份节点骨架(caps.base.mmd):同样的组与节点,目标是把第 4 页橙色和红色的差距都消掉。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>三条原则:凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>2026-12-02 已落地:响应方向与请求方向用同一套顺序概念,流式也在同一张表上(#1919)。</li><li>2026-12-02(#1930):GWCAP 的隐式缺省 [text] 已经收掉,“默认”现在只剩格式基线一处。</li><li>converter 的直调兜底复核后确认是永久例外,不再是“剩下要收”的一项,画成橙色(targetgap)留在这页里,理由同第 4 页。</li><li>#1908 的全部三条已完成清单(#1911 · #1916 · #1919 · #1930)关闭,这两页不再是“现状/理想”的追踪对象,只作架构记录保留。</li></ul></details><div class="panel">
-    <span class="tag ">目标 · #1908</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_ideal"> <span id="z-caps_ideal">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-caps_ideal"><pre class="mmd-src" id="m-caps_ideal">---
-config:
-  layout: elk
-  elk:
-    considerModelOrder: NONE
----
-flowchart TB
-  subgraph DECL["声明面(只有声明,没有行为)"]
-    YAML["shim provider.yaml capabilities&lt;br/&gt;按模型/类型声明;未声明 = 没有"]
-    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;未声明的模型不再有隐式默认(#1930),经 resolve_capabilities() 解析"]
-    BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES&lt;br/&gt;格式本身能表达什么,给没有模型信息的库调用"]
-    SIDE["shim transforms.py&lt;br/&gt;pre_ir · post_ir · ir_transforms · response_body_transforms"]
-    CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
-  end
-  subgraph RESOLVE["解析(一处)"]
-    RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;显式声明(空列表也算) &gt; shim.default_capabilities(非空) &gt; 格式基线 &gt; 空集&lt;br/&gt;永不返回 None"]
-  end
-  subgraph POLICY["策略层:按能力改写请求的取舍住在这里"]
-    ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
-    PASSES["ir/passes/&lt;br/&gt;description limit · intrinsic history · tool names · request constraints · mcp history"]
-    ROUTE["gateway routing/eligibility.py&lt;br/&gt;按能力判断条目能不能接这个请求"]
-  end
-  subgraph PRIM["原语层:与模型能力无关的字段级改写"]
-    BODY["ir/primitives/body.py&lt;br/&gt;strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
-    IRP["ir/primitives/ir.py 与 TransformContext&lt;br/&gt;hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls"]
-    CT["contracts/transform.py&lt;br/&gt;把原语再导出给 shim"]
-  end
-  subgraph RUN["运行(pipeline/chat/pipeline.py)"]
-    REQ["请求方向&lt;br/&gt;策略 pass → IR 级变换 → body 变换"]
-    RESPN["响应方向&lt;br/&gt;target pre_ir → target→IR → IR→source → source post_ir"]
-    STR["流式&lt;br/&gt;逐 chunk 的变换"]
-  end
-  subgraph USE["读取方"]
-    CONVERT["converters&lt;br/&gt;只该读策略层算好的选项"]
-    PREP["gateway proxy/prepare.py 与 mcp_loop&lt;br/&gt;read_request → mcp_resolve → write_request;代执行"]
-    TESTS["测试&lt;br/&gt;每个策略一个测试;架构测试守住分层"]
-  end
-
-  YAML --&gt; RESOLVED
-  GWCAP --&gt; RESOLVED
-  BASE --&gt; RESOLVED
-  RESOLVED --&gt; ENF
-  RESOLVED --&gt; PASSES
-  RESOLVED --&gt; ROUTE
-  RESOLVED --&gt; CONVERT
-  SIDE --&gt; CT
-  CONV --&gt; IRP
-  CT --&gt; BODY
-  CT --&gt; IRP
-  ENF --&gt; REQ
-  PASSES --&gt; REQ
-  IRP --&gt; REQ
-  BODY --&gt; REQ
-  BODY --&gt; STR
-  ENF --&gt; RESPN
-  REQ --&gt; CONVERT
-  RESPN --&gt; CONVERT
-  PREP --&gt; REQ
-  PREP --&gt; RESPN
-  CONVERT --&gt; TESTS
-  ENF --&gt; TESTS
-  ROUTE --&gt; TESTS
-  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  classDef targetgap fill:#fde8c8,stroke:#e08a00,color:#4a2c00
-  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS target
-  class CONVERT targetgap
-  CONVERT ==&gt;|"接受的永久例外(#1908 复核,2026-12-02):绕过 pipeline 直调 converter 是合法的公开 API 路径,没有替代的默认来源,DEFAULT_REASONING_CAPS 兜底留在 converter 自己手里"| CONVERT
-</pre></div></div>
-  </div></div></div>
+  </div>
 </section>
 <section id="tools_actual">
-  <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(9 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>橙色一处,WOTHER 现在写明它的两个方向:上游方向本来就是展开成普通 function 工具、网关代执行,这是最终方案不是未完成;只有 generateContent 作为客户端时,回写必须用它自己的 toolCall / toolResponse(实测该部件不能历史回放,历史仍读 functionCall / functionResponse)。</li><li>2026-12-02:#1921 合并后,配对规则不再是未决项(见第 8 页)。</li><li>节点上仍记录的未决项只剩一条:tool search 的 item 只同格式透传。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
+  <h2><span class="num">05</span>tools:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h2>
+  <p class="sub">节点骨架来自 tools.base.mmd:10 个组、32 个节点。</p><details class="notes"><summary>说明(14 条)</summary><ul><li>2026-12-02 起 tools 不再分“现状/理想”两页(理想页已无剩余工作),设计原则并入本页说明。</li><li>绿色 = 目标态已达成;橙色 = 仍未完成的部分或单向工作;灰色 = 未开始;红色 = 缺口或未决。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>WOTHER 是最终设计:上游方向本来就是展开成普通 function 工具、网关代执行;generateContent 作为客户端时,回写必须用它自己的 toolCall / toolResponse(实测该部件不能历史回放,历史仍读 functionCall / functionResponse),所以画成绿色。</li><li>2026-12-02:#1921 合并后,配对规则不再是未决项(见第 6 页)。</li><li>节点上仍记录的未决项只剩一条:tool search 的 item 只同格式透传。</li><li>2026-12-02:#1932 把网关的审批循环改成用带类型的部件提问与读回复:问题由 ApprovalRequestPart 构造、回复读成 ApprovalResponsePart,Responses 的拼写走 core 的三个 api 函数,网关不再持有第二份 item 形状;回复严格只认 approve: true;流里的审批请求是 ApprovalRequestEvent,折成部件、再展开,Responses 的 writer 在 added 与 done 各宣告一次并把它列进 completed output,没有对应形状的方言记 DROPPED 而不是静默。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li><li>设计原则(合并前的理想页):客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前本地解析出这个会话的具体工具列表,取不到就返回 400;网关只在上游没有原生执行能力时代位执行,并把已执行的调用写成客户端自己格式的形状。</li><li>MCP 工具列表就是组成员(带 tool_group 的 ToolDefinition),不是单独的部件;原生 writer 由成员合成列表项;审批在响应与流里也是带类型的部件,终态 output 由它们建出;强制 tool_choice 只管第一步。</li><li>组是单值、参与身份的标记;MCP 服务器是带来源的组,Responses 的 namespace 是没有来源的组。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -557,11 +484,11 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph LEG["图例(仅第 6 页着色)"]
-    L1["已落地"]:::done
-    L2["部分或单向"]:::doing
+  subgraph LEG["图例(本页着色)"]
+    L1["目标态已达成"]:::done
+    L2["仍未完成的部分或单向工作"]:::doing
     L3["未开始"]:::todo
-    L4["今天仍然成立的缺口"]:::gap
+    L4["缺口或未决"]:::gap
   end
   subgraph CLIENT["客户端请求(任一格式)"]
     DECL["工具声明&lt;br/&gt;function · custom · intrinsic · namespace 容器"]
@@ -574,7 +501,7 @@ flowchart TB
   subgraph IRBOX["IR"]
     TD["ToolDefinition 与 ToolSpec&lt;br/&gt;身份 = (name, tool_group);成员平铺,组不是容器"]
     GROUPS["IRRequest.tool_groups&lt;br/&gt;描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
-    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件&lt;br/&gt;MCP 工具列表不是部件:就是带 tool_group 的成员"]
+    PARTS["ToolCallPart · ToolResultPart · ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;审批请求在流里是 ApprovalRequestEvent,折成部件再展开&lt;br/&gt;MCP 工具列表不是部件:就是带 tool_group 的成员"]
     TCG["ToolChoice&lt;br/&gt;mode · tool_name · tool_type · allowed_tools · tool_group"]
   end
   subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
@@ -599,13 +526,13 @@ flowchart TB
     WOTHER["没有原生 MCP 形状的目标&lt;br/&gt;上游方向:展开成普通 function 工具,网关代执行(已是现状)&lt;br/&gt;generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
   end
   subgraph APPROVAL["审批"]
-    INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
-    ENFORCE["强制(无状态)&lt;br/&gt;已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
+    INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造 ApprovalRequestPart,由客户端格式的 writer 写成自己的形状&lt;br/&gt;批准后网关执行,再交给上游继续"]
+    ENFORCE["强制(无状态)&lt;br/&gt;历史里的回复读成 ApprovalResponsePart 导出已批准集合,只有 approve: true 才算批准&lt;br/&gt;一次批准一次调用;强制 tool_choice 只管第一步"]
     DENY["拒绝&lt;br/&gt;写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
   end
   UP["上游"]
   subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 写成客户端格式&lt;br/&gt;列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
+    RESPR["上游格式读进 IR → 写成客户端格式&lt;br/&gt;列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出&lt;br/&gt;Responses 的 completed output 带上审批请求,流里整条宣告(added 与 done)"]
   end
   SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
   TESTS["测试&lt;br/&gt;特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]
@@ -654,125 +581,16 @@ flowchart TB
   class L2 doing
   class L3 todo
   class L4 gap
-  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,ADMIN,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR done
-  class WOTHER doing
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,ADMIN,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR,WOTHER done
   
   class RESPR done
   PARTS ==&gt;|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传"| PARTS
 </pre></div></div>
-  </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">与第 6 页共用同一份节点骨架(tools.base.mmd):同样的组、节点与边,目标是第 6 页的红、灰、橙都消掉。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前本地解析出这个会话的具体工具列表,取不到就返回 400;网关只在上游没有原生执行能力时代位执行,并把已执行的调用写成客户端自己格式的形状。</li><li>MCP 工具列表就是组成员(带 tool_group 的 ToolDefinition),不是单独的部件;原生 writer 由成员合成列表项;审批在响应与流里也是带类型的部件,终态 output 由它们建出;强制 tool_choice 只管第一步。</li><li>组是单值、参与身份的标记;MCP 服务器是带来源的组,Responses 的 namespace 是没有来源的组。</li></ul></details><div class="panel">
-    <span class="tag ">目标 · #1862</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-tools_ideal"><pre class="mmd-src" id="m-tools_ideal">---
-config:
-  layout: elk
-  elk:
-    considerModelOrder: NONE
----
-flowchart TB
-  subgraph LEG["图例(仅第 6 页着色)"]
-    L1["已落地"]:::done
-    L2["部分或单向"]:::doing
-    L3["未开始"]:::todo
-    L4["今天仍然成立的缺口"]:::gap
-  end
-  subgraph CLIENT["客户端请求(任一格式)"]
-    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · namespace 容器"]
-    MCPIN["MCP 声明形状&lt;br/&gt;OpenAI 的 mcp 工具对象 · Anthropic 的 mcp_servers + mcp_toolset · Interactions 的 mcp_server · generateContent 的 mcpServers"]
-    HIST["对话历史里的项&lt;br/&gt;列表 · 调用 · 结果 · 审批请求与回复"]
-  end
-  subgraph READ["读进 IR:read_request"]
-    READER["每个格式一个 reader&lt;br/&gt;声明读成 ToolDefinition + ToolSpec;MCP 声明读进组表;历史项读成调用/结果/审批/列表部件&lt;br/&gt;库入口也走这条路径(同格式不直通)"]
-  end
-  subgraph IRBOX["IR"]
-    TD["ToolDefinition 与 ToolSpec&lt;br/&gt;身份 = (name, tool_group);成员平铺,组不是容器"]
-    GROUPS["IRRequest.tool_groups&lt;br/&gt;描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
-    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件&lt;br/&gt;MCP 工具列表不是部件:就是带 tool_group 的成员"]
-    TCG["ToolChoice&lt;br/&gt;mode · tool_name · tool_type · allowed_tools · tool_group"]
-  end
-  subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
-    SRC["工具列表的来源顺序&lt;br/&gt;历史带回的列表(折进组成员)&gt; 缓存 &gt; 实时 tools/list"]
-    CACHE["缓存&lt;br/&gt;有凭据或带 query 的不跨请求;其余按 scheme · host · port · path,上限 300 秒"]
-    GUARD["公网地址策略&lt;br/&gt;只允许公网;主机名解析一次并固定连接地址;只允许 https;不走代理;不跟随重定向;总时限 5 秒"]
-    FAIL["取不到就 400&lt;br/&gt;写服务器标签与原因类别,不写路径 · 查询串 · 请求头 · 凭据"]
-    CONN["connector_id 与 tunnel_id&lt;br/&gt;不解析;只写回 OpenAI 系目标"]
-  end
-  subgraph PLAN["write_request 最前面:plan_mcp_groups"]
-    MODE["模式表&lt;br/&gt;要审批且目标能询问 → 原生;没有要审批的:目标有原生形状 → 原生,否则展开成 function;能不能询问与有没有原生形状看 shim 的 tools.mcp"]
-    FILTER["过滤编译&lt;br/&gt;read_only 与 allowed/denied 编译成明确名单,只会更窄"]
-  end
-  subgraph PIPE["管线(都在 IR 上)"]
-    ENF["能力与损失策略&lt;br/&gt;custom 降级带 grammar · 名字限定 · MCP 历史重建 · 请求约束"]
-    CHK["权限闸门&lt;br/&gt;会放宽权限的损失默认 400;allow_permission_widening 才放行"]
-    ADMIN["管理界面&lt;br/&gt;把 allow_permission_widening 和 MCP 相关开关暴露给运维"]
-  end
-  subgraph WRITE["从 IR 写出:write_request"]
-    NATIVE["原生路径&lt;br/&gt;声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
-    FUNC["函数路径&lt;br/&gt;成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
-    WOTHER["没有原生 MCP 形状的目标&lt;br/&gt;上游方向:展开成普通 function 工具,网关代执行(已是现状)&lt;br/&gt;generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
-  end
-  subgraph APPROVAL["审批"]
-    INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
-    ENFORCE["强制(无状态)&lt;br/&gt;已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
-    DENY["拒绝&lt;br/&gt;写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
-  end
-  UP["上游"]
-  subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 写成客户端格式&lt;br/&gt;列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
-  end
-  SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
-  TESTS["测试&lt;br/&gt;特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]
-
-  DECL --&gt; READER
-  MCPIN --&gt; READER
-  HIST --&gt; READER
-  READER --&gt; TD
-  READER --&gt; GROUPS
-  READER --&gt; PARTS
-  READER --&gt; TCG
-  READER --&gt; SECRET
-  GROUPS --&gt; SRC
-  GROUPS --&gt; CONN
-  SRC &lt;--&gt; CACHE
-  SRC --&gt; GUARD
-  GUARD --&gt; FAIL
-  SRC --&gt; MODE
-  TD --&gt; MODE
-  PARTS --&gt; MODE
-  TCG --&gt; MODE
-  MODE --&gt; FILTER
-  FILTER --&gt; ENF
-  FILTER --&gt; CHK
-  ADMIN -.-&gt; CHK
-  ENF --&gt; NATIVE
-  ENF --&gt; FUNC
-  ENF --&gt; WOTHER
-  MODE -.-&gt; INJECT
-  INJECT --&gt; ENFORCE
-  ENFORCE --&gt; DENY
-  NATIVE --&gt; UP
-  FUNC --&gt; UP
-  WOTHER --&gt; UP
-  UP --&gt; RESPR
-  RESPR -.-&gt; ENFORCE
-  NATIVE --&gt; TESTS
-  FUNC --&gt; TESTS
-  ENFORCE --&gt; TESTS
-  FAIL --&gt; TESTS
-  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  classDef targetgap fill:#fde8c8,stroke:#e08a00,color:#4a2c00
-  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,UP,SECRET,TESTS target
-  class ADMIN,WOTHER,RESPR,INJECT,ENFORCE,DENY target
-  L1["已落地"]:::target
-  L2["设计内的可选步骤"]:::targetgap
-  L3["目标"]:::target
-  L4["无"]:::target
-</pre></div></div>
-  </div></div></div>
+  </div>
 </section>
 <section id="calls_actual">
   <h2><span class="num">06</span>tool call 与 tool result 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">与第 9 页共用同一份节点骨架(calls.base.mmd):同样的 7 个组、15 个节点、同一批边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(15 条)</summary><ul><li>绿色已落地,橙色部分或单向,红色是仍然成立的缺口。</li><li>2026-12-02 的状态:五种格式的线上形状、IR 的调用与结果、审批部件、配对(按 call_id)、参数解析失败的兜底(tool_input 为空对象 + raw_arguments)、降级成 function 对、写回各格式、流事件、测试全部落地;MCP 在 Messages · Interactions · generateContent 上的读写都已合并(见第 6 页)。</li><li>2026-12-02:流式把 provider 执行的调用写成 mcp_call 的事件与终态 item,与真实 API 一致(#1920)。</li><li>2026-12-02:#1921 合并了配对与状态。</li><li>一条配对规则:先按 id,再按顺序;只靠顺序在同名并行调用中区分时记警告,不再静默。</li><li>Google 的 functionResponse 先按 id 再按名字,生成的 id 写回。</li><li>Responses 的调用状态按真实情况写出:完成是 completed,被输出上限截断那一轮正在写的调用是 incomplete;caller 与 async 保留。</li><li>仍是橙色的:1) 内置工具的回放仍不稳;2) 流里的 done 还没有完全在真实时刻发。</li><li>未决的两条:tool search 的 item 只同格式透传;规格与代码不一致处以实机为准。</li><li>红色节点只有 OPEN(未决项)。</li><li>2026-12-02:#1933 把 code_execution 在三个声明它的方言(messages · google_generate · google_interactions)上收敛成一份共享形状,Anthropic 的 command 负载不再在 google_generate 静默变空;这是内置工具按一类处理的第一个行实现。</li><li>2026-12-02:#1938 落地了“一类处理”:`converters/base/tools/intrinsic_catalogue.py` 一张 kind×格式 目录表,四个方言的本地映射全部改为表的投影;一条统一兜底(表里有就映射 / 同格式透传 / 其余 DROPPED+警告,经同一个 report_intrinsic_dropped 上报,Interactions 原来的静默 {} 不再静默)。</li><li>行上的 extras / opaque 是命名属性,`_native` 只作同格式回放载体、跨格式路径禁读。</li><li>特征化矩阵(5 方言×9 kind×两条腿)证明补警告不改变发出的 body。</li><li>web_search 作为一行存在:call 可跨(已实测),result 不跨(OR 无独立结果 item、MS 要求配对)——是设计不是欠账。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">与第 7 页共用同一份节点骨架(calls.base.mmd):同样的 7 个组、15 个节点、同一批边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(17 条)</summary><ul><li>绿色已落地,橙色部分或单向,红色是仍然成立的缺口。</li><li>2026-12-02 的状态:五种格式的线上形状、IR 的调用与结果、审批部件、配对(按 call_id)、参数解析失败的兜底(tool_input 为空对象 + raw_arguments)、降级成 function 对、写回各格式、流事件、测试全部落地;MCP 在 Messages · Interactions · generateContent 上的读写都已合并(见第 5 页)。</li><li>2026-12-02:流式把 provider 执行的调用写成 mcp_call 的事件与终态 item,与真实 API 一致(#1920)。</li><li>2026-12-02:#1921 合并了配对与状态。</li><li>一条配对规则:先按 id,再按顺序;只靠顺序在同名并行调用中区分时记警告,不再静默。</li><li>Google 的 functionResponse 先按 id 再按名字,生成的 id 写回。</li><li>Responses 的调用状态按真实情况写出:完成是 completed,被输出上限截断那一轮正在写的调用是 incomplete;caller 与 async 保留。</li><li>仍是橙色的:1) 内置工具的回放仍不稳;2) 流里的 done 还没有完全在真实时刻发。</li><li>未决的两条:tool search 的 item 只同格式透传;规格与代码不一致处以实机为准。</li><li>红色节点只有 OPEN(未决项)。</li><li>2026-12-02:#1933 把 code_execution 在三个声明它的方言(messages · google_generate · google_interactions)上收敛成一份共享形状,Anthropic 的 command 负载不再在 google_generate 静默变空;这是内置工具按一类处理的第一个行实现。</li><li>2026-12-02:#1938 落地了“一类处理”:`converters/base/tools/intrinsic_catalogue.py` 一张 kind×格式 目录表,四个方言的本地映射全部改为表的投影;一条统一兜底(表里有就映射 / 同格式透传 / 其余 DROPPED+警告,经同一个 report_intrinsic_dropped 上报,Interactions 原来的静默 {} 不再静默)。</li><li>行上的 extras / opaque 是命名属性,`_native` 只作同格式回放载体、跨格式路径禁读。</li><li>特征化矩阵(5 方言×9 kind×两条腿)证明补警告不改变发出的 body。</li><li>内置工具的跨格式标志按 2026-12-01 的实机探测写进目录表(#1940):Open Responses 与 Messages 的 web_search 只同格式回放(单独的 call 分别被 400,缺 reasoning item / 缺配对结果,外来结果也补不出 encrypted_content);Messages 的 web_fetch 与 Interactions 的 url_context 两条腿都可跨;Interactions 的 google_search · google_maps call 可跨、result 不跨(结果 schema 要 search_suggestions / place_id);file_search 只同格式;retrieval 一行已删除(接口拒绝该声明)。</li><li>这些标志今天只是记录,读它的运行时层是 #1015,不改变发出的 body。</li><li>2026-12-02:#1932 让审批请求在流里成为带类型的 ApprovalRequestEvent,折成 ApprovalRequestPart 再展开,Responses 的终态 output 由它建出。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_actual"><pre class="mmd-src" id="m-calls_actual">---
@@ -792,7 +610,7 @@ flowchart TB
   subgraph IRBOX["IR 的调用与结果"]
     CALL["ToolCallPart&lt;br/&gt;call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group&lt;br/&gt;provider_metadata: 各格式的 id · 签名 · approval_request_id"]
     RES["ToolResultPart&lt;br/&gt;tool_call_id · result · is_error · tool_type · intrinsic_kind"]
-    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用"]
+    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用;流里是 ApprovalRequestEvent,折成部件再展开&lt;br/&gt;没有对应形状的方言记 DROPPED,不静默"]
   end
   PAIR["配对规则&lt;br/&gt;按 call_id;格式没有 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配并对"]
   PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;tool_input 为空对象 + raw_arguments"]
@@ -837,7 +655,7 @@ flowchart TB
   class RESP,STREAM doing
   class OPEN gap
 </pre></div></div>
-  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象</h3><p class="sub">与第 8 页共用同一份节点骨架(calls.base.mmd):同样的组、节点与边,目标是把第 8 页的橙色与红色都消掉。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一成 function_call + function_result 对并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发;并行同名调用按出现顺序配并对;tool search 的 item 也带类型跨格式;所有 intrinsic kind 按一类处理——一张 kind×格式 目录表,各格式查表读写,统一兜底(表里有就映射 / 同格式透传 / 其余 DROPPED+警告),不制造对方缺的数据。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象</h3><p class="sub">与第 6 页共用同一份节点骨架(calls.base.mmd):同样的组、节点与边,目标是把第 6 页的橙色与红色都消掉。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一成 function_call + function_result 对并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发;并行同名调用按出现顺序配并对;tool search 的 item 也带类型跨格式;所有 intrinsic kind 按一类处理——一张 kind×格式 目录表,各格式查表读写,统一兜底(表里有就映射 / 同格式透传 / 其余 DROPPED+警告),不制造对方缺的数据;跨格式标志由实机测量决定,不凭规范推断,能跨的才跨,不能跨的写明原因。</li></ul></details><div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_ideal"> <span id="z-calls_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_ideal"><pre class="mmd-src" id="m-calls_ideal">---
@@ -857,7 +675,7 @@ flowchart TB
   subgraph IRBOX["IR 的调用与结果"]
     CALL["ToolCallPart&lt;br/&gt;call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group&lt;br/&gt;provider_metadata: 各格式的 id · 签名 · approval_request_id"]
     RES["ToolResultPart&lt;br/&gt;tool_call_id · result · is_error · tool_type · intrinsic_kind"]
-    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用"]
+    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用;流里是 ApprovalRequestEvent,折成部件再展开&lt;br/&gt;没有对应形状的方言记 DROPPED,不静默"]
   end
   PAIR["配对规则&lt;br/&gt;按 call_id;格式没有 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配并对"]
   PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;tool_input 为空对象 + raw_arguments"]

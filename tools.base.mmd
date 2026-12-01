@@ -16,7 +16,7 @@ flowchart TB
   subgraph IRBOX["IR"]
     TD["ToolDefinition 与 ToolSpec<br/>身份 = (name, tool_group);成员平铺,组不是容器"]
     GROUPS["IRRequest.tool_groups<br/>描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
-    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件<br/>MCP 工具列表不是部件:就是带 tool_group 的成员"]
+    PARTS["ToolCallPart · ToolResultPart · ApprovalRequestPart · ApprovalResponsePart<br/>审批请求在流里是 ApprovalRequestEvent,折成部件再展开<br/>MCP 工具列表不是部件:就是带 tool_group 的成员"]
     TCG["ToolChoice<br/>mode · tool_name · tool_type · allowed_tools · tool_group"]
   end
   subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
@@ -41,13 +41,13 @@ flowchart TB
     WOTHER["没有原生 MCP 形状的目标<br/>上游方向:展开成普通 function 工具,网关代执行(已是现状)<br/>generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
   end
   subgraph APPROVAL["审批"]
-    INJECT["拦截<br/>被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
-    ENFORCE["强制(无状态)<br/>已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
+    INJECT["拦截<br/>被保护的调用被扣下,用真实参数构造 ApprovalRequestPart,由客户端格式的 writer 写成自己的形状<br/>批准后网关执行,再交给上游继续"]
+    ENFORCE["强制(无状态)<br/>历史里的回复读成 ApprovalResponsePart 导出已批准集合,只有 approve: true 才算批准<br/>一次批准一次调用;强制 tool_choice 只管第一步"]
     DENY["拒绝<br/>写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
   end
   UP["上游"]
   subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 写成客户端格式<br/>列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
+    RESPR["上游格式读进 IR → 写成客户端格式<br/>列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出<br/>Responses 的 completed output 带上审批请求,流里整条宣告(added 与 done)"]
   end
   SECRET["机密处理<br/>Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
   TESTS["测试<br/>特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]

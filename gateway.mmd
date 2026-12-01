@@ -23,7 +23,7 @@ flowchart TB
     SHIMS["shims/<br/>extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/<br/>prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors<br/>MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)<br/>attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
+    PROXY["proxy/<br/>prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors<br/>batch_relay:按格式解析批次提供方,把请求原样转给上游(批次 epic #1509 的 B3)<br/>MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)<br/>attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/<br/>embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
@@ -38,7 +38,7 @@ flowchart TB
   subgraph SERVING["serving"]
     ADMINAPI["admin_api.py<br/>AdminContext 协议;不导入 app 与 observability<br/>admin 到 gateway 的唯一通道,含 reload_config"]
     ADMIN["admin/<br/>routes/ · js/ · admin.html<br/>只导入 admin_api / admin;不读 request.app.<attr>,已生效配置经 AdminContext.served_config()"]
-    APP["app/<br/>factory · routes_llm · routes_typed · routes_models<br/>routes_compact · routes_count_tokens · routes_health · tasks · admin_context<br/>已生效配置只有一个家 app.gateway_config;热重载在这里"]
+    APP["app/<br/>factory · routes_llm · routes_typed · routes_models · routes_batch<br/>routes_compact · routes_count_tokens · routes_health · tasks · admin_context<br/>Google 路由同一份路径同时挂 /v1 与 /v1beta;共享 URL 按 x-goog-api-key 分流(#1939)<br/>已生效配置只有一个家 app.gateway_config;热重载在这里"]
   end
   ADMIN -->|"唯一允许"| ADMINAPI
   APP -.->|"只有 factory.py"| ADMIN

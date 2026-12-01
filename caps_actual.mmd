@@ -61,8 +61,6 @@ flowchart TB
   ENF --> TESTS
   ROUTE --> TESTS
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  classDef part fill:#fde8c8,stroke:#e08a00,color:#4a2c00
-  classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS done
-  class CONVERT part
-  CONVERT ==>|"reasoning_cap 已由策略层算好传入(#1916);DEFAULT_REASONING_CAPS 兜底有意保留(#1908 复核,2026-12-02):四个格式 61 处直调用不传 reasoning_cap,且 ChatCompletions/Messages/OpenResponses/GoogleGenerate 是 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底 = 让推理配置在那条路径上静默丢失,不是零成本清理"| CONVERT
+  class CONVERT done
+  CONVERT ==>|"reasoning_cap 由策略层算好传入(#1916);DEFAULT_REASONING_CAPS 是直调 converter 时的兜底(2026-12-02 复核):ChatCompletions/Messages/OpenResponses/GoogleGenerate 是 USER 层公开 API,绕过 pipeline 直调是合法路径,兜底让那条路径的推理配置正确,是有意的设计"| CONVERT

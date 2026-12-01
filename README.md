@@ -1,6 +1,6 @@
 # llm-rosetta architecture diagrams
 
-Living architecture diagrams of core and the gateway, kept on their own branch (`docs_arch`) beside the code. Open `architecture.html` in a browser: three mermaid diagrams, scrollable and zoomable.
+Living architecture diagrams of core and the gateway, kept on their own branch (`docs_arch`) beside the code. Open `architecture.html` in a browser: the core, gateway and admin structures, then capabilities, tools, and tool call and result (current vs target); every diagram is scrollable and zoomable.
 
 | Diagram | Source | What it shows |
 |---|---|---|

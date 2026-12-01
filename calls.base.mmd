@@ -9,7 +9,7 @@ flowchart TB
   subgraph IRBOX["IR 的调用与结果"]
     CALL["ToolCallPart<br/>call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group<br/>provider_metadata: 各格式的 id · 签名 · approval_request_id"]
     RES["ToolResultPart<br/>tool_call_id · result · is_error · tool_type · intrinsic_kind"]
-    APPROVAL["审批部件<br/>ApprovalRequestPart · ApprovalResponsePart<br/>不是 MCP 专用"]
+    APPROVAL["审批部件<br/>ApprovalRequestPart · ApprovalResponsePart<br/>不是 MCP 专用;流里是 ApprovalRequestEvent,折成部件再展开<br/>没有对应形状的方言记 DROPPED,不静默"]
   end
   PAIR["配对规则<br/>按 call_id;格式没有 id 时由网关生成并记录<br/>并行同名调用按出现顺序配并对"]
   PARSE["参数解析失败只有一个兜底形状<br/>tool_input 为空对象 + raw_arguments"]
