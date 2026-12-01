@@ -545,7 +545,7 @@ flowchart TB
     SPEC["ToolSpec = {dialect, body},从现有字段派生,不存储&lt;br/&gt;#1861"]:::done
     GROUPS["组表 ToolGroupDecl{description, source, resolved};McpServerDecl · McpOrigin · McpAuth · McpApproval(三态)· Secret&lt;br/&gt;#1867 #1875"]:::done
     PARTS["中性的列表部件(每个工具带注解,两种注解拼写归一)· 审批请求部件 · 审批回复部件&lt;br/&gt;参数:解析后的对象 + 可选 raw_arguments,失败只有一种回退形状&lt;br/&gt;#1877 #1871"]:::done
-    TCG["ToolChoice 的组值已合并(#1899):IR 加 tool_group;读 Responses 的 mcp 形式(没有 name 或 name 为空 = 该服务器任意工具);原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的 Anthropic 拓宽成 any 并记 WIDENED,默认 400;强制只管网关代执行的第一步,之后改 auto&lt;br/&gt;实测:真实多步循环 8 组各只执行 1 次;去掉放松那一行则重复 8 次&lt;br/&gt;namespace 里的强制:API 没有任何被接受的写法,写成 any 并记 WIDENED&lt;br/&gt;还要测:需要审批的服务器叠加强制,以及 Agents SDK"]:::done
+    TCG["ToolChoice 的组值已合并(#1899):IR 加 tool_group;读 Responses 的 mcp 形式(没有 name 或 name 为空 = 该服务器任意工具);原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的 Anthropic 拓宽成 any 并记 WIDENED,默认 400;强制只管网关代执行的第一步,之后改 auto&lt;br/&gt;实测:真实多步循环 8 组各只执行 1 次,去掉放松那一行则重复 8 次;叠加审批(always)后 Chat 展开路径 8 组都是 2 轮结束,拒绝时没有重复强制;原生路径批准 4 组 2 轮结束,拒绝后由 OpenAI 自己重复索要审批(直连同样,网关没有让它更差,不放宽客户端的 choice);Agents SDK 8 组各被问 1 次&lt;br/&gt;namespace 里的强制:API 没有任何被接受的写法,写成 any 并记 WIDENED&lt;br/&gt;还要测:按工具设置的审批列表(always / never)叠加强制"]:::done
   end
   subgraph RESOLVE["解析阶段(第 7 页)"]
     GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出&lt;br/&gt;zerodep mcp 0.4.2 从发布 tag 引入网关;解析阶段已经在调用它&lt;br/&gt;#1872 #1874"]:::done
