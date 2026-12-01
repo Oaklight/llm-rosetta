@@ -21,9 +21,9 @@ These are importable from `llm_rosetta` (`llm_rosetta.convert()`, `llm_rosetta.g
 
 ## Conversion Context
 
-::: llm_rosetta.converters.base.context.ConversionContext
+::: llm_rosetta.ir.context.ConversionContext
 
-::: llm_rosetta.converters.base.context.StreamContext
+::: llm_rosetta.ir.context.StreamContext
 
 ## Conversion Warnings
 

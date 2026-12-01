@@ -673,18 +673,8 @@ from llm_rosetta_gateway.admin.persistence import PersistenceManager
 from llm_rosetta_gateway.admin.routes.profiling import ProfilerState
 ```
 
-The telemetry modules' old `llm_rosetta.observability.*` paths moved with them
-in #1161. They are deprecated and will be removed in a later release: importing one warns and returns
-the *same* module object as its gateway counterpart, so a store is never
-opened twice.
-
-```python
-import warnings
-
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DeprecationWarning)
-    from llm_rosetta.observability.metrics import MetricsCollector  # same object
-```
+The telemetry modules' old `llm_rosetta.observability.*` paths moved in
+#1161 and are removed in 0.14.0: importing one raises `ModuleNotFoundError`.
 
 New code imports from `llm_rosetta_gateway.observability` for telemetry, and
 from `llm_rosetta.contracts.usage` for metering.

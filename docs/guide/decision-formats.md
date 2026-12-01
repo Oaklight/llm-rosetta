@@ -87,7 +87,7 @@ positional key to re-attach it) — put images in the top-level part list.
 ## IR Types
 
 ```python
-from llm_rosetta.types.ir.decision import (
+from llm_rosetta.ir.model.decision import (
     # Shared entry + value aliases
     DecisionEntry,       # {label, description?} — one option / level / claim side
     Description,         # str | dict | list (rich text slot)

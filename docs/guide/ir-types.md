@@ -9,7 +9,7 @@ The Intermediate Representation uses TypedDict-based types for zero-overhead typ
 ## Messages
 
 ```python
-from llm_rosetta.types.ir import SystemMessage, UserMessage, AssistantMessage, ToolMessage
+from llm_rosetta.ir.model import SystemMessage, UserMessage, AssistantMessage, ToolMessage
 ```
 
 | Type | Role | Typical Content |
@@ -28,7 +28,7 @@ belong to the same batch.  This is used during message-level conversion
 to correctly group tool results.
 
 ```python
-from llm_rosetta.types.ir.messages import create_tool_message
+from llm_rosetta.ir.model.messages import create_tool_message
 
 msg = create_tool_message(
     tool_call_id="call_abc123",

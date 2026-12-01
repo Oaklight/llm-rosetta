@@ -46,7 +46,7 @@ This is not a Responses-only problem. Every format has provider-specific data th
 The converter layer provides a standard API on `ConversionContext` for exporting and importing bridge state. Converters don't know about sessions, caches, or HTTP — they just read from and write to the context.
 
 ```python
-from llm_rosetta.converters.base.context import ConversionContext
+from llm_rosetta.ir.context import ConversionContext
 
 # After response conversion — extract state to bridge
 ctx1 = ConversionContext()
