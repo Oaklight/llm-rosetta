@@ -175,6 +175,18 @@ class AdminRegistries(Protocol):
         """Parse a rate quota such as ``"100/s"``; raises ``ValueError`` if bad."""
         ...
 
+    def mcp_settings(self, raw: Any) -> dict[str, Any]:
+        """Validate a top-level ``mcp`` section; return its effective values.
+
+        The panel shows what the gateway will enforce, with the policy
+        defaults filled in, so it never restates a default of its own.  The
+        same call validates a candidate section before it is written.
+
+        Raises:
+            ValueError: If the section or one of its values is malformed.
+        """
+        ...
+
     def detect_routing_loops(
         self, models: Mapping[str, Any], upstream_names: Mapping[str, str]
     ) -> list[str]:

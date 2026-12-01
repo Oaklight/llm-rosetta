@@ -9,6 +9,7 @@ each handler lives in the module for the resource it edits:
 :mod:`.models`                model create/update/delete/toggle/bulk
 :mod:`.model_providers`       model-to-provider links and weights
 :mod:`.settings`              server settings, rate limits, log format
+:mod:`.mcp`                   the operator-only MCP fetch and exec settings
 :mod:`.shims`                 shim sources, reload, update check
 :mod:`.shim_files`            loaded shims: inventory, view, enable switch
 :mod:`.shim_manifests`        vendor manifests: rows, view, inheritance
@@ -48,6 +49,7 @@ from .providers import (
     toggle_provider,
 )
 from .settings import put_server_settings
+from .mcp import put_mcp_settings
 from .shim_files import (
     get_loaded_shim,
     get_loaded_shims,
@@ -118,6 +120,7 @@ __all__ = [
     "post_shims_check_updates",
     "post_shims_reload",
     "post_shim_enabled",
+    "put_mcp_settings",
     "put_model",
     "put_provider",
     "put_server_settings",
@@ -178,6 +181,8 @@ def register_config_routes(app: Any) -> None:
         check_routing_loops
     )
     app.route("/admin/api/config/server", methods=["PUT"])(put_server_settings)
+    # The top-level MCP section: the fetch allowlist and the exec bounds.
+    app.route("/admin/api/config/mcp", methods=["PUT"])(put_mcp_settings)
     # Loaded shims: what is registered, where each is defined, the enable switch.
     app.route("/admin/api/config/shims", methods=["GET"])(
         _guard("providers", get_loaded_shims)

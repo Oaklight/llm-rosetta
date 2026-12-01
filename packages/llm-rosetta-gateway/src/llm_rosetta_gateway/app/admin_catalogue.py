@@ -114,6 +114,36 @@ class GatewayCatalogue:
 
         return parse_quota(quota)
 
+    def mcp_settings(self, raw: Any) -> dict[str, Any]:
+        """The effective ``mcp`` settings, with the policy defaults filled in.
+
+        The two parsers the loader uses are the ones the editor uses, so a
+        value the panel accepts is a value the gateway can serve.
+        """
+        from dataclasses import fields
+
+        from ..transport.mcp_exec import ExecPolicy
+        from ..transport.mcp_fetch import FetchPolicy
+
+        exec_policy = ExecPolicy.from_config(
+            raw.get("exec") if isinstance(raw, dict) else None
+        )
+        fetch_policy = FetchPolicy.from_config(raw)
+        return {
+            "fetch": {
+                # One list, in the operator's own sort, so a form that shows
+                # both kinds together does not depend on which kind came first.
+                "allow_hosts": sorted(
+                    list(fetch_policy.allow_names)
+                    + [str(network) for network in fetch_policy.allow_networks]
+                ),
+            },
+            "exec": {
+                field.name: getattr(exec_policy, field.name)
+                for field in fields(ExecPolicy)
+            },
+        }
+
     def detect_routing_loops(
         self, models: Mapping[str, Any], upstream_names: Mapping[str, str]
     ) -> list[str]:
