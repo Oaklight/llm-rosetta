@@ -2,7 +2,7 @@
 
 ## What and why
 
-<!-- One concern per PR. Link the issue. -->
+<!-- One PR per coherent piece of work; commits separated by concern. Link the issue. -->
 
 ## Risk tier (tick one)
 

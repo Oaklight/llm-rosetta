@@ -206,11 +206,18 @@ not pass on a check that did not finish.
 If a PR overlaps, merge a series one PR at a time and rebase the rest after
 each merge.
 
-### Small PRs
+### One PR per piece of work
 
-- One refactor or one concern per PR.
-- Follow-on mechanical edits (allowlist regeneration, doc touch-ups) go after
-  the PR they depend on. Do not open them as independent PRs.
+- One PR is one coherent piece of work: the whole change that makes one goal
+  true. Do not slice it by item, format, step or file; a reviewer reads the
+  change in one place. Separate the commits by concern inside the PR so the
+  review can follow it.
+- A change that only moves code stays apart from logic changes, because the
+  mechanical check proves a move only when nothing else changes.
+- Work that continues a PR that is not merged yet is commits on its branch, not
+  a new PR. Follow-on mechanical edits (allowlist regeneration, doc touch-ups)
+  go after the PR they depend on and are not independent PRs.
+- Work with a different goal and no shared files is a separate PR.
 
 ### Requesting review
 
