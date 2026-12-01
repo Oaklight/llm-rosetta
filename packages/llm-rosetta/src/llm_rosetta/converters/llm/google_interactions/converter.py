@@ -41,6 +41,7 @@ from llm_rosetta.ir.model.stream import (
 )
 from ...base import BaseConverter
 from .mcp_decl import read_mcp_groups
+from .mcp_write import write_mcp_groups
 from ...base.errors import unrepresentable_finish_reason
 from ...base.helpers.citations import (
     citation_warning_sink,
@@ -204,6 +205,18 @@ class GoogleInteractionsConverter(BaseConverter):
         self.message_ops = self.message_ops_class(self.content_ops, self.tool_ops)
         self.config_ops = self.config_ops_class()
 
+    def _writes_mcp_group(self, ctx: ConversionContext, group: Any) -> bool:
+        """The Interactions wire carries an MCP server the plan made native.
+
+        The shim must declare ``tools.mcp``.  A converter used without the
+        pipeline has no plan (``mcp_gated`` is absent), and then an undecided
+        server is written as it is.
+        """
+        if ctx.options.get("mcp_support") not in ("native", "approval"):
+            return False
+        mode = group.get("mode")
+        return mode == "native" or (mode is None and "mcp_gated" not in ctx.options)
+
     # ── _do_request_to_provider ────────────────────────────────────
 
     def _do_request_to_provider(
@@ -222,6 +235,15 @@ class GoogleInteractionsConverter(BaseConverter):
         if tools:
             converted = [self.tool_ops.ir_tool_to_p(t) for t in tools]
             result["tools"] = [t for t in converted if t]
+        servers = write_mcp_groups(
+            {
+                name: group
+                for name, group in (ir_request.get("tool_groups") or {}).items()
+                if self._writes_mcp_group(context, group)
+            }
+        )
+        if servers:
+            result["tools"] = [*result.get("tools", []), *servers]
 
         self._build_generation_config(ir_request, result)
 

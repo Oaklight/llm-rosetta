@@ -8,6 +8,17 @@ reasoning:
   effort_range: [minimal, high]
 
 tools:
+  # The API runs an `mcp_server` tool itself and answers with the call and its
+  # result as steps.  Measured live 2026-12-01 (gemini-3.8-flash, the DeepWiki
+  # server): a Responses request declaring an MCP server, converted to this
+  # shim, wrote `{"type": "mcp_server", "name": ..., "url": ...}`; the API
+  # answered `mcp_server_tool_call`, `mcp_server_tool_result`, `thought`,
+  # `model_output`, and the answer read back as an `mcp_call`, a reasoning item
+  # and a message.  No beta header is needed, unlike Anthropic's connector.
+  # Google asks nobody before a call, so a server that needs approval is run by
+  # the gateway instead; the wire has no deny list or read-only filter, which
+  # the writer reports.
+  mcp: native
   # `file_search` and `retrieval` are deliberately absent: both were declared
   # here and both are refused by the API this shim points at.
   #
