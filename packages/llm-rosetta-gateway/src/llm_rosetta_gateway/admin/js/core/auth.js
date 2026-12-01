@@ -87,8 +87,8 @@ function openSettings() {
     else cv.closest('.settings-popup-item')?.classList.remove('settings-item-disabled');
     updateCvLabel(cv.checked);
   }
-  // Sync token
-  _refreshTokenDisplay();
+  // Sync token: the gateway rotates it on a timer, so read a fresh one.
+  refreshInternalToken();
   // Sync rotate interval
   const ri = document.getElementById('settingsRotateInterval');
   _localizeDurationOptions(ri, 'minutes');
@@ -529,6 +529,20 @@ async function doExportDumps() {
   } catch { showToast(t('toast.error'), 'error'); }
 }
 
+/** Fetch the current internal token into `S`, then paint it.
+ *
+ * The gateway rotates it on a timer (`token_rotate_seconds`), so the copy the
+ * page read at load time goes stale; opening Settings and copying take a
+ * fresh one each time they are used (#1927).
+ */
+async function refreshInternalToken() {
+  try {
+    const td = await api.get('/admin/api/internal-token');
+    if (td && td.token) S.internalToken = td.token;
+  } catch { /* the display shows what the page last saw */ }
+  _refreshTokenDisplay();
+}
+
 function _refreshTokenDisplay() {
   const el = document.getElementById('settingsTokenDisplay');
   if (!el || !S.internalToken) { if (el) el.textContent = '—'; return; }
@@ -540,6 +554,7 @@ function _refreshTokenDisplay() {
 }
 
 async function copyAdminToken() {
+  await refreshInternalToken();
   if (!S.internalToken) return;
   try {
     await navigator.clipboard.writeText(S.internalToken);
