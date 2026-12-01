@@ -92,7 +92,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         if context is not None:
             self._emit_reasoning_done_events(context, results)
             self._emit_text_done_events(context, results)
-            self._emit_tool_call_done_events(context, results)
+            self._emit_tool_call_done_events(context, results, reason)
 
         # With context: defer response.completed to StreamEndEvent
         # so that any UsageEvent arriving after FinishEvent (e.g.
@@ -114,7 +114,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         error: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build the response dict for a FinishEvent."""
-        output = self._collect_finish_output(context)
+        output = self._collect_finish_output(context, finish_reason)
         response: dict[str, Any] = {"status": status, "output": output}
 
         # Populate id, object, model, created_at from context so clients can
@@ -153,7 +153,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         return response
 
     def _collect_finish_output(
-        self, context: OpenResponsesStreamContext | None
+        self, context: OpenResponsesStreamContext | None, reason: str = ""
     ) -> list[dict[str, Any]]:
         """Collect text and tool call output items from stream context."""
         output: list[dict[str, Any]] = []
@@ -215,7 +215,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                             call_id=call_id,
                             tool_name=tool_name,
                             input_str=arguments,
-                            status="completed",
+                            status=self._call_status(context, call_id, reason),
                         ),
                     )
                 )
@@ -242,7 +242,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                             call_id=call_id,
                             tool_name=tool_name,
                             arguments=arguments,
-                            status="completed",
+                            status=self._call_status(context, call_id, reason),
                         ),
                     )
                 )
@@ -301,6 +301,26 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         return msg_item
 
     @staticmethod
+    def _call_status(
+        context: OpenResponsesStreamContext, call_id: str, reason: str
+    ) -> str:
+        """The status a call's item carries, from what the turn did (#1862).
+
+        Measured against the real API (2026-11-30): a call whose arguments
+        finished is ``completed``; a turn cut off by the output budget leaves
+        the call it was writing ``incomplete``, with its partial arguments.
+        ``in_progress`` is the ``output_item.added`` frame's, and ``failed`` is
+        an ``mcp_call``'s once its result is an error.
+        """
+        if (
+            reason == "length"
+            and context.tool_call_ids
+            and context.tool_call_ids[-1] == call_id
+        ):
+            return "incomplete"
+        return "completed"
+
+    @staticmethod
     def _build_stream_function_call_item(
         context: OpenResponsesStreamContext | None,
         *,
@@ -329,6 +349,16 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
             namespace = context._tool_call_groups.get(call_id)
             if namespace:
                 item["namespace"] = namespace
+            # ``caller`` and ``async`` ride the call when the turn carried
+            # them (measured 2026-11-30: accepted on input, returned on some
+            # items); a call without them writes neither.
+            metadata = context.get_tool_call_provider_metadata(call_id) or {}
+            caller = metadata.get("responses_caller")
+            if isinstance(caller, dict):
+                item["caller"] = dict(caller)
+            asynchronous = metadata.get("responses_async")
+            if isinstance(asynchronous, bool):
+                item["async"] = asynchronous
         return item
 
     @staticmethod
@@ -601,6 +631,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         self,
         context: OpenResponsesStreamContext,
         results: list[dict[str, Any]],
+        reason: str = "",
     ) -> None:
         """Emit done events for each tool call."""
         for tc_idx, call_id in enumerate(context.tool_call_ids):
@@ -691,7 +722,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                             call_id=call_id,
                             tool_name=tool_name,
                             input_str=arguments,
-                            status="completed",
+                            status=self._call_status(context, call_id, reason),
                         ),
                     }
                 )
@@ -717,7 +748,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                             call_id=call_id,
                             tool_name=tool_name,
                             arguments=arguments,
-                            status="completed",
+                            status=self._call_status(context, call_id, reason),
                         ),
                     }
                 )
