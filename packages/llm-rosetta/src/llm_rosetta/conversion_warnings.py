@@ -238,6 +238,19 @@ class WarningSink(list):
         if self.log:
             log_warning(warning)
 
+    def start_logging(self) -> None:
+        """Log what a quiet sink recorded, then log from now on.
+
+        A look that only reads state converts quietly; when the request turns
+        out to be served by the conversion the look made, its losses are the
+        request's and are reported here.
+        """
+        if self.log:
+            return
+        self.log = True
+        for warning in self:
+            log_warning(warning)
+
     def extend(self, messages: Any) -> None:
         """Record each of *messages*, as :meth:`append` would."""
         for message in messages:

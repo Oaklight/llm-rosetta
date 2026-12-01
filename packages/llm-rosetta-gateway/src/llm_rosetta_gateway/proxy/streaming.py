@@ -831,7 +831,7 @@ async def _prepare_or_serve_mcp(
         RequestRefused: The conversion refused the request.
     """
 
-    async def prepare() -> PreparedRequest:
+    async def prepare(*, quiet: bool = False) -> PreparedRequest:
         return await prepare_request(
             route,
             provider_info,
@@ -842,12 +842,17 @@ async def _prepare_or_serve_mcp(
             selection=selection,
             profile=profile,
             config=config,
+            quiet=quiet,
         )
 
     if not declares_mcp(route.source_provider, body):
         return await prepare(), None
-    prepared = await prepare()
+    # The look is quiet: when the loop serves the request, its steps convert
+    # and report for themselves, and an approval the gateway settles is not a
+    # loss.  A request that keeps what the look prepared reports it here.
+    prepared = await prepare(quiet=True)
     if state_from_pipeline(prepared.pipeline, FetchPolicy(), ExecPolicy()) is None:
+        prepared.pipeline.warnings.start_logging()
         return prepared, None
     served = await serve_mcp_stream(
         route,

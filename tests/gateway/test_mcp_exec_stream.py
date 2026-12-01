@@ -241,3 +241,49 @@ class TestApprovalOverAStream:
             if e.get("type") == "response.output_item.done"
         ]
         assert kinds == ["mcp_call", "message"]
+
+
+class TestAStreamingApproval:
+    """An approval the gateway settled itself is not reported as dropped (#1862)."""
+
+    @staticmethod
+    def _answered(w: _World) -> dict[str, Any]:
+        from _mcp_world import _run
+
+        status, data, _ = _run(w, _body(approval=None))
+        assert status == 200
+        (request,) = data["output"]
+        question = {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": "what is a gateway?"}],
+        }
+        return {
+            **_body(approval=None),
+            "stream": True,
+            "input": [
+                question,
+                request,
+                {
+                    "type": "mcp_approval_response",
+                    "approval_request_id": request["id"],
+                    "approve": True,
+                },
+            ],
+        }
+
+    def test_a_settled_approval_leaves_no_approval_warning(
+        self, world, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        w = world(
+            [
+                _chat(calls=[("c1", "ask", {"q": "x"})]),
+                _chat("A gateway is a node."),
+            ]
+        )
+        body = self._answered(w)
+        with caplog.at_level("WARNING"):
+            response, _, chunks = _stream(w, body)
+        assert isinstance(response, StreamingResponse)
+        assert "response.completed" in "".join(chunks)
+        assert not [r for r in caplog.records if "pproval" in str(r.args)]
