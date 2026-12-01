@@ -216,6 +216,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # IR the host inspects
             "ResolvedCapabilities",
             "ToolDeclaration",
+            "ToolDefinition",
             "ToolNameMap",
             "is_image_part",
             "is_tool_result_part",
@@ -239,7 +240,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 126,
+        "max_count": 127,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
@@ -248,7 +249,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
         # with the MCP declaration and its secret type, 109 with ``ToolGroupDecl``, 113 with the MCP listing and approval parts,
         # 114 with ``ResolvedCapabilities`` (#1908 PR1), 115 with
         # ``ApprovalRequestEvent`` (#1862).
-        "max_count": 115,
+        "max_count": 116,
     },
     "llm_rosetta.types": {
         "items": None,

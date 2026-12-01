@@ -59,6 +59,7 @@ from .metadata import (
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
 from .engine import serve_mcp_stream
+from .tool_search_bridge import bridge_for
 from .mcp_loop import declares_mcp, state_from_pipeline
 from .prepare import (
     PreparedRequest,
@@ -832,6 +833,8 @@ async def _prepare_or_serve_mcp(
         RequestRefused: The conversion refused the request.
     """
 
+    bridge = bridge_for(route, body, config)
+
     async def prepare(*, quiet: bool = False) -> PreparedRequest:
         return await prepare_request(
             route,
@@ -844,15 +847,19 @@ async def _prepare_or_serve_mcp(
             profile=profile,
             config=config,
             quiet=quiet,
+            tool_search_bridge=bridge,
         )
 
-    if not declares_mcp(route.source_provider, body):
+    if not declares_mcp(route.source_provider, body) and bridge is None:
         return await prepare(), None
     # The look is quiet: when the loop serves the request, its steps convert
     # and report for themselves, and an approval the gateway settles is not a
     # loss.  A request that keeps what the look prepared reports it here.
     prepared = await prepare(quiet=True)
-    if state_from_pipeline(prepared.pipeline, FetchPolicy(), ExecPolicy()) is None:
+    needs_loop = state_from_pipeline(
+        prepared.pipeline, FetchPolicy(), ExecPolicy()
+    ) is not None or (bridge is not None and bridge.synthetic_name)
+    if not needs_loop:
         prepared.pipeline.warnings.start_logging()
         return prepared, None
     served = await serve_mcp_stream(
@@ -867,6 +874,7 @@ async def _prepare_or_serve_mcp(
         entry_id=entry_id,
         selection=selection,
         config=config,
+        tool_search_bridge=bridge,
     )
     return None, served
 

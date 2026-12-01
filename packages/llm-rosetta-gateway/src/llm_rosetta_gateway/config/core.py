@@ -52,6 +52,7 @@ from .settings import (
     apply_mcp_settings,
     apply_routing_settings,
     apply_server_settings,
+    apply_tool_search_settings,
     parse_custom_tools_overrides,
     parse_hoist_system_overrides,
     parse_key_affinity_overrides,
@@ -164,6 +165,9 @@ class GatewayConfig:
     routing_rate_limit: RateLimitPolicy
     mcp_fetch_policy: FetchPolicy
     mcp_exec_policy: ExecPolicy
+    tool_search_bridge: bool
+    tool_search_top_k: int
+    tool_search_min_relative_score: float
     disabled_extensions: tuple[str, ...]
     self_update: bool
     shims: ShimSources
@@ -350,6 +354,7 @@ class GatewayConfig:
         # same values the router will apply.
         apply_routing_settings(self, raw.get("routing"))
         apply_mcp_settings(self, raw.get("mcp"))
+        apply_tool_search_settings(self, raw.get("tool_search"))
         apply_extensions_settings(self, raw.get("extensions"))
 
         validate(self, raw.get("models", {}))

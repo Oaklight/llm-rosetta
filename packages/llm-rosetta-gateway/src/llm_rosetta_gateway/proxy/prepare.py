@@ -193,6 +193,7 @@ async def prepare_request(
     profile: dict[str, Any],
     config: Any | None = None,
     quiet: bool = False,
+    tool_search_bridge: Any = None,
 ) -> PreparedRequest:
     """Build the pipeline and the target body both handlers send.
 
@@ -253,6 +254,8 @@ async def prepare_request(
         ir_request = pipeline.read_request(
             body, on_ir_ready=metadata_store.inject_into_request
         )
+        if tool_search_bridge is not None:
+            tool_search_bridge.apply(ir_request)
         listings = await _resolve_mcp(ir_request, route, config)
         target_body = pipeline.write_request(ir_request, mcp_listings=listings)
     except ConversionError as exc:

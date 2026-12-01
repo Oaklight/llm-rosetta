@@ -70,6 +70,12 @@ from .mcp_resolve import credential_headers
 #: Marks the end of a result that was cut at the cap.
 TRUNCATED = "\n[truncated]"
 
+#: The pseudo server a tool-search bridge's synthetic call is addressed to.
+#: It is not an MCP server: the loop runs it through the bridge, and the
+#: client never sees this name (the bridge rewrites the call into the
+#: dialect's own tool-search items before the answer leaves the gateway).
+BRIDGE_SERVER = "__tool_search__"
+
 #: Result text for a call that was not run.
 NOT_RUN = {
     "calls": "the request's budget of tool calls is spent",
@@ -229,6 +235,7 @@ async def execute_calls(
     fetch_policy: FetchPolicy,
     caller: Caller | None = None,
     warnings: Any = None,
+    bridge: Any = None,
 ) -> ExecOutcome:
     """Run the calls of one upstream step, once each, and return their results.
 
@@ -263,6 +270,13 @@ async def execute_calls(
 
     async def run(index: int, call: McpCall) -> None:
         async with semaphore:
+            if call.server == BRIDGE_SERVER:
+                results[index] = (
+                    bridge.run(call)
+                    if bridge is not None
+                    else _failed(call, NOT_RUN["unknown"], "unknown")
+                )
+                return
             results[index] = await _run_one(
                 call, servers[call.server], budget, fetch_policy, caller, warnings
             )
@@ -367,6 +381,10 @@ class McpRequestState:
     fetch_policy: FetchPolicy = field(default_factory=FetchPolicy)
     exec_policy: ExecPolicy = field(default_factory=ExecPolicy)
     warnings: Any = None
+    #: The tool-search bridge, when this request uses one (see
+    #: :mod:`.tool_search_bridge`).  Typed as ``Any`` to keep the loop free of
+    #: an import cycle.
+    bridge: Any = None
 
     @property
     def expanded(self) -> bool:
@@ -816,6 +834,7 @@ async def run_loop(
             fetch_policy=state.fetch_policy,
             caller=caller,
             warnings=state.warnings,
+            bridge=state.bridge,
         )
         results = {r.call_id: r for r in outcome.results}
         stats["calls"] += len(results)
