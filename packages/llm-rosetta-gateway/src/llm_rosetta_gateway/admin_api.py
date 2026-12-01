@@ -187,6 +187,14 @@ class AdminRegistries(Protocol):
         """
         ...
 
+    def extension_exists(self, ext_id: str) -> bool:
+        """Whether an extension of *ext_id* is loaded or installed on disk.
+
+        The enable switch asks this before writing an id the loader would
+        never see; unlike the listing it runs no external program check.
+        """
+        ...
+
     def detect_routing_loops(
         self, models: Mapping[str, Any], upstream_names: Mapping[str, str]
     ) -> list[str]:
@@ -602,11 +610,15 @@ class AdminExtensions(Protocol):
         """Every extension found or installed, one JSON-safe record each.
 
         A record holds ``id``, ``version``, ``source`` (``entry point``,
-        ``namespace`` or ``extensions directory``), ``state`` (``loaded``,
-        ``skipped``, ``failed`` or ``installed`` when it is on disk and not yet
-        loaded), ``reason``, ``path``, ``maturity``, ``shims`` (the names it
-        registered), ``transports``, ``external`` (one status per program it
-        drives) and ``missing_dependencies``.  A program's status holds
+        ``namespace`` or ``extensions directory``), ``origin`` (``directory``
+        or ``image``), ``provenance`` (``directory``, ``image`` for a pip
+        package, or ``manual`` for a hand-placed folder), ``removable``,
+        ``disabled``, ``state`` (``loaded``, ``skipped``, ``failed`` or
+        ``installed`` when it is on disk and not yet loaded), ``reason``,
+        ``path``, ``maturity``, ``shims`` (the names it registered),
+        ``transports``, ``external`` (one status per program it drives) and
+        ``missing_dependencies``.  A disabled extension stays in the listing:
+        the panel is where it is switched back on.  A program's status holds
         ``state`` (the check's: ``ok``, ``missing``, ``broken``, ``too_old``,
         ``unknown``), ``status`` (the card's: ``ready``, ``missing``, ``broken``,
         ``too_old``, ``unknown``), ``found``, ``minimum``, ``install`` (the pinned

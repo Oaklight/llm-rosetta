@@ -63,6 +63,7 @@ from .extensions import (
     get_extension_removal_plan,
     get_extensions,
     post_extension_check_updates,
+    post_extension_enabled,
     post_extension_install_cli,
     post_extension_remove,
     post_extension_update,
@@ -110,6 +111,7 @@ __all__ = [
     "get_extension_removal_plan",
     "get_extensions",
     "post_extension_check_updates",
+    "post_extension_enabled",
     "post_extension_install_cli",
     "post_extension_remove",
     "post_extension_update",
@@ -202,6 +204,9 @@ def register_config_routes(app: Any) -> None:
     )
     app.route("/admin/api/extensions/check-updates", methods=["POST"])(
         _guard("providers", post_extension_check_updates)
+    )
+    app.route("/admin/api/extensions/<ext_id>/enabled", methods=["POST"])(
+        _guard("providers", post_extension_enabled)
     )
     app.route("/admin/api/extensions/<ext_id>/update", methods=["POST"])(
         _guard("providers", post_extension_update)

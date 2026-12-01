@@ -144,6 +144,12 @@ class GatewayCatalogue:
             },
         }
 
+    def extension_exists(self, ext_id: str) -> bool:
+        """Whether an extension of *ext_id* is loaded or installed on disk."""
+        from ..shims.extension_view import extension_exists
+
+        return extension_exists(ext_id)
+
     def detect_routing_loops(
         self, models: Mapping[str, Any], upstream_names: Mapping[str, str]
     ) -> list[str]:
