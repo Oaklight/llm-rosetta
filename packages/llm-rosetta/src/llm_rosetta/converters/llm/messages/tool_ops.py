@@ -25,6 +25,7 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
+from ...base.tools.intrinsic_catalogue import CATALOGUE
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
 from llm_rosetta.ir.tools.code_execution import CodeExecutionResult
@@ -42,53 +43,26 @@ from ...base.tools import (
 
 logger = logging.getLogger(__name__)
 
-# Native Anthropic server tools for client-declared intrinsic kinds.
-# Native Anthropic server-tool type prefixes → canonical intrinsic kind.
+# The kind x format table is the one home of these facts (#1862); the maps
+# below are its projections for this format.
+_MS_ROWS = CATALOGUE.rows("messages")
+
+#: Declaration spellings (prefixes; ``web_search_20250305`` starts with
+#: ``web_search``) -> canonical kind.  Only a kind this format can *declare*
+#: appears here: an own-name capability like ``web_fetch`` has no declaration
+#: body, so a tool entry naming it is not a server-tool definition.
 _ANTHROPIC_NATIVE_TYPE_TO_KIND: dict[str, str] = {
-    "web_search": "web_search",
-    "code_execution": "code_execution",
+    spelled: kind
+    for kind, row in _MS_ROWS.items()
+    if row.declaration is not None
+    for spelled in row.declared_types
 }
 
 _ANTHROPIC_INTRINSIC_TOOLS: dict[str, dict[str, Any]] = {
-    "web_search": {"type": "web_search_20250305", "name": "web_search"},
-    "code_execution": {"type": "code_execution_20250522", "name": "code_execution"},
+    kind: dict(row.declaration)
+    for kind, row in _MS_ROWS.items()
+    if row.declaration is not None
 }
-
-# Anthropic names a server tool's *runtime* call/result after the tool version.
-# The newer code-execution versions (20250825, 20260120, 20260521) run bash
-# under the hood and report it under a different runtime name: the call is a
-# ``server_tool_use`` named ``bash_code_execution`` and the result block type is
-# ``bash_code_execution_tool_result``.  The shim declares the canonical kind
-# ``code_execution``, so the read path folds the alias back onto it; otherwise
-# a response from a newer version would carry a kind no shim declares.
-#
-# This is a map of *runtime renames of a capability we already have a canonical
-# kind for*, not the table of every Anthropic server tool.  ``web_fetch`` and
-# ``text_editor_code_execution`` are capabilities of their own with no canonical
-# kind yet; folding them would mean adding kinds and shim declarations, so they
-# pass through unchanged rather than being silently rewritten onto something
-# they are not.
-_ANTHROPIC_SERVER_TOOL_KIND_ALIASES: dict[str, str] = {
-    "bash_code_execution": "code_execution",
-}
-
-#: The intrinsic kinds Anthropic renders natively: the server tools the IR
-#: gives a canonical kind (``_ANTHROPIC_INTRINSIC_TOOLS``), the runtime aliases
-#: the read path folds onto them, and the capabilities Anthropic reports under
-#: their own name — ``web_fetch`` and ``text_editor_code_execution`` are
-#: capabilities of their own with no canonical kind yet, so the reader passes
-#: them through unchanged (see the note above) and a same-dialect replay must
-#: keep them.  A kind outside this set belongs to a sibling dialect: Anthropic
-#: has no server tool for it, so a ``server_tool_use`` naming one would name a
-#: tool the API does not have.
-_ANTHROPIC_SERVER_TOOL_KINDS: frozenset[str] = frozenset(
-    {
-        *_ANTHROPIC_INTRINSIC_TOOLS,
-        *_ANTHROPIC_SERVER_TOOL_KIND_ALIASES,
-        "web_fetch",
-        "text_editor_code_execution",
-    }
-)
 
 
 def canonical_server_tool_kind(name: str) -> str:
@@ -102,7 +76,7 @@ def canonical_server_tool_kind(name: str) -> str:
         The canonical intrinsic kind, or ``name`` unchanged when it is not a
         known version alias.
     """
-    return _ANTHROPIC_SERVER_TOOL_KIND_ALIASES.get(name, name)
+    return CATALOGUE.declared_kind_of("messages", name) or name
 
 
 # ==================== Orphaned Tool Call Fix ====================
@@ -132,6 +106,8 @@ def _server_result_content(kind: str, result: Any) -> Any:
 
 
 class MessagesToolOps(BaseToolOps):
+    INTRINSIC_FORMAT = "messages"
+
     """Anthropic Messages API tool conversion operations.
 
     All methods are static and stateless. Handles tool definitions,
@@ -362,32 +338,6 @@ class MessagesToolOps(BaseToolOps):
             },
             ir_tool_call,
         )
-
-    @classmethod
-    def intrinsic_renderable(cls, kind: str, fields: Any, *, leg: IntrinsicLeg) -> bool:
-        """Whether Anthropic has a server tool for *kind*.
-
-        Anthropic renders a server tool in one shape — ``server_tool_use``
-        named with the kind — but only for a kind it actually has a tool for
-        (see ``_ANTHROPIC_SERVER_TOOL_KINDS``).  The payload plays no part: the
-        block's ``input`` is free-form, so there is no field a kind needs and
-        the IR might be missing, and both legs answer the same.
-
-        Args:
-            kind: Canonical intrinsic kind (``intrinsic_kind_of``).
-            fields: The IR ``tool_input`` (unused: the block shape does not
-                depend on the payload).
-            leg: Which leg the part is written on; both are the same here.
-
-        Returns:
-            True when the kind is one Anthropic has a server tool for.
-        """
-        return kind in _ANTHROPIC_SERVER_TOOL_KINDS
-
-    @classmethod
-    def intrinsic_requires_result(cls, kind: str) -> bool:
-        """Anthropic rejects a ``server_tool_use`` with no paired result block."""
-        return True
 
     @classmethod
     def ir_intrinsic_call_to_p(
