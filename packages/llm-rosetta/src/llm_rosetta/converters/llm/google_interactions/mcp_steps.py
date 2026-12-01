@@ -30,6 +30,10 @@ from typing import Any
 
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
 from llm_rosetta.ir.model.parts import ToolCallPart, ToolResultPart
+from llm_rosetta.ir.tools.mcp_call_result import (
+    call_tool_result_json,
+    read_call_tool_result,
+)
 
 CALL_STEP = "mcp_server_tool_call"
 RESULT_STEP = "mcp_server_tool_result"
@@ -94,7 +98,7 @@ def call_to_ir(step: dict[str, Any]) -> ToolCallPart:
 
 def result_to_ir(step: dict[str, Any]) -> ToolResultPart:
     """``mcp_server_tool_result`` step to an MCP tool result."""
-    text, is_error = _read_result(step.get("result"))
+    text, is_error = read_call_tool_result(step.get("result"))
     part = ToolResultPart(
         type="tool_result",
         tool_call_id=str(step.get("call_id") or step.get("id") or ""),
@@ -113,38 +117,6 @@ def result_to_ir(step: dict[str, Any]) -> ToolResultPart:
         part["provider_metadata"]["google"]["server_name"] = server
     _signature(part, step)  # ty: ignore[invalid-argument-type]
     return part
-
-
-def _read_result(result: Any) -> tuple[Any, bool]:
-    """The text an MCP result says, and whether it is an error.
-
-    ``result.call_tool_result_json`` is an MCP ``CallToolResult``: text blocks
-    are what a model reads, so a result of only text is one string; anything
-    else is kept as IR blocks (a non-text block as its JSON).
-    """
-    if isinstance(result, str):
-        return result, False
-    if not isinstance(result, dict):
-        return "", False
-    raw = result.get("call_tool_result_json")
-    if not isinstance(raw, str):
-        return json.dumps(result), False
-    try:
-        call_result = json.loads(raw)
-    except ValueError:
-        return raw, False
-    if not isinstance(call_result, dict) or not isinstance(
-        call_result.get("content"), list
-    ):
-        return raw, False
-    is_error = bool(call_result.get("isError"))
-    texts: list[str] = []
-    for block in call_result["content"]:
-        if isinstance(block, dict) and block.get("type") == "text":
-            texts.append(str(block.get("text", "")))
-        else:
-            texts.append(json.dumps(block))
-    return "\n".join(texts), is_error
 
 
 # ==================== IR -> provider ====================
@@ -182,34 +154,6 @@ def call_to_p(part: ToolCallPart) -> dict[str, Any]:
     return step
 
 
-def _result_json(part: ToolResultPart, warnings: list[str] | None) -> str:
-    """The MCP ``CallToolResult`` JSON an IR result stands for."""
-    content = part.get("result", "")
-    blocks: list[dict[str, Any]] = []
-    if isinstance(content, list):
-        for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                blocks.append({"type": "text", "text": str(item.get("text", ""))})
-            else:
-                report_loss(
-                    f"A {item.get('type') if isinstance(item, dict) else 'non-text'} "
-                    "block of an MCP result was written as its JSON text: an "
-                    "MCP result in Interactions carries text",
-                    code=DOWNGRADED,
-                    subject="mcp_result",
-                    warnings=warnings,
-                )
-                blocks.append({"type": "text", "text": json.dumps(item)})
-    elif isinstance(content, str):
-        blocks.append({"type": "text", "text": content})
-    elif content is not None:
-        blocks.append({"type": "text", "text": json.dumps(content)})
-    payload: dict[str, Any] = {"content": blocks}
-    if part.get("is_error"):
-        payload["isError"] = True
-    return json.dumps(payload)
-
-
 def result_to_p(
     part: ToolResultPart,
     calls: dict[str, dict[str, Any]],
@@ -244,7 +188,11 @@ def result_to_p(
         "type": RESULT_STEP,
         "call_id": call_id,
         "name": name,
-        "result": {"call_tool_result_json": _result_json(part, warnings)},
+        "result": {
+            "call_tool_result_json": call_tool_result_json(
+                part.get("result", ""), bool(part.get("is_error")), warnings=warnings
+            )
+        },
     }
     if group:
         step["server_name"] = group
