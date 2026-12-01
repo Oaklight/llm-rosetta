@@ -1,0 +1,22 @@
+{
+  "_source": "Gemini Batch API guide, fetched 2026-11-30 (epic #1509 B2)",
+  "request_container": {
+    "batch": {
+      "display_name": "my-batch-requests",
+      "input_config": {
+        "requests": {
+          "requests": [
+            {"request": {"contents": [{"parts": [{"text": "Describe the process of photosynthesis."}]}]},
+             "metadata": {"key": "request-1"}},
+            {"request": {"contents": [{"parts": [{"text": "What are the main ingredients in a Margherita pizza?"}]}]},
+             "metadata": {"key": "request-2"}}
+          ]
+        }
+      }
+    }
+  },
+  "result_container": [
+    {"response": {"candidates": [{"content": {"role": "model", "parts": [{"text": "Photosynthesis is..."}]}, "finishReason": "STOP"}]}},
+    {"error": {"code": 400, "message": "Request contains an invalid argument"}}
+  ]
+}
