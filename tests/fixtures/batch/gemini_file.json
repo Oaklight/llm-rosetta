@@ -1,0 +1,11 @@
+{
+  "_source": "Gemini Batch API guide, fetched 2026-11-30 (epic #1509 B2); result line is 未验证 (inferred by analogy with the inline route, see codecs/gemini_file.py)",
+  "request_lines": [
+    {"key": "request-1", "request": {"contents": [{"parts": [{"text": "Describe the process of photosynthesis."}]}]}},
+    {"key": "request-2", "request": {"contents": [{"parts": [{"text": "What are the main ingredients in a Margherita pizza?"}]}]}}
+  ],
+  "result_lines": [
+    {"key": "request-1", "response": {"candidates": [{"content": {"role": "model", "parts": [{"text": "Photosynthesis is..."}]}, "finishReason": "STOP"}]}},
+    {"key": "request-2", "error": {"code": 400, "message": "Request contains an invalid argument"}}
+  ]
+}
