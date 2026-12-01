@@ -400,7 +400,7 @@ flowchart TB
 </section>
 <section id="caps_actual">
   <h2><span class="num">04</span>capabilities 与 transforms 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">与第 5 页共用同一份节点骨架(caps.base.mmd):同样的 6 个组、18 个节点、同一批边,两页可以逐组对照,只有状态着色与说明不同。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,红色自环是今天仍然存在的差距。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>2026-12-02:#1919 补上了响应方向与流式:响应腿的 IR 级阶段与整条腿的顺序表在同一处声明,正文与流式两条路径都经它(#1919),架构测试断言直接调用阶段即红;唯一只能对完整 body 做的阶段(restore-mcp-calls)在表里记录原因并按现状跳过。</li><li>仍是橙色的是 converter 仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独使用 converter 时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底,这是有意保留的窄修法)。</li><li>另有一处结构性差距画在 GWCAP→BASE 的红线上:网关给模型写缺省 [text] 是隐式默认,和格式基线是两套默认来源,理想态里只有一处默认。</li><li>第 5 页是目标:同一份节点,橙色与红色的差距消失。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">与第 5 页共用同一份节点骨架(caps.base.mmd):同样的 6 个组、18 个节点、同一批边,两页可以逐组对照,只有状态着色与说明不同。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,红色自环是今天仍然存在的差距。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>2026-12-02:#1919 补上了响应方向与流式:响应腿的 IR 级阶段与整条腿的顺序表在同一处声明,正文与流式两条路径都经它(#1919),架构测试断言直接调用阶段即红;唯一只能对完整 body 做的阶段(restore-mcp-calls)在表里记录原因并按现状跳过。</li><li>2026-12-02(#1930):网关的两套默认来源合一——`extract_model_metadata` 不再写死 [text],未声明的模型经 `config/resolve.py` 调 `resolve_capabilities()` 解析,`/v1/models` 的展示走同一条路径;GWCAP→BASE 的红线消失,#1908 issue 已关闭。</li><li>仍是橙色的只剩一处,而且是复核后确认永久保留的:converter 仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独调用 converter 类时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底)。</li><li>复核结论(2026-12-02):不是“测试多”的权宜,是 ChatCompletionsConverter/MessagesConverter/OpenResponsesConverter/GoogleGenerateConverter 作为 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底会让这条路径的推理配置静默丢失,是真实行为倒退,不是零成本清理——第 5 页据此把这一条也标成目标态里的永久例外,不再承诺消除。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -412,7 +412,7 @@ config:
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
     YAML["shim provider.yaml capabilities&lt;br/&gt;按模型/类型声明;未声明 = 没有"]
-    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;模型缺省 [text] 是网关的隐式默认"]
+    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;未声明的模型不再有隐式默认(#1930),经 resolve_capabilities() 解析"]
     BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES&lt;br/&gt;格式本身能表达什么,给没有模型信息的库调用"]
     SIDE["shim transforms.py&lt;br/&gt;pre_ir · post_ir · ir_transforms · response_body_transforms"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
@@ -470,10 +470,9 @@ flowchart TB
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS done
   class CONVERT part
-  CONVERT ==&gt;|"reasoning_cap 已由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
-  GWCAP ==&gt;|"模型缺省 [text] 与格式基线是两套默认来源"| BASE
+  CONVERT ==&gt;|"reasoning_cap 已由策略层算好传入(#1916);DEFAULT_REASONING_CAPS 兜底有意保留(#1908 复核,2026-12-02):四个格式 61 处直调用不传 reasoning_cap,且 ChatCompletions/Messages/OpenResponses/GoogleGenerate 是 USER 层公开 API,绕过 pipeline 直调是合法路径,删掉兜底 = 让推理配置在那条路径上静默丢失,不是零成本清理"| CONVERT
 </pre></div></div>
-  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">与第 4 页共用同一份节点骨架(caps.base.mmd):同样的组与节点,目标是把第 4 页橙色和红色的差距都消掉。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>三条原则:凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>2026-12-02 已落地:响应方向与请求方向用同一套顺序概念,流式也在同一张表上(#1919)。</li><li>剩下要收的是 converter 只读策略层算好的选项(兜底随单独使用 converter 的路径一起收掉),以及另要收掉 GWCAP 的隐式缺省 [text],让“默认”只剩格式基线一处。</li><li>类型名和顺序表的具体形状已经定了(#1911 · #1916),剩下的是这三处与默认来源的收口。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">与第 4 页共用同一份节点骨架(caps.base.mmd):同样的组与节点,目标是把第 4 页橙色和红色的差距都消掉。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>三条原则:凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>2026-12-02 已落地:响应方向与请求方向用同一套顺序概念,流式也在同一张表上(#1919)。</li><li>2026-12-02(#1930):GWCAP 的隐式缺省 [text] 已经收掉,“默认”现在只剩格式基线一处。</li><li>converter 的直调兜底复核后确认是永久例外,不再是“剩下要收”的一项,画成橙色(targetgap)留在这页里,理由同第 4 页。</li><li>#1908 的全部三条已完成清单(#1911 · #1916 · #1919 · #1930)关闭,这两页不再是“现状/理想”的追踪对象,只作架构记录保留。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1908</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_ideal"> <span id="z-caps_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_ideal"><pre class="mmd-src" id="m-caps_ideal">---
@@ -485,7 +484,7 @@ config:
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
     YAML["shim provider.yaml capabilities&lt;br/&gt;按模型/类型声明;未声明 = 没有"]
-    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;模型缺省 [text] 是网关的隐式默认"]
+    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;未声明的模型不再有隐式默认(#1930),经 resolve_capabilities() 解析"]
     BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES&lt;br/&gt;格式本身能表达什么,给没有模型信息的库调用"]
     SIDE["shim transforms.py&lt;br/&gt;pre_ir · post_ir · ir_transforms · response_body_transforms"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
@@ -539,7 +538,10 @@ flowchart TB
   ENF --&gt; TESTS
   ROUTE --&gt; TESTS
   classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,CONVERT,PREP,TESTS target
+  classDef targetgap fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS target
+  class CONVERT targetgap
+  CONVERT ==&gt;|"接受的永久例外(#1908 复核,2026-12-02):绕过 pipeline 直调 converter 是合法的公开 API 路径,没有替代的默认来源,DEFAULT_REASONING_CAPS 兜底留在 converter 自己手里"| CONVERT
 </pre></div></div>
   </div></div></div>
 </section>
