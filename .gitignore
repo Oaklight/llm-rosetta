@@ -234,6 +234,8 @@ docs_zh/
 
 # Theme matrix artifacts (tools/theme_matrix)
 theme-matrix-out/
+admin-settings-out/
+admin-extension-out/
 
 # Temporary notes
 REVIEW_*
