@@ -75,6 +75,30 @@ McpSupport = Literal["none", "native", "approval"]
 
 
 @dataclass(frozen=True)
+class ModelLimits:
+    """The token limits one upstream model declares.
+
+    A shim carries these for a vendor whose own models listing does not
+    publish them (OpenAI's ``/v1/models`` answers an id and little else), so a
+    gateway can still advertise a context window and an output cap for a model
+    it routes.  Keyed by **upstream** model id, like
+    :attr:`ProviderShim.model_reasoning`.
+
+    Attributes:
+        context_window: The input a request may carry, or ``None`` when the
+            vendor publishes no such figure.
+        max_output_tokens: The most a reply may hold, or ``None``.
+    """
+
+    context_window: int | None = None
+    max_output_tokens: int | None = None
+
+    def is_empty(self) -> bool:
+        """Whether neither limit is declared."""
+        return self.context_window is None and self.max_output_tokens is None
+
+
+@dataclass(frozen=True)
 class ReasoningCapability:
     """How a provider handles reasoning / thinking configuration.
 
@@ -359,6 +383,11 @@ class VendorManifest:
             and merged per field on a leaf that does.  An allowance is an
             account fact — one control plane, one workspace — so a vendor with
             several lanes declares it once here.
+        model_limits: Per-model token limits keyed by upstream model id, for
+            a vendor whose models listing does not publish them.  Inherited by
+            every leaf; a leaf that names the same model merges over it field
+            by field.  A limit is a fact about the vendor's model, not about a
+            wire format, so it belongs here rather than once per lane.
     """
 
     vendor: str
@@ -370,6 +399,7 @@ class VendorManifest:
     group_label: str | None = None
     fields: tuple[dict[str, Any], ...] = ()
     quota: dict[str, Any] = field(default_factory=dict)
+    model_limits: dict[str, ModelLimits] | None = None
 
 
 @dataclass(frozen=True)
@@ -673,6 +703,10 @@ class ProviderShim:
             conversion (standard → provider dialect).
         reasoning: Reasoning capability config for this provider.
             When ``None``, the converter uses its built-in default.
+        model_limits: Per-model token limits keyed by upstream model id, for
+            a vendor whose models listing does not publish them.  A host may
+            advertise them; conversion never reads them.  ``None`` when the
+            shim declares none.
         model_reasoning: Per-model reasoning overrides keyed by
             **upstream model ID** (post-alias).  Each entry inherits
             from the provider-level ``reasoning`` for unset fields.
@@ -784,6 +818,7 @@ class ProviderShim:
     response_body_transforms: tuple[Transform, ...] = ()
     reasoning: ReasoningCapability | None = None
     model_reasoning: dict[str, ReasoningCapability] | None = None
+    model_limits: dict[str, ModelLimits] | None = None
     response_id_prefix: str = ""
     preserve_fields: tuple[str, ...] = ()
     request_fields: tuple[str, ...] = ()
@@ -841,6 +876,7 @@ class ProviderShim:
             "response_body_transforms": (),
             "reasoning": None,
             "model_reasoning": None,
+            "model_limits": None,
             "response_id_prefix": "",
             "preserve_fields": (),
             "request_fields": (),

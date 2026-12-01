@@ -252,6 +252,26 @@
             }
           }
         },
+        "model_limits": {
+          "type": "object",
+          "description": "Per-model token limits keyed by upstream model id, for a vendor whose own models listing does not publish them (OpenAI's /v1/models answers an id and little else). A host may advertise them; conversion never reads them. Declare the table once on the vendor manifest; a leaf merges over it field by field.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "context_window": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The input a request may carry, in tokens."
+              },
+              "max_output_tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The most a reply may hold, in tokens."
+              }
+            }
+          }
+        },
         "reasoning": {
           "type": "object",
           "description": "Reasoning / thinking capability configuration.",
@@ -467,6 +487,24 @@
       "properties": {
         "connection": {
           "$ref": "#/definitions/connection"
+        },
+        "logo": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "group_label": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array"
+        },
+        "quota": {
+          "type": "object"
+        },
+        "model_limits": {
+          "$ref": "#/definitions/shim/properties/model_limits"
         }
       }
     },

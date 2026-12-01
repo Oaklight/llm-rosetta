@@ -14,6 +14,7 @@ from llm_rosetta._vendor.yaml import load as yaml_load
 from ...contracts import AUTH_MODULE
 from llm_rosetta.contracts.shim import VendorManifest
 from ._fields import _declared_fields, _declares_identity
+from ._limits import parse_model_limits
 from ._sidecars import _load_auth_exchange
 from ._constants import (
     _CONNECTION_KEYS,
@@ -101,6 +102,7 @@ def _vendor_manifest(vendor_dir: Path) -> VendorManifest | None:
         auth=_load_auth_exchange(vendor_dir / AUTH_MODULE),
         fields=_declared_fields(cfg.get("fields"), path),
         quota=dict(quota or {}),
+        model_limits=parse_model_limits(cfg.get("model_limits"), str(path)),
         **vendor_fields,
     )
 
