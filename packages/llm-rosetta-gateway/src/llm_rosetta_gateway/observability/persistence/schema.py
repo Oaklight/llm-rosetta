@@ -371,6 +371,34 @@ class _SchemaMixin(_StoreState):
                 "ON batch_client_jobs(state)",
             ],
         ),
+        (
+            # An emulated batch runs on the gateway's job subsystem: the batch
+            # row stays the client's handle, the jobs row is the driver, and
+            # one item row each is what a restart resumes from (a terminal
+            # item is never run twice).  ``mode`` separates the two kinds of
+            # row in the one id space the client sees.
+            19,
+            "let a batch be emulated by a gateway job, item by item",
+            [
+                "ALTER TABLE batch_client_jobs "
+                "ADD COLUMN mode TEXT NOT NULL DEFAULT 'native'",
+                "ALTER TABLE batch_client_jobs ADD COLUMN job_id TEXT",
+                "CREATE TABLE IF NOT EXISTS batch_emulated_items ("
+                "    client_batch_id TEXT NOT NULL,"
+                "    item_index      INTEGER NOT NULL,"
+                "    client_ref      TEXT NOT NULL,"
+                "    request         TEXT NOT NULL,"
+                "    state           TEXT NOT NULL,"
+                "    attempts        INTEGER NOT NULL DEFAULT 0,"
+                "    response        TEXT,"
+                "    error           TEXT,"
+                "    usage           TEXT,"
+                "    PRIMARY KEY (client_batch_id, item_index)"
+                ")",
+                "CREATE INDEX IF NOT EXISTS idx_batch_emulated_items_state "
+                "ON batch_emulated_items(client_batch_id, state)",
+            ],
+        ),
     ]
 
     async def _run_migrations(self) -> None:

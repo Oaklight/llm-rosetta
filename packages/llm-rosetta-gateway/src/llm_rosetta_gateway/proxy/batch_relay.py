@@ -83,19 +83,35 @@ class ResolvedBatchProvider:
     upstream_model: str | None = None
 
 
-def _native_batch_declaration(
-    config: GatewayConfig, name: str, fmt: str
-) -> BatchDeclaration | None:
-    """*name*'s batch declaration, when it is configured for *fmt* and native."""
-    if config.provider_types.get(name) != fmt:
+def batch_declaration(
+    config: GatewayConfig, name: str, fmt: str | None = None
+) -> tuple[str, BatchDeclaration] | None:
+    """*name*'s batch declaration, native or emulated.
+
+    *fmt* defaults to the format the provider is configured for; pass one to
+    ask about a format the provider is not.
+    """
+    if fmt is None:
+        fmt = config.provider_types.get(name)
+    if not fmt or config.provider_types.get(name) != fmt:
         return None
     shim_name = config.provider_shim_names.get(name)
     if not shim_name:
         return None
     shim: ProviderShim | None = resolve_shim(shim_name)
-    if shim is None or shim.batch is None or shim.batch.dialect == "emulated":
+    if shim is None or shim.batch is None:
         return None
-    return shim.batch
+    return fmt, shim.batch
+
+
+def _native_batch_declaration(
+    config: GatewayConfig, name: str, fmt: str
+) -> BatchDeclaration | None:
+    """*name*'s batch declaration, when it is configured for *fmt* and native."""
+    found = batch_declaration(config, name, fmt)
+    if found is None or found[1].dialect == "emulated":
+        return None
+    return found[1]
 
 
 def native_batch_declaration(
