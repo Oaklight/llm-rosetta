@@ -295,3 +295,151 @@ class TestARealStreamRoundTrips:
         assert shape(written) == shape(_REAL)
         (done,) = [e for e in written if e["event_type"] == "interaction.completed"]
         assert done["interaction"]["status"] == "completed"
+
+
+def _body(*steps: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": "i1",
+        "status": "completed",
+        "model": "m",
+        "steps": list(steps),
+        "usage": {"total_input_tokens": 1, "total_output_tokens": 1, "total_tokens": 2},
+    }
+
+
+_CALL = {
+    "type": "mcp_server_tool_call",
+    "id": "c1",
+    "name": "ex:echo",
+    "server_name": "ex",
+    "arguments": {"text": "x"},
+}
+_RESULT = {
+    "type": "mcp_server_tool_result",
+    "call_id": "c1",
+    "name": "ex:echo",
+    "server_name": "ex",
+    "result": {
+        "call_tool_result_json": json.dumps(
+            {"content": [{"type": "text", "text": "x"}]}
+        )
+    },
+}
+_TEXT = {"type": "model_output", "content": [{"type": "text", "text": "done"}]}
+
+
+def _shape(chunks: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    out: list[tuple[Any, ...]] = []
+    for chunk in chunks:
+        kind = chunk["event_type"]
+        if kind == "step.start":
+            out.append((kind, chunk["index"], chunk["step"]["type"]))
+        elif kind in ("step.stop", "step.delta"):
+            out.append((kind, chunk["index"]))
+    return out
+
+
+class TestAReplayedBody:
+    """A finished body expanded into events has no block events for a call or a result."""
+
+    def test_each_step_has_its_own_index_and_its_own_stop(self):
+        chunks = GoogleInteractionsConverter().replay_response_stream(
+            _body(_CALL, _RESULT, _TEXT)
+        )
+
+        assert _shape(chunks) == [
+            ("step.start", 0, "mcp_server_tool_call"),
+            ("step.delta", 0),
+            ("step.stop", 0),
+            ("step.start", 1, "mcp_server_tool_result"),
+            ("step.delta", 1),
+            ("step.stop", 1),
+            ("step.start", 2, "model_output"),
+            ("step.delta", 2),
+            ("step.stop", 2),
+        ]
+
+    def test_the_stream_has_the_shape_of_the_real_one(self):
+        replayed = GoogleInteractionsConverter().replay_response_stream(
+            _body(_CALL, _RESULT, _TEXT)
+        )
+
+        def mcp_only(chunks: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+            return [s for s in _shape(chunks) if s[1] in (0, 1)]
+
+        assert mcp_only(replayed) == mcp_only(_REAL)
+
+    def test_the_interaction_completes(self):
+        chunks = GoogleInteractionsConverter().replay_response_stream(
+            _body(_CALL, _RESULT, _TEXT)
+        )
+
+        assert chunks[-1]["event_type"] == "interaction.completed"
+        assert chunks[-1]["interaction"]["status"] == "completed"
+
+    def test_two_calls_are_numbered_in_order(self):
+        second_call = dict(_CALL, id="c2")
+        second_result = dict(_RESULT, call_id="c2")
+
+        chunks = GoogleInteractionsConverter().replay_response_stream(
+            _body(_CALL, _RESULT, second_call, second_result, _TEXT)
+        )
+
+        starts = [(s[1], s[2]) for s in _shape(chunks) if s[0] == "step.start"]
+        assert starts == [
+            (0, "mcp_server_tool_call"),
+            (1, "mcp_server_tool_result"),
+            (2, "mcp_server_tool_call"),
+            (3, "mcp_server_tool_result"),
+            (4, "model_output"),
+        ]
+        stops = [s[1] for s in _shape(chunks) if s[0] == "step.stop"]
+        assert stops == [0, 1, 2, 3, 4]
+
+    def test_calls_whose_arguments_never_come_are_all_stopped_before_the_end(self):
+        def call(call_id: str, index: int) -> dict[str, Any]:
+            return {
+                "type": "tool_call_start",
+                "tool_call_id": call_id,
+                "tool_name": "echo",
+                "tool_type": "mcp",
+                "tool_group": "ex",
+                "tool_call_index": index,
+            }
+
+        events: list[Any] = [
+            {"type": "stream_start", "response_id": "i1", "model": "m"},
+            call("c1", 0),
+            call("c2", 1),
+            {"type": "finish", "finish_reason": {"reason": "tool_calls"}},
+            {"type": "stream_end"},
+        ]
+
+        written, _ = _write(events)
+
+        assert _shape(written) == [
+            ("step.start", 0, "mcp_server_tool_call"),
+            ("step.start", 1, "mcp_server_tool_call"),
+            ("step.stop", 0),
+            ("step.stop", 1),
+        ]
+        assert written[-1]["event_type"] == "interaction.completed"
+        assert written[-1]["interaction"]["status"] == "requires_action"
+
+    def test_every_started_step_is_stopped_exactly_once(self):
+        chunks = GoogleInteractionsConverter().replay_response_stream(
+            _body(_CALL, _RESULT, _TEXT)
+        )
+
+        starts = [s[1] for s in _shape(chunks) if s[0] == "step.start"]
+        stops = [s[1] for s in _shape(chunks) if s[0] == "step.stop"]
+        assert sorted(starts) == sorted(stops)
+
+    def test_a_stream_read_from_a_provider_keeps_the_provider_indexes(self):
+        """With block events the stops come from them, not from the writer."""
+        ir, _ = _read(_REAL)
+
+        written, _ = _write(ir)
+
+        stops = [c["index"] for c in written if c["event_type"] == "step.stop"]
+        assert stops == [0, 1, 2, 3]

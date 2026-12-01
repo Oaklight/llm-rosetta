@@ -297,6 +297,8 @@ def _stream_state(context: Any) -> dict[str, Any]:
             "args": {},  # step index -> argument fragments not yet a whole object
             "calls": {},  # call id -> {"tool_group", "tool_name"}
             "answered": set(),  # call ids whose result step was written
+            "next": 0,  # the next step index to give a step with no block events
+            "self_stop": set(),  # MCP step indexes this writer must stop itself
             "plain": False,  # whether a plain function call was written
         }
         context.metadata["_interactions_mcp"] = state
@@ -441,6 +443,54 @@ def _event_signature(event: Any) -> str | None:
     return google.get(SIGNATURE_KEY)
 
 
+def stream_advance(context: Any, index: int) -> None:
+    """Note that the step at *index* is taken, so the next one starts after it."""
+    if context is None:
+        return
+    state = _stream_state(context)
+    state["next"] = max(state["next"], index + 1)
+
+
+def stream_open_call(context: Any, pending: int | None, hint: int) -> int:
+    """The index of an MCP call's step, and whether this writer must stop it.
+
+    A stream read from a provider has block events: the block start left the
+    index in *pending*, and the block end stops the step.  A body expanded into
+    events (a replay) has none for a call or a result, so the writer numbers
+    those steps itself, in order, and stops them itself.
+    """
+    if pending is not None:
+        stream_advance(context, pending)
+        return pending
+    if context is None:
+        return hint
+    index = stream_next_index(context)
+    _stream_state(context)["self_stop"].add(index)
+    return index
+
+
+def stream_next_index(context: Any) -> int:
+    """Take the next free step index."""
+    state = _stream_state(context)
+    index = state["next"]
+    state["next"] = index + 1
+    return index
+
+
+def _stop(index: int) -> dict[str, Any]:
+    return {"event_type": "step.stop", "index": index}
+
+
+def stream_flush_stops(context: Any) -> list[dict[str, Any]]:
+    """The ``step.stop`` of every self-numbered MCP step still open."""
+    if context is None:
+        return []
+    state = _stream_state(context)
+    stops = [_stop(index) for index in sorted(state["self_stop"])]
+    state["self_stop"].clear()
+    return stops
+
+
 def stream_note_step(context: Any, index: int, *, mcp: bool) -> None:
     """Record whether the call step opened at *index* is an MCP call."""
     if context is None:
@@ -458,7 +508,9 @@ def is_stream_call_index(context: Any, index: int) -> bool:
     return isinstance(state, dict) and index in state["steps"]
 
 
-def stream_call_delta(event: Any, index: int, context: Any) -> dict[str, Any]:
+def stream_call_delta(
+    event: Any, index: int, context: Any
+) -> dict[str, Any] | list[dict[str, Any]]:
     """The ``step.delta`` for an MCP call's arguments: the whole object, once.
 
     The IR delivers JSON fragments; they are held until they parse, then
@@ -482,7 +534,12 @@ def stream_call_delta(event: Any, index: int, context: Any) -> dict[str, Any]:
     signature = _event_signature(event) or call.get("signature")
     if signature:
         delta["signature"] = signature
-    return {"event_type": "step.delta", "index": index, "delta": delta}
+    chunk = {"event_type": "step.delta", "index": index, "delta": delta}
+    state = _stream_state(context)
+    if index in state["self_stop"]:
+        state["self_stop"].discard(index)
+        return [chunk, _stop(index)]
+    return chunk
 
 
 def stream_result_step(event: Any, context: Any) -> list[dict[str, Any]]:
@@ -501,15 +558,22 @@ def stream_result_step(event: Any, context: Any) -> list[dict[str, Any]]:
     )
     if step is None:
         return []
+    stops = stream_flush_stops(context)
     if state is not None:
         state["answered"].add(str(event["tool_call_id"]))
-    index = event.get("block_index", 0)
+    index = event.get("block_index")
+    own = index is None
+    if own:
+        index = stream_next_index(context) if context is not None else 0
+    else:
+        stream_advance(context, index)
     payload: dict[str, Any] = {"result": step.pop("result")}
     for key in ("name", "server_name", "signature"):
         if key in step:
             payload[key] = step[key]
     step.pop("signature", None)
-    return [
+    chunks = [
+        *stops,
         {"event_type": "step.start", "index": index, "step": step},
         {
             "event_type": "step.delta",
@@ -517,6 +581,9 @@ def stream_result_step(event: Any, context: Any) -> list[dict[str, Any]]:
             "delta": {"type": RESULT_STEP, **payload},
         },
     ]
+    if own:
+        chunks.append(_stop(index))
+    return chunks
 
 
 def stream_turn_ran(context: Any) -> bool:
