@@ -528,8 +528,28 @@ def normalize_tool_pairing(
 # ==================== Orphaned Tool Config Fix (IR level) ====================
 
 
+def _carries_server(ir_request: IRRequest) -> bool:
+    """Whether an MCP server declaration is what the request offers as tools.
+
+    A server the target runs itself is a ``tool_groups`` entry, not a
+    definition in ``tools``; its tools are listed by the target.  One the plan
+    skipped or expanded is not carried: a skipped server is not written, and an
+    expanded one already put its members in ``tools``.
+    """
+    groups = cast(dict[str, Any], ir_request).get("tool_groups") or {}
+    return any(
+        isinstance(group, dict)
+        and group.get("source") is not None
+        and group.get("mode") in (None, "native")
+        for group in groups.values()
+    )
+
+
 def strip_orphaned_tool_config(ir_request: IRRequest) -> list[str]:
     """Strip ``tool_choice`` and ``tool_config`` when no tools are defined.
+
+    An MCP server declaration the target runs counts as a tool (see
+    :func:`_carries_server`).
 
     Codex CLI context compaction can remove all tool definitions from a
     request while keeping ``tool_choice`` (e.g. ``"auto"``).  This produces
@@ -551,10 +571,7 @@ def strip_orphaned_tool_config(ir_request: IRRequest) -> list[str]:
         converters append them to their context's sink, which is what logs
         them — so this function is deliberately silent.
     """
-    tools = ir_request.get("tools")
-    has_tools = bool(tools)
-
-    if has_tools:
+    if ir_request.get("tools") or _carries_server(ir_request):
         return []
 
     # Cast to plain dict for mutation — IRRequest is a TypedDict at
