@@ -56,6 +56,9 @@ from .routes_count_tokens import (
 from .routes_llm import (
     _register_llm_routes,
 )
+from .routes_batch import (
+    register_batch_routes,
+)
 from .routes_typed import (
     _register_non_llm_routes,
 )
@@ -515,6 +518,11 @@ async def create_app(
 
         # Non-LLM routes: registered from the model type registry
         _register_non_llm_routes(app, config)
+
+        # Same-dialect batch relay (#1509 B3): Files/Batches, Message
+        # Batches, and Gemini batch job management (the create call shares
+        # the chat google_generate route and is dispatched from there).
+        register_batch_routes(app)
 
         # Context compaction: an open_responses-family operation with no
         # neutral form, so it is relayed rather than converted (see the module).
