@@ -98,6 +98,25 @@ def _native_batch_declaration(
     return shim.batch
 
 
+def native_batch_declaration(
+    config: GatewayConfig, name: str
+) -> tuple[str, BatchDeclaration] | None:
+    """The format and native batch declaration one configured provider offers.
+
+    B3 resolves a provider by surface; a cross-dialect create resolves it by
+    the model the client's items name, which may be any format, so it asks
+    this question directly instead of going through
+    :func:`resolve_batch_provider`.
+    """
+    fmt = config.provider_types.get(name)
+    if not fmt:
+        return None
+    declaration = _native_batch_declaration(config, name, fmt)
+    if declaration is None:
+        return None
+    return fmt, declaration
+
+
 def _resolved_for_format(
     config: GatewayConfig, name: str, fmt: str
 ) -> ResolvedBatchProvider | None:
@@ -303,5 +322,6 @@ __all__ = [
     "batch_url",
     "error_format",
     "files_url",
+    "native_batch_declaration",
     "resolve_batch_provider",
 ]

@@ -73,8 +73,37 @@ class ClientFileStore:
         Returns:
             The stored file's record.
         """
+        return self.put_as(
+            f"{FILE_PREFIX}{uuid.uuid4().hex}",
+            data,
+            filename=filename,
+            purpose=purpose,
+        )
+
+    def put_as(
+        self, file_id: str, data: bytes, *, filename: str, purpose: str
+    ) -> ClientFile:
+        """Store *data* under a caller-chosen id.
+
+        The cross-dialect proxy derives its result-file ids from the client
+        batch id, so a restart finds the same files instead of writing new
+        ones.
+
+        Args:
+            file_id: A ``bclf_`` id, which the store validates.
+            data: The file's bytes.
+            filename: The name the file object reports.
+            purpose: The declared purpose.
+
+        Returns:
+            The stored file's record.
+
+        Raises:
+            ValueError: *file_id* is not a well-formed id.
+        """
+        if not _FILE_ID.match(file_id):
+            raise ValueError(f"{file_id!r} is not a batch file id")
         self._root.mkdir(parents=True, exist_ok=True)
-        file_id = f"{FILE_PREFIX}{uuid.uuid4().hex}"
         record = ClientFile(
             file_id=file_id,
             filename=filename,
@@ -82,7 +111,7 @@ class ClientFileStore:
             size=len(data),
             created_at=int(time.time()),
         )
-        (self._content(file_id)).write_bytes(data)
+        self._content(file_id).write_bytes(data)
         self._meta(file_id).write_text(
             json.dumps(
                 {

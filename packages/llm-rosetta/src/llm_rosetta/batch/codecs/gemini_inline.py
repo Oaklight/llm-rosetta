@@ -33,7 +33,11 @@ from ._gemini_common import read_job, read_request_body, request_body
 
 
 def _request_items(container: Any) -> list[Any]:
-    """The bare ``requests`` array, from the wrapper or as given."""
+    """The bare ``requests`` array, from the wrapper or as given.
+
+    A REST client sends the camelCase wrapper (``inputConfig``), while this
+    repository's own writer emits the snake_case one; both are read here.
+    """
     if isinstance(container, list):
         return container
     if isinstance(container, Mapping):
@@ -41,6 +45,8 @@ def _request_items(container: Any) -> list[Any]:
         for key in ("batch", "input_config", "requests", "requests"):
             if isinstance(node, Mapping) and key in node:
                 node = node[key]
+            elif isinstance(node, Mapping) and key == "input_config":
+                node = node.get("inputConfig")
             else:
                 node = None
                 break
@@ -78,7 +84,11 @@ def read_requests(
                 "malformed_line", "the entry is not a JSON object", client_ref=ref
             )
             continue
-        request = entry.get("request")
+        # The REST create wraps each entry as ``{"request": …, "metadata":
+        # {"key": …}}``; a client that sends the bare ``GenerateContentRequest``
+        # is read the same way, because the wrapper adds nothing at inline time
+        # (the key would be the ordinal anyway).
+        request: Any = entry.get("request", entry)
         if not isinstance(request, Mapping):
             yield BatchReadError.of(
                 "missing_request", "the entry has no request", client_ref=ref

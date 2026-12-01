@@ -642,6 +642,12 @@ async def create_app(
     _install_lifecycle_hooks(app)
     _install_rejection_recording(app, config)
 
+    # A batch whose submission was cut off by the last shutdown is finished,
+    # never resubmitted: the first submit may have reached the upstream.
+    from .batch_cross_routes import reconcile_batch_jobs
+
+    await reconcile_batch_jobs(app)
+
     return app
 
 

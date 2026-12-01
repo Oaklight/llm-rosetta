@@ -287,6 +287,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     "app": (
         "admin",
         "admin_api",
+        "batch",
         "config",
         "jobs",
         "keystore",
@@ -354,6 +355,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "transport",
     ),
     "proxy": (
+        "batch",
         "maintenance",
         "middleware",
         "observability",
