@@ -352,7 +352,7 @@ class TestTheResponseLeg:
             "usage": {"input_tokens": 1, "output_tokens": 1},
         }
 
-        ir = converter.response_from_provider(body)
+        ir: Any = converter.response_from_provider(body)
         out = converter.response_to_provider(ir)
 
         assert out["content"][:2] == _WITHOUT_LISTING[:2]
@@ -457,3 +457,119 @@ class TestTheTurnEndsWhenItsCallWasRun:
         out = _reply_through(pipe, self._reply(content, "tool_use"))
 
         assert out["stop_reason"] == "tool_use"
+
+
+class TestACallStillToRunOnTheResponseLeg:
+    """The gateway's loop finds a pending MCP call by its block (#1862).
+
+    In history a call without its result is a 400 and is written as a plain
+    function; in a response it is a call nobody ran yet, so it is written as a
+    ``mcp_tool_use`` alone and the turn stays a ``tool_use`` stop.
+    """
+
+    @staticmethod
+    def _pending_reply() -> dict[str, Any]:
+        return {
+            "id": "resp_1",
+            "object": "response",
+            "status": "completed",
+            "model": "m",
+            "output": [
+                {
+                    "type": "mcp_call",
+                    "id": "mcp_1",
+                    "server_label": "wiki",
+                    "name": "search",
+                    "arguments": '{"q": "x"}',
+                    "status": "in_progress",
+                }
+            ],
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        }
+
+    def test_a_call_without_a_result_is_written_as_a_bare_mcp_tool_use(self):
+        pipe = ConversionPipeline("messages", "open_responses", baseline=False)
+
+        out = _reply_through(pipe, self._pending_reply())
+
+        # ``preserve`` mode may echo the source item's own keys (``status``)
+        # onto the block by position; the block's fields are what is pinned.
+        assert [b["type"] for b in out["content"]] == ["mcp_tool_use"]
+        block = out["content"][0]
+        assert {k: block[k] for k in ("id", "name", "server_name", "input")} == {
+            "id": "mcp_1",
+            "name": "search",
+            "server_name": "wiki",
+            "input": {"q": "x"},
+        }
+
+    def test_the_turn_still_stops_on_tool_use(self):
+        pipe = ConversionPipeline("messages", "open_responses", baseline=False)
+
+        out = _reply_through(pipe, self._pending_reply())
+
+        assert out["stop_reason"] == "tool_use"
+
+    def test_a_pending_call_beside_a_finished_pair_keeps_the_turn_open(self):
+        converter = MessagesConverter()
+        ir: Any = converter.response_from_provider(
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "m",
+                "content": copy.deepcopy(_WITHOUT_LISTING[:2]),
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            }
+        )
+        message = ir["choices"][0]["message"]
+        message["content"].append(
+            {
+                "type": "tool_call",
+                "tool_call_id": "pending",
+                "tool_name": "search",
+                "tool_input": {},
+                "tool_type": "mcp",
+                "tool_group": "wiki",
+            }
+        )
+        ir["choices"][0]["finish_reason"] = {"reason": "tool_calls"}
+
+        out = converter.response_to_provider(ir)
+
+        assert [b["type"] for b in out["content"]] == [
+            "mcp_tool_use",
+            "mcp_tool_result",
+            "mcp_tool_use",
+        ]
+        assert out["stop_reason"] == "tool_use"
+
+    def test_a_pending_call_that_names_no_server_is_not_a_mcp_tool_use(self):
+        converter = MessagesConverter()
+        ir: Any = converter.response_from_provider(
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "m",
+                "content": [{"type": "text", "text": "x"}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            }
+        )
+        ir["choices"][0]["message"]["content"].append(
+            {
+                "type": "tool_call",
+                "tool_call_id": "pending",
+                "tool_name": "search",
+                "tool_input": {},
+                "tool_type": "mcp",
+            }
+        )
+
+        out = converter.response_to_provider(ir)
+
+        assert [b["type"] for b in out["content"]] == ["text", "tool_use"]
