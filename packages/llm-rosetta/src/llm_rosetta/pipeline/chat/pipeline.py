@@ -538,13 +538,15 @@ class ConversionPipeline(PipelineIntrospection):
         self._mcp_expanded = set(mcp_plan.expanded)
 
         # A call an MCP server already ran, in the history, goes to a target that
-        # cannot replay it as the function call pair it amounts to.  Two formats
+        # cannot replay it as the function call pair it amounts to.  Three formats
         # replay it as it is (``mcp_call``; ``mcp_tool_use`` and
-        # ``mcp_tool_result``), and only when the shim declares MCP.
+        # ``mcp_tool_result``; ``mcp_server_tool_call`` and ``_result``), and
+        # only when the shim declares MCP.
         ir_request = rebuild_mcp_history(
             ir_request,
             keep_native=self._target_mcp != "none"
-            and resolve_format(self._target_provider) in ("open_responses", "messages"),
+            and resolve_format(self._target_provider)
+            in ("open_responses", "messages", "google_interactions"),
             warnings=ctx.warnings,
         )
 

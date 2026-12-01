@@ -59,6 +59,7 @@ from ...base.tools import is_intrinsic_part
 from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of
 from ....ir.primitives.ir import hoist_late_system_messages
 from llm_rosetta.ir.context import ConversionContext, StreamContext
+from . import mcp_steps
 from .config_ops import GoogleInteractionsConfigOps
 from .content_ops import GoogleInteractionsContentOps
 from .message_ops import GoogleInteractionsMessageOps
@@ -528,6 +529,11 @@ class GoogleInteractionsConverter(BaseConverter):
         # call, which is ``stop`` by design, into a request for the client to
         # act on it.
 
+        if status == "requires_action" and mcp_steps.call_run_in_turn(steps):
+            # Every MCP call written ran in this turn: the client is owed no
+            # answer, so the interaction is complete.
+            status = "completed"
+
         created_ts = ir_response.get("created", int(time.time()))
         created_iso = datetime.fromtimestamp(created_ts, tz=timezone.utc).isoformat()
 
@@ -642,6 +648,8 @@ class GoogleInteractionsConverter(BaseConverter):
         step = data.get("step", {})
         step_type = step.get("type", "")
         block_type = _STEP_TYPE_TO_BLOCK_TYPE.get(step_type, step_type)
+        if step_type in mcp_steps.STEP_TYPES:
+            mcp_steps.report_streamed_step(step, getattr(context, "warnings", None))
         if step_type in SERVER_CALL_TYPES:
             # A server call is a tool block, not a bare step: name it
             # ``server_tool_use`` so the writer defers to the paired

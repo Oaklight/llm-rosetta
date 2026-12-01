@@ -847,7 +847,12 @@ class TestGoogleInteractionsMcp:
     @pytest.mark.parametrize(
         "dst", ["google_interactions", "open_responses", "chat_completions"], ids=str
     )
-    def test_KNOWN_QUIET_mcp_steps_in_request_history_are_dropped(self, dst):
+    def test_mcp_steps_in_request_history_reach_a_target_without_mcp_as_a_pair(
+        self, dst
+    ):
+        # Flipped (#1862, was ``KNOWN_QUIET``): both steps vanished.  The pair
+        # is one MCP call now; a target that does not take MCP natively gets
+        # the function call and its result, as the ``mcp_history`` pass builds.
         user = {"type": "user_input", "content": [{"type": "text", "text": "hi"}]}
         more = {"type": "user_input", "content": [{"type": "text", "text": "more"}]}
         model = {"type": "model_output", "content": [{"type": "text", "text": "done"}]}
@@ -859,16 +864,26 @@ class TestGoogleInteractionsMcp:
         assert [m["role"] for m in pipe.ir_request["messages"]] == [
             "user",
             "assistant",
+            "tool",
             "user",
         ]
-        assert "mc1" not in json.dumps(pipe.ir_request)
-        assert "mcp" not in json.dumps(body).lower()
-        assert _records(pipe) == []
+        assistant = pipe.ir_request["messages"][1]["content"]
+        assert [p["type"] for p in assistant] == ["tool_call", "text"]
+        assert assistant[0]["tool_call_id"] == "mc1"
+        assert assistant[0]["tool_type"] == "function"
+        assert "mc1" in json.dumps(body)
+        assert "mcp_server_tool" not in json.dumps(body)
+        expected = [("downgraded", "request", "part_order")]
+        assert _records(pipe) == (expected if dst == "chat_completions" else [])
 
     @pytest.mark.parametrize(
         "src", ["google_interactions", "chat_completions", "open_responses"]
     )
-    def test_KNOWN_QUIET_mcp_steps_in_a_reply_are_dropped(self, src):
+    def test_mcp_steps_in_a_reply_reach_the_client_as_its_own_mcp_call(self, src):
+        # Flipped (#1862, was ``KNOWN_QUIET``): both steps vanished from the
+        # reply.  Each client gets the call its own dialect has: Interactions
+        # its steps, Responses an ``mcp_call``, Chat the plain function it
+        # expands to (by design).
         reply = {
             "id": "i1",
             "status": "completed",
@@ -883,6 +898,20 @@ class TestGoogleInteractionsMcp:
         pipe, out = _response(src, "google_interactions", reply)
         text = json.dumps(out)
         assert "done" in text
-        assert "mc1" not in text
-        assert "echo" not in text
+        assert "echo" in text
+        if src == "google_interactions":
+            assert [s["type"] for s in out["steps"]] == [
+                "mcp_server_tool_call",
+                "mcp_server_tool_result",
+                "model_output",
+            ]
+            assert out["steps"][0]["name"] == "ex:echo"
+            assert out["status"] == "completed"
+        elif src == "open_responses":
+            assert [i["type"] for i in out["output"]] == ["mcp_call", "message"]
+            assert out["output"][0]["server_label"] == "ex"
+            assert out["output"][0]["output"] == "x"
+        else:
+            call = out["choices"][0]["message"]["tool_calls"][0]
+            assert call["function"]["name"] == "echo"
         assert _records(pipe) == []
