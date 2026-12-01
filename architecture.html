@@ -218,7 +218,7 @@ flowchart TB
     MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady)"]
+    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)"]
     SURF["surface.py"]
     OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]
@@ -226,7 +226,7 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
@@ -420,7 +420,7 @@ flowchart TB
     MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady)&lt;br/&gt;provider_info.py:ProviderInfo 58 个属性(不拆) · acp/transport.py 2535 行"]
+    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)&lt;br/&gt;provider_info.py:ProviderInfo 58 个属性(不拆) · acp/transport.py 2535 行"]
     SURF["surface.py"]
     OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]
@@ -428,7 +428,7 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
@@ -476,7 +476,7 @@ flowchart TB
   CLIENT --&gt;|HTTP| APP
   PROXY --&gt; CORE
 </pre></div></div>
-  </div></div><div class="half"><h3>gateway 理想:最终的架构</h3><p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>这是目标态,每一项落地后,左图对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>gateway 理想:最终的架构</h3><p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>2026-11-30 同步:MCP 的网关一侧(proxy 里的 mcp_resolve · mcp_loop · mcp_approval · mcp_replay,transport 里的 mcp_fetch · mcp_exec)画进了 proxy 与 transport 两个节点,分层不变。</li><li>这是目标态,每一项落地后,左图对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1830</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gap_ideal"> <span id="z-gap_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gap_ideal"><pre class="mmd-src" id="m-gap_ideal">---
@@ -496,7 +496,7 @@ flowchart TB
     MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady)&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · lane(ACP lane 解析)· usage(纯解码)&lt;br/&gt;lane_allowance(接收器接口) · 不导入 quota"]
+    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · lane(ACP lane 解析)· usage(纯解码)&lt;br/&gt;lane_allowance(接收器接口) · 不导入 quota"]
     SURF["surface.py"]
     OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]
@@ -504,7 +504,7 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
@@ -613,7 +613,7 @@ flowchart TB
   CONVERT ==&gt;|"策略读取散在 converter 里,不在策略层"| ENF
   linkStyle 16,17,18,19,20 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
-  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图,具体类型名和拆分步骤还没有定。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图,具体类型名和拆分步骤还没有定。</li><li>2026-11-30 同步:库入口不再同格式直通(baseline 默认 False),库与网关走同一条经过 IR 的路径;请求方向分 read_request 与 write_request 两段;plan_mcp_groups 是策略层的一员,读 shim 的 tools.mcp。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #990</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_ideal"> <span id="z-caps_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_ideal"><pre class="mmd-src" id="m-caps_ideal">---
@@ -629,9 +629,9 @@ flowchart TB
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;同上,只放与模型无关的改动"]
     GWCAP["gateway provider 条目的 capabilities&lt;br/&gt;和 shim 的声明合成同一份"]
   end
-  RESOLVE["ResolvedCapabilities&lt;br/&gt;一次解析、冻结、没有 None&lt;br/&gt;库入口与 gateway 用同一个解析函数,缺省都是没有"]
+  RESOLVE["ResolvedCapabilities&lt;br/&gt;一次解析、冻结、没有 None&lt;br/&gt;库入口与 gateway 用同一个解析函数,缺省都是没有&lt;br/&gt;库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
   subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
-    ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay · 以后的 mcp 降级&lt;br/&gt;每一条按模型能力改写请求的取舍都在这里"]
+    ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay · mcp 计划(plan_mcp_groups 按 shim 的 tools.mcp 与已解析列表判定原生或展开,已在 write_request 最前面)&lt;br/&gt;每一条按模型能力改写请求的取舍都在这里"]
     PASSES["ir/passes/&lt;br/&gt;与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
   end
   subgraph PRIM["原语层 · transforms 与模型能力无关"]
@@ -640,7 +640,7 @@ flowchart TB
     CT["contracts/transform.py"]
   end
   subgraph RUN["运行"]
-    REQ["请求方向&lt;br/&gt;先策略,后原语:策略层 pass → IR 级变换 → body 变换&lt;br/&gt;顺序在一处声明,请求与响应两个方向对称"]
+    REQ["请求方向&lt;br/&gt;先策略,后原语:策略层 pass → IR 级变换 → body 变换&lt;br/&gt;顺序在一处声明,请求与响应两个方向对称&lt;br/&gt;请求方向分两段:read_request(源 → IR)与 write_request(plan_mcp_groups 开头 → 策略 → IR → 目标),网关在两段之间解析 MCP 工具列表"]
     RESPN["响应方向&lt;br/&gt;同一个顺序表,按方向取反"]
   end
   CONVERT["converters&lt;br/&gt;不读能力,只读策略层交给它的已决定选项&lt;br/&gt;reasoning_cap 也由策略层算好再传入"]
@@ -763,7 +763,7 @@ flowchart TB
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   classDef gap fill:#f8d7da,stroke:#c0392b,color:#4a0f14
 </pre></div></div>
-  </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">目标图。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前,本地解析出这个会话的具体工具列表,取不到就返回 400;网关永远不执行 MCP 调用。</li><li>组是单值、参与身份的标记:成员是平铺的 ToolDefinition,IRRequest.tool_groups 是一张按组名索引的表,存描述和来源;MCP 服务器就是带来源的组,Responses 的 namespace 是没有来源的组。</li><li>四家的 MCP 声明形状各不相同,reader 把它们读成同一个 McpServerDecl(Anthropic 的 mcp_servers 加 mcp_toolset 合成一条),令牌、请求头、凭据 ID 读成 Secret。</li><li>工具列表的来源顺序是历史里带回的列表部件、网关缓存、在公网地址策略下实时取 tools/list:主机名只解析一次并固定连接的地址,只允许公网,不走代理,不跟随重定向,请求时总时限 5 秒,白名单 mcp.fetch.allow_hosts 只由运维配置;带凭据或带 query 的列表不跨请求缓存。</li><li>connector_id 与 tunnel_id 不解析、不支持,只写回 OpenAI 系目标。</li><li>解析之后,write_request 最前面的 plan_mcp_groups 按声明、列表和目标能力判定每个 MCP 组走原生还是展开:没有要审批的工具时,目标有原生 MCP 形状就原生,否则展开成 function;有要审批的工具时,能询问的原生目标(OpenAI 系)写原生声明,其余目标一律展开并注入审批工具。</li><li>目标能不能询问、有没有原生 MCP,取决于 shim 的声明,未声明就是没有。</li><li>目标带不了 read_only 或 allowed 的形式时,按已解析列表和工具注解编译成明确的名单,只会更窄。</li><li>审批:先做拦截,被保护的调用被扣下,用真实参数写成客户端的审批项,批准后网关执行并让上游继续;注入 request_approval 工具是以后的可选步骤;强制在网关,无状态,已批准集合从请求自带的历史导出,一次批准只对应一次调用,没有匹配批准的调用不放行、改成审批请求,同一轮并行发出的越权调用也一并拦下;拒绝写成工具结果,之后仍调用就拦下。</li><li>批准保护的是用户,不是网关。</li><li>原生路径由提供方连接服务器并执行,函数路径由网关代位执行。</li><li>字段名来自各家今天的文档;OpenAI 页面显示 connector_id 对 2026-09-01 之后发布的模型已弃用,tunnel_id 仍在文档里。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">目标图(2026-11-30 同步:MCP 工具列表就是带 tool_group 的组成员,不再是单独的部件;审批在响应与流里也是带类型的部件;ToolChoice 带 tool_group;库入口不再同格式直通)。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前,本地解析出这个会话的具体工具列表,取不到就返回 400;上游不能原生执行时,网关代位执行被批准或不需要批准的调用。</li><li>组是单值、参与身份的标记:成员是平铺的 ToolDefinition,IRRequest.tool_groups 是一张按组名索引的表,存描述和来源;MCP 服务器就是带来源的组,Responses 的 namespace 是没有来源的组。</li><li>四家的 MCP 声明形状各不相同,reader 把它们读成同一个 McpServerDecl(Anthropic 的 mcp_servers 加 mcp_toolset 合成一条),令牌、请求头、凭据 ID 读成 Secret。</li><li>工具列表的来源顺序是历史里带回的列表部件、网关缓存、在公网地址策略下实时取 tools/list:主机名只解析一次并固定连接的地址,只允许公网,不走代理,不跟随重定向,请求时总时限 5 秒,白名单 mcp.fetch.allow_hosts 只由运维配置;带凭据或带 query 的列表不跨请求缓存。</li><li>connector_id 与 tunnel_id 不解析、不支持,只写回 OpenAI 系目标。</li><li>解析之后,write_request 最前面的 plan_mcp_groups 按声明、列表和目标能力判定每个 MCP 组走原生还是展开:没有要审批的工具时,目标有原生 MCP 形状就原生,否则展开成 function;有要审批的工具时,能询问的原生目标(OpenAI 系)写原生声明,其余目标一律展开并注入审批工具。</li><li>目标能不能询问、有没有原生 MCP,取决于 shim 的声明,未声明就是没有。</li><li>目标带不了 read_only 或 allowed 的形式时,按已解析列表和工具注解编译成明确的名单,只会更窄。</li><li>审批:先做拦截,被保护的调用被扣下,用真实参数写成客户端的审批项,批准后网关执行并让上游继续;注入 request_approval 工具是以后的可选步骤;强制在网关,无状态,已批准集合从请求自带的历史导出,一次批准只对应一次调用,没有匹配批准的调用不放行、改成审批请求,同一轮并行发出的越权调用也一并拦下;拒绝写成工具结果,之后仍调用就拦下。</li><li>批准保护的是用户,不是网关。</li><li>原生路径由提供方连接服务器并执行,函数路径由网关代位执行。</li><li>字段名来自各家今天的文档;OpenAI 页面显示 connector_id 对 2026-09-01 之后发布的模型已弃用,tunnel_id 仍在文档里。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1862</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_ideal"><pre class="mmd-src" id="m-tools_ideal">---
@@ -778,16 +778,16 @@ flowchart TB
     MCPIN["四家的 MCP 声明形状&lt;br/&gt;OpenAI:一个工具对象 {type:mcp, server_label, server_url | connector_id | tunnel_id, authorization, headers, allowed_tools, require_approval, defer_loading}&lt;br/&gt;Anthropic:mcp_servers[{url, name, authorization_token}] + tools 里一一对应的 {type:mcp_toolset, default_config, configs, tools}&lt;br/&gt;Google Interactions:{type:mcp_server, name, url, headers, allowed_tools, defer_loading, credential}&lt;br/&gt;Google generateContent:Tool.mcpServers[{name, streamableHttpTransport{url, headers, timeout}}]"]
     HIST["对话历史里的项&lt;br/&gt;OpenAI:mcp_list_tools · mcp_call · mcp_approval_request / response&lt;br/&gt;Anthropic:mcp_tool_listing(beta) · mcp_tool_use · mcp_tool_result&lt;br/&gt;Google:mcp_server_tool_call / result step,没有列表项"]
   end
-  subgraph READ["读进 IR:read_request,每个格式一个 reader,始终先读成 IR"]
-    READER["function · custom · intrinsic 读成 ToolDefinition(+ ToolSpec)&lt;br/&gt;namespace 展开成成员,组名放在成员的 tool_group&lt;br/&gt;每个 MCP 声明读成 tool_groups 里的一个表项,Anthropic 的 mcp_servers 与 mcp_toolset 合成一条&lt;br/&gt;历史里的调用与结果读成 ToolCallPart / ToolResultPart,带回的列表项读成中性的列表部件,审批项读成审批请求与审批回复部件&lt;br/&gt;令牌 · 请求头 · 凭据 ID 读成 Secret,从此刻起 repr · 日志 · 警告 · 缓存键都看不到"]
+  subgraph READ["读进 IR:read_request,每个格式一个 reader,始终先读成 IR;库入口也一样,没有同格式直通(baseline 默认 False)"]
+    READER["function · custom · intrinsic 读成 ToolDefinition(+ ToolSpec)&lt;br/&gt;namespace 展开成成员,组名放在成员的 tool_group&lt;br/&gt;每个 MCP 声明读成 tool_groups 里的一个表项,Anthropic 的 mcp_servers 与 mcp_toolset 合成一条&lt;br/&gt;历史里的调用与结果读成 ToolCallPart / ToolResultPart;带回的 mcp_list_tools 不留成单独的部件,折进该组的成员(带 tool_group 的 ToolDefinition),审批项读成审批请求与审批回复部件&lt;br/&gt;强制调用某个组或某个组里的工具(Responses 的 mcp 与 namespace 形式的 tool_choice)读成 ToolChoice 的 tool_group&lt;br/&gt;令牌 · 请求头 · 凭据 ID 读成 Secret,从此刻起 repr · 日志 · 警告 · 缓存键都看不到"]
   end
   subgraph IRBOX["IR(中心,没有任何格式的形状)"]
     TD["成员:平铺的 ToolDefinition&lt;br/&gt;identity(name · tool_group) + source + ToolSpec + 工具级策略 + 提示&lt;br/&gt;组是单值、参与身份的标记,不是容器"]
     GROUPS["IRRequest.tool_groups[组名] = ToolGroupDecl&lt;br/&gt;description 存一次 · source(没有 = 普通 namespace;McpServerDecl = MCP 服务器)· resolved 状态&lt;br/&gt;McpServerDecl:origin(url | connector_id | tunnel_id) · auth(Secret) · allowed / denied · read_only · approval 三态 · defer_loading · 传输选项"]
-    PARTS["ToolCallPart · ToolResultPart · 列表部件(带每个工具的注解) · 审批请求部件 · 审批回复部件"]
+    PARTS["ToolCallPart · ToolResultPart · 审批请求部件 · 审批回复部件(已有输入侧,响应与流里同样产出,流有对应事件)&lt;br/&gt;MCP 工具列表不是部件:就是组成员(ToolDefinition,带 tool_group 与工具注解);ToolChoice 带可选的 tool_group"]
   end
   subgraph RESOLVE["解析阶段(网关,异步):读完之后、写出之前,每个 URL 来源的 MCP 声明都做,不管上游是否原生"]
-    SRC["具体工具列表的来源顺序&lt;br/&gt;1 历史里带回的列表部件 2 网关缓存 3 在公网地址策略下实时取 tools/list&lt;br/&gt;公网策略:主机名只解析一次,所有地址都必须是公网;检查过的地址就是连接的地址;只允许 https;不走代理;不跟随重定向;请求时总时限 5 秒&lt;br/&gt;白名单 mcp.fetch.allow_hosts 只由运维配置,默认空"]
+    SRC["具体工具列表的来源顺序&lt;br/&gt;1 历史里带回的列表(折进组成员) 2 网关缓存 3 在公网地址策略下实时取 tools/list&lt;br/&gt;公网策略:主机名只解析一次,所有地址都必须是公网;检查过的地址就是连接的地址;只允许 https;不走代理;不跟随重定向;请求时总时限 5 秒&lt;br/&gt;白名单 mcp.fetch.allow_hosts 只由运维配置,默认空"]
     CACHE["缓存规则&lt;br/&gt;有凭据或 URL 带 query 的列表不跨请求缓存;其余按 scheme · host · port · path 缓存,有效期取协议给的提示,上限 300 秒"]
     FAIL["取不到就拒绝&lt;br/&gt;400,消息写服务器标签与原因类别(地址被拒 · 取失败 · 超时 · 没有 URL),不写路径 · 查询串 · 请求头 · 凭据;没有直通"]
     CONN["connector_id 与 tunnel_id:不解析、不支持&lt;br/&gt;只写回 OpenAI 系目标,其他目标拒绝并点明原因"]
@@ -803,14 +803,14 @@ flowchart TB
     NATIVE["原生路径:IR 写成目标自己的 MCP 形状(声明 · 列表项 · 调用与结果 · 流事件)&lt;br/&gt;提供方连接服务器并执行;OpenAI 的原生审批项原样往返&lt;br/&gt;经过的始终是 IR,不是格式到格式"]
     FUNC["函数路径:列表展开成 function(server__tool),组是服务器名,名字限定防冲突&lt;br/&gt;上游返回对这些成员的调用时,网关代位执行(声明 MCP 的客户端把执行交给了提供方,自己不会执行):用 MCP 客户端调 tools/call,结果接着交给上游,循环到上游给出最终回答,循环有步数、时间、大小上限&lt;br/&gt;响应里带的是客户端自己格式的已执行调用:OpenAI 的 mcp_call(带 output 与 error)· Anthropic 的 mcp_tool_use 加 mcp_tool_result · Interactions 的调用步骤加结果步骤;generateContent 没有文档化的调用与结果部件,这种请求返回 400&lt;br/&gt;只执行 MCP 组的成员,普通 function 工具永远由客户端执行"]
   end
-  subgraph APPROVAL["审批(没有网关执行)"]
+  subgraph APPROVAL["审批:拦截,被批准的调用由网关执行"]
     INJECT["拦截(先做这个):被保护的调用被网关扣下,用解析后的工具身份和真实参数构造审批请求,写成客户端的审批项(OpenAI 的 mcp_approval_request)&lt;br/&gt;客户端回复批准后,网关执行这次调用,再把结果交给上游继续,所以批准那一轮仍然是有上游参与的普通响应&lt;br/&gt;注入 request_approval 工具加指引是以后的可选步骤,有自己的开关,默认关;实测 DeepSeek 一类的模型常常不申请或写坏参数,强制不能依赖它&lt;br/&gt;客户端那一侧只需要 OpenAI 的原生审批项,只有 OpenAI 格式的客户端能声明审批"]
     ENFORCE["网关强制,无状态:已批准集合每次从请求自带的历史导出(客户端带回审批请求项,被扣下的调用从它重建)&lt;br/&gt;一次批准只对应一次调用,执行结果出现后算用掉,再调用要重新批准&lt;br/&gt;被保护的调用没有匹配的批准 → 不执行,改成审批请求;同一轮并行的受控调用各有各的审批项&lt;br/&gt;按解析后的工具身份匹配,先去掉 functions. 前缀;强制没有自己的开关,退出办法是 allow_permission_widening"]
     DENY["拒绝:被扣下的调用在上游历史里得到错误结果 denied by user: 原因,然后正常调上游让模型继续&lt;br/&gt;回复不是明确的批准就是拒绝;未回答的审批在历史末尾 → 400,消息写服务器与工具名,不写参数&lt;br/&gt;批准保护的是用户不是网关:客户端是用户那一侧,网关不存状态"]
   end
   UP["上游"]
   subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 还原 mcp 调用的形状 → 写成客户端格式&lt;br/&gt;客户端声明了 MCP 工具时才合成列表项,其他情况走网关缓存兜底"]
+    RESPR["上游格式读进 IR → 还原 mcp 调用的形状 → 写成客户端格式&lt;br/&gt;列表项由组成员合成(客户端声明了 MCP 工具、目标写原生 mcp_list_tools 时);审批请求与 mcp_call 作为带类型的部件和事件,终态 output 由它们建出,没有不透明透传&lt;br/&gt;强制的 tool_choice 只管第一步,执行之后的下一步改成 auto"]
   end
   SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted,json 与 pickle 直接报错;只在发请求那一处取出;日志 · 抓包 · 错误转储 · 警告一律脱敏"]
   TESTS["测试固定每条路径&lt;br/&gt;读进 IR · 解析来源与失败 · 判定表 · 原生写出 · 展开与还原 · 审批的批准 · 拒绝 · 越权 · 重复调用 · 缓存规则 · 脱敏"]
@@ -891,7 +891,7 @@ flowchart TB
   CHAT ==&gt; M1
   linkStyle 6,7,8,9,10,11,12,13 stroke:#c0392b,stroke-width:2px
 </pre></div></div>
-  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。</li><li>参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。</li><li>参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。</li><li>2026-11-30 同步:参数统一成对象加原始字符串已定并已合并(#1871);审批部件在输入侧已有,响应与流里也要产出,流要有对应事件;MCP 工具列表不是部件,折成带 tool_group 的组成员;内置工具要走向透明可转译,先统一 web_search 与 code_execution(盘点见 #1862 评论)。</li></ul></details><div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_ideal"> <span id="z-calls_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_ideal"><pre class="mmd-src" id="m-calls_ideal">---
@@ -902,22 +902,22 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(读)"]
-    RD["每种线上形状一个读函数,流与 body 共用&lt;br/&gt;Responses · Chat · Messages · Google · Interactions&lt;br/&gt;读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入"]
+    RD["每种线上形状一个读函数,流与 body 共用&lt;br/&gt;Responses · Chat · Messages · Google · Interactions&lt;br/&gt;读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入&lt;br/&gt;MCP 工具列表不是调用,也不是部件:读成组成员(带 tool_group 的 ToolDefinition),写原生格式时再合成列表项"]
   end
   subgraph IRBOX["IR · 调用与结果"]
     CALL["ToolCall&lt;br/&gt;call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller&lt;br/&gt;arguments(解析后的对象) + raw_arguments(解析失败时保留)&lt;br/&gt;status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
     RES["ToolResult&lt;br/&gt;call_id · content(块列表) · is_error · status&lt;br/&gt;inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
-    APPROVAL["中性审批部件 ToolApproval(request / response)&lt;br/&gt;call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用&lt;br/&gt;MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
+    APPROVAL["中性审批部件 ToolApproval(request / response;IR 里已有 ApprovalRequestPart / ApprovalResponsePart 管输入侧,响应与流同样产出它们,流有对应事件)&lt;br/&gt;call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用&lt;br/&gt;MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
   end
   PAIR["配对规则&lt;br/&gt;按 call_id;Google 无 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配对并保留顺序标记(待定)"]
-  DEGRADE["目标没有对应形状时&lt;br/&gt;归一化成 function_call 加 function_result,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
+  DEGRADE["内置工具:每种有至少两个格式等价物的 kind 一个规范形状(先 web_search 与 code_execution),带类型的结果部件;_native 与不透明透传不再是常规路径,没有等价物时降成 function 对并带警告&lt;br/&gt;目标没有对应形状时&lt;br/&gt;归一化成 function_call 加 function_result,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
   subgraph OUT["线上形状(写)"]
     WR["每种线上形状一个写函数&lt;br/&gt;Responses:call_id 与 id 分开,status 如实 · Chat:role:tool · Messages:tool_result&lt;br/&gt;Google:functionResponse.response 整体保留 · Interactions:function_result"]
   end
   STREAM["流事件统一&lt;br/&gt;start · 参数 delta · done · result,done 在真实时刻发,不在流末一起发&lt;br/&gt;规格形状的 delta 也能读"]
   PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;raw_arguments,两个格式一致"]
   TESTS["leg-agreement 测试补齐&lt;br/&gt;并行同名调用 · 无 id 调用 · 内联结果 · MCP 往返 · 解析失败兜底 · 规格形状的 delta"]
-  OPEN["待定&lt;br/&gt;参数统一成对象加原始字符串 · 并行同名调用的配对规则&lt;br/&gt;规格与代码不一致的几处以实机为准"]
+  OPEN["待定&lt;br/&gt;并行同名调用的配对规则(参数已统一成对象加原始字符串,#1871)&lt;br/&gt;规格与代码不一致的几处以实机为准"]
 
   RD --&gt; CALL
   RD --&gt; RES

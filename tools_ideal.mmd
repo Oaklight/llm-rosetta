@@ -10,16 +10,16 @@ flowchart TB
     MCPIN["四家的 MCP 声明形状<br/>OpenAI:一个工具对象 {type:mcp, server_label, server_url | connector_id | tunnel_id, authorization, headers, allowed_tools, require_approval, defer_loading}<br/>Anthropic:mcp_servers[{url, name, authorization_token}] + tools 里一一对应的 {type:mcp_toolset, default_config, configs, tools}<br/>Google Interactions:{type:mcp_server, name, url, headers, allowed_tools, defer_loading, credential}<br/>Google generateContent:Tool.mcpServers[{name, streamableHttpTransport{url, headers, timeout}}]"]
     HIST["对话历史里的项<br/>OpenAI:mcp_list_tools · mcp_call · mcp_approval_request / response<br/>Anthropic:mcp_tool_listing(beta) · mcp_tool_use · mcp_tool_result<br/>Google:mcp_server_tool_call / result step,没有列表项"]
   end
-  subgraph READ["读进 IR:read_request,每个格式一个 reader,始终先读成 IR"]
-    READER["function · custom · intrinsic 读成 ToolDefinition(+ ToolSpec)<br/>namespace 展开成成员,组名放在成员的 tool_group<br/>每个 MCP 声明读成 tool_groups 里的一个表项,Anthropic 的 mcp_servers 与 mcp_toolset 合成一条<br/>历史里的调用与结果读成 ToolCallPart / ToolResultPart,带回的列表项读成中性的列表部件,审批项读成审批请求与审批回复部件<br/>令牌 · 请求头 · 凭据 ID 读成 Secret,从此刻起 repr · 日志 · 警告 · 缓存键都看不到"]
+  subgraph READ["读进 IR:read_request,每个格式一个 reader,始终先读成 IR;库入口也一样,没有同格式直通(baseline 默认 False)"]
+    READER["function · custom · intrinsic 读成 ToolDefinition(+ ToolSpec)<br/>namespace 展开成成员,组名放在成员的 tool_group<br/>每个 MCP 声明读成 tool_groups 里的一个表项,Anthropic 的 mcp_servers 与 mcp_toolset 合成一条<br/>历史里的调用与结果读成 ToolCallPart / ToolResultPart;带回的 mcp_list_tools 不留成单独的部件,折进该组的成员(带 tool_group 的 ToolDefinition),审批项读成审批请求与审批回复部件<br/>强制调用某个组或某个组里的工具(Responses 的 mcp 与 namespace 形式的 tool_choice)读成 ToolChoice 的 tool_group<br/>令牌 · 请求头 · 凭据 ID 读成 Secret,从此刻起 repr · 日志 · 警告 · 缓存键都看不到"]
   end
   subgraph IRBOX["IR(中心,没有任何格式的形状)"]
     TD["成员:平铺的 ToolDefinition<br/>identity(name · tool_group) + source + ToolSpec + 工具级策略 + 提示<br/>组是单值、参与身份的标记,不是容器"]
     GROUPS["IRRequest.tool_groups[组名] = ToolGroupDecl<br/>description 存一次 · source(没有 = 普通 namespace;McpServerDecl = MCP 服务器)· resolved 状态<br/>McpServerDecl:origin(url | connector_id | tunnel_id) · auth(Secret) · allowed / denied · read_only · approval 三态 · defer_loading · 传输选项"]
-    PARTS["ToolCallPart · ToolResultPart · 列表部件(带每个工具的注解) · 审批请求部件 · 审批回复部件"]
+    PARTS["ToolCallPart · ToolResultPart · 审批请求部件 · 审批回复部件(已有输入侧,响应与流里同样产出,流有对应事件)<br/>MCP 工具列表不是部件:就是组成员(ToolDefinition,带 tool_group 与工具注解);ToolChoice 带可选的 tool_group"]
   end
   subgraph RESOLVE["解析阶段(网关,异步):读完之后、写出之前,每个 URL 来源的 MCP 声明都做,不管上游是否原生"]
-    SRC["具体工具列表的来源顺序<br/>1 历史里带回的列表部件 2 网关缓存 3 在公网地址策略下实时取 tools/list<br/>公网策略:主机名只解析一次,所有地址都必须是公网;检查过的地址就是连接的地址;只允许 https;不走代理;不跟随重定向;请求时总时限 5 秒<br/>白名单 mcp.fetch.allow_hosts 只由运维配置,默认空"]
+    SRC["具体工具列表的来源顺序<br/>1 历史里带回的列表(折进组成员) 2 网关缓存 3 在公网地址策略下实时取 tools/list<br/>公网策略:主机名只解析一次,所有地址都必须是公网;检查过的地址就是连接的地址;只允许 https;不走代理;不跟随重定向;请求时总时限 5 秒<br/>白名单 mcp.fetch.allow_hosts 只由运维配置,默认空"]
     CACHE["缓存规则<br/>有凭据或 URL 带 query 的列表不跨请求缓存;其余按 scheme · host · port · path 缓存,有效期取协议给的提示,上限 300 秒"]
     FAIL["取不到就拒绝<br/>400,消息写服务器标签与原因类别(地址被拒 · 取失败 · 超时 · 没有 URL),不写路径 · 查询串 · 请求头 · 凭据;没有直通"]
     CONN["connector_id 与 tunnel_id:不解析、不支持<br/>只写回 OpenAI 系目标,其他目标拒绝并点明原因"]
@@ -35,14 +35,14 @@ flowchart TB
     NATIVE["原生路径:IR 写成目标自己的 MCP 形状(声明 · 列表项 · 调用与结果 · 流事件)<br/>提供方连接服务器并执行;OpenAI 的原生审批项原样往返<br/>经过的始终是 IR,不是格式到格式"]
     FUNC["函数路径:列表展开成 function(server__tool),组是服务器名,名字限定防冲突<br/>上游返回对这些成员的调用时,网关代位执行(声明 MCP 的客户端把执行交给了提供方,自己不会执行):用 MCP 客户端调 tools/call,结果接着交给上游,循环到上游给出最终回答,循环有步数、时间、大小上限<br/>响应里带的是客户端自己格式的已执行调用:OpenAI 的 mcp_call(带 output 与 error)· Anthropic 的 mcp_tool_use 加 mcp_tool_result · Interactions 的调用步骤加结果步骤;generateContent 没有文档化的调用与结果部件,这种请求返回 400<br/>只执行 MCP 组的成员,普通 function 工具永远由客户端执行"]
   end
-  subgraph APPROVAL["审批(没有网关执行)"]
+  subgraph APPROVAL["审批:拦截,被批准的调用由网关执行"]
     INJECT["拦截(先做这个):被保护的调用被网关扣下,用解析后的工具身份和真实参数构造审批请求,写成客户端的审批项(OpenAI 的 mcp_approval_request)<br/>客户端回复批准后,网关执行这次调用,再把结果交给上游继续,所以批准那一轮仍然是有上游参与的普通响应<br/>注入 request_approval 工具加指引是以后的可选步骤,有自己的开关,默认关;实测 DeepSeek 一类的模型常常不申请或写坏参数,强制不能依赖它<br/>客户端那一侧只需要 OpenAI 的原生审批项,只有 OpenAI 格式的客户端能声明审批"]
     ENFORCE["网关强制,无状态:已批准集合每次从请求自带的历史导出(客户端带回审批请求项,被扣下的调用从它重建)<br/>一次批准只对应一次调用,执行结果出现后算用掉,再调用要重新批准<br/>被保护的调用没有匹配的批准 → 不执行,改成审批请求;同一轮并行的受控调用各有各的审批项<br/>按解析后的工具身份匹配,先去掉 functions. 前缀;强制没有自己的开关,退出办法是 allow_permission_widening"]
     DENY["拒绝:被扣下的调用在上游历史里得到错误结果 denied by user: 原因,然后正常调上游让模型继续<br/>回复不是明确的批准就是拒绝;未回答的审批在历史末尾 → 400,消息写服务器与工具名,不写参数<br/>批准保护的是用户不是网关:客户端是用户那一侧,网关不存状态"]
   end
   UP["上游"]
   subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 还原 mcp 调用的形状 → 写成客户端格式<br/>客户端声明了 MCP 工具时才合成列表项,其他情况走网关缓存兜底"]
+    RESPR["上游格式读进 IR → 还原 mcp 调用的形状 → 写成客户端格式<br/>列表项由组成员合成(客户端声明了 MCP 工具、目标写原生 mcp_list_tools 时);审批请求与 mcp_call 作为带类型的部件和事件,终态 output 由它们建出,没有不透明透传<br/>强制的 tool_choice 只管第一步,执行之后的下一步改成 auto"]
   end
   SECRET["机密处理<br/>Secret 的 repr · str · 格式化都是 redacted,json 与 pickle 直接报错;只在发请求那一处取出;日志 · 抓包 · 错误转储 · 警告一律脱敏"]
   TESTS["测试固定每条路径<br/>读进 IR · 解析来源与失败 · 判定表 · 原生写出 · 展开与还原 · 审批的批准 · 拒绝 · 越权 · 重复调用 · 缓存规则 · 脱敏"]

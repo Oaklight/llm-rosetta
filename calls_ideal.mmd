@@ -6,22 +6,22 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(读)"]
-    RD["每种线上形状一个读函数,流与 body 共用<br/>Responses · Chat · Messages · Google · Interactions<br/>读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入"]
+    RD["每种线上形状一个读函数,流与 body 共用<br/>Responses · Chat · Messages · Google · Interactions<br/>读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入<br/>MCP 工具列表不是调用,也不是部件:读成组成员(带 tool_group 的 ToolDefinition),写原生格式时再合成列表项"]
   end
   subgraph IRBOX["IR · 调用与结果"]
     CALL["ToolCall<br/>call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller<br/>arguments(解析后的对象) + raw_arguments(解析失败时保留)<br/>status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
     RES["ToolResult<br/>call_id · content(块列表) · is_error · status<br/>inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
-    APPROVAL["中性审批部件 ToolApproval(request / response)<br/>call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用<br/>MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
+    APPROVAL["中性审批部件 ToolApproval(request / response;IR 里已有 ApprovalRequestPart / ApprovalResponsePart 管输入侧,响应与流同样产出它们,流有对应事件)<br/>call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用<br/>MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
   end
   PAIR["配对规则<br/>按 call_id;Google 无 id 时由网关生成并记录<br/>并行同名调用按出现顺序配对并保留顺序标记(待定)"]
-  DEGRADE["目标没有对应形状时<br/>归一化成 function_call 加 function_result,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
+  DEGRADE["内置工具:每种有至少两个格式等价物的 kind 一个规范形状(先 web_search 与 code_execution),带类型的结果部件;_native 与不透明透传不再是常规路径,没有等价物时降成 function 对并带警告<br/>目标没有对应形状时<br/>归一化成 function_call 加 function_result,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
   subgraph OUT["线上形状(写)"]
     WR["每种线上形状一个写函数<br/>Responses:call_id 与 id 分开,status 如实 · Chat:role:tool · Messages:tool_result<br/>Google:functionResponse.response 整体保留 · Interactions:function_result"]
   end
   STREAM["流事件统一<br/>start · 参数 delta · done · result,done 在真实时刻发,不在流末一起发<br/>规格形状的 delta 也能读"]
   PARSE["参数解析失败只有一个兜底形状<br/>raw_arguments,两个格式一致"]
   TESTS["leg-agreement 测试补齐<br/>并行同名调用 · 无 id 调用 · 内联结果 · MCP 往返 · 解析失败兜底 · 规格形状的 delta"]
-  OPEN["待定<br/>参数统一成对象加原始字符串 · 并行同名调用的配对规则<br/>规格与代码不一致的几处以实机为准"]
+  OPEN["待定<br/>并行同名调用的配对规则(参数已统一成对象加原始字符串,#1871)<br/>规格与代码不一致的几处以实机为准"]
 
   RD --> CALL
   RD --> RES
