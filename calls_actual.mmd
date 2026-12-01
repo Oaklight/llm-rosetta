@@ -27,7 +27,7 @@ flowchart TB
     STREAM["统一事件<br/>start · 参数 delta · done · result<br/>done 在真实时刻发<br/>不透明 item 在流里有记录,终态 output 由它们建出"]
   end
   TESTS["测试<br/>leg-agreement:五种格式互转的调用与结果一致<br/>改一处要能在测试里看到"]
-  OPEN["未决<br/>tool search 的 item 只同格式透传<br/>规格与代码不一致处以实机为准<br/>内置工具:所有 intrinsic kind 按一类处理(kind×格式目录表,#1024 方向,实现中)"]
+  OPEN["未决<br/>tool search 的 item 只同格式透传<br/>规格与代码不一致处以实机为准<br/>内置工具:所有 intrinsic kind 按一类处理(kind×格式目录表,#1938 已落地;补警告不改变发出的 body)"]
 
   RESP --> CALL
   CHAT --> CALL
