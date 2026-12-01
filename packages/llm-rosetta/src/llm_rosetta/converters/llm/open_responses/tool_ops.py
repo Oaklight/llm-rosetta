@@ -78,7 +78,6 @@ from .tool_items import (  # noqa: F401
     _flatten_namespace_tool,
     _flattened_child,
     _p_server_item_to_ir,
-    _server_item_renderable,
     _server_item_tool_input,
     _synthesize_passthrough_tool,
     _tag_child_group,
@@ -127,6 +126,8 @@ def _mcp_choice(
 
 
 class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
+    INTRINSIC_FORMAT = "open_responses"
+
     """OpenAI Responses API tool conversion operations.
 
     All methods are static and stateless. Handles tool definitions,
