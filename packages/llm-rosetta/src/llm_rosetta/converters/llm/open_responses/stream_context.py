@@ -40,10 +40,17 @@ class MessageItemState:
     #: so a later text block can tell a continuation of the same item from
     #: the start of a new one.
     source_item_id: str = ""
+    #: The IR content block that opened this item's current content part, so
+    #: that block's end closes that part and no other block's does.
+    block_index: int = -1
     accumulated_text: str = ""
     accumulated_refusal: str = ""
     content_part_type: str = "output_text"
     content_part_done_emitted: bool = False
+    #: Whether a content part is currently open (announced, not yet closed).
+    #: A block end closes the part only while this is true; a later block that
+    #: reopens a part on the same item sets it again.
+    content_part_open: bool = True
     output_item_done_emitted: bool = False
 
 
@@ -75,6 +82,13 @@ class OpenResponsesStreamContext(StreamContext):
 
     # Tool call output_index storage (call_id → assigned index)
     _tool_call_output_indices: dict[str, int] = field(default_factory=dict, repr=False)
+
+    # Tool calls whose done frames were already written — at their content
+    # block's end, or by the finish flush.  A call is closed once: the block
+    # end closes it as soon as its arguments are complete, and the finish
+    # flush skips what is already closed instead of writing a second
+    # ``function_call_arguments.done``.
+    _closed_tool_calls: set[str] = field(default_factory=set, repr=False)
 
     # Server tool result items emitted outbound, with the output index each
     # was announced at.  They are whole items with no deltas, so the completed
@@ -139,6 +153,7 @@ class OpenResponsesStreamContext(StreamContext):
         phase: str = "",
         source_item_id: str = "",
         content_part_type: str = "output_text",
+        block_index: int = -1,
     ) -> MessageItemState:
         """Begin a new outbound message item and return its state.
 
@@ -148,6 +163,7 @@ class OpenResponsesStreamContext(StreamContext):
             phase: Upstream phase, when the item reports one.
             source_item_id: Id of the upstream item it mirrors, if known.
             content_part_type: ``"output_text"`` or ``"refusal"``.
+            block_index: The IR block that opened the item's content part.
 
         Returns:
             The new item state, also now the current one.
@@ -158,6 +174,7 @@ class OpenResponsesStreamContext(StreamContext):
             phase=phase,
             source_item_id=source_item_id,
             content_part_type=content_part_type,
+            block_index=block_index,
         )
         self._message_items.append(item)
         return item

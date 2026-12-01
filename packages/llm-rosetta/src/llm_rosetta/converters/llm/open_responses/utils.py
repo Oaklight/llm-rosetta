@@ -68,6 +68,7 @@ def build_message_preamble_events(
     *,
     phase: str = "",
     source_item_id: str = "",
+    block_index: int = -1,
 ) -> list[dict[str, Any]]:
     """Build output_item.added + content_part.added for a new message item.
 
@@ -83,6 +84,7 @@ def build_message_preamble_events(
             (``"output_text"`` or ``"refusal"``).
         phase: Upstream phase of the item, when it reports one.
         source_item_id: Id of the upstream item this one mirrors, when known.
+        block_index: The IR block that opened the item's content part.
 
     Returns:
         Two-element list of SSE event dicts.
@@ -95,6 +97,7 @@ def build_message_preamble_events(
         phase=phase,
         source_item_id=source_item_id,
         content_part_type=content_part_type,
+        block_index=block_index,
     )
     return [
         {

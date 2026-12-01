@@ -91,6 +91,10 @@ if TYPE_CHECKING:
             status: str,
         ) -> dict[str, Any]: ...
 
+        def _close_tool_call_events(
+            self, context: OpenResponsesStreamContext, call_id: str
+        ) -> list[dict[str, Any]]: ...
+
         def _handle_ir_content_block_start_to_p(
             self,
             event: ContentBlockStartEvent,

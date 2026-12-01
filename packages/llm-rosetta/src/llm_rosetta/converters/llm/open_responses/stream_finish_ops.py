@@ -633,125 +633,164 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         results: list[dict[str, Any]],
         reason: str = "",
     ) -> None:
-        """Emit done events for each tool call."""
+        """Emit done events for every tool call not already closed."""
         for tc_idx, call_id in enumerate(context.tool_call_ids):
-            tool_name = context.get_tool_name(call_id)
-            arguments = context._tool_call_args.get(call_id, "")
-            item_id = context.get_tool_call_item_id(call_id) or call_id
-            output_index = context._tool_call_output_indices.get(call_id, tc_idx)
-            tool_type = context.get_tool_type(call_id)
+            if call_id in context._closed_tool_calls:
+                continue
+            results.extend(
+                self._tool_call_done_events(context, call_id, tc_idx, reason)
+            )
 
-            if tool_type == "intrinsic":
-                # A server item has no ``*_arguments.done`` event; the item
-                # itself carries the payload, so only the output_item.done is
-                # emitted.
-                intrinsic_item = self._build_stream_intrinsic_item(
-                    context,
-                    call_id=call_id,
-                    item_id=item_id,
-                    kind=self._stream_intrinsic_kind(context, call_id),
-                    arguments=arguments,
-                    status="completed",
-                )
-                if intrinsic_item is None:
-                    continue
-                results.append(
-                    {
-                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
-                        "output_index": output_index,
-                        "item": intrinsic_item,
-                    }
-                )
-            elif tool_type == "mcp":
-                # The API sends the arguments pair, then the call's own
-                # completed/failed, then the done item carrying its result
-                # (measured 2026-11-30).
-                item = self._build_stream_mcp_call_item(
-                    context,
-                    item_id=item_id,
-                    call_id=call_id,
-                    tool_name=tool_name,
-                    arguments=arguments,
-                )
-                results.append(
-                    {
-                        "type": ResponsesEventType.MCP_CALL_ARGS_DONE,
-                        "item_id": item_id,
-                        "output_index": output_index,
-                        "arguments": arguments,
-                    }
-                )
-                failed = item.get("status") == "failed"
-                results.append(
-                    {
-                        "type": (
-                            ResponsesEventType.MCP_CALL_FAILED
-                            if failed
-                            else ResponsesEventType.MCP_CALL_COMPLETED
-                        ),
-                        "item_id": item_id,
-                        "output_index": output_index,
-                    }
-                )
-                results.append(
-                    {
-                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
-                        "output_index": output_index,
-                        "item": item,
-                    }
-                )
-            elif tool_type == "custom":
-                # response.custom_tool_call_input.done
-                results.append(
-                    {
-                        "type": ResponsesEventType.CUSTOM_TOOL_CALL_INPUT_DONE,
-                        "item_id": item_id,
-                        "output_index": output_index,
-                        "input": arguments,
-                    }
-                )
+    def _close_tool_call_events(
+        self, context: OpenResponsesStreamContext, call_id: str
+    ) -> list[dict[str, Any]]:
+        """Close one call at its content block's end.
 
-                # response.output_item.done for the custom_tool_call
-                results.append(
-                    {
-                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
-                        "output_index": output_index,
-                        "item": self._build_stream_custom_tool_call_item(
-                            context,
-                            item_id=item_id,
-                            call_id=call_id,
-                            tool_name=tool_name,
-                            input_str=arguments,
-                            status=self._call_status(context, call_id, reason),
-                        ),
-                    }
-                )
-            else:
-                # response.function_call_arguments.done
-                results.append(
-                    {
-                        "type": ResponsesEventType.FUNCTION_CALL_ARGS_DONE,
-                        "item_id": item_id,
-                        "output_index": output_index,
-                        "arguments": arguments,
-                    }
-                )
+        Only a call whose wire item is complete when its arguments end closes
+        here — a ``function_call`` or a ``custom_tool_call``.  A provider-run
+        call (``mcp_call``, an intrinsic server item) reports its result after
+        the argument block, so its done pair still comes from the finish
+        flush, where the result is known.
+        """
+        if call_id in context._closed_tool_calls:
+            return []
+        if context.get_tool_type(call_id) not in ("function", "custom"):
+            return []
+        tc_idx = (
+            context.tool_call_ids.index(call_id)
+            if call_id in context.tool_call_ids
+            else 0
+        )
+        return self._tool_call_done_events(context, call_id, tc_idx, "")
 
-                # response.output_item.done for the function_call
-                results.append(
-                    {
-                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
-                        "output_index": output_index,
-                        "item": self._build_stream_function_call_item(
-                            context,
-                            item_id=item_id,
-                            call_id=call_id,
-                            tool_name=tool_name,
-                            arguments=arguments,
-                            status=self._call_status(context, call_id, reason),
-                        ),
-                    }
-                )
+    def _tool_call_done_events(
+        self,
+        context: OpenResponsesStreamContext,
+        call_id: str,
+        tc_idx: int,
+        reason: str,
+    ) -> list[dict[str, Any]]:
+        """The done frames for one call, and the call is closed by them."""
+        tool_name = context.get_tool_name(call_id)
+        arguments = context._tool_call_args.get(call_id, "")
+        item_id = context.get_tool_call_item_id(call_id) or call_id
+        output_index = context._tool_call_output_indices.get(call_id, tc_idx)
+        tool_type = context.get_tool_type(call_id)
+        results: list[dict[str, Any]] = []
+
+        if tool_type == "intrinsic":
+            # A server item has no ``*_arguments.done`` event; the item
+            # itself carries the payload, so only the output_item.done is
+            # emitted.
+            intrinsic_item = self._build_stream_intrinsic_item(
+                context,
+                call_id=call_id,
+                item_id=item_id,
+                kind=self._stream_intrinsic_kind(context, call_id),
+                arguments=arguments,
+                status="completed",
+            )
+            if intrinsic_item is None:
+                return []
+            results.append(
+                {
+                    "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                    "output_index": output_index,
+                    "item": intrinsic_item,
+                }
+            )
+        elif tool_type == "mcp":
+            # The API sends the arguments pair, then the call's own
+            # completed/failed, then the done item carrying its result
+            # (measured 2026-11-30).
+            item = self._build_stream_mcp_call_item(
+                context,
+                item_id=item_id,
+                call_id=call_id,
+                tool_name=tool_name,
+                arguments=arguments,
+            )
+            results.append(
+                {
+                    "type": ResponsesEventType.MCP_CALL_ARGS_DONE,
+                    "item_id": item_id,
+                    "output_index": output_index,
+                    "arguments": arguments,
+                }
+            )
+            failed = item.get("status") == "failed"
+            results.append(
+                {
+                    "type": (
+                        ResponsesEventType.MCP_CALL_FAILED
+                        if failed
+                        else ResponsesEventType.MCP_CALL_COMPLETED
+                    ),
+                    "item_id": item_id,
+                    "output_index": output_index,
+                }
+            )
+            results.append(
+                {
+                    "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                    "output_index": output_index,
+                    "item": item,
+                }
+            )
+        elif tool_type == "custom":
+            # response.custom_tool_call_input.done
+            results.append(
+                {
+                    "type": ResponsesEventType.CUSTOM_TOOL_CALL_INPUT_DONE,
+                    "item_id": item_id,
+                    "output_index": output_index,
+                    "input": arguments,
+                }
+            )
+
+            # response.output_item.done for the custom_tool_call
+            results.append(
+                {
+                    "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                    "output_index": output_index,
+                    "item": self._build_stream_custom_tool_call_item(
+                        context,
+                        item_id=item_id,
+                        call_id=call_id,
+                        tool_name=tool_name,
+                        input_str=arguments,
+                        status=self._call_status(context, call_id, reason),
+                    ),
+                }
+            )
+        else:
+            # response.function_call_arguments.done
+            results.append(
+                {
+                    "type": ResponsesEventType.FUNCTION_CALL_ARGS_DONE,
+                    "item_id": item_id,
+                    "output_index": output_index,
+                    "arguments": arguments,
+                }
+            )
+
+            # response.output_item.done for the function_call
+            results.append(
+                {
+                    "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                    "output_index": output_index,
+                    "item": self._build_stream_function_call_item(
+                        context,
+                        item_id=item_id,
+                        call_id=call_id,
+                        tool_name=tool_name,
+                        arguments=arguments,
+                        status=self._call_status(context, call_id, reason),
+                    ),
+                }
+            )
+        context._closed_tool_calls.add(call_id)
+        return results
 
     def _handle_ir_usage_to_p(
         self,
