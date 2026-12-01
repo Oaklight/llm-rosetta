@@ -17,6 +17,7 @@ from ...base.tools import (
     allowed_tool_refs,
 )
 from llm_rosetta.ir.tools.arguments import object_arguments
+from llm_rosetta.ir.tools.code_execution import normalize_code_execution_input
 from llm_rosetta.ir.tools.intrinsic import (
     get_native_definition,
     intrinsic_kind_of,
@@ -68,22 +69,21 @@ def _native_arguments(kind: str, fields: Any) -> Any:
 
     A ``code_execution_call`` takes ``{code, language}`` only (live: ``Unknown
     parameter 'command'``), while Anthropic's code tools carry ``command`` or
-    ``code``.  The text is kept verbatim as ``code``; it is history context.
+    ``code``.  The ``command``/``code`` fold is :func:`normalize_code_execution_input`
+    (#1862 decision 4), shared with ``google_generate``; the lowercase
+    ``python``/``bash``-only restriction below is this dialect's own wire
+    constraint (verified live) and stays local to it.
     """
     if kind != "code_execution" or not isinstance(fields, dict):
         return fields
     if set(fields) <= {"code", "language"}:
         return fields
-    # The API accepts lowercase ``python`` / ``bash`` only (verified live).
-    # Anthropic's bash tool carries ``command``; a ``code`` payload is Python.
-    if fields.get("code"):
-        code, default = fields["code"], "python"
-    else:
-        code, default = fields.get("command") or "", "bash"
-    language = str(fields.get("language") or default).lower()
+    normalized = normalize_code_execution_input(fields)
+    default = "python" if fields.get("code") else "bash"
+    language = str(normalized.get("language") or default).lower()
     if language not in ("python", "bash"):
         language = default
-    return {"code": code, "language": language}
+    return {"code": normalized["code"], "language": language}
 
 
 class GoogleInteractionsToolOps(BaseToolOps):

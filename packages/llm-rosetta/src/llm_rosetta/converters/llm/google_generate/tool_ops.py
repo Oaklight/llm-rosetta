@@ -29,6 +29,10 @@ from ...base import BaseToolOps, IntrinsicLeg, sink_leg
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
+from llm_rosetta.ir.tools.code_execution import (
+    CodeExecutionResult,
+    normalize_code_execution_input,
+)
 from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
@@ -911,11 +915,16 @@ class GoogleGenerateToolOps(BaseToolOps):
             return cls.ir_client_call_to_p(ir_tool_call, **kwargs)
         kind = intrinsic_kind_of(ir_tool_call)
         if cls.intrinsic_renderable(kind, ir_tool_call.get("tool_input"), leg=leg):
-            tool_input = ir_tool_call.get("tool_input", {})
+            # Shared across dialects (#1862 decision 4): a payload that named
+            # ``command`` instead of ``code`` (Anthropic's bash-flavoured
+            # server tool) is folded here instead of being read as empty code.
+            normalized = normalize_code_execution_input(
+                ir_tool_call.get("tool_input", {})
+            )
             return {
                 "executableCode": {
-                    "code": tool_input.get("code", ""),
-                    "language": tool_input.get("language", "PYTHON"),
+                    "code": normalized["code"],
+                    "language": normalized.get("language", "PYTHON"),
                 }
             }
         if kind:
@@ -949,13 +958,17 @@ class GoogleGenerateToolOps(BaseToolOps):
         """
         kind = intrinsic_kind_of(ir_tool_result)
         if cls.intrinsic_renderable(kind, None, leg=leg):
-            outcome = (
-                "OUTCOME_FAILED" if ir_tool_result.get("is_error") else "OUTCOME_OK"
-            )
+            # Typed the same way the call side is now (#1862 decision 4);
+            # the coercion itself is unchanged.
             result = ir_tool_result.get("result", "")
+            normalized: CodeExecutionResult = {
+                "output": result if isinstance(result, str) else str(result),
+                "is_error": bool(ir_tool_result.get("is_error")),
+            }
+            outcome = "OUTCOME_FAILED" if normalized["is_error"] else "OUTCOME_OK"
             return {
                 "codeExecutionResult": {
-                    "output": result if isinstance(result, str) else str(result),
+                    "output": normalized["output"],
                     "outcome": outcome,
                 }
             }
