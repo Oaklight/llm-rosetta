@@ -1,0 +1,198 @@
+"""The job renderers: a normalized state and its counts, in a client dialect.
+
+Two rules are pinned here (#1509 B4):
+
+* a dialect is only given a state word it publishes — every rendered word is
+  a key of that dialect's upstream ``state_map``;
+* a partial completion renders as the dialect's terminal word, because none
+  of the three dialogs publishes a partial state; the partiality lives in the
+  counts and the per-item results.
+"""
+
+from __future__ import annotations
+
+from typing import get_args
+
+import pytest
+
+from llm_rosetta.batch import (
+    UnsupportedBatchFormat,
+    render_job_counts,
+    render_job_state,
+)
+from llm_rosetta.batch.job import render_counts, render_state
+from llm_rosetta.formats.batch import DIALECTS, batch_specs_for_dialect
+from llm_rosetta.ir.model.batch import BatchJobState
+
+#: The spec being pinned: normalized state → each dialect's published word.
+#: Anthropic has two processing words only, so every terminal state is
+#: ``ended`` and the detail travels in ``request_counts``.
+EXPECTED: dict[str, dict[str, str]] = {
+    "openai_file": {
+        "validating": "validating",
+        "queued": "validating",
+        "running": "in_progress",
+        "finalizing": "finalizing",
+        "completed": "completed",
+        "partially_completed": "completed",
+        "cancelled": "cancelled",
+        "expired": "expired",
+        "failed": "failed",
+    },
+    "anthropic_inline": {
+        "validating": "in_progress",
+        "queued": "in_progress",
+        "running": "in_progress",
+        "finalizing": "in_progress",
+        "completed": "ended",
+        "partially_completed": "ended",
+        "cancelled": "ended",
+        "expired": "ended",
+        "failed": "ended",
+    },
+    "gemini_inline": {
+        "validating": "JOB_STATE_PENDING",
+        "queued": "JOB_STATE_PENDING",
+        "running": "JOB_STATE_RUNNING",
+        "finalizing": "JOB_STATE_RUNNING",
+        "completed": "JOB_STATE_SUCCEEDED",
+        "partially_completed": "JOB_STATE_SUCCEEDED",
+        "cancelled": "JOB_STATE_CANCELLED",
+        "expired": "JOB_STATE_EXPIRED",
+        "failed": "JOB_STATE_FAILED",
+    },
+}
+EXPECTED["gemini_file"] = EXPECTED["gemini_inline"]
+
+STATES = get_args(BatchJobState)
+
+
+class TestRenderState:
+    def test_every_dialect_is_covered_by_the_expected_table(self) -> None:
+        assert set(EXPECTED) == set(DIALECTS)
+
+    @pytest.mark.parametrize("dialect", sorted(EXPECTED))
+    @pytest.mark.parametrize("state", STATES)
+    def test_a_state_renders_the_pinned_word(self, dialect: str, state: str) -> None:
+        assert render_state(dialect, state) == EXPECTED[dialect][state]
+
+    @pytest.mark.parametrize("dialect", sorted(DIALECTS))
+    @pytest.mark.parametrize("state", STATES)
+    def test_a_rendered_word_is_one_the_vendor_sends(
+        self, dialect: str, state: str
+    ) -> None:
+        """The rule: never invent a state word."""
+        spec = batch_specs_for_dialect(dialect)[0]
+        assert render_state(dialect, state) in spec.state_map
+
+    @pytest.mark.parametrize("dialect", sorted(DIALECTS))
+    def test_a_partial_completion_renders_as_the_terminal_word(
+        self, dialect: str
+    ) -> None:
+        spec = batch_specs_for_dialect(dialect)[0]
+
+        assert spec.state_map[render_state(dialect, "partially_completed")] == (
+            "completed"
+        )
+
+    def test_anthropic_only_ever_renders_its_two_processing_words(self) -> None:
+        assert {render_state("anthropic_inline", state) for state in STATES} == {
+            "in_progress",
+            "ended",
+        }
+
+    def test_an_unknown_state_names_itself(self) -> None:
+        with pytest.raises(ValueError, match="bogus"):
+            render_state("openai_file", "bogus")
+
+    def test_an_unknown_dialect_names_itself(self) -> None:
+        with pytest.raises(ValueError, match="emulated"):
+            render_state("emulated", "running")
+
+
+class TestRenderCounts:
+    def test_openai_derives_its_three_keys(self) -> None:
+        counts = {
+            "total": 10,
+            "processing": 1,
+            "succeeded": 6,
+            "errored": 2,
+            "cancelled": 1,
+            "expired": 0,
+        }
+
+        assert render_counts("openai_file", counts) == {
+            "total": 10,
+            "completed": 6,
+            "failed": 3,
+        }
+
+    def test_openai_sums_the_total_when_only_item_counts_are_present(self) -> None:
+        counts = {"succeeded": 2, "errored": 1}
+
+        assert render_counts("openai_file", counts)["total"] == 3
+
+    def test_openai_renders_only_what_is_reported(self) -> None:
+        assert render_counts("openai_file", {}) == {}
+        assert render_counts("openai_file", {"succeeded": 4}) == {
+            "total": 4,
+            "completed": 4,
+        }
+
+    def test_anthropic_renames_cancelled_to_canceled(self) -> None:
+        counts = {
+            "processing": 1,
+            "succeeded": 2,
+            "errored": 3,
+            "cancelled": 4,
+            "expired": 5,
+        }
+
+        assert render_counts("anthropic_inline", counts) == {
+            "processing": 1,
+            "succeeded": 2,
+            "errored": 3,
+            "canceled": 4,
+            "expired": 5,
+        }
+
+    def test_anthropic_omits_what_was_not_reported(self) -> None:
+        assert render_counts("anthropic_inline", {"succeeded": 2}) == {"succeeded": 2}
+
+    @pytest.mark.parametrize("dialect", ["gemini_inline", "gemini_file"])
+    def test_gemini_publishes_no_counters(self, dialect: str) -> None:
+        assert render_counts(dialect, {"total": 3, "succeeded": 3}) == {}
+
+    def test_an_unknown_dialect_names_itself(self) -> None:
+        with pytest.raises(ValueError, match="emulated"):
+            render_counts("emulated", {})
+
+
+class TestEntryPoints:
+    def test_the_state_is_rendered_in_the_formats_own_words(self) -> None:
+        assert render_job_state("messages", "partially_completed") == "ended"
+        assert (
+            render_job_state("chat_completions", "partially_completed") == "completed"
+        )
+
+    def test_the_file_variant_is_reached_through_the_dialect(self) -> None:
+        assert (
+            render_job_state("google_generate", "expired", dialect="gemini_file")
+            == "JOB_STATE_EXPIRED"
+        )
+
+    def test_a_format_without_a_batch_surface_is_refused(self) -> None:
+        with pytest.raises(UnsupportedBatchFormat):
+            render_job_state("google_interactions", "running")
+        with pytest.raises(UnsupportedBatchFormat):
+            render_job_counts("google_interactions", {"total": 1})
+
+    def test_a_foreign_dialect_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="gemini_inline"):
+            render_job_state("chat_completions", "running", dialect="gemini_inline")
+
+    def test_the_counts_are_rendered_in_the_formats_own_keys(self) -> None:
+        assert render_job_counts("google_generate", {"total": 2}) == {}
+        assert render_job_counts(
+            "chat_completions", {"succeeded": 1, "errored": 1}
+        ) == {"total": 2, "completed": 1, "failed": 1}
