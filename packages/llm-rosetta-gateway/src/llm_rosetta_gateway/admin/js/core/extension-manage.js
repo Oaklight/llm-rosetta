@@ -39,9 +39,11 @@ export function unreadyPrograms(ext, shim) {
 /**
  * What the row of an extension offers.
  *
- * An extension that lies outside the extensions directory (a pip package in the
- * image) cannot be removed, replaced or updated by the panel: the row says so and
- * names the command instead of offering a button that would fail.
+ * The origin decides the actions.  A directory install can be updated,
+ * removed and replaced; a pip package in the image or a hand-placed folder
+ * cannot be removed here, so its row says why and offers enable/disable
+ * instead.  A declared source can take over either kind: installing its wheel
+ * into the extensions directory shadows the copy outside it.
  *
  * @param {object} ext one record of the listing
  * @param {object|null} update its record of the last update check, or `null`
@@ -50,18 +52,30 @@ export function unreadyPrograms(ext, shim) {
  */
 export function rowActions(ext, update, declared) {
   const image = ext.origin === 'image';
-  const newer = !image && update && update.status === 'update';
+  const provenance = ext.provenance || (image ? 'image' : 'directory');
+  const orphan = provenance === 'orphan';
+  const removable = ext.removable === undefined ? !image : Boolean(ext.removable);
+  const newer = removable && update && update.status === 'update';
   return {
-    origin: ext.origin === 'image' ? 'image' : 'directory',
-    canRemove: !image,
-    removeHint: image ? (ext.remove_hint || null) : null,
-    canCheck: true,
+    origin: image ? 'image' : 'directory',
+    provenance,
+    disabled: Boolean(ext.disabled),
+    canRemove: removable,
+    removeHint: removable ? null : (ext.remove_hint || null),
+    canCheck: !orphan,
     canUpdate: Boolean(newer),
     updateTo: newer ? update.available : null,
-    // "Use declared source" when a declared source selects this extension;
-    // otherwise a chosen published version.
-    replace: image ? null : (declared ? 'declared' : 'version'),
-    versions: !image && update && Array.isArray(update.versions) ? update.versions : [],
+    // "Use declared source" when a declared source selects this extension.
+    // For a removable directory install that is remove-then-install; a copy
+    // outside the directory is shadowed by the installed wheel instead.
+    replace: orphan ? null : (declared ? 'declared' : (removable ? 'version' : null)),
+    versions: removable && update && Array.isArray(update.versions) ? update.versions : [],
+    // A disabled extension is switched off by id in `extensions.disabled`.
+    // A directory install is managed by remove/update, so the switch is only
+    // offered where the row would otherwise be a dead end.  An orphan has no
+    // record to switch by id, so its switch writes `shims.disabled` instead.
+    canToggle: orphan || provenance !== 'directory',
+    toggleVia: orphan ? 'shims' : 'extension',
   };
 }
 
@@ -112,6 +126,10 @@ export const removeRequest = (extId, replace) => ({
   body: replace ? { replace: true } : {},
 });
 export const planRequest = (extId) => ({ url: `${base(extId)}/removal-plan` });
+export const enableRequest = (extId, enabled) => ({
+  url: `${base(extId)}/enabled`,
+  body: { enabled: Boolean(enabled) },
+});
 
 /** Bytes as a short size ("214 MB"); `0` is "0 B". */
 export function humanSize(bytes) {
