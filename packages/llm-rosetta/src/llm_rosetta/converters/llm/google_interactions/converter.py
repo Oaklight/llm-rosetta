@@ -178,6 +178,13 @@ def _extract_provider_extensions(req: dict[str, Any], ir: dict[str, Any]) -> Non
         ir["provider_extensions"] = exts
 
 
+def _flat_chunks(result: Any) -> list[dict[str, Any]]:
+    """A writer's return (a chunk, a list, or nothing) as a list of chunks."""
+    if not result:
+        return []
+    return result if isinstance(result, list) else [result]
+
+
 class GoogleInteractionsConverter(BaseConverter):
     """Google Interactions API converter."""
 
@@ -891,6 +898,15 @@ class GoogleInteractionsConverter(BaseConverter):
                     chunks.append(result)
                 return chunks
 
+        # An MCP step this writer numbered itself is stopped before the
+        # interaction ends, if its payload never came to stop it.
+        if event_type in ("finish", "stream_end"):
+            stops = mcp_steps.stream_flush_stops(ctx)
+            if stops:
+                # The stop below must not be synthesized at index 0 as well.
+                ctx.metadata["_interactions_step_stopped"] = True
+                return [*stops, *_flat_chunks(result)]
+
         # Synthesize step.stop before interaction.completed when missing
         if event_type == "finish" and ctx.metadata.get("_interactions_step_started"):
             if not ctx.metadata.get("_interactions_step_stopped"):
@@ -979,6 +995,7 @@ class GoogleInteractionsConverter(BaseConverter):
         self, event: ContentBlockStartEvent, context: StreamContext | None
     ) -> dict[str, Any]:
         block_type = event["block_type"]
+        mcp_steps.stream_advance(context, event["block_index"])
         # Mark the step as opened so the first delta does not synthesize a
         # second, wrong-index ``step.start`` (see ``stream_response_to_provider``).
         if context is not None:
@@ -1124,8 +1141,13 @@ class GoogleInteractionsConverter(BaseConverter):
             # ``stream_response_to_provider`` does not synthesize another one.
             context.metadata["_interactions_step_started"] = True
             pending = context.metadata.pop("_interactions_pending_tool_index", None)
-            if pending is not None:
+            if mcp_step is not None:
+                index = mcp_steps.stream_open_call(context, pending, index)
+            elif pending is not None:
                 index = pending
+                mcp_steps.stream_advance(context, index)
+            else:
+                mcp_steps.stream_advance(context, index)
             if event.get("tool_type", "function") != "intrinsic":
                 mcp_steps.stream_note_step(context, index, mcp=mcp_step is not None)
             if event.get("tool_type", "function") == "intrinsic":
@@ -1142,7 +1164,7 @@ class GoogleInteractionsConverter(BaseConverter):
 
     def _handle_ir_tool_call_delta_to_p(
         self, event: ToolCallDeltaEvent, context: StreamContext | None
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | list[dict[str, Any]]:
         if context is not None and context.is_intrinsic_call_dropped(
             event["tool_call_id"]
         ):
