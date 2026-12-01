@@ -21,10 +21,13 @@ What the client sees is the measured native shape, attached through
 ``tool_search_tool_result`` with ``tool_reference`` entries.  The gateway never
 re-implements a converter: the items are the ones the core helpers own.
 
-The bridge does not run in a request that also expands an MCP server.  The two
-loops would fight over the same history and the client would see one synthetic
-tool where it declared two protocols; such a request keeps today's behaviour
-and carries a warning.
+A request may also declare an MCP server the upstream cannot run.  Both kinds
+of call then run in the one loop, and the client's transcript keeps the
+upstream's own order: a search pair and an MCP pair appear where the model
+emitted them.  The corpus is the request's post-``plan_mcp_groups`` tool list
+(client tools, expanded MCP members, intrinsic kinds); a hit on an MCP member
+is a discovery aid and a no-op for enabling, because the member is already a
+callable function tool upstream.
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ from llm_rosetta.api import (
 )
 from llm_rosetta.contracts.shim import ProviderShim
 
-from .mcp_loop import BRIDGE_SERVER, McpCall, McpResult, adapter_for
+from .mcp_loop import BRIDGE_SERVER, McpCall, McpResult
 
 #: How much of a tool description the model sees in a search result.
 _DESCRIPTION_LIMIT = 300
@@ -61,6 +64,7 @@ _RESULT_LIMIT = 16_000
 class ToolSearchEvent:
     """One search the model asked for, and what it returned."""
 
+    call_id: str
     query: str
     tool_names: tuple[str, ...]
 
@@ -78,7 +82,13 @@ class ToolSearchBridge:
     synthetic_name: str = ""
     events: list[ToolSearchEvent] = field(default_factory=list)
     _index: ToolSearchIndex | None = None
+    #: The tools the client itself declared (the declaration removed); the
+    #: corpus starts from these and gains the expanded MCP members after the
+    #: plan runs.
+    _client_corpus: list[ToolDefinition] = field(default_factory=list)
     _corpus: list[ToolDefinition] = field(default_factory=list)
+    #: Members of an expanded MCP server: searchable, but already callable.
+    mcp_names: set[str] = field(default_factory=set)
 
     @classmethod
     def for_request(
@@ -126,33 +136,32 @@ class ToolSearchBridge:
 
     # -- request leg ---------------------------------------------------------
 
-    def apply(self, ir_request: dict[str, Any]) -> None:
+    def apply_request(self, ir_request: dict[str, Any]) -> None:
         """Withhold deferred tools, add the synthetic tool and the loaded hits.
 
-        Called after the client body is read into IR and before it is written
-        upstream, on every step of the loop.  The corpus and index are built
-        once; the hit set grows as the model searches.
+        Called after the client body is read into IR and before the target body
+        is written, on every step of the loop.  Only the client's own tools are
+        rewritten here: the expanded MCP members are added by the planning pass
+        after this call, and the corpus is built from the post-plan list in
+        :meth:`augment_after_write`.
         """
         tools = list(ir_request.get("tools") or [])
-        if self._index is None:
-            self._corpus = [
+        if not self._client_corpus:
+            self._client_corpus = [
                 cast(ToolDefinition, tool)
                 for tool in tools
                 if not self._is_declaration(tool)
             ]
-            self._index = ToolSearchIndex(
-                self._corpus,
-                top_k=self.top_k,
-                min_relative_score=self.min_relative_score,
-            )
-            self.synthetic_name = synthetic_tool_search_name(self._corpus)
+            self.synthetic_name = synthetic_tool_search_name(self._client_corpus)
         hits = self.hit_names()
         withheld = self.deferred - hits
-        loaded = [tool for tool in self._corpus if tool.get("name") in hits]
+        loaded = [tool for tool in self._client_corpus if tool.get("name") in hits]
         upstream = [
             tool
-            for tool in self._corpus
-            if tool.get("name") not in withheld and tool.get("name") not in hits
+            for tool in tools
+            if not self._is_declaration(tool)
+            and tool.get("name") not in withheld
+            and tool.get("name") not in hits
         ]
         upstream.append(synthetic_tool_search_tool(self.synthetic_name))
         upstream.extend(loaded)
@@ -164,6 +173,51 @@ class ToolSearchBridge:
                 ref.get("name") in names for ref in choice.get("allowed_tools") or ()
             ):
                 ir_request.pop("tool_choice", None)
+
+    def augment_after_write(self, pipeline: Any) -> None:
+        """Add the expanded MCP members to the corpus, once per request.
+
+        Runs after ``write_request`` (the plan and the name passes have run):
+        ``pipeline.ir_request`` then holds the request's post-
+        ``plan_mcp_groups`` tool list.  The members are marked so a hit on one
+        is not "enabled" again — the plan already wrote them and the upstream
+        request must stay identical.
+
+        Args:
+            pipeline: The conversion pipeline that just wrote the request.
+        """
+        if self._index is not None:
+            return
+        post = (pipeline.ir_request or {}).get("tools") or []
+        groups = (pipeline.ir_request or {}).get("tool_groups") or {}
+        corpus = list(self._client_corpus)
+        seen = {(tool.get("name"), tool.get("tool_group")) for tool in corpus}
+        for tool in post:
+            metadata = tool.get("metadata")
+            server = (
+                metadata.get("mcp_server") if isinstance(metadata, Mapping) else None
+            )
+            if not server or not isinstance(groups.get(server), Mapping):
+                continue
+            if groups[server].get("mode") != "expanded":
+                continue
+            key = (tool.get("name"), tool.get("tool_group"))
+            if key in seen:
+                continue
+            if tool.get("name") == self.synthetic_name:
+                # A server tool with our synthetic name would make a search
+                # call ambiguous; it stays out of the corpus rather than
+                # hijacking the bridge.
+                continue
+            seen.add(key)
+            corpus.append(cast(ToolDefinition, tool))
+            self.mcp_names.add(str(tool.get("name")))
+        self._corpus = corpus
+        self._index = ToolSearchIndex(
+            corpus,
+            top_k=self.top_k,
+            min_relative_score=self.min_relative_score,
+        )
 
     def _is_declaration(self, tool: Mapping[str, Any]) -> bool:
         if self.source == "messages":
@@ -187,7 +241,9 @@ class ToolSearchBridge:
             name = hit.tool.get("name")
             if isinstance(name, str) and name and name not in names:
                 names.append(name)
-        self.events.append(ToolSearchEvent(query=query, tool_names=tuple(names)))
+        self.events.append(
+            ToolSearchEvent(call_id=call.call_id, query=query, tool_names=tuple(names))
+        )
         return McpResult(call.call_id, self._result_text(names), False)
 
     def _result_text(self, names: Iterable[str]) -> str:
@@ -253,7 +309,7 @@ class ToolSearchBridge:
         if not results:
             return base_items
         out: list[dict[str, Any]] = []
-        for item in self._all_items(body):
+        for item in base_items:
             out.append(item)
             call_id = str(item.get("call_id") or item.get("id") or "")
             result = results.get(call_id)
@@ -300,11 +356,11 @@ class ToolSearchBridge:
             return base(original, earlier, listings)
         body = dict(original)
         messages = list(body.get("messages") or [])
-        assistant = [
-            block
-            for block in earlier
-            if block.get("type") in ("text", "tool_use", "server_tool_use")
-        ]
+        # Anthropic puts a client ``tool_result`` in a user message; every
+        # other block (text, tool calls, MCP calls and their results, a server
+        # tool call) stays in the assistant turn.  The order within each group
+        # is the upstream's own.
+        assistant = [block for block in earlier if block.get("type") != "tool_result"]
         results = [block for block in earlier if block.get("type") == "tool_result"]
         if assistant:
             messages.append({"role": "assistant", "content": assistant})
@@ -317,29 +373,36 @@ class ToolSearchBridge:
         return body
 
     def finish(self, merged: dict[str, Any]) -> dict[str, Any]:
-        """Replace the synthetic call/result pairs with the native items."""
+        """Replace each synthetic call/result pair with its native items, in place.
+
+        Placement is per call id, not "all searches first": a turn can search,
+        call an MCP tool, then search again, and the client's transcript keeps
+        that order (``output_index`` is semantic).
+        """
         if not self.events:
             return merged
-        native = self._native_items()
         key = "content" if self.source == "messages" else "output"
         items = merged.get(key)
         if not isinstance(items, list):
             return merged
+        native_by_call: dict[str, list[dict[str, Any]]] = {}
+        for event in self.events:
+            native_by_call.setdefault(str(event.call_id), []).extend(
+                self._native_items_for(event)
+            )
         synthetic_ids = {
             str(item.get("call_id") or item.get("id") or "")
             for item in items
             if isinstance(item, Mapping) and self._is_synthetic(item)
         }
         out: list[dict[str, Any]] = []
-        placed = False
         for item in items:
             if not isinstance(item, Mapping):
                 out.append(item)
                 continue
             if self._is_synthetic(item):
-                if not placed:
-                    out.extend(native)
-                    placed = True
+                call_id = str(item.get("call_id") or item.get("id") or "")
+                out.extend(native_by_call.get(call_id, []))
                 continue
             if item.get("type") in ("function_call_output", "tool_result"):
                 answered = str(item.get("call_id") or item.get("tool_use_id") or "")
@@ -349,30 +412,20 @@ class ToolSearchBridge:
         merged[key] = out
         return merged
 
-    def _native_items(self) -> list[dict[str, Any]]:
+    def _native_items_for(self, event: ToolSearchEvent) -> list[dict[str, Any]]:
         if self.source == "messages":
-            blocks: list[dict[str, Any]] = []
-            for event in self.events:
-                blocks.extend(
-                    messages_tool_search_blocks(
-                        query=event.query,
-                        search_tool_name=self.declaration.name,
-                        wire_type=self.declaration.wire_type,
-                        tool_names=event.tool_names,
-                        top_k=self.top_k,
-                    )
-                )
-            return blocks
-        items: list[dict[str, Any]] = []
-        for event in self.events:
-            items.extend(
-                responses_tool_search_items(
-                    query=event.query,
-                    native_tools=self.native_tools,
-                    hit_names=event.tool_names,
-                )
+            return messages_tool_search_blocks(
+                query=event.query,
+                search_tool_name=self.declaration.name,
+                wire_type=self.declaration.wire_type,
+                tool_names=event.tool_names,
+                top_k=self.top_k,
             )
-        return items
+        return responses_tool_search_items(
+            query=event.query,
+            native_tools=self.native_tools,
+            hit_names=event.tool_names,
+        )
 
     # -- item helpers --------------------------------------------------------
 
@@ -398,8 +451,8 @@ def bridge_for(
     """Build the bridge for this request, or ``None`` when it keeps today's path.
 
     The switch is read here and nowhere else.  A request that also declares an
-    MCP server keeps today's behaviour: the two loops would write the same
-    history, and the first release does not mix them.
+    MCP server is bridged too: both call kinds run in the same loop, in the
+    upstream's order (see the module docstring).
 
     Args:
         route: The resolved route.
@@ -411,9 +464,6 @@ def bridge_for(
     """
     if config is None or not getattr(config, "tool_search_bridge", False):
         return None
-    adapter = adapter_for(route.source_provider)
-    if adapter is not None and adapter.declares_mcp(body):
-        return None
     shim = get_shim(route.shim_name) if route.shim_name else None
     return ToolSearchBridge.for_request(
         source=route.source_provider,
@@ -424,6 +474,36 @@ def bridge_for(
         top_k=getattr(config, "tool_search_top_k", 10),
         min_relative_score=getattr(config, "tool_search_min_relative_score", 0.3),
     )
+
+
+def _ordered_calls(
+    body: Mapping[str, Any], calls: list[McpCall], source: str
+) -> list[McpCall]:
+    """Order a step's calls the way the upstream emitted them.
+
+    The MCP adapter and the bridge each find their own calls; a turn can mix
+    them, so the loop must run them in body order (``output_index`` is
+    semantic).  An id that is not in the body sorts last, which only happens
+    for a call the adapter built from something else.
+
+    Args:
+        body: The client-shaped step body.
+        calls: The MCP and bridge calls found in it.
+        source: The client format, which names the item list.
+
+    Returns:
+        The same calls, in body order.
+    """
+    key = "content" if source == "messages" else "output"
+    order: dict[str, int] = {}
+    for index, item in enumerate(body.get(key) or ()):
+        if not isinstance(item, Mapping):
+            continue
+        for key_name in ("id", "call_id"):
+            value = item.get(key_name)
+            if value:
+                order.setdefault(str(value), index)
+    return sorted(calls, key=lambda call: order.get(str(call.call_id), 1 << 30))
 
 
 def adapter_with_bridge(base: Any, bridge: ToolSearchBridge) -> type:
@@ -446,7 +526,8 @@ def adapter_with_bridge(base: Any, bridge: ToolSearchBridge) -> type:
     class _BridgeAdapter(base):  # type: ignore[misc, valid-type]
         @classmethod
         def pending(cls, body: Mapping[str, Any]) -> list[McpCall]:
-            return [*base.pending(body), *bridge.pending_calls(body)]
+            calls = [*base.pending(body), *bridge.pending_calls(body)]
+            return _ordered_calls(body, calls, bridge.source)
 
         @classmethod
         def complete(
