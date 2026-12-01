@@ -46,7 +46,7 @@ flowchart TB
   REQ --> CONVERT
   RESPN --> CONVERT
   ENF -.->|"model_capabilities is None → 放行(enforcement.py:180,308)"| ENF
-  GWCAP ==>|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格"| ENF
+  GWCAP ==>|"库入口 facade 从不传 model_capabilities → 全放行;gateway 总传 → 严格(#1898 之后库的同格式调用也经 IR,这个差异现在对它们也生效)"| ENF
   GWCAP ==>|"capabilities is None → 对任何请求都合格(eligibility.py:377)"| ROUTE
   ENF ==>|"reasoning_cap is None → 跳过回填,converter 再套 DEFAULT_REASONING_CAPS"| CONVERT
   CONVERT ==>|"策略读取散在 converter 里,不在策略层"| ENF
