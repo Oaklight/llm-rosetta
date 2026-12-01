@@ -2,6 +2,7 @@
 
 import logging
 import warnings
+import warnings as _stdlib_warnings
 from typing import Any, Protocol
 
 from llm_rosetta.pipeline.enforcement import enforce_reasoning
@@ -67,9 +68,13 @@ def apply_ir_transforms(
             others return a new dict — **always use the return value**.
         shim: ProviderShim instance, registered name, or None.
         upstream_model: The upstream model ID (for pattern matching).
-        model_capabilities: Model capability list (e.g. ``["text", "vision"]``).
-            When ``None``, transforms that check capabilities treat the
-            model as unknown and skip capability-dependent operations.
+        model_capabilities: Deprecated, ignored from #1908 on; removed in
+            0.15.0.  A capability-aware transform no longer exists in this
+            repository (the policy layer resolves capabilities before any
+            transform runs) and nothing here passes a value to
+            ``TransformContext`` anymore, so there is nothing left for an
+            outside transform to read through this parameter either.  A
+            caller that still passes one gets a ``DeprecationWarning``.
         request_id: Request identifier for logging.
         hoist_system_messages: Whether hoisting transforms should fire.
         converter: Target converter instance.  When provided, its
@@ -83,6 +88,18 @@ def apply_ir_transforms(
         The IR request dict after all applicable transforms.  Always
         assign the return value: ``ir = apply_ir_transforms(ir, shim, ...)``.
     """
+    if model_capabilities is not None:
+        # The stdlib module, aliased: the parameter below is also named
+        # ``warnings`` (the conversion's sink), which shadows the plain
+        # ``warnings`` import for the rest of this function.
+        _stdlib_warnings.warn(
+            "apply_ir_transforms(model_capabilities=...) is deprecated and "
+            "ignored; capabilities are resolved by the policy layer before "
+            "any transform runs (#1908), removed in 0.15.0",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
     intrinsic: tuple = getattr(converter, "_INTRINSIC_IR_TRANSFORMS", ())
     resolved = resolve_shim(shim)
     shim_transforms: tuple = resolved.ir_transforms if resolved else ()
@@ -100,7 +117,6 @@ def apply_ir_transforms(
 
     ctx = TransformContext(
         model=upstream_model or "",
-        model_capabilities=model_capabilities,
         request_id=request_id,
         hoist_system_messages=hoist_system_messages,
         warnings=warnings,

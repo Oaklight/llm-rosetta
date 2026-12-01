@@ -78,6 +78,37 @@ def test_no_shim_and_no_declared_list_is_empty():
     assert resolve_capabilities(declared=None, shim=None) == ResolvedCapabilities()
 
 
+def test_falls_back_to_the_format_baseline_when_the_shim_says_nothing():
+    """#1908: a shim that exists but left ``default_capabilities`` unset
+    (every built-in shim today) is "said nothing", not "said zero" — it
+    falls through to the format baseline instead of resolving to empty."""
+    shim = ProviderShim(name="probe", format="chat_completions")
+    resolved = resolve_capabilities(shim=shim, format="chat_completions")
+    assert resolved.items == frozenset({"text", "vision", "tools", "reasoning"})
+
+
+def test_the_shims_own_default_capabilities_still_wins_over_the_format_baseline():
+    shim = ProviderShim(
+        name="probe", format="chat_completions", default_capabilities=("text",)
+    )
+    resolved = resolve_capabilities(shim=shim, format="chat_completions")
+    assert resolved.items == frozenset({"text"})
+
+
+def test_an_explicit_declared_list_wins_over_the_format_baseline_too():
+    resolved = resolve_capabilities(declared=[], format="chat_completions")
+    assert resolved.items == frozenset()
+
+
+def test_no_shim_and_no_format_is_still_empty():
+    assert resolve_capabilities() == ResolvedCapabilities()
+
+
+def test_an_unlisted_format_has_no_baseline():
+    """``acp`` is deliberately absent (#1908 does not extend it)."""
+    assert resolve_capabilities(format="acp") == ResolvedCapabilities()
+
+
 def test_resolved_capabilities_is_exported_from_ir_model():
     assert (
         "ResolvedCapabilities"

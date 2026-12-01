@@ -5,6 +5,13 @@ that did not declare ``vision`` carries text placeholders instead of images, so
 the target never answers with a content-type error.  It used to be shadowed by
 a shim-facing factory that duplicated the decision and had no production
 caller; these tests cover the pass itself.
+
+#1908 changed the parameter from a raw ``model_capabilities: list[str] | None``
+to a required ``capabilities: ResolvedCapabilities`` — there is no ``None``
+("unknown") state to test here anymore, per the settled #990/#1862 rule that
+undeclared is no capability.  The old "unknown capabilities leave the request
+alone" test is replaced by its mirror: no capabilities declared strips, same
+as the old "declined" (``[]``) case.
 """
 
 from __future__ import annotations
@@ -17,6 +24,7 @@ from llm_rosetta.conversion_warnings import (
     WarningSink,
     recording_to,
 )
+from llm_rosetta.ir.model import ResolvedCapabilities
 from llm_rosetta.pipeline.enforcement import enforce_vision
 from llm_rosetta.pipeline import ConversionPipeline
 
@@ -25,6 +33,10 @@ IMAGE: dict[str, Any] = {
     "source": {"type": "base64", "data": "AAAA", "media_type": "image/png"},
 }
 PLACEHOLDER = {"type": "text", "text": "[image not available]"}
+
+NONE = ResolvedCapabilities()
+TEXT = ResolvedCapabilities(frozenset({"text"}))
+TEXT_VISION = ResolvedCapabilities(frozenset({"text", "vision"}))
 
 
 def _request(*parts: Any) -> dict[str, Any]:
@@ -44,15 +56,16 @@ def _images(request: dict[str, Any]) -> list[Any]:
 
 
 class TestTheDecision:
-    def test_unknown_capabilities_leave_the_request_alone(self):
-        request = _request({"type": "text", "text": "hi"}, IMAGE)
+    def test_no_capabilities_declared_strips(self):
+        """Undeclared is no capability — never "unknown, so allow everything"."""
+        result = enforce_vision(_request(IMAGE), capabilities=NONE)
 
-        assert enforce_vision(request, model_capabilities=None) is request
+        assert _images(result) == []
 
     def test_a_vision_model_keeps_its_images(self):
         request = _request(IMAGE)
 
-        result = enforce_vision(request, model_capabilities=["text", "vision"])
+        result = enforce_vision(request, capabilities=TEXT_VISION)
 
         assert result is request
         assert len(_images(result)) == 1
@@ -60,14 +73,14 @@ class TestTheDecision:
     def test_an_undeclared_vision_capability_strips(self):
         request = _request(IMAGE)
 
-        result = enforce_vision(request, model_capabilities=["text"])
+        result = enforce_vision(request, capabilities=TEXT)
 
         assert _images(result) == []
         assert result["messages"][0]["content"] == [PLACEHOLDER]
 
     def test_a_declined_capability_list_strips(self):
-        """``[]`` is "declined"; only ``None`` means unknown."""
-        result = enforce_vision(_request(IMAGE), model_capabilities=[])
+        """Empty and "undeclared anywhere" are now the same resolved value."""
+        result = enforce_vision(_request(IMAGE), capabilities=NONE)
 
         assert _images(result) == []
 
@@ -78,7 +91,7 @@ class TestWhatItTouches:
             {"type": "text", "text": "describe"}, IMAGE, {"type": "text", "text": "?"}
         )
 
-        result = enforce_vision(request, model_capabilities=["text"])
+        result = enforce_vision(request, capabilities=TEXT)
 
         assert result["messages"][0]["content"] == [
             {"type": "text", "text": "describe"},
@@ -94,7 +107,7 @@ class TestWhatItTouches:
         }
         request = _request(tool_result)
 
-        result = enforce_vision(request, model_capabilities=["text"])
+        result = enforce_vision(request, capabilities=TEXT)
 
         assert result["messages"][0]["content"][0]["result"] == [
             {"type": "text", "text": "screenshot:"},
@@ -104,12 +117,12 @@ class TestWhatItTouches:
     def test_a_request_without_images_is_returned_unchanged(self):
         request = _request({"type": "text", "text": "hi"})
 
-        assert enforce_vision(request, model_capabilities=["text"]) is request
+        assert enforce_vision(request, capabilities=TEXT) is request
 
     def test_the_callers_request_is_not_mutated(self):
         request = _request(IMAGE)
 
-        enforce_vision(request, model_capabilities=["text"])
+        enforce_vision(request, capabilities=TEXT)
 
         assert len(_images(request)) == 1
 
@@ -118,7 +131,7 @@ class TestTheReport:
     def test_the_strip_names_the_subject(self):
         sink = WarningSink()
         with recording_to(sink):
-            enforce_vision(_request(IMAGE), model_capabilities=["text"], model="m")
+            enforce_vision(_request(IMAGE), capabilities=TEXT, model="m")
 
         assert [w.subject for w in sink] == ["image"]
         assert [w.code for w in sink] == [DROPPED]
@@ -127,7 +140,7 @@ class TestTheReport:
         """``-`` is the sentinel default, not an id worth showing a reader."""
         sink = WarningSink()
         with recording_to(sink):
-            enforce_vision(_request(IMAGE), model_capabilities=["text"], model="m")
+            enforce_vision(_request(IMAGE), capabilities=TEXT, model="m")
 
         assert str(sink[0]) == (
             "stripped 1 images: model m does not have vision capability"
@@ -138,7 +151,7 @@ class TestTheReport:
         with recording_to(sink):
             enforce_vision(
                 _request(IMAGE),
-                model_capabilities=["text"],
+                capabilities=TEXT,
                 model="m",
                 request_id="r1",
             )
@@ -148,7 +161,7 @@ class TestTheReport:
     def test_no_report_when_nothing_is_stripped(self):
         sink = WarningSink()
         with recording_to(sink):
-            enforce_vision(_request(IMAGE), model_capabilities=["text", "vision"])
+            enforce_vision(_request(IMAGE), capabilities=TEXT_VISION)
 
         assert sink == []
 
@@ -201,3 +214,20 @@ class TestThroughThePipeline:
             isinstance(w, ConversionWarning) and w.subject == "image"
             for w in pipe.warnings
         )
+
+    def test_no_capabilities_passed_to_the_pipeline_skips_enforcement(self):
+        """``model_capabilities`` left out entirely is still a no-op, not a strip.
+
+        This is the one place #1908 drew the line narrower than the ideal:
+        ``ConversionPipeline`` itself keeps its old default (undeclared here
+        means "skip enforcement", not "no capabilities") because changing it
+        would flip the behavior of every existing direct caller, not just
+        ``convert()`` — the one entry point #1908 approved changing.  See the
+        constructor's own comment and the PR's "behavior changes" section.
+        """
+        pipe = ConversionPipeline("chat_completions", "chat_completions")
+
+        body = pipe.convert_request(dict(self.REQUEST))
+
+        parts = body["messages"][0]["content"]
+        assert any(part.get("type") == "image_url" for part in parts)

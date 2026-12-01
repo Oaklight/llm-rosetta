@@ -33,9 +33,11 @@ from llm_rosetta.pipeline.enforcement import (
     strip_reasoning_for_non_reasoning,
 )
 from llm_rosetta.ir.context import ConversionContext, ImageFetcher
+from llm_rosetta.ir.model import ResolvedCapabilities
 from llm_rosetta.conversion_warnings import WIDENED, WarningSink, recording_to
 from llm_rosetta import retired_names
 from llm_rosetta.model_vocabulary import FORMATS_BY_TYPE
+from llm_rosetta.contracts.capabilities import resolve_capabilities
 from llm_rosetta.contracts.shim import ProviderShim
 from llm_rosetta.contracts.resolver import (
     lookup_shim,
@@ -128,7 +130,12 @@ class ConversionPipeline(PipelineIntrospection):
         target_shim: Provider shim for the upstream/target side.
         source_shim: Provider shim for the client/source side.
         upstream_model: The upstream model ID (for shim pattern matching).
-        model_capabilities: Model capability list (e.g. ``["text", "vision"]``).
+        model_capabilities: What the target model can do (e.g. ``["text",
+            "vision"]``).  Resolved once, against the target shim, into a
+            ``ResolvedCapabilities``; ``None`` (the default) skips the two
+            capability-gated passes, as it always did.  ``convert()`` resolves
+            a value before constructing the pipeline, so a facade caller gets
+            the format baseline rather than this permissive default.
         reasoning_config_override: External reasoning override (e.g. admin UI).
     """
 
@@ -201,7 +208,26 @@ class ConversionPipeline(PipelineIntrospection):
         self._target_provider = target_provider
         self._target_shim_arg: ProviderShim | str | None = target_shim
         self._upstream_model = upstream_model
-        self._model_capabilities = model_capabilities
+        # ``None`` here means this caller declared no capabilities at all —
+        # a direct ``ConversionPipeline(...)`` construction that has always
+        # skipped the two capability-gated passes below, and keeps doing so:
+        # changing *this* constructor's default is a far bigger blast radius
+        # than the one behavior change #1908 approved (``convert()``'s own
+        # default, resolved in ``pipeline/facade.py`` before it ever reaches
+        # here).  A caller that *does* give a list — explicit, empty
+        # included, or the gateway's per-model config — gets it resolved
+        # once, against the target shim, into a ResolvedCapabilities with no
+        # ``None`` inside it, per #990/#1862.  Enforcement itself
+        # (``pipeline/enforcement.py``) never sees ``None``: the pipeline
+        # skips the call outright instead of threading a missing value
+        # through it.
+        self._capabilities: ResolvedCapabilities | None = (
+            resolve_capabilities(
+                declared=model_capabilities, shim=self._resolved_target_shim
+            )
+            if model_capabilities is not None
+            else None
+        )
         self._reasoning_config_override = reasoning_config_override
         self._supports_custom_tools = supports_custom_tools
         self._allow_permission_widening = allow_permission_widening
@@ -451,6 +477,7 @@ class ConversionPipeline(PipelineIntrospection):
             self._resolved_target_shim,
             model=self._upstream_model or body.get("model"),
             config_override=self._reasoning_config_override,
+            target_format=resolve_format(self._target_provider),
         )
 
         t_total = time.perf_counter()
@@ -558,21 +585,23 @@ class ConversionPipeline(PipelineIntrospection):
 
         # Capability enforcement: vision (post-IR) + shim IR transforms
         t0 = time.perf_counter()
-        ir_request = enforce_vision(
-            ir_request,
-            model_capabilities=self._model_capabilities,
-            model=self._upstream_model or body.get("model") or "",
-            request_id=request_id,
-            warnings=ctx.warnings,
-        )
+        if self._capabilities is not None:
+            ir_request = enforce_vision(
+                ir_request,
+                capabilities=self._capabilities,
+                model=self._upstream_model or body.get("model") or "",
+                request_id=request_id,
+                warnings=ctx.warnings,
+            )
 
-        # Capability enforcement: reasoning (post-IR)
-        ir_request = strip_reasoning_for_non_reasoning(
-            ir_request,
-            model_capabilities=self._model_capabilities,
-            model=self._upstream_model or body.get("model") or "",
-            request_id=request_id,
-        )
+            # Capability enforcement: reasoning (post-IR)
+            ir_request = strip_reasoning_for_non_reasoning(
+                ir_request,
+                capabilities=self._capabilities,
+                model=self._upstream_model or body.get("model") or "",
+                request_id=request_id,
+                warnings=ctx.warnings,
+            )
 
         # Capability enforcement: reasoning replay.  A thinking-mode target
         # that declares ``replay_missing: fill_empty`` needs the field present
@@ -685,7 +714,6 @@ class ConversionPipeline(PipelineIntrospection):
             ir_request,
             self._resolved_target_shim,
             upstream_model=self._upstream_model or body.get("model"),
-            model_capabilities=self._model_capabilities,
             request_id=request_id,
             hoist_system_messages=self._hoist_system_messages,
             converter=self._target_converter,

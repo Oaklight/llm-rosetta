@@ -34,14 +34,15 @@ class TransformContext:
     need but IR transforms do (e.g. the upstream model for a pattern
     match).
 
+    A capability decision is not available here.  The policy layer
+    (``pipeline/enforcement.py``) resolves capability into a
+    :class:`~llm_rosetta.ir.model.ResolvedCapabilities` before any transform
+    runs, and a transform that needs one belongs in the policy layer instead
+    (#1908).  The former ``model_capabilities`` field was removed for that
+    reason; nothing in this repository read it.
+
     Attributes:
         model: Upstream model identifier (post-alias).
-        model_capabilities: Declared capabilities of the model
-            (e.g. ``["text", "vision"]``).  ``None`` means unknown.  Kept for
-            shim-declared transforms outside this repository that make their
-            own capability decisions: nothing here reads it, because the
-            library's capability passes run before shim transforms and take
-            the list directly.
         request_id: Request identifier for logging.
         hoist_system_messages: Whether to hoist late system messages
             into user-role envelopes for cache prefix stability.
@@ -52,7 +53,6 @@ class TransformContext:
     """
 
     model: str = ""
-    model_capabilities: list[str] | None = None
     request_id: str = "-"
     hoist_system_messages: bool = True
     warnings: WarningSink | None = None

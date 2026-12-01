@@ -249,8 +249,13 @@ class MessagesConfigOps(BaseConfigOps):
           → ``thinking.type = "enabled"`` + ``thinking.budget_tokens``
         - ``mode: "enabled"`` without ``budget_tokens``
           → falls back to ``"adaptive"`` with warning
-        Delegates to the shared shim-driven helper.  A ``reasoning_cap``
-        kwarg overrides the built-in default.
+        Delegates to the shared shim-driven helper.  The policy layer
+        (``pipeline/enforcement.py``) now computes the same per-format
+        default and hands it in through ``reasoning_cap`` on every
+        pipeline-driven call (#1908), so this default is unreachable from
+        that path; it stays here as the contract for a caller that uses this
+        converter directly, with no pipeline in front of it (see the
+        ``chat_completions`` sibling for the measured reason).
 
         Args:
             ir_reasoning: IR reasoning config.
