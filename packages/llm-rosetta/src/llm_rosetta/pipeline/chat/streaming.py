@@ -328,6 +328,7 @@ class StreamProcessor:
             ir_events = self._target_converter.stream_response_from_provider(
                 None, context=self._from_ctx
             )
+        self._from_ctx.bridge_block_tool_calls(self._to_ctx)
         result: list[dict[str, Any]] = []
         for ir_event in ir_events:
             if self._on_ir_event is not None:
@@ -375,6 +376,10 @@ class StreamProcessor:
             ir_events = self._target_converter.stream_response_from_provider(
                 chunk, context=self._from_ctx
             )
+
+        # The reader's block-to-call map joins the two legs: the writer closes
+        # a tool call at its block's end from it (#1491), not at the finish.
+        self._from_ctx.bridge_block_tool_calls(self._to_ctx)
 
         # Bridge response extras
         if "_response_extras" in self._from_ctx.metadata:

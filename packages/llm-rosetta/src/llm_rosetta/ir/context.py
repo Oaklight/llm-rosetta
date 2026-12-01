@@ -258,6 +258,21 @@ class StreamContext(ConversionContext):
     tool_call_item_id_map: dict[str, str] = field(default_factory=dict)
     block_index_to_tool_call_id: dict[int, str] = field(default_factory=dict)
 
+    def bridge_block_tool_calls(self, target: StreamContext) -> None:
+        """Hand the reader's block-to-call map to the writer's context.
+
+        A stream reader knows which tool call opened at which content block
+        (``block_index_to_tool_call_id``); the writer needs the same answer at
+        ``content_block_end`` to close that call there instead of at the
+        turn's finish.  The block-index event itself carries only the index,
+        so the map is what joins the two legs.
+
+        Args:
+            target: The IR→source context the same stream is written on.
+        """
+        if self.block_index_to_tool_call_id:
+            target.block_index_to_tool_call_id.update(self.block_index_to_tool_call_id)
+
     # Deferred event payloads
     pending_usage: dict | None = None
     # The highest cumulative usage a reader has turned into increments, per
