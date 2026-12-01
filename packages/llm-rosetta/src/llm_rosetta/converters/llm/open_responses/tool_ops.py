@@ -93,6 +93,23 @@ from .tool_items import (  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
+def _caller_fields(item: dict[str, Any]) -> dict[str, Any]:
+    """``caller`` and ``async``, when the item carries them.
+
+    Two fields the API accepts on an input call and returns on some of them;
+    kept in ``provider_metadata`` so a turn that carries them writes them back
+    untouched (measured 2026-11-30).
+    """
+    fields: dict[str, Any] = {}
+    caller = item.get("caller")
+    if isinstance(caller, dict):
+        fields["responses_caller"] = dict(caller)
+    asynchronous = item.get("async")
+    if isinstance(asynchronous, bool):
+        fields["responses_async"] = asynchronous
+    return fields
+
+
 def _mcp_choice(
     ir_tool_choice: ToolChoice, mcp_groups: Collection[str] | None
 ) -> dict[str, Any] | None:
@@ -669,6 +686,7 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
             pm: dict[str, Any] = dict(restored) if isinstance(restored, dict) else {}
             if item_id and item_id != call_id:
                 pm["responses_item_id"] = item_id
+            pm.update(_caller_fields(provider_tool_call))
             group = _wire_tool_call_group(provider_tool_call, pm)
             pm.pop("namespace", None)
             if group:
