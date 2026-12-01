@@ -13,6 +13,7 @@ from llm_rosetta.ir.model.tools import ToolChoice, ToolDefinition
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from ...base.tools.intrinsic_catalogue import CATALOGUE
+from ...base.tools.ops import report_intrinsic_dropped
 from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
@@ -240,6 +241,15 @@ class GoogleInteractionsToolOps(BaseToolOps):
         Returns:
             ``{}`` — no step is written.
         """
+        # A call the catalogue cannot render is a loss on either leg: the
+        # provider ran it and the target has no step for it (#1862).
+        report_intrinsic_dropped(
+            intrinsic_kind_of(ir_tool_call),
+            kwargs.get("warnings"),
+            part="call",
+            where="google_interactions",
+            leg="request" if leg == "history" else "response",
+        )
         return {}
 
     # ── Server step calls ─────────────────────────────────────────
@@ -352,6 +362,13 @@ class GoogleInteractionsToolOps(BaseToolOps):
         Returns:
             ``{}`` — no step is written.
         """
+        report_intrinsic_dropped(
+            intrinsic_kind_of(ir_tool_result),
+            kwargs.get("warnings"),
+            part="result",
+            where="google_interactions",
+            leg="request" if leg == "history" else "response",
+        )
         return {}
 
     @classmethod

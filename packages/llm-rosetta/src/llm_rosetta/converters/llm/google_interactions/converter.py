@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, cast
 
-from llm_rosetta.conversion_warnings import DROPPED, report_loss
+from llm_rosetta.conversion_warnings import report_loss
+from ...base.tools.ops import report_intrinsic_dropped
 from llm_rosetta.converters.base.helpers.service_tier import google_service_tier
 
 from llm_rosetta.ir.context import add_usage
@@ -1136,16 +1137,15 @@ class GoogleInteractionsConverter(BaseConverter):
                 # step type the API does not define (see
                 # ``ir_intrinsic_call_to_p``).  The fragments and the result
                 # that follow for this call are dropped too — a delta with no
-                # step to attach to is a half-write — so the drop is recorded,
-                # and now reported (#1862 phase 2).
+                # step to attach to is a half-write — and the shared rule
+                # reports the drop (#1862).
                 if context is not None:
                     context.drop_intrinsic_call(event["tool_call_id"])
-                report_loss(
-                    f"Server tool call of kind {kind!r} has no Interactions "
-                    "form; dropped from the streamed response",
-                    code=DROPPED,
-                    subject=kind,
-                    warnings=getattr(context, "warnings", None),
+                report_intrinsic_dropped(
+                    kind,
+                    getattr(context, "warnings", None),
+                    where="Interactions",
+                    leg="response",
                 )
                 return {}
             step = {
