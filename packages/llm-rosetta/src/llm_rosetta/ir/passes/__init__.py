@@ -11,7 +11,11 @@ from __future__ import annotations
 
 from .description_limit import relocate_oversized_tool_descriptions  # noqa: F401
 from .intrinsic_history import degrade_intrinsic_history  # noqa: F401
-from .mcp_history import rebuild_mcp_history, restore_mcp_calls  # noqa: F401
+from .mcp_history import (  # noqa: F401
+    listed_servers,
+    rebuild_mcp_history,
+    restore_mcp_calls,
+)
 from .request_constraints import (  # noqa: F401
     RequestConstraintViolation,
     apply_request_constraints,
@@ -41,6 +45,7 @@ __all__ = [
     "build_tool_name_map",
     "dedupe_tool_definitions",
     "degrade_intrinsic_history",
+    "listed_servers",
     "rebuild_mcp_history",
     "restore_mcp_calls",
     "enforce_custom_tools",

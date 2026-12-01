@@ -87,6 +87,29 @@ def listing_to_p(part: McpListingPart) -> dict[str, Any]:
     return item
 
 
+def listing_item(server: str, tools: Any) -> dict[str, Any]:
+    """An ``mcp_list_tools`` item from a server's resolved tools.
+
+    The tools are the ones a ``tools/list`` returned (``McpListedTool`` dicts
+    or the raw result), normalized through the same reader a client's own
+    item goes through, so both sources write one spelling (``read_only``).
+
+    Args:
+        server: The server's label.
+        tools: The resolved tools.
+
+    Returns:
+        The item, ready to write.
+    """
+    listed: list[McpListedTool] = []
+    for raw in tools or ():
+        tool = listed_tool(raw)
+        if tool is not None:
+            listed.append(tool)
+    part: McpListingPart = {"type": "mcp_listing", "server": server, "tools": listed}
+    return listing_to_p(part)
+
+
 def approval_request_to_ir(item: dict[str, Any]) -> ApprovalRequestPart:
     """``mcp_approval_request`` item to an approval request part."""
     tool_input, raw = parse_tool_arguments(

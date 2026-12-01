@@ -12,6 +12,7 @@ from llm_rosetta.ir.passes import (
     dedupe_tool_definitions,
     qualify_tool_names,
     degrade_intrinsic_history,
+    listed_servers,
     rebuild_mcp_history,
     relocate_oversized_tool_descriptions,
     ToolNameMap,
@@ -561,6 +562,24 @@ class ConversionPipeline(PipelineIntrospection):
         )
         ctx.options["mcp_gated"] = mcp_plan.gated
         ctx.options["mcp_plan"] = mcp_plan
+        # What a client that declared MCP is owed back: the real API lists a
+        # server's tools as the first output item of the turn that first uses
+        # it (measured 2026-11-30).  Only a server the provider runs itself is
+        # listed here: a server the gateway expanded is served by its own loop,
+        # whose response shape is unchanged.  A server the client's own
+        # history already lists is not written again — the API does not repeat
+        # it either, and the client already has the tools.  A skipped server is
+        # not listed: nothing of it ran, so advertising its tools would name
+        # calls the gateway cannot make.  The writers that can say it read this
+        # option.
+        owed: list[dict[str, Any]] = []
+        listed_before = listed_servers(ir_request)
+        for name, listing in (ctx.options.get("mcp_listings") or {}).items():
+            if name in listed_before or name not in mcp_plan.native:
+                continue
+            owed.append({"server": name, "tools": list(listing)})
+        if owed:
+            ctx.options["mcp_listings_to_write"] = owed
         self._mcp_expanded = set(mcp_plan.expanded)
         if self._mcp_expanded and self._mcp_executor:
             # The gateway runs the calls of an expanded server, so the response
@@ -1128,6 +1147,12 @@ class ConversionPipeline(PipelineIntrospection):
         # ``includeServerSideToolInvocations``) decides what the stream shows.
         if ctx.options.get("include_server_side_tool_invocations"):
             to_ctx.options["include_server_side_tool_invocations"] = True
+        # The listing a client that declared MCP is owed heads the stream too
+        # (the writer that can say it reads this); same data as the body leg.
+        if ctx.options.get("mcp_listings_to_write"):
+            to_ctx.options["mcp_listings_to_write"] = ctx.options[
+                "mcp_listings_to_write"
+            ]
         if "_request_echo" in ctx.metadata:
             to_ctx.metadata["_request_echo"] = ctx.metadata["_request_echo"]
         # What the request enabled upstream is what lets the stream reader tell
