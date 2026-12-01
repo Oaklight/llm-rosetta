@@ -143,13 +143,18 @@ def paired_call_ids(content: Sequence[Any]) -> set[str]:
 
 
 def call_run_in_turn(blocks: Sequence[Any]) -> bool:
-    """Whether written *blocks* hold a run MCP call and no ``tool_use``.
+    """Whether written *blocks* hold only MCP calls that ran, and no ``tool_use``.
 
-    Such a turn ended: the call was run, so the client is owed no answer and
-    the stop reason is not ``tool_use``.
+    Such a turn ended: every call was run, so the client is owed no answer and
+    the stop reason is not ``tool_use``.  A ``mcp_tool_use`` with no result in
+    the turn is a call still to run (the gateway's expansion), and keeps it.
     """
     kinds = {block.get("type") for block in blocks if isinstance(block, dict)}
-    return CALL_BLOCK in kinds and "tool_use" not in kinds
+    if CALL_BLOCK not in kinds or "tool_use" in kinds:
+        return False
+    called = {b["id"] for b in blocks if b.get("type") == CALL_BLOCK}
+    answered = {b["tool_use_id"] for b in blocks if b.get("type") == RESULT_BLOCK}
+    return called <= answered
 
 
 def call_to_p(part: ToolCallPart) -> dict[str, Any]:
@@ -190,7 +195,11 @@ def result_to_p(part: ToolResultPart) -> dict[str, Any]:
 
 
 def write_part(
-    part: Any, paired: set[str], *, warnings: list[str] | None = None
+    part: Any,
+    paired: set[str],
+    *,
+    warnings: list[str] | None = None,
+    response: bool = False,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Write one IR MCP part as a Messages block.
 
@@ -199,6 +208,10 @@ def write_part(
             handled here.
         paired: :func:`paired_call_ids` of the message *part* is in.
         warnings: Optional warning sink.
+        response: Whether this is the response leg.  There a call with no
+            result is a call still to run (the gateway's expansion marks it
+            MCP and runs it), so it is written as a ``mcp_tool_use`` without
+            one; in history the API refuses that, and it is downgraded.
 
     Returns:
         ``(block, handled)``.  ``handled`` is false for a part this module does
@@ -230,6 +243,8 @@ def write_part(
                 warnings=warnings,
             )
             return None, False
+        if call_id not in paired and response:
+            return call_to_p(part), True
         if call_id not in paired:
             report_loss(
                 f"The MCP call {part.get('tool_name')!r} of the server "
@@ -259,6 +274,8 @@ def append_part(
     content: list[dict[str, Any]],
     paired: set[str],
     warnings: list[str] | None = None,
+    *,
+    response: bool = False,
 ) -> bool:
     """Write *part* onto *content* when it is an MCP part this module owns.
 
@@ -266,7 +283,7 @@ def append_part(
         ``True`` when the part was handled (written, or dropped with a
         report), so the caller moves on to the next one.
     """
-    block, handled = write_part(part, paired, warnings=warnings)
+    block, handled = write_part(part, paired, warnings=warnings, response=response)
     if block is not None:
         content.append(block)
     return handled

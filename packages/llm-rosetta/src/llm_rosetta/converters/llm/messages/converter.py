@@ -410,7 +410,9 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
         handed to the client as a call it would have to run.
 
         An MCP call and its result, paired in this turn, are written as the
-        connector's ``mcp_tool_use`` and ``mcp_tool_result`` blocks.
+        connector's ``mcp_tool_use`` and ``mcp_tool_result`` blocks.  A call
+        with no result yet is written as a ``mcp_tool_use`` alone: it is still
+        to run, and the gateway's loop finds it by that shape.
 
         Args:
             part: IR content part.
@@ -423,7 +425,7 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
             block.
         """
         block, handled = mcp_blocks.write_part(
-            part, mcp_paired or set(), warnings=warnings
+            part, mcp_paired or set(), warnings=warnings, response=True
         )
         if handled:
             return block
