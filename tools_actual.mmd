@@ -25,7 +25,7 @@ flowchart TB
     SPEC["ToolSpec = {dialect, body},从现有字段派生,不存储<br/>#1861"]:::done
     GROUPS["组表 ToolGroupDecl{description, source, resolved};McpServerDecl · McpOrigin · McpAuth · McpApproval(三态)· Secret<br/>#1867 #1875"]:::done
     PARTS["中性的列表部件(每个工具带注解,两种注解拼写归一)· 审批请求部件 · 审批回复部件<br/>参数:解析后的对象 + 可选 raw_arguments,失败只有一种回退形状<br/>#1877 #1871"]:::done
-    TCG["ToolChoice 的组值:Responses 的 namespace tool_choice 读成 auto 并记 DOWNGRADED;{type: mcp, server_label, name} 读成 auto 而且没有任何警告<br/>已分配:IR 加 tool_group,写在 plan_mcp_groups 之后(原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的目标 WIDENED)"]:::doing
+    TCG["ToolChoice 的组值已合并(#1899):IR 加 tool_group;读 Responses 的 mcp 形式(没有 name 或 name 为空 = 该服务器任意工具);原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的 Anthropic 拓宽成 any 并记 WIDENED,默认 400;强制只管网关代执行的第一步,之后改 auto<br/>实测:真实多步循环 8 组各只执行 1 次;去掉放松那一行则重复 8 次<br/>namespace 里的强制:API 没有任何被接受的写法,写成 any 并记 WIDENED<br/>还要测:需要审批的服务器叠加强制,以及 Agents SDK"]:::done
   end
   subgraph RESOLVE["解析阶段(第 7 页)"]
     GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出<br/>zerodep mcp 0.4.2 从发布 tag 引入网关;解析阶段已经在调用它<br/>#1872 #1874"]:::done
