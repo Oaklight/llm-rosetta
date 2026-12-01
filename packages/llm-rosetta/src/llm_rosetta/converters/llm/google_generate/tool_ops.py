@@ -27,6 +27,7 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg, sink_leg
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, WIDENED, report_loss
+from ...base.tools.intrinsic_catalogue import CATALOGUE
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
 from llm_rosetta.ir.tools.code_execution import (
@@ -50,16 +51,15 @@ from llm_rosetta.ir.tools.intrinsic import (
 from ._constants import generate_tool_call_id
 
 
-#: The one intrinsic kind Google has inline content parts for (an
-#: ``executableCode`` call and its ``codeExecutionResult`` answer).
-_GOOGLE_INLINE_INTRINSIC_KIND = "code_execution"
+# The kind x format table is the one home of these facts (#1862); the map
+# below is its projection for this format.  A kind whose row names a
+# ``call_type`` is the one Google writes as an inline content part
+# (``code_execution`` -> ``executableCode``); ``google_search`` has no part.
+_GG_ROWS = CATALOGUE.rows("google_generate")
 
-#: Google generateContent intrinsic tool kinds and their provider-format keys.
+#: Google generateContent wire spellings -> canonical intrinsic kind.
 _INTRINSIC_TOOL_KEYS: dict[str, str] = {
-    "google_search": "google_search",
-    "googleSearch": "google_search",
-    "code_execution": "code_execution",
-    "codeExecution": "code_execution",
+    spelled: kind for kind, row in _GG_ROWS.items() for spelled in row.declared_types
 }
 
 
@@ -270,6 +270,8 @@ def _warn_intrinsic_dropped(
 
 
 class GoogleGenerateToolOps(BaseToolOps):
+    INTRINSIC_FORMAT = "google_generate"
+
     """Google GenAI tool conversion operations.
 
     All methods are static and stateless. Handles tool definitions,
@@ -296,8 +298,8 @@ class GoogleGenerateToolOps(BaseToolOps):
             if stored is not None:
                 return dict(stored)
             kind = intrinsic_kind_of(ir_tool)
-            key = _INTRINSIC_TOOL_KEYS.get(kind)
-            if key is None:
+            declared = CATALOGUE.declaration("google_generate", kind)
+            if declared is None:
                 report_loss(
                     f"Google Generate has no server tool for intrinsic kind "
                     f"{kind!r}; dropping",
@@ -307,7 +309,7 @@ class GoogleGenerateToolOps(BaseToolOps):
                 return {}
             # Server-tool config is provider-defined; the client's function
             # schema does not apply here.
-            return {key: {}}
+            return dict(declared)
 
         func_decl: dict[str, Any] = {
             "name": ir_tool["name"],
@@ -860,27 +862,6 @@ class GoogleGenerateToolOps(BaseToolOps):
         if cls.native_function_call(part) is not None:
             return True
         return super().intrinsic_renderable_part(part, leg=leg)
-
-    @classmethod
-    def intrinsic_renderable(cls, kind: str, fields: Any, *, leg: IntrinsicLeg) -> bool:
-        """Whether Google has an inline content part for *kind*.
-
-        Google's ``code_execution`` is the only server tool with one — an
-        ``executableCode`` call part and its ``codeExecutionResult`` answer.
-        ``google_search`` is definition-only (Google surfaces what it found in
-        ``groundingMetadata``, never as a content part), and any other kind
-        belongs to a sibling dialect, so neither can be written here at all.
-
-        Args:
-            kind: Canonical intrinsic kind.
-            fields: The IR ``tool_input`` (unused: the part's shape does not
-                depend on the payload).
-            leg: Which leg the part is written on; both are the same here.
-
-        Returns:
-            True only for ``code_execution``.
-        """
-        return kind == _GOOGLE_INLINE_INTRINSIC_KIND
 
     @classmethod
     def ir_intrinsic_call_to_p(
