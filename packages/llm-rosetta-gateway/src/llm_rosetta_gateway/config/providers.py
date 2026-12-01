@@ -117,6 +117,27 @@ def default_models_path(provider_type: str) -> str:
     return "/models"
 
 
+def resolve_models_path(
+    entry: dict[str, Any], shim_name: str | None, provider_type: str
+) -> str:
+    """Where *provider_type* lists its models, for one configured entry.
+
+    The entry's own ``models_path`` wins, then the shim's declaration (a vendor
+    whose catalogue is not at the format's path), then the format catalogue's
+    default.  The result is a path appended to the base URL, unless it is
+    already an absolute URL.
+    """
+    from llm_rosetta.api import get_shim
+
+    declared = entry.get("models_path")
+    if declared:
+        return str(declared)
+    shim = get_shim(shim_name) if shim_name else None
+    if shim is not None and shim.connection.models_path:
+        return str(shim.connection.models_path)
+    return default_models_path(provider_type)
+
+
 def known_provider_types() -> list[str]:
     """Return the list of built-in provider type names."""
     return list(_PROVIDER_REGISTRY)
