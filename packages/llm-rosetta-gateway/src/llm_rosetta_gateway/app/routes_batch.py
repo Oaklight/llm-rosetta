@@ -564,7 +564,9 @@ async def gemini_batch_create(
     if (oversized := _body_too_large(request, "google")) is not None:
         return oversized
     resolved: ResolvedBatchProvider = request.state.batch_provider
-    upstream_model = quote(resolved.upstream_model or model, safe="")
+    # Keep "/" so a model name that is itself a path (``tunedModels/...``)
+    # still reaches the upstream whole.
+    upstream_model = quote(resolved.upstream_model or model, safe="/")
     path = batch_url(resolved, "create", model=upstream_model)
     return await _relay(
         request,
