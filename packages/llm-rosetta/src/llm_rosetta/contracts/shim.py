@@ -18,8 +18,8 @@ Every module under :mod:`llm_rosetta.contracts` is importable while
 must not pull in :mod:`llm_rosetta.api` or a name defined by
 ``llm_rosetta/__init__.py``.
 
-These classes lived in :mod:`llm_rosetta.shims.provider_shim` in 0.13.0; that
-module re-exports them until 0.15.0.
+These classes lived in :mod:`llm_rosetta.shims.provider_shim` in 0.13.0;
+that module's re-exports were removed in 0.14.0.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 :class:`DeepProfiler` is the cProfile-backed wrapper.  The gateway's
 on/off profiler state is a separate concern and lives in
-:mod:`llm_rosetta.observability.profiling`.
+:mod:`llm_rosetta_gateway.observability.profiling`.
 
 ``Profiler`` and ``TracingProfiler`` stay importable from here because the old
 flat module bound them at module scope; they are not part of the declared

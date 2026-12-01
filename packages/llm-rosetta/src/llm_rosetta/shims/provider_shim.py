@@ -1,4 +1,4 @@
-"""The shim registry, plus the 0.13.0 home of the shim data classes.
+"""The shim registry.
 
 The global registry (``_SHIM_REGISTRY``) is a plain dict populated at
 import time by ``shims/__init__.py``.  Registration functions
@@ -6,21 +6,18 @@ import time by ``shims/__init__.py``.  Registration functions
 functions (``get_shim``, ``list_shims``) read from it.  A host reaches these
 functions through :mod:`llm_rosetta.api`.
 
-0.13.0 also exported the shim data classes and a few helpers from this module.
-They live elsewhere now (:data:`_MOVED` names each new home); asking this module
-for one still works, as the same object, and emits a ``DeprecationWarning``
-that names the new home and says it is removed in 0.15.0.  Names that first
-shipped in 0.14.0 (``ConnectionConfig``, ``resolve_format`` and the others) were
-never exported from here and are not forwarded.
+0.13.0 also exported the shim data classes from this module.  They were
+removed in 0.14.0; their homes are the data contracts
+(:mod:`llm_rosetta.contracts.shim`), the transform contract
+(:mod:`llm_rosetta.contracts.transform`) and the resolver
+(:mod:`llm_rosetta.contracts.resolver`).
 """
 
 from __future__ import annotations
 
 import contextlib
-import importlib
 import logging
 import threading
-import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -38,22 +35,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The names 0.13.0 exported from this module that have a new home, and the
-#: module each one lives in now.  Asking for one warns (see ``__getattr__``).
-_MOVED: dict[str, str] = {
-    "IREffort": "llm_rosetta.ir.model.configs",
-    "IRMode": "llm_rosetta.ir.model.configs",
-    "IRTransform": "llm_rosetta.contracts.transform",
-    "ProviderShim": "llm_rosetta.contracts.shim",
-    "ReasoningCapability": "llm_rosetta.contracts.shim",
-    "ToolSearchMode": "llm_rosetta.contracts.shim",
-    "McpSupport": "llm_rosetta.contracts.shim",
-    "Transform": "llm_rosetta.contracts.transform",
-    "UnsignedBlocks": "llm_rosetta.contracts.shim",
-    "resolve_shim": "llm_rosetta.contracts.resolver",
-}
-
-
 __all__ = [
     "RegistrySnapshot",
     "get_shim",
@@ -64,29 +45,7 @@ __all__ = [
     "snapshot_registry",
     "staging_registry",
     "unregister_shim",
-    # The names 0.13.0 exported that have a new home (see ``_MOVED``): they are
-    # part of this module's surface until 0.15.0, each warning when asked for.
-    *sorted(_MOVED),
 ]
-
-
-def __getattr__(name: str) -> Any:
-    """Forward a moved 0.13.0 name to its new home, warning that it is deprecated."""
-    home = _MOVED.get(name)
-    if home is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    # Deprecated 0.13.0 path, removed in 0.15.0.
-    warnings.warn(
-        f"{__name__}.{name} is deprecated and will be removed in 0.15.0; "
-        f"import it from {home}",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return getattr(importlib.import_module(home), name)
-
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_MOVED))
 
 
 # ---------------------------------------------------------------------------

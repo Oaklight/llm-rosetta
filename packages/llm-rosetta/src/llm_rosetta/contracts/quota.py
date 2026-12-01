@@ -10,7 +10,7 @@ This direction is deliberate: ``shims`` must never import ``gateway``, and the
 loader executes every shim's ``quota.py`` while building the registry.
 
 A shim's ``quota.py`` exports ``PROBES`` (a tuple of probe objects).  The shim
-loader attaches them to the :class:`~llm_rosetta.shims.provider_shim.ProviderShim`,
+loader attaches them to the :class:`~llm_rosetta.contracts.shim.ProviderShim`,
 and the gateway resolves the one named by ``quota.probe`` against them.
 
 Two capabilities are optional, and a probe that omits them is read exactly as

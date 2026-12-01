@@ -3,7 +3,7 @@
 This module provides the central logic for converting IR ``ReasoningConfig``
 to provider-specific parameters.  Instead of each converter hardcoding
 effort downgrades and disabled serialization, the helpers read a
-:class:`~llm_rosetta.shims.provider_shim.ReasoningCapability` config from the
+:class:`~llm_rosetta.contracts.shim.ReasoningCapability` config from the
 provider shim and apply the mappings generically.
 
 Input normalisation

@@ -27,8 +27,8 @@ from llm_rosetta.contracts.shim import SoftErrorPattern
 # Canonical provider/format names.  A retired spelling (``openai_chat``,
 # ``anthropic``, ``google``, ...) is not accepted: it fails with the
 # retired-names message, which names its replacement (see
-# :mod:`llm_rosetta.retired_names`).  The name is importable from
-# :mod:`llm_rosetta.auto_detect` as well; this is its one definition.
+# :mod:`llm_rosetta.retired_names`).  The 0.13.0 forwarder that also exported
+# this name was removed in 0.14.0; this is its one definition.
 ProviderType = Literal[
     "chat_completions",
     "open_responses",

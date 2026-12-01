@@ -55,6 +55,8 @@ USER: tuple[str, ...] = (
     "llm_rosetta.pipeline",
     "llm_rosetta.retired_names",
     "llm_rosetta.shims",
+    # The shim registry; the 0.13.0 data-class re-exports were removed in 0.14.0.
+    "llm_rosetta.shims.provider_shim",
     "llm_rosetta.tool_ops",
     "llm_rosetta.types",
 )
@@ -77,38 +79,22 @@ EXTENSION: tuple[str, ...] = (
     "llm_rosetta.testing",
 )
 
-COMPAT: tuple[str, ...] = (
-    # 0.13.0 module, forwards detect_provider, get_converter_for_provider,
-    # convert, convert_response and ProviderType to their current homes (all
-    # importable from llm_rosetta); removed in 0.15.0.
+#: No deprecated forwarding module remains: the 0.13.0 paths were removed in
+#: 0.14.0.  The tier stays in the table so a tree with an older release can
+#: still be compared with this one.
+COMPAT: tuple[str, ...] = ()
+
+#: Module paths 0.13.0 shipped (or 0.14.0 briefly shipped) and this tree no
+#: longer has.  They stay in the comparison so each removal is acknowledged in
+#: ``scripts/dev/public_api_allowlist.json`` instead of vanishing from the diff.
+REMOVED: tuple[str, ...] = (
     "llm_rosetta.auto_detect",
-    # Forwards to llm_rosetta_gateway (deprecated); removed in 0.15.0.
-    "llm_rosetta.gateway",
-    # The 0.13 observability package: an alias finder for the telemetry that
-    # moved to llm_rosetta_gateway.observability, plus the usage names (now in
-    # llm_rosetta.contracts.usage); removed in 0.15.0.
-    "llm_rosetta.observability",
-    # The shim registry stays here; its re-exports of the data classes in
-    # llm_rosetta.contracts.shim are removed in 0.15.0.
-    "llm_rosetta.shims.provider_shim",
-    # 0.13.0 held the shim loader here; the names it exported forward to
-    # llm_rosetta.shims._loader (use llm_rosetta.api), warning on access;
-    # removed in 0.15.0.
-    "llm_rosetta.shims.providers",
-    # 0.13.0 flat module, forwards to llm_rosetta.contracts.routing; removed
-    # in 0.15.0.
-    "llm_rosetta.routing",
-    # 0.13.0 flat module, forwards the passes and the shim types to their
-    # current homes; removed in 0.15.0.
     "llm_rosetta.capabilities",
-    # 0.13.0 module, forwards the context classes to llm_rosetta.ir.context;
-    # removed in 0.15.0.
     "llm_rosetta.converters.base.context",
-    # 0.13.0 package, forwards to llm_rosetta.ir.model; removed in 0.15.0.
+    "llm_rosetta.gateway",
+    "llm_rosetta.observability",
+    "llm_rosetta.routing",
+    "llm_rosetta.shims.providers",
     "llm_rosetta.types.ir",
-    # 0.13.0 module (already deprecated then), forwards to
-    # llm_rosetta.ir.model.extensions_experimental; removed in 0.15.0.
     "llm_rosetta.types.ir.extensions",
 )
-
-REMOVED: tuple[str, ...] = ()

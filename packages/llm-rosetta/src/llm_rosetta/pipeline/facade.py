@@ -3,7 +3,7 @@
 Both build a :class:`~llm_rosetta.pipeline.ConversionPipeline` from provider
 names, resolving each name's shim, so a caller converts a body without
 constructing a pipeline.  They were in ``llm_rosetta.auto_detect`` until
-0.14.0; that module forwards them until 0.15.0.
+0.14.0, when that forwarder was removed.
 """
 
 from __future__ import annotations
