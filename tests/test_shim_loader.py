@@ -2418,7 +2418,11 @@ class TestToolsMcp:
             self._load(tmp_path, "typo", "tools:\n  mcp: aproval\n")
 
     def test_only_the_openai_responses_shim_declares_it_today(self):
-        """Undeclared means none: nothing else has been measured."""
+        """Undeclared means none: nothing else has been measured.
+
+        Anthropic joined with the connector (``native``: it has no approval
+        concept; measured 2026-12-01, #1862).  The name stays as it was.
+        """
         from llm_rosetta.shims import builtin
 
         shims = {
@@ -2427,4 +2431,7 @@ class TestToolsMcp:
             if s.model_type == "llm"
         }
         declared = {n: s.tools.mcp for n, s in shims.items() if s.tools.mcp != "none"}
-        assert declared == {"openai--open_responses": "approval"}
+        assert declared == {
+            "openai--open_responses": "approval",
+            "anthropic--messages": "native",
+        }

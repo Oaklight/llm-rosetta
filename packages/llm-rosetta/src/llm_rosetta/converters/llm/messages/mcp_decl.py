@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from llm_rosetta.conversion_warnings import DROPPED, report_loss
+from llm_rosetta.conversion_warnings import DROPPED, WIDENED, report_loss
 from llm_rosetta.ir.model import McpServerDecl, Secret, ToolGroupDecl
 from llm_rosetta.ir.tools.mcp_groups import add_group, string_list
 
@@ -124,3 +124,101 @@ def _read_toolset(toolset: dict[str, Any], name: str, decl: McpServerDecl) -> No
             code=DROPPED,
             subject=name,
         )
+
+
+# ==================== IR -> provider ====================
+
+#: The ``anthropic-beta`` value every MCP shape needs.  Measured against
+#: api.anthropic.com (2026-12-01, #1862): ``mcp_servers``, an ``mcp_toolset``
+#: tool and a history ``mcp_tool_use`` / ``mcp_tool_result`` pair are all 400
+#: without ``mcp-client-2025-11-20`` (or ``2026-09-15``); the older
+#: ``2025-04-04`` does not take a toolset.  ``mcp_tool_listing`` needs
+#: ``2026-09-15`` and is not written.
+MCP_BETA = "mcp-client-2025-11-20"
+
+
+def write_mcp_groups(
+    groups: dict[str, ToolGroupDecl],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The ``mcp_servers`` entries and ``mcp_toolset`` tools of the native groups.
+
+    The inverse of :func:`read_mcp_groups`.  What the IR can say and this wire
+    cannot is reported, never dropped quietly: a server that is not a URL, the
+    header and credential-id forms of auth, ``read_only`` and the transport
+    options have no field.
+
+    Args:
+        groups: The tool groups to write (the caller selects the native ones).
+
+    Returns:
+        The server entries and the toolset tools, in group order.
+    """
+    servers: list[dict[str, Any]] = []
+    toolsets: list[dict[str, Any]] = []
+    for name, group in groups.items():
+        decl: McpServerDecl | None = group.get("source")  # type: ignore[assignment]
+        if decl is None:
+            continue
+        if decl["origin"]["kind"] != "url":
+            report_loss(
+                f"The MCP server {name!r} is not a URL ({decl['origin']['kind']}); "
+                "Anthropic's connector takes a URL only, so it was dropped",
+                code=DROPPED,
+                subject=name,
+            )
+            continue
+        server: dict[str, Any] = {
+            "type": "url",
+            "url": decl["origin"]["value"],
+            "name": name,
+        }
+        auth = decl.get("auth") or {}
+        if "token" in auth:
+            server["authorization_token"] = auth["token"].reveal()
+        if auth.get("headers") or "credential_id" in auth:
+            report_loss(
+                f"The header or credential-id auth of the MCP server {name!r} has "
+                "no field on this wire and was dropped",
+                code=DROPPED,
+                subject=name,
+            )
+        if decl.get("transport"):
+            report_loss(
+                f"The transport options of the MCP server {name!r} have no field "
+                "on this wire and were dropped",
+                code=DROPPED,
+                subject=name,
+            )
+        if decl.get("read_only"):
+            report_loss(
+                f"The read-only filter of the MCP server {name!r} has no field on "
+                "this wire; all its tools are enabled",
+                code=WIDENED,
+                subject=name,
+            )
+        servers.append(server)
+        toolsets.append(_write_toolset(name, decl))
+    return servers, toolsets
+
+
+def _write_toolset(name: str, decl: McpServerDecl) -> dict[str, Any]:
+    toolset: dict[str, Any] = {"type": "mcp_toolset", "mcp_server_name": name}
+    default: dict[str, Any] = {}
+    configs: dict[str, dict[str, Any]] = {}
+    allowed = decl.get("allowed_tools")
+    denied = set(decl.get("denied_tools") or ())
+    if allowed is not None:
+        default["enabled"] = False
+        for tool in allowed:
+            if tool not in denied:
+                configs[tool] = {"enabled": True}
+    else:
+        for tool in sorted(denied):
+            configs[tool] = {"enabled": False}
+    if "defer_loading" in decl:
+        default["defer_loading"] = decl["defer_loading"]
+    if default:
+        toolset["default_config"] = default
+    if configs:
+        toolset["configs"] = configs
+    return toolset

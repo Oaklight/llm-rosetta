@@ -35,7 +35,7 @@ from llm_rosetta.ir.model.stream import (
 from llm_rosetta.ir.model.constraints import Range, RequestConstraints
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
 from ...base import BaseConverter
-from .mcp_decl import read_mcp_groups
+from .mcp_decl import MCP_BETA, read_mcp_groups, write_mcp_groups
 from llm_rosetta.conversion_warnings import report_loss
 from llm_rosetta.ir.context import (
     ConversionContext,
@@ -222,6 +222,8 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
 
         # 12. Provider extensions (pass-through)
         result.update(wire_extensions(ir_request, self._CONVERTER_TAG))
+
+        self._require_mcp_beta(result, ctx)
 
         return result
 
@@ -582,6 +584,41 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
     # Cross-provider consistency helpers
     # ------------------------------------------------------------------
 
+    def _writes_mcp_group(self, ctx: ConversionContext, group: Any) -> bool:
+        """The Messages wire carries an MCP server the plan made native.
+
+        The shim must declare ``tools.mcp``.  A converter used without the
+        pipeline has no plan (``mcp_gated`` is absent), and then an undecided
+        server is written as it is.
+        """
+        if ctx.options.get("mcp_support") not in ("native", "approval"):
+            return False
+        mode = group.get("mode")
+        return mode == "native" or (mode is None and "mcp_gated" not in ctx.options)
+
+    @staticmethod
+    def _require_mcp_beta(result: dict[str, Any], ctx: ConversionContext) -> None:
+        """Ask for the beta header every MCP shape needs (#1862).
+
+        Measured: ``mcp_servers``, an ``mcp_toolset`` tool and a history
+        ``mcp_tool_use`` / ``mcp_tool_result`` block are 400 without
+        ``anthropic-beta: mcp-client-2025-11-20``.  A body with none of them
+        asks for nothing, so a request that does not use MCP is unchanged.
+        """
+        shapes = ("mcp_tool_use", "mcp_tool_result")
+        native = bool(result.get("mcp_servers")) or any(
+            isinstance(tool, dict) and tool.get("type") == "mcp_toolset"
+            for tool in result.get("tools") or ()
+        )
+        in_history = any(
+            isinstance(block, dict) and block.get("type") in shapes
+            for message in result.get("messages") or ()
+            if isinstance(message, dict) and isinstance(message.get("content"), list)
+            for block in message["content"]
+        )
+        if native or in_history:
+            ctx.require_upstream_header("anthropic-beta", MCP_BETA)
+
     def _apply_tool_config(
         self,
         ir_request: IRRequest,
@@ -595,6 +632,17 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
         tools = ir_request.get("tools")
         if tools:
             result["tools"] = self._get_cached_ir_tools_to_p(tools)
+
+        servers, toolsets = write_mcp_groups(
+            {
+                name: group
+                for name, group in (ir_request.get("tool_groups") or {}).items()
+                if self._writes_mcp_group(ctx, group)
+            }
+        )
+        if servers:
+            result["mcp_servers"] = servers
+            result["tools"] = [*result.get("tools", []), *toolsets]
 
         tool_choice = ir_request.get("tool_choice")
         if tool_choice:

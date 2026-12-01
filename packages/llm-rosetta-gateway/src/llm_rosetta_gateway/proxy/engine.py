@@ -72,6 +72,7 @@ from .prepare import (
     RequestRefused,
     _inject_stream_flags,
     prepare_request,
+    with_required_headers,
 )
 
 logger = get_logger()
@@ -863,6 +864,7 @@ async def _non_streaming_step(  # noqa: C901
     target_body = prepared.target_body
     provider_info = prepared.provider_info
     model = prepared.model
+    extra_headers = with_required_headers(extra_headers, pipeline)
     _note_mcp_state(_mcp_state, pipeline, config)
 
     # ``is True`` rather than truthiness: a mock provider in a test would

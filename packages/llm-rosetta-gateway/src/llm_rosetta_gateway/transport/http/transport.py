@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Any, cast
 
 from llm_rosetta.contracts.transport import TransportProvider
@@ -84,6 +84,33 @@ class HttpUpstreamStream(UpstreamStream):
 # ---------------------------------------------------------------------------
 
 
+#: Headers whose value is a comma list of tokens that two sources may each
+#: contribute to (``anthropic-beta``: a shim's static betas and the one a
+#: written MCP body needs).  Measured against api.anthropic.com (2026-12-01):
+#: a comma list, a list with spaces and repeated lines are all accepted, and an
+#: unknown token is a 400, so only tokens the gateway chose are ever sent.
+COMBINED_HEADERS = ("anthropic-beta",)
+
+
+def _lookup(headers: Mapping[str, str], name: str) -> str:
+    """A header's value by case-insensitive name; empty when absent."""
+    for key, value in headers.items():
+        if key.lower() == name:
+            return value
+    return ""
+
+
+def combine_header_tokens(*values: str) -> str:
+    """The comma-joined union of the tokens of *values*, first occurrence first."""
+    seen: list[str] = []
+    for value in values:
+        for token in value.split(","):
+            token = token.strip()
+            if token and token not in seen:
+                seen.append(token)
+    return ",".join(seen)
+
+
 class HttpTransport:
     """Upstream transport implementation for HTTP REST + SSE streaming.
 
@@ -108,6 +135,17 @@ class HttpTransport:
         # handed curl's User-Agent.  Auth comes after, so a static map can
         # never shadow the credential.
         headers.update(provider_info.extra_headers)
+        # A header whose value is a comma list of tokens takes the union of the
+        # provider's static value and the tokens the request asked for.
+        for name in COMBINED_HEADERS:
+            merged = combine_header_tokens(
+                _lookup(provider_info.extra_headers, name),
+                _lookup(extra_headers or {}, name),
+            )
+            if merged:
+                for key in [k for k in headers if k.lower() == name]:
+                    del headers[key]
+                headers[name] = merged
         headers.update(provider_info.auth_headers())
         headers.update(provider_info.session_headers())
         # Per-request identifier header, when the shim declares one.

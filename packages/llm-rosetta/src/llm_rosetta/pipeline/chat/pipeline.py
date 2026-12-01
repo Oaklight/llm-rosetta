@@ -542,12 +542,18 @@ class ConversionPipeline(PipelineIntrospection):
         # replay it as it is (``mcp_call``; ``mcp_tool_use`` and
         # ``mcp_tool_result``; ``mcp_server_tool_call`` and ``_result``), and
         # only when the shim declares MCP.
+        # A request that expands a server is not that: the target sees the
+        # server's tools as functions, so the history names them as functions
+        # too.
         ir_request = rebuild_mcp_history(
             ir_request,
             keep_native=self._target_mcp != "none"
+            and not mcp_plan.expanded
             and resolve_format(self._target_provider)
             in ("open_responses", "messages", "google_interactions"),
             warnings=ctx.warnings,
+            approvals_replayed=resolve_format(self._target_provider)
+            == "open_responses",
         )
 
         # Capability enforcement: vision (post-IR) + shim IR transforms

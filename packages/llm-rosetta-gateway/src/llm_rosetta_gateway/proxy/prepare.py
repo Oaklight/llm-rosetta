@@ -134,6 +134,26 @@ async def _resolve_mcp(
     )
 
 
+def with_required_headers(
+    extra_headers: dict[str, str] | None, pipeline: ConversionPipeline
+) -> dict[str, str] | None:
+    """The request-scoped headers plus the tokens the written body asked for.
+
+    A writer that emits a shape the upstream takes only under a header (the
+    Anthropic connector's MCP blocks, under ``anthropic-beta``) asks for it
+    while writing.  The tokens go on the request-scoped headers; the transport
+    merges them with the provider's static value (see ``COMBINED_HEADERS``).
+    A body that needs nothing returns the headers as they were.
+    """
+    required = pipeline.required_upstream_headers
+    if not required:
+        return extra_headers
+    merged = dict(extra_headers or {})
+    for name, tokens in required.items():
+        merged[name] = ",".join(tokens)
+    return merged
+
+
 @dataclass
 class PreparedRequest:
     """What both request handlers need before their transports diverge.

@@ -65,6 +65,7 @@ from .prepare import (
     RequestRefused,
     _inject_stream_flags,
     prepare_request,
+    with_required_headers,
 )
 from .preflight import (
     _run_preflight,
@@ -943,6 +944,7 @@ async def handle_streaming(  # noqa: C901
     target_body = prepared.target_body
     provider_info = prepared.provider_info
     model = prepared.model
+    extra_headers = with_required_headers(extra_headers, pipeline)
     reported_model = reported_model or model
 
     # Preflight: get exact input_tokens before streaming (opt-in)
