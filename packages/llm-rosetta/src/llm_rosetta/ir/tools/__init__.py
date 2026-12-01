@@ -1,7 +1,8 @@
 """Stateless tool helpers — the IR tool layer.
 
-These modules depend on the standard library and ``llm_rosetta.ir.model``
-only.  The converter-facing ``BaseToolOps`` abstract class, the schema
+These modules depend on the standard library, ``llm_rosetta.ir.model``
+and ``llm_rosetta._vendor`` (the tool search index uses the vendored
+sparse-search component).  The converter-facing ``BaseToolOps`` abstract class, the schema
 sanitizer that uses the converter cache, and the content/packing helpers that
 need ``BaseContentOps`` stay in :mod:`llm_rosetta.converters.base.tools`;
 this package is the part of that tree with no converter dependency.
@@ -28,6 +29,19 @@ from .error_marker import (  # noqa: F401
     mark_tool_error_text,
     warn_tool_error,
     warn_tool_error_dropped,
+)
+from .tool_index import (  # noqa: F401
+    DEFAULT_FIELD_WEIGHTS,
+    DEFAULT_MIN_RELATIVE_SCORE,
+    ToolSearchHit,
+    ToolSearchIndex,
+    search_tool_definitions,
+)
+from .tool_search import (  # noqa: F401
+    DEFAULT_SYNTHETIC_NAME,
+    query_from_arguments,
+    synthetic_tool_search_name,
+    synthetic_tool_search_tool,
 )
 from .intrinsic import (  # noqa: F401
     get_definition_kind,

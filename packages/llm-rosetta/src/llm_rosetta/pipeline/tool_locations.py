@@ -21,9 +21,10 @@ converters, so the gateway can use it on a body it holds without converting it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,142 @@ def read_tool_declarations(provider: str, body: Any) -> list[ToolDeclaration]:
             declaration = replace(declaration, number=number)
         numbered.append(declaration)
     return numbered
+
+
+@dataclass(frozen=True)
+class ToolSearchDeclaration:
+    """A client's tool-search declaration, read from its own body.
+
+    The declaration is deliberately read from the raw body, not from the IR:
+    a dialect's tool-search construct is not an IR tool type, and the gateway
+    must know it was declared before it decides whether to bridge.
+
+    Attributes:
+        dialect: The wire family that declared it, ``"open_responses"`` or
+            ``"messages"``.  Every other family has no construct.
+        wire_type: The declaration's own type string, e.g. ``"tool_search"``
+            or ``"tool_search_tool_regex_20251119"``.
+        name: The tool name a Messages declaration gives; ``"tool_search"``
+            for Responses, which has no name field.
+        execution: ``"server"`` or ``"client"`` for a Responses declaration;
+            ``"server"`` for Messages, which only executes it server-side.
+        native: The declaration exactly as the client sent it.
+        path: The JSON path of the declaration in the body.
+    """
+
+    dialect: str
+    wire_type: str
+    name: str
+    execution: str
+    native: dict[str, Any]
+    path: str
+
+
+#: Regex/BM25 spellings Anthropic has shipped, dated suffixes included.  A
+#: prefix rather than a list: a new dated release must keep working without a
+#: code change on our side.
+_MESSAGES_TOOL_SEARCH_PREFIX = "tool_search_tool"
+
+
+def find_tool_search_declaration(
+    provider: str, body: Any
+) -> ToolSearchDeclaration | None:
+    """Find the client's tool-search declaration in a request body.
+
+    Args:
+        provider: A format or shim name; legacy spellings are accepted.
+        body: A provider request body.
+
+    Returns:
+        The first declaration, or ``None`` when the request declares no tool
+        search.  A dialect with no construct (Chat Completions, Google) never
+        matches.
+    """
+    if not isinstance(body, dict):
+        return None
+    tools = body.get("tools")
+    if not isinstance(tools, list):
+        return None
+    dialect = _format_name(provider)
+    for index, tool in enumerate(tools):
+        if not isinstance(tool, dict):
+            continue
+        wire_type = tool.get("type")
+        path = f"tools[{index}]"
+        if dialect == "open_responses" and wire_type == "tool_search":
+            return ToolSearchDeclaration(
+                dialect=dialect,
+                wire_type="tool_search",
+                name="tool_search",
+                execution=_str_or_none(tool.get("execution")) or "server",
+                native=cast(dict[str, Any], dict(tool)),
+                path=path,
+            )
+        if (
+            dialect == "messages"
+            and isinstance(wire_type, str)
+            and wire_type.startswith(_MESSAGES_TOOL_SEARCH_PREFIX)
+        ):
+            return ToolSearchDeclaration(
+                dialect=dialect,
+                wire_type=wire_type,
+                name=_messages_search_name(cast(dict[str, Any], tool), wire_type),
+                execution="server",
+                native=cast(dict[str, Any], dict(tool)),
+                path=path,
+            )
+    return None
+
+
+def deferred_tool_names(provider: str, body: Any) -> frozenset[str]:
+    """Names the client asked an upstream to load on demand.
+
+    The two dialects that carry tool search spell deferral in their own
+    bodies.  The IR keeps it for a namespace child only, so reading the body
+    is the one place that sees a top-level function's ``defer_loading`` too.
+
+    Args:
+        provider: A format or shim name; legacy spellings are accepted.
+        body: A provider request body.
+
+    Returns:
+        The deferred names.  A dialect with no deferral concept yields an
+        empty set.
+    """
+    if not isinstance(body, dict):
+        return frozenset()
+    tools = body.get("tools")
+    if not isinstance(tools, list):
+        return frozenset()
+    dialect = _format_name(provider)
+    names: set[str] = set()
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        if dialect == "open_responses" and tool.get("type") == "namespace":
+            for child in tool.get("tools") or []:
+                if (
+                    isinstance(child, dict)
+                    and child.get("defer_loading") is True
+                    and child.get("name")
+                ):
+                    names.add(str(child["name"]))
+        elif dialect in ("open_responses", "messages"):
+            if tool.get("defer_loading") is True and tool.get("name"):
+                names.add(str(tool["name"]))
+    return frozenset(names)
+
+
+def _messages_search_name(tool: dict[str, Any], wire_type: str) -> str:
+    """The name a Messages search tool is addressed by.
+
+    A declaration may name itself; when it does not, the name the API uses is
+    the type with its dated suffix removed (``tool_search_tool_regex``).
+    """
+    declared = tool.get("name")
+    if isinstance(declared, str) and declared:
+        return declared
+    return re.sub(r"_\d{8}$", "", wire_type)
 
 
 def _format_name(provider: str) -> str:

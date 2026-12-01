@@ -221,6 +221,17 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "is_tool_result_part",
             "listed_tool",
             "read_tool_declarations",
+            "ToolSearchDeclaration",
+            "ToolSearchHit",
+            "ToolSearchIndex",
+            "deferred_tool_names",
+            "find_tool_search_declaration",
+            "messages_tool_search_blocks",
+            "query_from_arguments",
+            "responses_tool_search_items",
+            "search_tool_definitions",
+            "synthetic_tool_search_name",
+            "synthetic_tool_search_tool",
             "responses_approval_request_from_item",
             "responses_approval_request_to_item",
             "responses_approval_response_from_item",
@@ -228,7 +239,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 114,
+        "max_count": 126,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count

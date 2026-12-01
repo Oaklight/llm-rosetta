@@ -117,7 +117,13 @@ from llm_rosetta.formats.batch import (
     batch_spec_for,
 )
 from llm_rosetta.formats.catalog import default_path
-from llm_rosetta.pipeline.tool_locations import ToolDeclaration, read_tool_declarations
+from llm_rosetta.pipeline.tool_locations import (
+    ToolDeclaration,
+    ToolSearchDeclaration,
+    deferred_tool_names,
+    find_tool_search_declaration,
+    read_tool_declarations,
+)
 from llm_rosetta.model_vocabulary import FORMATS_BY_TYPE
 from llm_rosetta.pipeline import (
     ConversionError,
@@ -175,6 +181,22 @@ from llm_rosetta.converters.llm.open_responses.mcp_items import (
     approval_response_to_ir as responses_approval_response_from_item,
 )
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
+from llm_rosetta.ir.tools.tool_index import (
+    ToolSearchHit,
+    ToolSearchIndex,
+    search_tool_definitions,
+)
+from llm_rosetta.ir.tools.tool_search import (
+    query_from_arguments,
+    synthetic_tool_search_name,
+    synthetic_tool_search_tool,
+)
+from llm_rosetta.converters.llm.messages.tool_search_items import (
+    messages_tool_search_blocks,
+)
+from llm_rosetta.converters.llm.open_responses.tool_search_items import (
+    responses_tool_search_items,
+)
 
 
 __all__ = [
@@ -307,6 +329,18 @@ __all__ = [
     "responses_approval_request_to_item",
     "responses_approval_response_from_item",
     "strip_internal_metadata",
+    # Tool search bridge (#394)
+    "ToolSearchDeclaration",
+    "ToolSearchHit",
+    "ToolSearchIndex",
+    "deferred_tool_names",
+    "find_tool_search_declaration",
+    "messages_tool_search_blocks",
+    "query_from_arguments",
+    "responses_tool_search_items",
+    "search_tool_definitions",
+    "synthetic_tool_search_name",
+    "synthetic_tool_search_tool",
     # Version
     "__version__",
 ]
