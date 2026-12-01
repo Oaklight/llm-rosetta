@@ -2,7 +2,6 @@
 
 import json
 import logging
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from ...base.tools.content import (
@@ -24,7 +23,6 @@ from .tool_items import (
     _INTRINSIC_KIND_TO_RESULT_ITEM,
     _build_intrinsic_result_item,
     _build_server_item,
-    _server_item_renderable,
     _warn_dropped_intrinsic_result,
 )
 
@@ -40,6 +38,11 @@ class IntrinsicToolOpsMixin:
         def ir_client_result_to_p(
             cls, ir_tool_result: ToolResultPart, **kwargs: Any
         ) -> dict: ...
+
+        @classmethod
+        def intrinsic_renderable(
+            cls, kind: str, fields: Any, *, leg: IntrinsicLeg
+        ) -> bool: ...
 
     @staticmethod
     def stream_intrinsic_item(
@@ -119,59 +122,6 @@ class IntrinsicToolOpsMixin:
         if "for_history" in kwargs:
             return "history" if kwargs["for_history"] else "response"
         return default
-
-    @classmethod
-    def intrinsic_renderable(
-        cls, kind: str, fields: Mapping[str, Any], *, leg: IntrinsicLeg
-    ) -> bool:
-        """Whether a server item can be written for *kind* on this leg.
-
-        A kind with no native item type (``google_search`` arriving from
-        another lane, …) has one: it is written as a client ``function_call``
-        on both legs.  A native item the IR cannot complete — the API requires
-        a ``container_id`` on a code interpreter and queries with complete
-        results on a file search, verified live 2026-10-13 — is still written
-        natively on the response leg (the turn the provider just returned) and
-        degraded on the history leg, where replaying it would be rejected.
-
-        Args:
-            kind: Canonical intrinsic kind (``intrinsic_kind_of``).
-            fields: The IR ``tool_input`` for the call.
-            leg: Which leg the part is written on.
-
-        Returns:
-            True when the call is written natively (see
-            :meth:`ir_intrinsic_call_to_p`).
-        """
-        item_type = _INTRINSIC_KIND_TO_ITEM.get(kind)
-        if item_type is None:
-            return False
-        # A `web_search_call` has a valid replay shape for history (an
-        # `action`, no `call_id`/`arguments`), so it is the one kind whose
-        # payload the API does not require on a replay.
-        if item_type == "web_search_call" or leg == "response":
-            return True
-        return _server_item_renderable(item_type, fields if fields else {})
-
-    @classmethod
-    def intrinsic_call_degrades_on_history(cls, ir_tool_call: ToolCallPart) -> bool:
-        """Whether the history-leg writer degrades this call to a client call.
-
-        The result writer pairs with the call that is actually written, so it
-        must consult the same decision.  See :meth:`intrinsic_renderable`.
-
-        Args:
-            ir_tool_call: IR tool call part with ``tool_type == "intrinsic"``.
-
-        Returns:
-            True when the call is written as a client ``function_call``.
-        """
-        fields = ir_tool_call.get("tool_input")
-        return not cls.intrinsic_renderable(
-            intrinsic_kind_of(ir_tool_call),
-            fields if isinstance(fields, dict) else {},
-            leg="history",
-        )
 
     @classmethod
     def ir_intrinsic_call_to_p(

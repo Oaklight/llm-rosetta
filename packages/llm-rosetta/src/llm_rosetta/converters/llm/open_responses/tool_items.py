@@ -24,6 +24,7 @@ from llm_rosetta.ir.tools.custom_input import (  # noqa: F401
     custom_input_text as custom_call_input_text,
 )
 from ...base.helpers.opaque import CARRIER_KEY
+from ...base.tools.intrinsic_catalogue import CATALOGUE
 from llm_rosetta.ir.primitives.tool_group import (
     GENERATED_GROUP_MARKER,
     generated_group_id,
@@ -41,14 +42,14 @@ from ...base.tools import (
 logger = logging.getLogger(__name__)
 
 
-# Native OpenAI Responses server tools for client-declared intrinsic kinds.
-# Responses native server-tool types → canonical intrinsic kind.
+# The kind x format table is the one home of these facts (#1862); these are
+# its projections for this format, kept as module constants because several
+# helpers read them directly.
+_OR_ROWS = CATALOGUE.rows("open_responses")
+
+#: Responses native server-tool types -> canonical intrinsic kind.
 _RESPONSES_NATIVE_TYPE_TO_KIND: dict[str, str] = {
-    "web_search": "web_search",
-    "web_search_preview": "web_search",
-    "code_interpreter": "code_interpreter",
-    "file_search": "file_search",
-    "image_generation": "image_generation",
+    spelled: kind for kind, _row in _OR_ROWS.items() for spelled in _row.declared_types
 }
 
 #: Kinds this wire can be handed from another format — the native tool each is
@@ -66,9 +67,9 @@ _RESPONSES_NATIVE_TYPE_TO_KIND: dict[str, str] = {
 #: stays source-only: recognised on the way in and restored same-format from
 #: its preserved native payload.
 _RESPONSES_INTRINSIC_TOOLS: dict[str, dict[str, Any]] = {
-    "web_search": {"type": "web_search"},
-    "code_interpreter": {"type": "code_interpreter", "container": {"type": "auto"}},
-    "image_generation": {"type": "image_generation"},
+    kind: dict(row.declaration)
+    for kind, row in _OR_ROWS.items()
+    if row.declaration is not None
 }
 
 #: Responses input item type that carries tool definitions inline (Codex).
@@ -81,11 +82,9 @@ _RESULT_ITEM_TOOL_TYPES: dict[str, Literal["custom", "mcp"]] = {
 }
 
 _INTRINSIC_RESULT_TYPES: dict[str, str] = {
-    "code_interpreter_call_output": "code_interpreter",
-    "web_search_call_output": "web_search",
-    "file_search_call_output": "file_search",
-    "shell_call_output": "shell",
-    "computer_call_output": "computer_use",
+    spelled: kind
+    for kind, row in _OR_ROWS.items()
+    for spelled in row.read_result_types()
 }
 
 
@@ -362,31 +361,18 @@ def _build_function_call_item(
 
 
 _INTRINSIC_KIND_TO_ITEM: dict[str, str] = {
-    "web_search": "web_search_call",
-    "code_interpreter": "code_interpreter_call",
-    "file_search": "file_search_call",
-    "shell": "shell_call",
-    "computer_use": "computer_call",
+    kind: row.call_type for kind, row in _OR_ROWS.items() if row.call_type
 }
 
 _ITEM_TO_INTRINSIC_KIND: dict[str, str] = {
-    "shell_call": "shell",
-    "computer_call": "computer_use",
-    "code_interpreter_call": "code_interpreter",
-    "web_search_call": "web_search",
-    "file_search_call": "file_search",
+    spelled: kind for kind, row in _OR_ROWS.items() for spelled in row.read_call_types()
 }
 
-#: Server result item type per intrinsic kind, derived from the call mapping so
-#: the two cannot drift.  A result for one of these kinds is its own flat
-#: ``*_call_output`` item; a web search has no separate output item (its payload
-#: rides on the call item's ``action``), so it is absent here and a web-search
-#: result is dropped on the write leg exactly as ``ir_tool_result_to_p`` drops
-#: it.
+#: Server result item type per intrinsic kind.  A web search has no separate
+#: output item (its payload rides on the call item's ``action``), so its row
+#: names no ``result_type`` and a web-search result is dropped on the write leg.
 _INTRINSIC_KIND_TO_RESULT_ITEM: dict[str, str] = {
-    kind: f"{item_type}_output"
-    for kind, item_type in _INTRINSIC_KIND_TO_ITEM.items()
-    if item_type != "web_search_call"
+    kind: row.result_type for kind, row in _OR_ROWS.items() if row.result_type
 }
 
 #: Keys on a native server item that describe its identity, not its payload.
@@ -400,7 +386,9 @@ _SERVER_ITEM_STRUCTURAL_KEYS = frozenset({"type", "id", "call_id", "status"})
 #: reads them by name (``code_interpreter_call``).  ``web_search_call`` is
 #: handled separately because its payload is nested under ``action``.
 _SERVER_ITEM_INPUT_KEYS: dict[str, tuple[str, ...]] = {
-    "code_interpreter_call": ("code", "outputs", "container_id"),
+    row.call_type: row.call_payload
+    for row in _OR_ROWS.values()
+    if row.call_type and row.call_payload and row.call_type != "web_search_call"
 }
 
 #: The ``web_search_call.action.type`` the writer emits when it has nothing
@@ -488,9 +476,9 @@ def _p_server_item_to_ir(
 
 
 _SERVER_ITEM_ID_PREFIX: dict[str, str] = {
-    "web_search_call": "ws_",
-    "code_interpreter_call": "ci_",
-    "file_search_call": "fs_",
+    row.call_type: row.id_prefix
+    for row in _OR_ROWS.values()
+    if row.call_type and row.id_prefix
 }
 
 
@@ -571,43 +559,6 @@ def _build_server_item(
         item.update(fields)
         item["call_id"] = item_id
     return item
-
-
-def _server_item_renderable(item_type: str, fields: Mapping[str, Any]) -> bool:
-    """Whether the IR carries the payload the API requires for this server item.
-
-    Used on the history leg: a replayed turn carries the item's own payload, so
-    the native item can be re-emitted; a foreign request that lacks it is
-    degraded to a plain function call so the request stays valid.  Required
-    fields verified live 2026-10-13 (a ``code_interpreter_call`` without
-    ``container_id`` and a ``file_search_call`` without complete ``results``
-    are both rejected).
-
-    Args:
-        item_type: Native server item type.
-        fields: IR tool input for the call.
-
-    Returns:
-        True when the item can be emitted natively on the history leg.
-    """
-    if item_type == "code_interpreter_call":
-        return fields.get("container_id") is not None
-    if item_type == "file_search_call":
-        results = fields.get("results")
-        return (
-            bool(fields.get("queries"))
-            and isinstance(results, list)
-            and all(
-                isinstance(result, dict) and result.get("filename")
-                for result in results
-            )
-        )
-    # shell_call / computer_call: no live replay of either shape exists and the
-    # published item schema is unverified here, so keep the ``function_call``
-    # degradation rather than emit a native item on the schema's word alone.
-    # The IR carries what a replay would need (``tool_call_id`` and
-    # ``responses_status``); the caution is about the wire shape, not a field.
-    return False
 
 
 def _warn_dropped_intrinsic_result(
