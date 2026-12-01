@@ -38,10 +38,8 @@ current_header = '''flowchart TB
   subgraph FACADE["入口与门面(core 内部不得导入 api)"]
     TOOL["tool_ops.py<br/>入口便捷层:为 toolregistry 直接转换工具定义/调用/结果;只被 llm_rosetta/__init__ 导入"]
     CLI["cli/ 包 · __main__<br/>分发器(__init__) · area 表与 commands 处理器(areas.py)"]
-    CAP["capabilities.py<br/>0.13.0 的转发,警告,0.15.0 删除;无人导入"]
     TESTING["testing.py<br/>测试辅助:snapshot_registry · restore_registry(core 不导入)"]
     INIT["llm_rosetta/__init__<br/>convert() · get_converter_for_provider()"]
-    DET["auto_detect.py<br/>弃用的转发层,无逻辑,0.15.0 删除;无人导入"]
     API["api.py<br/>宿主门面:只做再导出(再导出的边不画)"]
   end
   subgraph TOOLS["运行时附件与作者工具"]
@@ -50,11 +48,11 @@ current_header = '''flowchart TB
     FID["fidelity/"]
   end
   subgraph OPT["可选外层(没有它们,转换库照样完整)"]
-    SHIM["shims/<br/>provider_shim 注册表 · _loader · builtin/各 vendor · providers 转发层"]
+    SHIM["shims/<br/>provider_shim 注册表 · _loader · builtin/各 vendor"]
     EXTS["extensions/<br/>_discovery · _load · _dirs · _install · _index · _probe · _tools · _node · _manage · _cli<br/>ext install-cli:外部程序按精确版本装进 /config/tools;node 24.22.3 也装进 /config/tools/node(musl 用 unofficial-builds);_manage:移除计划(连程序一起删,共享 node 最后一个用户走才删)与 shim 的 needs"]
   end
   subgraph FOUND["共享基础(契约、格式目录、词汇、参考形状)"]
-    REF["types/<br/>提供方参考形状:openai · google · messages<br/>types.ir 是 0.13.0 的转发,0.15.0 删除"]
+    REF["types/<br/>提供方参考形状:openai · google · messages"]
     FMT["formats/<br/>catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py<br/>再导出 ir 原语<br/>contracts 里唯一导入 ir.primitives 的模块"]
@@ -79,7 +77,6 @@ current_edges = [
  ("CXF", "IROPS", "", "solid", RED),
  ("DEV", "EXTS", "ext new / check 的 ExtVerb 记录", "solid", None),
  ("PIPE", "CVT", "", "solid", None),
- ("CAP", "CVT", "", "solid", None),
  ("CDECL", "IRMODEL", "IREffort · IRMode · IR_VERSION", "solid", None),
  ("FMT", "CDECL", "usage.semantics:formats/__init__ 注册标准用量形状", "solid", None),
  ("INIT", "EXTS", "加载已安装的扩展(带保护的导入)", "solid", None),
@@ -88,14 +85,11 @@ current_edges = [
  ("PIPE", "CDECL", "", "solid", None),
  ("REF", "IRMODEL", "转发(带警告)", "solid", None),
  ("SHIM", "IROPS", "", "solid", None),
- ("CAP", "PIPE", "转发 enforcement", "solid", None),
  ("CVT", "FMT", "detect_provider 读格式目录", "solid", None),
  ("CLI", "EXTS", "注册 commands 处理器(加载器回放已加载的扩展)", "solid", GREEN),
  ("SHIM", "CVT", "清转换器缓存", "solid", None),
- ("DET", "CVT", "转发 get_converter_for_provider · detect_provider", "solid", None),
  ("INIT", "CVT", "", "solid", None),
  ("GW", "EXTS", "经 api 注册 transports 处理器", "lazy", GREEN),
- ("DET", "PIPE", "转发 convert · convert_response(pipeline/facade)", "solid", None),
  ("TOOL", "CVT", "", "solid", None),
  ("CLI", "CDECL", "", "solid", None),
  ("CDECL", "VOCAB", "retired_names", "solid", None),

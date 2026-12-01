@@ -113,7 +113,7 @@
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
-  <p class="sub">实线是模块顶层导入,虚线是函数内的懒加载。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>另一条路径已经隐含的实线导入没有画(传递性约简),带标签和带颜色的线一律保留;完整的边用 python gen_core.py --full 生成。</li><li>ir、pipeline、formats、auto_detect、contracts 都不导入 shims 与 extensions,shim 名字经 contracts/resolver.py 读取。</li><li>四个编排器(chat、embeddings、rerank、decisions)都在 pipeline/,converters 不导入 pipeline,ConversionError 只定义在 converters/base/errors.py。</li><li>IR 是一个包 llm_rosetta.ir:ir/model(数据,只依赖标准库)在底层,ir/primitives、ir/tools、ir/passes 在它之上;types/ 只放提供方参考形状。</li><li>shims 向 extensions 注册 shims 处理器(绿线),两者不互相导入。</li><li>红色的依赖只有一条:contracts/transform.py 导入 ir.primitives(边表由 tests/test_core_layering.py 固定)。</li><li>“转换库”组是三层:pipeline 在最上,converters 在中间,IR 在最下,自上而下依赖;没有 shim 时这一组就是完整的转换库。</li><li>shims 和 extensions 是它外面的可选层;contracts 在共享基础层,被转换、shim、扩展、cli、devtools 共用;api 是宿主门面,core 内部不导入它(有测试保证)。</li><li>api 只是把下面各包再导出一遍,这些再导出的边不画,免得遮住真正的依赖。</li><li>tool_ops(入口便捷层)只画到 converters 的边,它到 ir 和 retired_names 的边在 CORE_EDGES 里有,图里不画。</li><li>未画的:shims/providers 转发层、弃用的 gateway/ 与 observability/ 转发包。</li><li>画的是 master 的树。</li></ul></details><div class="panel">
+  <p class="sub">实线是模块顶层导入,虚线是函数内的懒加载。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>另一条路径已经隐含的实线导入没有画(传递性约简),带标签和带颜色的线一律保留;完整的边用 python gen_core.py --full 生成。</li><li>ir、pipeline、formats、contracts 都不导入 shims 与 extensions,shim 名字经 contracts/resolver.py 读取。</li><li>四个编排器(chat、embeddings、rerank、decisions)都在 pipeline/,converters 不导入 pipeline,ConversionError 只定义在 converters/base/errors.py。</li><li>IR 是一个包 llm_rosetta.ir:ir/model(数据,只依赖标准库)在底层,ir/primitives、ir/tools、ir/passes 在它之上;types/ 只放提供方参考形状。</li><li>shims 向 extensions 注册 shims 处理器(绿线),两者不互相导入。</li><li>红色的依赖只有一条:contracts/transform.py 导入 ir.primitives(边表由 tests/test_core_layering.py 固定)。</li><li>“转换库”组是三层:pipeline 在最上,converters 在中间,IR 在最下,自上而下依赖;没有 shim 时这一组就是完整的转换库。</li><li>shims 和 extensions 是它外面的可选层;contracts 在共享基础层,被转换、shim、扩展、cli、devtools 共用;api 是宿主门面,core 内部不导入它(有测试保证)。</li><li>api 只是把下面各包再导出一遍,这些再导出的边不画,免得遮住真正的依赖。</li><li>tool_ops(入口便捷层)只画到 converters 的边,它到 ir 和 retired_names 的边在 CORE_EDGES 里有,图里不画。</li><li>未画的:0.14.0 已删除的 0.13.0 转发包(gateway/、observability/、types/ir、shims/providers)不再有节点。</li><li>画的是 master 的树。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="core"> <span id="z-core">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-core"><pre class="mmd-src" id="m-core">---
@@ -135,10 +135,8 @@ flowchart TB
   subgraph FACADE["入口与门面(core 内部不得导入 api)"]
     TOOL["tool_ops.py&lt;br/&gt;入口便捷层:为 toolregistry 直接转换工具定义/调用/结果;只被 llm_rosetta/__init__ 导入"]
     CLI["cli/ 包 · __main__&lt;br/&gt;分发器(__init__) · area 表与 commands 处理器(areas.py)"]
-    CAP["capabilities.py&lt;br/&gt;0.13.0 的转发,警告,0.15.0 删除;无人导入"]
     TESTING["testing.py&lt;br/&gt;测试辅助:snapshot_registry · restore_registry(core 不导入)"]
     INIT["llm_rosetta/__init__&lt;br/&gt;convert() · get_converter_for_provider()"]
-    DET["auto_detect.py&lt;br/&gt;弃用的转发层,无逻辑,0.15.0 删除;无人导入"]
     API["api.py&lt;br/&gt;宿主门面:只做再导出(再导出的边不画)"]
   end
   subgraph TOOLS["运行时附件与作者工具"]
@@ -147,11 +145,11 @@ flowchart TB
     FID["fidelity/"]
   end
   subgraph OPT["可选外层(没有它们,转换库照样完整)"]
-    SHIM["shims/&lt;br/&gt;provider_shim 注册表 · _loader · builtin/各 vendor · providers 转发层"]
+    SHIM["shims/&lt;br/&gt;provider_shim 注册表 · _loader · builtin/各 vendor"]
     EXTS["extensions/&lt;br/&gt;_discovery · _load · _dirs · _install · _index · _probe · _tools · _node · _manage · _cli&lt;br/&gt;ext install-cli:外部程序按精确版本装进 /config/tools;node 24.22.3 也装进 /config/tools/node(musl 用 unofficial-builds);_manage:移除计划(连程序一起删,共享 node 最后一个用户走才删)与 shim 的 needs"]
   end
   subgraph FOUND["共享基础(契约、格式目录、词汇、参考形状)"]
-    REF["types/&lt;br/&gt;提供方参考形状:openai · google · messages&lt;br/&gt;types.ir 是 0.13.0 的转发,0.15.0 删除"]
+    REF["types/&lt;br/&gt;提供方参考形状:openai · google · messages"]
     FMT["formats/&lt;br/&gt;catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py&lt;br/&gt;再导出 ir 原语&lt;br/&gt;contracts 里唯一导入 ir.primitives 的模块"]
@@ -178,21 +176,18 @@ flowchart TB
   INIT --&gt;|"加载已安装的扩展(带保护的导入)"| EXTS
   CVT --&gt; IROPS
   REF --&gt;|"转发(带警告)"| IRMODEL
-  CAP --&gt;|"转发 enforcement"| PIPE
   CVT --&gt;|"detect_provider 读格式目录"| FMT
   CLI --&gt;|"注册 commands 处理器(加载器回放已加载的扩展)"| EXTS
   SHIM --&gt;|"清转换器缓存"| CVT
-  DET --&gt;|"转发 get_converter_for_provider · detect_provider"| CVT
   GW -.-&gt;|"经 api 注册 transports 处理器"| EXTS
-  DET --&gt;|"转发 convert · convert_response(pipeline/facade)"| PIPE
   TOOL --&gt; CVT
   CDECL --&gt;|"retired_names"| VOCAB
   INIT --&gt; TOOL
 
   linkStyle 3 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
   linkStyle 9 stroke:#d33,stroke-width:2.5px,color:#d33
-  linkStyle 19 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
-  linkStyle 22 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
+  linkStyle 18 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
+  linkStyle 20 stroke:#1a8f3c,stroke-width:2.5px,color:#1a8f3c
 </pre></div></div>
   </div>
 </section>
