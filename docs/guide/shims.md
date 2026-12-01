@@ -667,7 +667,7 @@ this under its blocks.
 0.14.0 removed the 0.14.x development install path. The gateway reads `sources`,
 `install`, `disabled`, `cache_dir`, `remote_ttl` and `strict` and
 nothing else. These keys are **refused when the config loads**, with
-`config: 'shims.<key>' was removed in 0.14.0: <advice>`. One error names every
+`config: 'shims.<key>' was removed in 0.14.0: <advice>`. The refusal happens in `load_gateway_config`, the step that builds the runtime config; the document loader `load_config` returns the file unchanged, which is what lets `llm-rosetta gateway migrate` read and rewrite it. One error names every
 retired key the section carries, and a key that holds nothing (`null`, `[]`,
 `{}`) is not a declaration and is accepted:
 

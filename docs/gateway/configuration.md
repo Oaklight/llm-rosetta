@@ -81,7 +81,9 @@ These are the keys the gateway reads: `sources`, `install`, `disabled`,
     `shims.paths` are no longer read, and the gateway no longer reads a
     `shims.yaml` from a directory. A config that still carries a non-empty one
     is **refused when it loads**, with
-    `config: 'shims.<key>' was removed in 0.14.0: <advice>`. Run
+    `config: 'shims.<key>' was removed in 0.14.0: <advice>`. The refusal is in
+    `load_gateway_config`, the runtime config builder; `load_config` returns the
+    document unchanged so `migrate` can read and rewrite it. Run
     `llm-rosetta gateway migrate --config <path>` (dry run) and `--write` to
     rewrite `presets`, `include` and `exclude` into the new form; see
     [Retired keys](../guide/shims.md#retired-keys). A `remotes` entry (an
