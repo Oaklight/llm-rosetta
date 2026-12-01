@@ -288,6 +288,15 @@ class ToolChoice(TypedDict):
     mode: Literal["none", "auto", "any", "tool"]
     tool_name: NotRequired[str]  # 当mode为"tool"时必需
     tool_type: NotRequired[str]  # "function" (default) or "custom"
+    tool_group: NotRequired[str]
+    """The group the choice is about: an MCP server's ``server_label``, named
+    in ``IRRequest.tool_groups``.  With ``mode: "tool"`` it completes the
+    identity ``(tool_name, tool_group)`` of the one tool forced; with
+    ``mode: "any"`` and no ``tool_name`` it forces a call to some tool of the
+    group.  A target that runs the group itself writes it back; a target that
+    got the group's tools as functions has the pipeline spell it as the
+    member's own name, or as an allow-list of the members, before any writer
+    sees it, so only a native group's choice reaches a writer with this field."""
     allowed_tools: NotRequired[list[ToolRef]]
     """Tools the choice is restricted to, by identity.  Present means the
     provider may only pick from this list; the list itself is not empty (an

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+from ...conversion_warnings import WIDENED, report_loss
 from ..primitives.parts import iter_tool_call_parts
 from ..primitives.tool_group import (
     GENERATED_GROUP_MARKER,
@@ -882,11 +883,96 @@ def _respell_history_tool_calls(
     return unresolved, unattributable
 
 
+def _spell_group_choice(
+    ir_request: dict[str, Any],
+    *,
+    name_map: ToolNameMap,
+    declared: set[Any],
+    warnings: list[str],
+    carries_groups: bool,
+) -> None:
+    """Turn a tool choice that names a group into what the target can state.
+
+    The group is the MCP server (or namespace) the choice is about; whether the
+    target takes the group itself is what ``plan_mcp_groups`` decided, so this
+    runs after it and after the names are final:
+
+    * a group the target runs itself (``mode: "native"``) keeps the field, and
+      the writer spells it;
+    * a group that went out as plain functions loses it: one forced tool is
+      named by its member name (the group picks it among equal bare names), and
+      "some tool of the group" becomes an allow-list of the members, which the
+      allow-list formats write and the others widen back to ``any``, loudly;
+    * a group the target carries as a container has no tool-choice spelling at
+      all (measured against the OpenAI Responses API: a bare name, a
+      ``namespace`` key and a ``namespace`` choice are each refused), so the
+      choice is widened to ``any`` and the loss reported.
+    """
+    choice = ir_request.get("tool_choice")
+    if not isinstance(choice, dict):
+        return
+    group = choice.get("tool_group")
+    if not isinstance(group, str) or not group:
+        choice.pop("tool_group", None)
+        return
+    info = (ir_request.get("tool_groups") or {}).get(group) or {}
+    mode = info.get("mode")
+    if mode == "native":
+        return
+    members = [
+        t["name"]
+        for t in ir_request.get("tools") or []
+        if isinstance(t, dict)
+        and t.get("tool_group") == group
+        and isinstance(t.get("name"), str)
+    ]
+    forced = choice.get("tool_name") or ""
+    choice.pop("tool_group", None)
+    if mode == "skipped" or (info.get("source") is not None and not members):
+        why = "was not written" if mode == "skipped" else "has no tool to call"
+        report_loss(
+            f"tool_choice forces a tool of {group!r}, which {why}, so it was "
+            "read as 'any': the model may call any declared tool, where the "
+            "source forced one",
+            code=WIDENED,
+            subject="tool_choice",
+            warnings=warnings,
+        )
+        choice.update({"mode": "any", "tool_name": ""})
+        return
+    if carries_groups and info.get("source") is None:
+        report_loss(
+            f"tool_choice forces a tool of the container {group!r}, which the "
+            "target cannot name in a tool choice, so it was written as 'any': "
+            "the model may call any declared tool, where the source forced one",
+            code=WIDENED,
+            subject="tool_choice",
+            warnings=warnings,
+        )
+        choice.update({"mode": "any", "tool_name": ""})
+        choice.pop("allowed_tools", None)
+        return
+    if forced:
+        choice["tool_name"] = _select_upstream_name(
+            forced,
+            selector="tool_choice",
+            name_map=name_map,
+            declared=declared,
+            warnings=warnings,
+            group=group,
+        )
+        return
+    choice["mode"] = "any"
+    choice["tool_name"] = ""
+    choice["allowed_tools"] = [{"name": n} for n in members]
+
+
 def apply_upstream_tool_names(
     ir_request: dict[str, Any],
     *,
     name_map: ToolNameMap,
     warnings: list[str],
+    carries_groups: bool = False,
 ) -> None:
     """Re-spell history tool calls to match the request's tool definitions.
 
@@ -913,8 +999,20 @@ def apply_upstream_tool_names(
         t.get("name") for t in ir_request.get("tools") or [] if isinstance(t, dict)
     }
 
+    _spell_group_choice(
+        ir_request,
+        name_map=name_map,
+        declared=declared,
+        warnings=warnings,
+        carries_groups=carries_groups,
+    )
     choice = ir_request.get("tool_choice")
-    if isinstance(choice, dict) and choice.get("tool_name"):
+    # A native group's tool is not among the tools sent: the target lists it.
+    if (
+        isinstance(choice, dict)
+        and choice.get("tool_name")
+        and not choice.get("tool_group")
+    ):
         choice["tool_name"] = _select_upstream_name(
             choice["tool_name"],
             selector="tool_choice",

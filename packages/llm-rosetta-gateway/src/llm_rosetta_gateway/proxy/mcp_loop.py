@@ -416,6 +416,29 @@ def state_from_pipeline(
     return state
 
 
+def relax_tool_choice(choice: Any) -> Any:
+    """What a Responses ``tool_choice`` becomes once a step has run its call.
+
+    ``required`` and every form that forces one tool (``function``, ``custom``,
+    ``mcp``, ``namespace``) are met by that call, so the next step is free
+    (``auto``).  An ``allowed_tools`` object keeps its restriction and drops
+    its ``required`` mode.  ``none`` and ``auto`` stand as they are.
+    """
+    if choice == "required":
+        return "auto"
+    if isinstance(choice, dict):
+        kind = choice.get("type")
+        if kind == "allowed_tools":
+            return (
+                {**choice, "mode": "auto"}
+                if choice.get("mode") == "required"
+                else choice
+            )
+        if kind in ("function", "custom", "mcp", "namespace"):
+            return "auto"
+    return choice
+
+
 class ResponsesAdapter:
     """The Responses client's shape of an executed MCP call.
 
@@ -503,6 +526,11 @@ class ResponsesAdapter:
         history and does not fetch them again.
         """
         body = dict(original)
+        if "tool_choice" in body:
+            # A forcing choice is answered by the step that ran the call; left
+            # in place it would force the next step to call again, until the
+            # budget ends it.
+            body["tool_choice"] = relax_tool_choice(body["tool_choice"])
         items = body.get("input")
         if isinstance(items, str):
             items = [

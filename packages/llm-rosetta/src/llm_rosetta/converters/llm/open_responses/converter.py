@@ -27,7 +27,7 @@ from llm_rosetta.ir.context import ConversionContext, StreamContext
 from ....ir.primitives import expand_response
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
 from ...base.helpers.extensions import extension_loss_warning, wire_extensions
-from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
 from llm_rosetta.ir.primitives.tool_group import (
     ToolGroup,
     group_tools,
@@ -695,6 +695,11 @@ class OpenResponsesConverter(
                 tool_choice,
                 allowed_tools=allowed_tools,
                 tool_types=_declared_tool_types(tools),
+                mcp_groups={
+                    name
+                    for name, group in (ir_request.get("tool_groups") or {}).items()
+                    if self._writes_mcp_group(ctx, group)
+                },
             )
         tool_config = ir_request.get("tool_config")
         if tool_config:
@@ -806,6 +811,31 @@ class OpenResponsesConverter(
             rendered.append(container)
         return rendered
 
+    @staticmethod
+    def _check_choice_group(ir_request: dict[str, Any]) -> None:
+        """A choice naming a group the request does not declare forces nothing.
+
+        The reader turns an ``mcp`` choice into ``(tool_name, tool_group)``;
+        the group has to be one of ``tool_groups``, or the identity names a
+        server nobody sent.  Read as ``any`` and reported, the same way a
+        choice that forces a tool without naming it is.
+        """
+        choice = ir_request.get("tool_choice")
+        if not isinstance(choice, dict):
+            return
+        group = choice.get("tool_group")
+        if group is None or group in (ir_request.get("tool_groups") or {}):
+            return
+        report_loss(
+            f"tool_choice forces a tool of the MCP server {group!r}, which the "
+            "request does not declare, so it was read as 'any': the model may "
+            "call any declared tool, where the source forced one",
+            code=WIDENED,
+            subject="tool_choice",
+        )
+        choice.update({"mode": "any", "tool_name": ""})
+        choice.pop("tool_group", None)
+
     def _convert_p_tool_config_to_ir(
         self,
         provider_request: dict[str, Any],
@@ -825,6 +855,7 @@ class OpenResponsesConverter(
             ir_request["tool_choice"] = self.tool_ops.p_tool_choice_to_ir(
                 tool_choice, extensions=extensions
             )
+            self._check_choice_group(ir_request)
             if extensions:
                 ir_request.setdefault("provider_extensions", {}).update(extensions)
         tool_config_fields: dict[str, Any] = {}

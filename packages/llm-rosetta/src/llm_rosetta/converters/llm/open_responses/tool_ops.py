@@ -14,6 +14,7 @@ format with type/name/description/parameters at the top level.
 
 import json
 import logging
+from collections.abc import Collection
 from typing import Any, cast
 
 from ...base.tools.content import (
@@ -90,6 +91,22 @@ from .tool_items import (  # noqa: F401
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _mcp_choice(
+    ir_tool_choice: ToolChoice, mcp_groups: Collection[str] | None
+) -> dict[str, Any] | None:
+    """The ``mcp`` choice form, when the IR names a server the target runs."""
+    group = ir_tool_choice.get("tool_group")
+    mode = ir_tool_choice.get("mode")
+    if not (group and mcp_groups and group in mcp_groups):
+        return None
+    if mode not in ("tool", "any"):
+        return None
+    forced: dict[str, Any] = {"type": "mcp", "server_label": group}
+    if mode == "tool" and ir_tool_choice.get("tool_name"):
+        forced["name"] = ir_tool_choice["tool_name"]
+    return forced
 
 
 class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
@@ -290,6 +307,7 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
         *,
         allowed_tools: dict[str, Any] | None = None,
         tool_types: dict[str, str] | None = None,
+        mcp_groups: Collection[str] | None = None,
         **kwargs: Any,
     ) -> str | dict:
         """IR ToolChoice → OpenAI Responses tool_choice parameter.
@@ -300,6 +318,10 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
         - ``mode:"any"`` → ``"required"``
         - ``mode:"required"`` → ``"required"``
         - ``mode:"tool"`` → ``{"type":"function","function":{"name":"..."}}``
+        - ``tool_group`` naming one of *mcp_groups* → ``{"type":"mcp",
+          "server_label":...,"name":...}``, with no ``name`` when the choice
+          forces some tool of the server (measured: the API takes ``name``
+          absent or null, and refuses a name the server does not list).
 
         Also supports legacy ``type`` field for backward compatibility.
 
@@ -311,6 +333,10 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
                 existed still round-trips.
             **kwargs: ``warnings`` (list[str] | None) — optional warning sink
                 for a restriction naming a tool the request does not declare.
+            mcp_groups: The MCP servers this request writes natively.  A
+                choice naming one is spelled as the ``mcp`` form; any other
+                ``tool_group`` is ignored, because the pipeline has already
+                turned a group that went out as functions into plain names.
             tool_types: Declared tool name → IR type, used to spell each
                 allow-list entry.  An entry's ``type`` must match how the tool
                 was declared — the API answers "Tool choice 'custom' not found
@@ -330,6 +356,10 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
             "none": "none",
             "auto": "auto",
         }.get(str(mode), "auto")
+
+        mcp_choice = _mcp_choice(ir_tool_choice, mcp_groups)
+        if mcp_choice is not None:
+            return mcp_choice
 
         # The IR states the restriction as tool identities, so rebuild the
         # wire object around the IR mode.
@@ -410,6 +440,9 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
         - ``{"type":"allowed_tools","tools":[...],"mode":...}`` → the same
           mode, plus ``allowed_tools`` identities.  Entries carry a name, and
           the ``namespace`` beside it when the source echoed a container.
+        - ``{"type":"mcp","server_label":S,"name":N}`` → ``mode:"tool"`` with
+          ``tool_name`` N and ``tool_group`` S; a null or absent ``name`` is
+          ``mode:"any"`` with ``tool_group`` S (some tool of the server).
         - ``{"type":"namespace","name":...,"tools":[...]}`` → ``mode:"auto"``,
           reported on *warnings*.  The IR ``ToolChoice`` has no group slot, so
           a forced container child cannot be carried and the call is no longer
@@ -469,6 +502,31 @@ class OpenResponsesToolOps(IntrinsicToolOpsMixin, BaseToolOps):
                 if forced_type == "custom":
                     choice["tool_type"] = "custom"
                 return cast(ToolChoice, choice)
+            if forced_type == "mcp":
+                # An MCP server's tool, by server label.  The label is the
+                # group the IR names; whether the request declares it is the
+                # converter's check, which has the group table.
+                label = provider_tool_choice.get("server_label")
+                if not isinstance(label, str) or not label:
+                    report_loss(
+                        "tool_choice forces an MCP tool but names no "
+                        "server_label, so it was read as 'any': the model may "
+                        "call any declared tool, where the source forced one",
+                        code=WIDENED,
+                        subject="tool_choice",
+                        warnings=warnings,
+                    )
+                    return cast(ToolChoice, {"mode": "any", "tool_name": ""})
+                tool = provider_tool_choice.get("name")
+                if isinstance(tool, str) and tool:
+                    return cast(
+                        ToolChoice,
+                        {"mode": "tool", "tool_name": tool, "tool_group": label},
+                    )
+                # ``name`` is nullable: no name means any tool of the server.
+                return cast(
+                    ToolChoice, {"mode": "any", "tool_name": "", "tool_group": label}
+                )
             if provider_tool_choice.get("type") == "namespace":
                 report_loss(
                     "Dropped a namespace tool_choice the IR cannot "

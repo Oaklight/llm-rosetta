@@ -705,7 +705,10 @@ class ConversionPipeline(PipelineIntrospection):
                 warnings=ctx.warnings,
             )
         apply_upstream_tool_names(
-            ir_request, name_map=self._name_map, warnings=ctx.warnings
+            ir_request,
+            name_map=self._name_map,
+            warnings=ctx.warnings,
+            carries_groups=self._target_tool_groups,
         )
 
         # Request-field constraints: what the dialect requires of its own
