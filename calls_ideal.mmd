@@ -6,33 +6,51 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(读)"]
-    RD["每种线上形状一个读函数,流与 body 共用<br/>Responses · Chat · Messages · Google · Interactions<br/>读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入<br/>MCP 工具列表不是调用,也不是部件:读成组成员(带 tool_group 的 ToolDefinition),写原生格式时再合成列表项"]
+    RESP["open_responses<br/>function_call: id + call_id,arguments 字符串<br/>function_call_output(call_id) · custom_tool_call<br/>mcp_call 把结果内联在同一 item;computer · shell 用单独的 *_output"]
+    CHAT["chat_completions<br/>assistant.tool_calls[]: id,function.arguments 字符串,或 custom<br/>→ role:tool 消息(tool_call_id)<br/>没有 status · 命名空间 · 内联结果"]
+    MSG["messages<br/>tool_use 块: id · name · input 对象 · caller<br/>→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)<br/>mcp_tool_use + mcp_tool_result · server_tool_use + *_tool_result"]
+    GGEN["google_generate<br/>functionCall 部件: name · args 对象 · id 可选<br/>→ functionResponse 部件: name · id · response 对象<br/>MCP 走 toolCall / toolResponse(带 includeServerSideToolInvocations)<br/>executableCode + codeExecutionResult"]
+    GINT["google_interactions<br/>function_call step: id · name · arguments 对象<br/>→ function_result step: call_id · name · is_error · result<br/>mcp_server_tool_call / result step · tool_search step"]
   end
-  subgraph IRBOX["IR · 调用与结果"]
-    CALL["ToolCall<br/>call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller<br/>arguments(解析后的对象) + raw_arguments(解析失败时保留)<br/>status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
-    RES["ToolResult<br/>call_id · content(块列表) · is_error · status<br/>inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
-    APPROVAL["中性审批部件 ToolApproval(request / response;IR 里已有 ApprovalRequestPart / ApprovalResponsePart 管输入侧,响应与流同样产出它们,流有对应事件)<br/>call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用<br/>MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
+  subgraph IRBOX["IR 的调用与结果"]
+    CALL["ToolCallPart<br/>call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group<br/>provider_metadata: 各格式的 id · 签名 · approval_request_id"]
+    RES["ToolResultPart<br/>tool_call_id · result · is_error · tool_type · intrinsic_kind"]
+    APPROVAL["审批部件<br/>ApprovalRequestPart · ApprovalResponsePart<br/>不是 MCP 专用"]
   end
-  PAIR["配对规则<br/>按 call_id;Google 无 id 时由网关生成并记录<br/>并行同名调用按出现顺序配对并保留顺序标记(待定)"]
-  DEGRADE["内置工具:每种有至少两个格式等价物的 kind 一个规范形状(先 web_search 与 code_execution),带类型的结果部件;_native 与不透明透传不再是常规路径,没有等价物时降成 function 对并带警告<br/>目标没有对应形状时<br/>归一化成 function_call 加 function_result,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
-  subgraph OUT["线上形状(写)"]
-    WR["每种线上形状一个写函数<br/>Responses:call_id 与 id 分开,status 如实 · Chat:role:tool · Messages:tool_result<br/>Google:functionResponse.response 整体保留 · Interactions:function_result"]
+  PAIR["配对规则<br/>按 call_id;格式没有 id 时由网关生成并记录<br/>并行同名调用按出现顺序配并对"]
+  PARSE["参数解析失败只有一个兜底形状<br/>tool_input 为空对象 + raw_arguments"]
+  DEGRADE["目标没有对应形状时<br/>归一成 function_call + function_result 对,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
+  subgraph WRITE["线上形状(写)"]
+    WR["每个格式一个 writer<br/>call_id 与 item id 分开 · status 如实 · 结果整体保留<br/>内联结果(MCP · 内置工具)写成目标自己的形状"]
   end
-  STREAM["流事件统一<br/>start · 参数 delta · done · result,done 在真实时刻发,不在流末一起发<br/>规格形状的 delta 也能读"]
-  PARSE["参数解析失败只有一个兜底形状<br/>raw_arguments,两个格式一致"]
-  TESTS["leg-agreement 测试补齐<br/>并行同名调用 · 无 id 调用 · 内联结果 · MCP 往返 · 解析失败兜底 · 规格形状的 delta"]
-  OPEN["待定<br/>并行同名调用的配对规则(参数已统一成对象加原始字符串,#1871)<br/>规格与代码不一致的几处以实机为准"]
+  subgraph STREAMG["流"]
+    STREAM["统一事件<br/>start · 参数 delta · done · result<br/>done 在真实时刻发<br/>不透明 item 在流里有记录,终态 output 由它们建出"]
+  end
+  TESTS["测试<br/>leg-agreement:五种格式互转的调用与结果一致<br/>改一处要能在测试里看到"]
+  OPEN["未决<br/>tool search 的 item 只同格式透传<br/>规格与代码不一致处以实机为准"]
 
-  RD --> CALL
-  RD --> RES
-  RD --> APPROVAL
+  RESP --> CALL
+  CHAT --> CALL
+  MSG --> CALL
+  GGEN --> CALL
+  GINT --> CALL
+  RESP --> RES
+  CHAT --> RES
+  MSG --> RES
+  GGEN --> RES
+  GINT --> RES
+  RESP --> APPROVAL
+  MSG --> APPROVAL
   CALL --> PAIR
   RES --> PAIR
+  CALL --> PARSE
   PAIR --> DEGRADE
   DEGRADE --> WR
-  CALL --> PARSE
   WR --> STREAM
-  STREAM --> TESTS
   PAIR --> TESTS
   DEGRADE --> TESTS
+  STREAM --> TESTS
   OPEN -.-> PAIR
+  OPEN -.-> STREAM
+  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  class RESP,CHAT,MSG,GGEN,GINT,CALL,RES,APPROVAL,PAIR,PARSE,DEGRADE,WR,STREAM,TESTS,OPEN target

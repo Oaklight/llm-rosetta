@@ -1,0 +1,48 @@
+flowchart TB
+  subgraph WIRE["线上形状(读)"]
+    RESP["open_responses<br/>function_call: id + call_id,arguments 字符串<br/>function_call_output(call_id) · custom_tool_call<br/>mcp_call 把结果内联在同一 item;computer · shell 用单独的 *_output"]
+    CHAT["chat_completions<br/>assistant.tool_calls[]: id,function.arguments 字符串,或 custom<br/>→ role:tool 消息(tool_call_id)<br/>没有 status · 命名空间 · 内联结果"]
+    MSG["messages<br/>tool_use 块: id · name · input 对象 · caller<br/>→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)<br/>mcp_tool_use + mcp_tool_result · server_tool_use + *_tool_result"]
+    GGEN["google_generate<br/>functionCall 部件: name · args 对象 · id 可选<br/>→ functionResponse 部件: name · id · response 对象<br/>MCP 走 toolCall / toolResponse(带 includeServerSideToolInvocations)<br/>executableCode + codeExecutionResult"]
+    GINT["google_interactions<br/>function_call step: id · name · arguments 对象<br/>→ function_result step: call_id · name · is_error · result<br/>mcp_server_tool_call / result step · tool_search step"]
+  end
+  subgraph IRBOX["IR 的调用与结果"]
+    CALL["ToolCallPart<br/>call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group<br/>provider_metadata: 各格式的 id · 签名 · approval_request_id"]
+    RES["ToolResultPart<br/>tool_call_id · result · is_error · tool_type · intrinsic_kind"]
+    APPROVAL["审批部件<br/>ApprovalRequestPart · ApprovalResponsePart<br/>不是 MCP 专用"]
+  end
+  PAIR["配对规则<br/>按 call_id;格式没有 id 时由网关生成并记录<br/>并行同名调用按出现顺序配并对"]
+  PARSE["参数解析失败只有一个兜底形状<br/>tool_input 为空对象 + raw_arguments"]
+  DEGRADE["目标没有对应形状时<br/>归一成 function_call + function_result 对,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
+  subgraph WRITE["线上形状(写)"]
+    WR["每个格式一个 writer<br/>call_id 与 item id 分开 · status 如实 · 结果整体保留<br/>内联结果(MCP · 内置工具)写成目标自己的形状"]
+  end
+  subgraph STREAMG["流"]
+    STREAM["统一事件<br/>start · 参数 delta · done · result<br/>done 在真实时刻发<br/>不透明 item 在流里有记录,终态 output 由它们建出"]
+  end
+  TESTS["测试<br/>leg-agreement:五种格式互转的调用与结果一致<br/>改一处要能在测试里看到"]
+  OPEN["未决<br/>tool search 的 item 只同格式透传<br/>规格与代码不一致处以实机为准"]
+
+  RESP --> CALL
+  CHAT --> CALL
+  MSG --> CALL
+  GGEN --> CALL
+  GINT --> CALL
+  RESP --> RES
+  CHAT --> RES
+  MSG --> RES
+  GGEN --> RES
+  GINT --> RES
+  RESP --> APPROVAL
+  MSG --> APPROVAL
+  CALL --> PAIR
+  RES --> PAIR
+  CALL --> PARSE
+  PAIR --> DEGRADE
+  DEGRADE --> WR
+  WR --> STREAM
+  PAIR --> TESTS
+  DEGRADE --> TESTS
+  STREAM --> TESTS
+  OPEN -.-> PAIR
+  OPEN -.-> STREAM

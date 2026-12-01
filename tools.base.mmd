@@ -1,0 +1,90 @@
+flowchart TB
+  subgraph LEG["图例(仅第 6 页着色)"]
+    L1["已落地"]:::done
+    L2["部分或单向"]:::doing
+    L3["未开始"]:::todo
+    L4["今天仍然成立的缺口"]:::gap
+  end
+  subgraph CLIENT["客户端请求(任一格式)"]
+    DECL["工具声明<br/>function · custom · intrinsic · namespace 容器"]
+    MCPIN["MCP 声明形状<br/>OpenAI 的 mcp 工具对象 · Anthropic 的 mcp_servers + mcp_toolset · Interactions 的 mcp_server · generateContent 的 mcpServers"]
+    HIST["对话历史里的项<br/>列表 · 调用 · 结果 · 审批请求与回复"]
+  end
+  subgraph READ["读进 IR:read_request"]
+    READER["每个格式一个 reader<br/>声明读成 ToolDefinition + ToolSpec;MCP 声明读进组表;历史项读成调用/结果/审批/列表部件<br/>库入口也走这条路径(同格式不直通)"]
+  end
+  subgraph IRBOX["IR"]
+    TD["ToolDefinition 与 ToolSpec<br/>身份 = (name, tool_group);成员平铺,组不是容器"]
+    GROUPS["IRRequest.tool_groups<br/>描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
+    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件<br/>MCP 工具列表不是部件:就是带 tool_group 的成员"]
+    TCG["ToolChoice<br/>mode · tool_name · tool_type · allowed_tools · tool_group"]
+  end
+  subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
+    SRC["工具列表的来源顺序<br/>历史带回的列表(折进组成员)> 缓存 > 实时 tools/list"]
+    CACHE["缓存<br/>有凭据或带 query 的不跨请求;其余按 scheme · host · port · path,上限 300 秒"]
+    GUARD["公网地址策略<br/>只允许公网;主机名解析一次并固定连接地址;只允许 https;不走代理;不跟随重定向;总时限 5 秒"]
+    FAIL["取不到就 400<br/>写服务器标签与原因类别,不写路径 · 查询串 · 请求头 · 凭据"]
+    CONN["connector_id 与 tunnel_id<br/>不解析;只写回 OpenAI 系目标"]
+  end
+  subgraph PLAN["write_request 最前面:plan_mcp_groups"]
+    MODE["模式表<br/>要审批且目标能询问 → 原生;没有要审批的:目标有原生形状 → 原生,否则展开成 function;能不能询问与有没有原生形状看 shim 的 tools.mcp"]
+    FILTER["过滤编译<br/>read_only 与 allowed/denied 编译成明确名单,只会更窄"]
+  end
+  subgraph PIPE["管线(都在 IR 上)"]
+    ENF["能力与损失策略<br/>custom 降级带 grammar · 名字限定 · MCP 历史重建 · 请求约束"]
+    CHK["权限闸门<br/>会放宽权限的损失默认 400;allow_permission_widening 才放行"]
+    ADMIN["管理界面<br/>把 allow_permission_widening 和 MCP 相关开关暴露给运维"]
+  end
+  subgraph WRITE["从 IR 写出:write_request"]
+    NATIVE["原生路径<br/>声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
+    FUNC["函数路径<br/>成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
+    WOTHER["尚未有原生形状的目标<br/>只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
+  end
+  subgraph APPROVAL["审批"]
+    INJECT["拦截<br/>被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
+    ENFORCE["强制(无状态)<br/>已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
+    DENY["拒绝<br/>写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
+  end
+  UP["上游"]
+  subgraph BACK["响应腿:同样经过 IR"]
+    RESPR["上游格式读进 IR → 写成客户端格式<br/>列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
+  end
+  SECRET["机密处理<br/>Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
+  TESTS["测试<br/>特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]
+
+  DECL --> READER
+  MCPIN --> READER
+  HIST --> READER
+  READER --> TD
+  READER --> GROUPS
+  READER --> PARTS
+  READER --> TCG
+  READER --> SECRET
+  GROUPS --> SRC
+  GROUPS --> CONN
+  SRC <--> CACHE
+  SRC --> GUARD
+  GUARD --> FAIL
+  SRC --> MODE
+  TD --> MODE
+  PARTS --> MODE
+  TCG --> MODE
+  MODE --> FILTER
+  FILTER --> ENF
+  FILTER --> CHK
+  ADMIN -.-> CHK
+  ENF --> NATIVE
+  ENF --> FUNC
+  ENF --> WOTHER
+  MODE -.-> INJECT
+  INJECT --> ENFORCE
+  ENFORCE --> DENY
+  NATIVE --> UP
+  FUNC --> UP
+  WOTHER --> UP
+  UP --> RESPR
+  RESPR -.-> ENFORCE
+  NATIVE --> TESTS
+  FUNC --> TESTS
+  ENFORCE --> TESTS
+  FAIL --> TESTS

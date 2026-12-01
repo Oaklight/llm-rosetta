@@ -547,7 +547,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 7 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(19 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-12-01:又合并 #1899(ToolChoice 组值)、#1901(适配器接口)、#1902(Messages 的 MCP 流式)、#1903(只带 MCP 服务器的请求不再丢 tool_choice)、#1904(Interactions 的 MCP)、#1905(Anthropic 客户端的 MCP)、#1906(generateContent 未读键)、#1907(ACP 名字);之后 ACP 与插件冻结;决定:MCP URL 只支持公网服务,Anthropic 做原生 MCP(进行中)。</li><li>2026-12-01 更晚:合并 #1917(Interactions 流式回放与 generateContent 客户端适配器)。</li><li>2026-12-01 深夜:合并 #1915(转换层 MCP 一次做完:共享 CallToolResult、generateContent 的 toolCall/toolResponse、流式、Interactions 流式步骤、Interactions 的 mcp_server 声明与 native)。</li><li>2026-12-01 晚:合并 #1916(ResolvedCapabilities 接入;四条红线消失;已声明 text-only 的模型收到图片改为路由层 400)与 #1890(模型列表带上下文与输出上限)。</li><li>#1908 的 PR1(ResolvedCapabilities 类型与解析函数,还没有调用方)、#1909(Responses 的 mcp_call 结果是文本)、#1910(Interactions 的 MCP 流式)、#1914(Anthropic 原生 MCP 与 Interactions 客户端);规则:一件连贯的工作一个 PR,不切碎;MCP URL 只支持公网服务;ACP 与插件冻结。</li><li>2026-11-30 晚:又合并 #1896(Messages 的 MCP body 腿)、#1897(流式审批警告)、#1898(库入口同格式经 IR)。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已合并(#1895)。</li><li>之后的决定(同日):库入口的同格式直通取消(baseline 默认改 False,已分配);MCP 工具在 IR 里透明(列表就是带 tool_group 的 ToolDefinition 成员,原生 writer 由成员合成 mcp_list_tools);审批在响应与流里也是带类型的部件;内置工具以后也要透明可转译(已盘点,见 #1862 评论)。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(7 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>仍是红/灰的两处:1) 响应腿的列表项合成(F)未做,客户端声明 MCP 时响应里仍不合成列表项,响应侧与流式的 MCP 项仍是不透明透传;2) 管理界面还没有 allow_permission_widening 与 MCP 相关开关的控件。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>另有两条记录在节点上的未决项:tool search 的 item 只同格式透传,并行同名调用的配对规则未定。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -557,89 +557,111 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph LEG["图例(#1862,master @ 13426d4f20)"]
-    L1["已合并"]:::done
-    L2["进行中"]:::doing
+  subgraph LEG["图例(仅第 6 页着色)"]
+    L1["已落地"]:::done
+    L2["部分或单向"]:::doing
     L3["未开始"]:::todo
     L4["今天仍然成立的缺口"]:::gap
   end
   subgraph CLIENT["客户端请求(任一格式)"]
-    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · Responses 的 namespace 容器"]
-    MCPIN["四家的 MCP 声明形状&lt;br/&gt;OpenAI:一个工具对象 {type:mcp, server_label, server_url | connector_id | tunnel_id, authorization, headers, allowed_tools, require_approval, defer_loading}&lt;br/&gt;Anthropic:mcp_servers[{url, name, authorization_token}] + tools 里一一对应的 {type:mcp_toolset, default_config, configs, tools}&lt;br/&gt;Google Interactions:{type:mcp_server, name, url, headers, allowed_tools, defer_loading, credential}&lt;br/&gt;Google generateContent:Tool.mcpServers[{name, streamableHttpTransport{url, headers, timeout}}]"]
-    HIST["对话历史里的项&lt;br/&gt;OpenAI:mcp_list_tools · mcp_call · mcp_approval_request / response&lt;br/&gt;Anthropic:mcp_tool_listing(beta) · mcp_tool_use · mcp_tool_result&lt;br/&gt;Google:mcp_server_tool_call / result step,没有列表项"]
+    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · namespace 容器"]
+    MCPIN["MCP 声明形状&lt;br/&gt;OpenAI 的 mcp 工具对象 · Anthropic 的 mcp_servers + mcp_toolset · Interactions 的 mcp_server · generateContent 的 mcpServers"]
+    HIST["对话历史里的项&lt;br/&gt;列表 · 调用 · 结果 · 审批请求与回复"]
   end
-  subgraph READ["读进 IR:read_request / write_request 已拆开 #1873"]
-    RDR["四个 reader 把 MCP 声明读进 IRRequest.tool_groups,不再产生 ToolDefinition type=mcp&lt;br/&gt;namespace 展开成成员,描述只存在组表里&lt;br/&gt;#1875 #1876"]:::done
-    ITEMS["Responses 读写请求历史里的 mcp_list_tools · mcp_approval_request · mcp_approval_response,保留 item id;mcp_call 读成调用加内联结果(错误标志保留,server_label 作为 tool_group)&lt;br/&gt;响应侧与流式没改,仍是不透明透传&lt;br/&gt;#1877 #1882"]:::done
-    RGAP["今天仍丢的&lt;br/&gt;Messages · Interactions · generateContent 的 MCP 调用与结果都已读写:Messages(#1896 body · #1902 流式);Interactions(#1904 body · #1910 流式;名字 server:tool,结果 call_tool_result_json;流里参数与结果在一个 step.delta);generateContent(#1915:带 toolConfig.includeServerSideToolInvocations 时候选里是 toolCall / toolResponse,缺省只有文本;历史写相邻 functionCall + functionResponse,冒号名)&lt;br/&gt;Interactions 现在也走原生(#1915:写 mcp_server 声明,shim 声明 tools.mcp: native,端到端实测)&lt;br/&gt;mcp_tool_listing 仍带 DROPPED 报告丢弃(没有 beta 头无法写)&lt;br/&gt;generateContent 上游 gemini-2.5-flash 对 includeServerSideToolInvocations 本身返回 400,网关原样透传(上游拒绝客户端字段,不是网关问题)"]:::gap
+  subgraph READ["读进 IR:read_request"]
+    READER["每个格式一个 reader&lt;br/&gt;声明读成 ToolDefinition + ToolSpec;MCP 声明读进组表;历史项读成调用/结果/审批/列表部件&lt;br/&gt;库入口也走这条路径(同格式不直通)"]
   end
   subgraph IRBOX["IR"]
-    SPEC["ToolSpec = {dialect, body},从现有字段派生,不存储&lt;br/&gt;#1861"]:::done
-    GROUPS["组表 ToolGroupDecl{description, source, resolved};McpServerDecl · McpOrigin · McpAuth · McpApproval(三态)· Secret&lt;br/&gt;#1867 #1875"]:::done
-    PARTS["中性的列表部件(每个工具带注解,两种注解拼写归一)· 审批请求部件 · 审批回复部件&lt;br/&gt;参数:解析后的对象 + 可选 raw_arguments,失败只有一种回退形状&lt;br/&gt;#1877 #1871"]:::done
-    TCG["ToolChoice 的组值已合并(#1899):IR 加 tool_group;读 Responses 的 mcp 形式(没有 name 或 name 为空 = 该服务器任意工具);原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的 Anthropic 拓宽成 any 并记 WIDENED,默认 400;强制只管网关代执行的第一步,之后改 auto&lt;br/&gt;实测:真实多步循环 8 组各只执行 1 次,去掉放松那一行则重复 8 次;叠加审批(always)后 Chat 展开路径 8 组都是 2 轮结束,拒绝时没有重复强制;原生路径批准 4 组 2 轮结束,拒绝后由 OpenAI 自己重复索要审批(直连同样,网关没有让它更差,不放宽客户端的 choice);Agents SDK 8 组各被问 1 次&lt;br/&gt;namespace 里的强制:API 没有任何被接受的写法,写成 any 并记 WIDENED&lt;br/&gt;按工具设置的审批列表(always / never)叠加强制也测了,发现并正在修:strip_orphaned_tool_config 在 IR 没有 tools 时删掉 tool_choice,而原生 MCP 服务器声明在 tool_groups 里,只带 MCP 服务器的请求丢了强制,已修(#1903);之前贴的只含 MCP 的原生路径结果是在 choice 被删时跑的,已更正并补跑,Agents SDK 原生路径与直连一致"]:::done
+    TD["ToolDefinition 与 ToolSpec&lt;br/&gt;身份 = (name, tool_group);成员平铺,组不是容器"]
+    GROUPS["IRRequest.tool_groups&lt;br/&gt;描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
+    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件&lt;br/&gt;MCP 工具列表不是部件:就是带 tool_group 的成员"]
+    TCG["ToolChoice&lt;br/&gt;mode · tool_name · tool_type · allowed_tools · tool_group"]
   end
-  subgraph RESOLVE["解析阶段(第 7 页)"]
-    GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出&lt;br/&gt;zerodep mcp 0.4.2 从发布 tag 引入网关;解析阶段已经在调用它&lt;br/&gt;#1872 #1874"]:::done
-    RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别&lt;br/&gt;connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝&lt;br/&gt;D · #1880 #1881"]:::done
+  subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
+    SRC["工具列表的来源顺序&lt;br/&gt;历史带回的列表(折进组成员)&gt; 缓存 &gt; 实时 tools/list"]
+    CACHE["缓存&lt;br/&gt;有凭据或带 query 的不跨请求;其余按 scheme · host · port · path,上限 300 秒"]
+    GUARD["公网地址策略&lt;br/&gt;只允许公网;主机名解析一次并固定连接地址;只允许 https;不走代理;不跟随重定向;总时限 5 秒"]
+    FAIL["取不到就 400&lt;br/&gt;写服务器标签与原因类别,不写路径 · 查询串 · 请求头 · 凭据"]
+    CONN["connector_id 与 tunnel_id&lt;br/&gt;不解析;只写回 OpenAI 系目标"]
   end
-  subgraph PLAN["plan_mcp_groups(第 7 页)"]
-    PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员&lt;br/&gt;展开只在网关能完成时开启:有执行器的客户端格式(现在只有 Responses)、工具已解析;需要审批的服务器也展开,调用被扣下等批准;打开了 allow_permission_widening 的 provider 不拦截并记 WIDENED&lt;br/&gt;E1a 第 2 部分 · #1883;展开的开启 · #1885 #1886 #1887"]:::done
-    SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval&lt;br/&gt;C2 · #1878"]:::done
+  subgraph PLAN["write_request 最前面:plan_mcp_groups"]
+    MODE["模式表&lt;br/&gt;要审批且目标能询问 → 原生;没有要审批的:目标有原生形状 → 原生,否则展开成 function;能不能询问与有没有原生形状看 shim 的 tools.mcp"]
+    FILTER["过滤编译&lt;br/&gt;read_only 与 allowed/denied 编译成明确名单,只会更窄"]
   end
-  subgraph PIPE["管线"]
-    ENF["custom 降级带 grammar 的 definition;有效支持 = 声称 且 格式原生支持;降级记 DOWNGRADED&lt;br/&gt;#1863 #1864"]:::done
-    CHK["WIDENED:会放宽权限的损失默认 400,开关 allow_permission_widening 只在库参数与 provider 配置里&lt;br/&gt;强制工具的 tool_choice 读不出名字时读成 any 并记 WIDENED&lt;br/&gt;#1865 #1866"]:::done
-    ADMIN["管理界面的 allow_permission_widening 控件"]:::todo
+  subgraph PIPE["管线(都在 IR 上)"]
+    ENF["能力与损失策略&lt;br/&gt;custom 降级带 grammar · 名字限定 · MCP 历史重建 · 请求约束"]
+    CHK["权限闸门&lt;br/&gt;会放宽权限的损失默认 400;allow_permission_widening 才放行"]
+    ADMIN["管理界面&lt;br/&gt;把 allow_permission_widening 和 MCP 相关开关暴露给运维"]
   end
-  subgraph WRITE["从 IR 写出"]
-    WGAP["今天的缺口:MCP URL 只支持公网服务(2026-12-01 规定),解析阶段对原生与展开用同一条公网地址策略,私网地址 400,不发往任何上游;四种声明 MCP 的客户端现在都已服务:Responses(#1888)· Anthropic(#1905;原生 #1914)· Interactions(#1914 非流式 · #1917 流式回放)· generateContent(#1917:找无结果的 toolCall、写 toolResponse、按 includeServerSideToolInvocations 裁剪最终答案、流式回放)&lt;br/&gt;适配器接口(#1901)之上四个适配器齐了;流式审批的 dropped 警告已去掉(#1897);强制 tool_choice 只管第一步,叠加审批的实测也做了(#1899 · #1903)&lt;br/&gt;chat 把 mcp 调用写成普通 function 调用(设计内的展开);ACP 名字截断已修(#1907),之后 ACP 与插件冻结;单独用 messages converter 写出光秃 function 时记 DOWNGRADED(#1896)"]:::gap
-    WOAI["OpenAI 原生 writer:声明写成 mcp 工具(approval 三态 · allowed_tools · read_only · defer_loading · 凭据取自 Secret);有列表时把 denied 编译成等价的 allow 列表&lt;br/&gt;C2 · #1879 #1880"]:::done
-    WOTH["原生 writer:OpenAI · Anthropic(#1914,beta 头按请求合并)· Interactions(#1915,写 mcp_server 声明);generateContent 没有文档化的 MCP 专用部件,按实测写 toolCall / toolResponse 并在历史里写相邻 functionCall + functionResponse,已合并(#1915)&lt;br/&gt;有要审批的工具时仍展开加拦截(目标不能询问);原生路径实测覆盖 anthropic SDK 与 google-genai SDK,流式与非流式"]:::todo
-    FIX["冒烟(四个上游 × 五种格式)发现并已合并的修正,2026-11-30&lt;br/&gt;Google functionResponse 的 response 对象整体保留并写回原对象(#1891)&lt;br/&gt;历史里的 function_call 只在紧邻它的 reasoning 项在场时写 fc_ item id,否则 OpenAI Responses 返回 400(#1892)&lt;br/&gt;Chat 的 allowed_tools 写成 API 接受的嵌套形状,读取也读它(#1893)&lt;br/&gt;网关代执行 MCP 时 mcp_call 保留模型的 call_id,不再被 fc_ item id 覆盖(#1894)&lt;br/&gt;只带原生 MCP 服务器声明的请求不再被 strip_orphaned_tool_config 删掉 tool_choice(#1903;原生服务器声明在 tool_groups,不在 tools;实测修复前 8 次只有 2 次先执行被强制的工具,修复后 8/8)&lt;br/&gt;Interactions 的 MCP 步骤读写(#1904)· generateContent 未读键按名字报告(#1906)· ACP 的 mcp_&lt;server&gt;_&lt;tool&gt; 保留完整工具名(#1907)&lt;br/&gt;库入口 convert() 的同格式调用也经过 IR,库与网关一条路径(#1898;baseline=True 仍可显式要求直通)&lt;br/&gt;Messages 的 mcp_tool_use · mcp_tool_result body 腿读写(#1896)与流式腿(#1902)&lt;br/&gt;Anthropic 客户端的 MCP 声明由网关服务(#1905)&lt;br/&gt;流式路径里网关自己处理过的审批不再记 dropped 警告(#1897)&lt;br/&gt;原生路径流式时终态 response.completed 的 output 补上 mcp_list_tools · mcp_approval_request · mcp_call,Agents SDK 流式批准与拒绝都走通(#1895;dev42 同样 0 次,不是回归;这些 item 仍是不透明透传,结构化是下一步)"]:::done
-    HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED&lt;br/&gt;E1a 第 1 部分 · #1882"]:::done
-    EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用,响应带已执行的调用(Responses 的 mcp_call,带 output 与 error)&lt;br/&gt;循环:每步是完整的 handle_non_streaming,状态就是客户端的请求体;步数 · 总时间 · 单次调用时间 · 结果大小 · 调用数都有上限;预算用完再做一次不带工具的调用;后面某步失败返回已执行的调用,状态 incomplete;混合轮先执行 MCP 调用再一起返回&lt;br/&gt;流式:内部各步非流式,完成后缓冲并重放成事件序列,每 10 秒一条 keep-alive 注释&lt;br/&gt;executor 核心与 call_tool · #1884;非流式接入 · #1885;流式 · #1886"]:::done
+  subgraph WRITE["从 IR 写出:write_request"]
+    NATIVE["原生路径&lt;br/&gt;声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
+    FUNC["函数路径&lt;br/&gt;成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
+    WOTHER["尚未有原生形状的目标&lt;br/&gt;只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
   end
-  subgraph APPROVAL["审批(第 7 页):没有网关执行"]
-    OAI["OpenAI 原生:缺省即 always;批准后 mcp_call 带 approval_request_id;拒绝时没有任何 item;全历史写法可行,store 为 true 时要连同 reasoning 重放&lt;br/&gt;已实测"]:::done
-    ENFORCE["拦截:被保护的调用被扣下,用模型真实调用的工具和参数构造 mcp_approval_request;客户端带回请求和回复后,网关在第一步上游调用前原样执行被携带的调用(批准)或写入 denied by user 的错误结果(拒绝);一次批准一次调用;无服务端状态;三种 400(回复找不到请求、批准指向未声明或不受保护的工具、末尾有没回答的请求)&lt;br/&gt;实测(2026-11-30,Agents SDK,Chat 上游,缺省 always):批准与拒绝都走通,流式也一样;拒绝时工具没有运行,返回 status failed 的 mcp_call&lt;br/&gt;E2 · #1887"]:::done
+  subgraph APPROVAL["审批"]
+    INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
+    ENFORCE["强制(无状态)&lt;br/&gt;已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
+    DENY["拒绝&lt;br/&gt;写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
   end
-  subgraph BACK["响应腿"]
-    SYN["客户端声明了 MCP 工具时合成列表项;响应侧和流式的 MCP 项今天仍是不透明透传&lt;br/&gt;F"]:::todo
+  UP["上游"]
+  subgraph BACK["响应腿:同样经过 IR"]
+    RESPR["上游格式读进 IR → 写成客户端格式&lt;br/&gt;列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
   end
-  TESTS["特征测试固定今天的行为,修复时逐个翻转:工具呈现 56 个 #1860;MCP 75 个 #1870"]:::done
-  OPEN["未决的问题&lt;br/&gt;并行同名调用的配对规则&lt;br/&gt;tool search 的 item 只在同格式透传 · toolregistry 共享契约 · api 上是否加公开的 ToolOps 名字"]:::todo
+  SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
+  TESTS["测试&lt;br/&gt;特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]
 
-  DECL --&gt; RDR
-  MCPIN --&gt; RDR
-  HIST --&gt; RDR
-  RDR --&gt; GROUPS
-  RDR --&gt; SPEC
-  ITEMS --&gt; PARTS
-  ITEMS --&gt; HIST
-  RGAP -.-&gt; RDR
-  GROUPS --&gt; RES
-  GUARD --&gt; RES
-  PARTS --&gt; RES
-  RES --&gt; PLN
-  SHIM --&gt; PLN
-  PLN --&gt; ENF
-  ENF --&gt; CHK
-  CHK -.-&gt; ADMIN
-  PLN --&gt; WOAI
-  PLN --&gt; EXP
-  WGAP -.-&gt;|"适配器:等你开口"| EXP
-  EXP --&gt; ENFORCE
-  OAI --&gt; ENFORCE
-  EXP --&gt; SYN
-  WOAI --&gt; TESTS
-  ENF --&gt; TESTS
+  DECL --&gt; READER
+  MCPIN --&gt; READER
+  HIST --&gt; READER
+  READER --&gt; TD
+  READER --&gt; GROUPS
+  READER --&gt; PARTS
+  READER --&gt; TCG
+  READER --&gt; SECRET
+  GROUPS --&gt; SRC
+  GROUPS --&gt; CONN
+  SRC &lt;--&gt; CACHE
+  SRC --&gt; GUARD
+  GUARD --&gt; FAIL
+  SRC --&gt; MODE
+  TD --&gt; MODE
+  PARTS --&gt; MODE
+  TCG --&gt; MODE
+  MODE --&gt; FILTER
+  FILTER --&gt; ENF
+  FILTER --&gt; CHK
+  ADMIN -.-&gt; CHK
+  ENF --&gt; NATIVE
+  ENF --&gt; FUNC
+  ENF --&gt; WOTHER
+  MODE -.-&gt; INJECT
+  INJECT --&gt; ENFORCE
+  ENFORCE --&gt; DENY
+  NATIVE --&gt; UP
+  FUNC --&gt; UP
+  WOTHER --&gt; UP
+  UP --&gt; RESPR
+  RESPR -.-&gt; ENFORCE
+  NATIVE --&gt; TESTS
+  FUNC --&gt; TESTS
+  ENFORCE --&gt; TESTS
+  FAIL --&gt; TESTS
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
   classDef doing fill:#fde8c8,stroke:#e08a00,color:#4a2c00
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   classDef gap fill:#f8d7da,stroke:#c0392b,color:#4a0f14
+  class L1 done
+  class L2 doing
+  class L3 todo
+  class L4 gap
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS done
+  class WOTHER doing
+  class ADMIN todo
+  class RESPR gap
+  RESPR ==&gt;|"F 未做:客户端声明 MCP 时合成列表项;响应侧与流式仍是不透明透传"| RESPR
+  PARTS ==&gt;|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传;并行同名调用的配对规则未定"| PARTS
 </pre></div></div>
-  </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">目标图(2026-11-30 同步:MCP 工具列表就是带 tool_group 的组成员,不再是单独的部件;审批在响应与流里也是带类型的部件;ToolChoice 带 tool_group;库入口不再同格式直通)。</p><details class="notes"><summary>说明(12 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前,本地解析出这个会话的具体工具列表,取不到就返回 400;上游不能原生执行时,网关代位执行被批准或不需要批准的调用。</li><li>组是单值、参与身份的标记:成员是平铺的 ToolDefinition,IRRequest.tool_groups 是一张按组名索引的表,存描述和来源;MCP 服务器就是带来源的组,Responses 的 namespace 是没有来源的组。</li><li>四家的 MCP 声明形状各不相同,reader 把它们读成同一个 McpServerDecl(Anthropic 的 mcp_servers 加 mcp_toolset 合成一条),令牌、请求头、凭据 ID 读成 Secret。</li><li>工具列表的来源顺序是历史里带回的列表部件、网关缓存、在公网地址策略下实时取 tools/list:主机名只解析一次并固定连接的地址,只允许公网,不走代理,不跟随重定向,请求时总时限 5 秒,白名单 mcp.fetch.allow_hosts 只由运维配置;带凭据或带 query 的列表不跨请求缓存。</li><li>connector_id 与 tunnel_id 不解析、不支持,只写回 OpenAI 系目标。</li><li>解析之后,write_request 最前面的 plan_mcp_groups 按声明、列表和目标能力判定每个 MCP 组走原生还是展开:没有要审批的工具时,目标有原生 MCP 形状就原生,否则展开成 function;有要审批的工具时,能询问的原生目标(OpenAI 系)写原生声明,其余目标一律展开并注入审批工具。</li><li>目标能不能询问、有没有原生 MCP,取决于 shim 的声明,未声明就是没有。</li><li>目标带不了 read_only 或 allowed 的形式时,按已解析列表和工具注解编译成明确的名单,只会更窄。</li><li>审批:先做拦截,被保护的调用被扣下,用真实参数写成客户端的审批项,批准后网关执行并让上游继续;注入 request_approval 工具是以后的可选步骤;强制在网关,无状态,已批准集合从请求自带的历史导出,一次批准只对应一次调用,没有匹配批准的调用不放行、改成审批请求,同一轮并行发出的越权调用也一并拦下;拒绝写成工具结果,之后仍调用就拦下。</li><li>批准保护的是用户,不是网关。</li><li>原生路径由提供方连接服务器并执行,函数路径由网关代位执行。</li><li>字段名来自各家今天的文档;OpenAI 页面显示 connector_id 对 2026-09-01 之后发布的模型已弃用,tunnel_id 仍在文档里。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">与第 6 页共用同一份节点骨架(tools.base.mmd):同样的组、节点与边,目标是第 6 页的红、灰、橙都消掉。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前本地解析出这个会话的具体工具列表,取不到就返回 400;网关只在上游没有原生执行能力时代位执行,并把已执行的调用写成客户端自己格式的形状。</li><li>MCP 工具列表就是组成员(带 tool_group 的 ToolDefinition),不是单独的部件;原生 writer 由成员合成列表项;审批在响应与流里也是带类型的部件,终态 output 由它们建出;强制 tool_choice 只管第一步。</li><li>组是单值、参与身份的标记;MCP 服务器是带来源的组,Responses 的 namespace 是没有来源的组。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1862</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_ideal"> <span id="z-tools_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_ideal"><pre class="mmd-src" id="m-tools_ideal">---
@@ -649,47 +671,58 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
+  subgraph LEG["图例(仅第 6 页着色)"]
+    L1["已落地"]:::done
+    L2["部分或单向"]:::doing
+    L3["未开始"]:::todo
+    L4["今天仍然成立的缺口"]:::gap
+  end
   subgraph CLIENT["客户端请求(任一格式)"]
-    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · Responses 的 namespace 容器"]
-    MCPIN["四家的 MCP 声明形状&lt;br/&gt;OpenAI:一个工具对象 {type:mcp, server_label, server_url | connector_id | tunnel_id, authorization, headers, allowed_tools, require_approval, defer_loading}&lt;br/&gt;Anthropic:mcp_servers[{url, name, authorization_token}] + tools 里一一对应的 {type:mcp_toolset, default_config, configs, tools}&lt;br/&gt;Google Interactions:{type:mcp_server, name, url, headers, allowed_tools, defer_loading, credential}&lt;br/&gt;Google generateContent:Tool.mcpServers[{name, streamableHttpTransport{url, headers, timeout}}]"]
-    HIST["对话历史里的项&lt;br/&gt;OpenAI:mcp_list_tools · mcp_call · mcp_approval_request / response&lt;br/&gt;Anthropic:mcp_tool_listing(beta) · mcp_tool_use · mcp_tool_result&lt;br/&gt;Google:mcp_server_tool_call / result step,没有列表项"]
+    DECL["工具声明&lt;br/&gt;function · custom · intrinsic · namespace 容器"]
+    MCPIN["MCP 声明形状&lt;br/&gt;OpenAI 的 mcp 工具对象 · Anthropic 的 mcp_servers + mcp_toolset · Interactions 的 mcp_server · generateContent 的 mcpServers"]
+    HIST["对话历史里的项&lt;br/&gt;列表 · 调用 · 结果 · 审批请求与回复"]
   end
-  subgraph READ["读进 IR:read_request,每个格式一个 reader,始终先读成 IR;库入口也一样,没有同格式直通(baseline 默认 False)"]
-    READER["function · custom · intrinsic 读成 ToolDefinition(+ ToolSpec)&lt;br/&gt;namespace 展开成成员,组名放在成员的 tool_group&lt;br/&gt;每个 MCP 声明读成 tool_groups 里的一个表项,Anthropic 的 mcp_servers 与 mcp_toolset 合成一条&lt;br/&gt;历史里的调用与结果读成 ToolCallPart / ToolResultPart;带回的 mcp_list_tools 不留成单独的部件,折进该组的成员(带 tool_group 的 ToolDefinition),审批项读成审批请求与审批回复部件&lt;br/&gt;强制调用某个组或某个组里的工具(Responses 的 mcp 与 namespace 形式的 tool_choice)读成 ToolChoice 的 tool_group&lt;br/&gt;令牌 · 请求头 · 凭据 ID 读成 Secret,从此刻起 repr · 日志 · 警告 · 缓存键都看不到"]
+  subgraph READ["读进 IR:read_request"]
+    READER["每个格式一个 reader&lt;br/&gt;声明读成 ToolDefinition + ToolSpec;MCP 声明读进组表;历史项读成调用/结果/审批/列表部件&lt;br/&gt;库入口也走这条路径(同格式不直通)"]
   end
-  subgraph IRBOX["IR(中心,没有任何格式的形状)"]
-    TD["成员:平铺的 ToolDefinition&lt;br/&gt;identity(name · tool_group) + source + ToolSpec + 工具级策略 + 提示&lt;br/&gt;组是单值、参与身份的标记,不是容器"]
-    GROUPS["IRRequest.tool_groups[组名] = ToolGroupDecl&lt;br/&gt;description 存一次 · source(没有 = 普通 namespace;McpServerDecl = MCP 服务器)· resolved 状态&lt;br/&gt;McpServerDecl:origin(url | connector_id | tunnel_id) · auth(Secret) · allowed / denied · read_only · approval 三态 · defer_loading · 传输选项"]
-    PARTS["ToolCallPart · ToolResultPart · 审批请求部件 · 审批回复部件(已有输入侧,响应与流里同样产出,流有对应事件)&lt;br/&gt;MCP 工具列表不是部件:就是组成员(ToolDefinition,带 tool_group 与工具注解);ToolChoice 带可选的 tool_group"]
+  subgraph IRBOX["IR"]
+    TD["ToolDefinition 与 ToolSpec&lt;br/&gt;身份 = (name, tool_group);成员平铺,组不是容器"]
+    GROUPS["IRRequest.tool_groups&lt;br/&gt;描述 + 来源(McpServerDecl: url · auth · allowed/denied · read_only · approval · defer_loading)+ resolved"]
+    PARTS["ToolCallPart · ToolResultPart · 审批请求/回复部件&lt;br/&gt;MCP 工具列表不是部件:就是带 tool_group 的成员"]
+    TCG["ToolChoice&lt;br/&gt;mode · tool_name · tool_type · allowed_tools · tool_group"]
   end
-  subgraph RESOLVE["解析阶段(网关,异步):读完之后、写出之前,每个 URL 来源的 MCP 声明都做,不管上游是否原生"]
-    SRC["具体工具列表的来源顺序&lt;br/&gt;1 历史里带回的列表(折进组成员) 2 网关缓存 3 在公网地址策略下实时取 tools/list&lt;br/&gt;公网策略:主机名只解析一次,所有地址都必须是公网;检查过的地址就是连接的地址;只允许 https;不走代理;不跟随重定向;请求时总时限 5 秒&lt;br/&gt;白名单 mcp.fetch.allow_hosts 只由运维配置,默认空"]
-    CACHE["缓存规则&lt;br/&gt;有凭据或 URL 带 query 的列表不跨请求缓存;其余按 scheme · host · port · path 缓存,有效期取协议给的提示,上限 300 秒"]
-    FAIL["取不到就拒绝&lt;br/&gt;400,消息写服务器标签与原因类别(地址被拒 · 取失败 · 超时 · 没有 URL),不写路径 · 查询串 · 请求头 · 凭据;没有直通"]
-    CONN["connector_id 与 tunnel_id:不解析、不支持&lt;br/&gt;只写回 OpenAI 系目标,其他目标拒绝并点明原因"]
+  subgraph RESOLVE["解析(网关,读完之后、写出之前)"]
+    SRC["工具列表的来源顺序&lt;br/&gt;历史带回的列表(折进组成员)&gt; 缓存 &gt; 实时 tools/list"]
+    CACHE["缓存&lt;br/&gt;有凭据或带 query 的不跨请求;其余按 scheme · host · port · path,上限 300 秒"]
+    GUARD["公网地址策略&lt;br/&gt;只允许公网;主机名解析一次并固定连接地址;只允许 https;不走代理;不跟随重定向;总时限 5 秒"]
+    FAIL["取不到就 400&lt;br/&gt;写服务器标签与原因类别,不写路径 · 查询串 · 请求头 · 凭据"]
+    CONN["connector_id 与 tunnel_id&lt;br/&gt;不解析;只写回 OpenAI 系目标"]
   end
-  subgraph PLAN["write_request 最前面:plan_mcp_groups(同步,核心,无网络),在所有能力 pass 之前"]
-    MODE["每个 MCP 组按声明、已解析列表、目标能力判定&lt;br/&gt;需要审批的工具非空:目标是原生 MCP 且能询问(OpenAI 系)→ 写原生声明;其余目标(Anthropic · Google · 非原生)→ 展开成 function 并注入审批工具&lt;br/&gt;没有要审批的工具:目标有原生 MCP 形状 → 原生;否则展开&lt;br/&gt;目标能不能询问、有没有原生 MCP,取决于 shim 的声明,未声明就是没有&lt;br/&gt;展开 = 已解析成员作为普通 function 追加进 tools,组表项标为已消费;原生 = 成员不进 tools,只写声明"]
-    FILTER["过滤编译&lt;br/&gt;目标带不了 read_only 或 allowed 的形式时,按已解析列表和工具注解(read_only 与 readOnlyHint 两种写法归一)编译成明确的允许或禁止名单;只会更窄,不会放宽"]
+  subgraph PLAN["write_request 最前面:plan_mcp_groups"]
+    MODE["模式表&lt;br/&gt;要审批且目标能询问 → 原生;没有要审批的:目标有原生形状 → 原生,否则展开成 function;能不能询问与有没有原生形状看 shim 的 tools.mcp"]
+    FILTER["过滤编译&lt;br/&gt;read_only 与 allowed/denied 编译成明确名单,只会更窄"]
   end
   subgraph PIPE["管线(都在 IR 上)"]
-    ENF["enforcement:custom 降成 function 并带 grammar 的 definition&lt;br/&gt;qualify_tool_names 给组成员加前缀;会放宽权限的损失默认拒绝(WIDENED → 400),便利损失记 conversion_warnings"]
+    ENF["能力与损失策略&lt;br/&gt;custom 降级带 grammar · 名字限定 · MCP 历史重建 · 请求约束"]
+    CHK["权限闸门&lt;br/&gt;会放宽权限的损失默认 400;allow_permission_widening 才放行"]
+    ADMIN["管理界面&lt;br/&gt;把 allow_permission_widening 和 MCP 相关开关暴露给运维"]
   end
-  subgraph WRITE["从 IR 写出:write_request,每个格式一个 writer"]
-    NATIVE["原生路径:IR 写成目标自己的 MCP 形状(声明 · 列表项 · 调用与结果 · 流事件)&lt;br/&gt;提供方连接服务器并执行;OpenAI 的原生审批项原样往返&lt;br/&gt;经过的始终是 IR,不是格式到格式"]
-    FUNC["函数路径:列表展开成 function(server__tool),组是服务器名,名字限定防冲突&lt;br/&gt;上游返回对这些成员的调用时,网关代位执行(声明 MCP 的客户端把执行交给了提供方,自己不会执行):用 MCP 客户端调 tools/call,结果接着交给上游,循环到上游给出最终回答,循环有步数、时间、大小上限&lt;br/&gt;响应里带的是客户端自己格式的已执行调用:OpenAI 的 mcp_call(带 output 与 error)· Anthropic 的 mcp_tool_use 加 mcp_tool_result · Interactions 的调用步骤加结果步骤;generateContent 没有文档化的调用与结果部件,这种请求返回 400&lt;br/&gt;只执行 MCP 组的成员,普通 function 工具永远由客户端执行"]
+  subgraph WRITE["从 IR 写出:write_request"]
+    NATIVE["原生路径&lt;br/&gt;声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
+    FUNC["函数路径&lt;br/&gt;成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
+    WOTHER["尚未有原生形状的目标&lt;br/&gt;只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
   end
-  subgraph APPROVAL["审批:拦截,被批准的调用由网关执行"]
-    INJECT["拦截(先做这个):被保护的调用被网关扣下,用解析后的工具身份和真实参数构造审批请求,写成客户端的审批项(OpenAI 的 mcp_approval_request)&lt;br/&gt;客户端回复批准后,网关执行这次调用,再把结果交给上游继续,所以批准那一轮仍然是有上游参与的普通响应&lt;br/&gt;注入 request_approval 工具加指引是以后的可选步骤,有自己的开关,默认关;实测 DeepSeek 一类的模型常常不申请或写坏参数,强制不能依赖它&lt;br/&gt;客户端那一侧只需要 OpenAI 的原生审批项,只有 OpenAI 格式的客户端能声明审批"]
-    ENFORCE["网关强制,无状态:已批准集合每次从请求自带的历史导出(客户端带回审批请求项,被扣下的调用从它重建)&lt;br/&gt;一次批准只对应一次调用,执行结果出现后算用掉,再调用要重新批准&lt;br/&gt;被保护的调用没有匹配的批准 → 不执行,改成审批请求;同一轮并行的受控调用各有各的审批项&lt;br/&gt;按解析后的工具身份匹配,先去掉 functions. 前缀;强制没有自己的开关,退出办法是 allow_permission_widening"]
-    DENY["拒绝:被扣下的调用在上游历史里得到错误结果 denied by user: 原因,然后正常调上游让模型继续&lt;br/&gt;回复不是明确的批准就是拒绝;未回答的审批在历史末尾 → 400,消息写服务器与工具名,不写参数&lt;br/&gt;批准保护的是用户不是网关:客户端是用户那一侧,网关不存状态"]
+  subgraph APPROVAL["审批"]
+    INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
+    ENFORCE["强制(无状态)&lt;br/&gt;已批准集合从请求自带的历史导出;一次批准一次调用;强制 tool_choice 只管第一步"]
+    DENY["拒绝&lt;br/&gt;写成错误结果交给模型;未回答的审批 → 400;批准保护的是用户不是网关"]
   end
   UP["上游"]
   subgraph BACK["响应腿:同样经过 IR"]
-    RESPR["上游格式读进 IR → 还原 mcp 调用的形状 → 写成客户端格式&lt;br/&gt;列表项由组成员合成(客户端声明了 MCP 工具、目标写原生 mcp_list_tools 时);审批请求与 mcp_call 作为带类型的部件和事件,终态 output 由它们建出,没有不透明透传&lt;br/&gt;强制的 tool_choice 只管第一步,执行之后的下一步改成 auto"]
+    RESPR["上游格式读进 IR → 写成客户端格式&lt;br/&gt;列表项由组成员合成;审批请求与 mcp_call 是带类型的部件,终态 output 由它们建出"]
   end
-  SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted,json 与 pickle 直接报错;只在发请求那一处取出;日志 · 抓包 · 错误转储 · 警告一律脱敏"]
-  TESTS["测试固定每条路径&lt;br/&gt;读进 IR · 解析来源与失败 · 判定表 · 原生写出 · 展开与还原 · 审批的批准 · 拒绝 · 越权 · 重复调用 · 缓存规则 · 脱敏"]
+  SECRET["机密处理&lt;br/&gt;Secret 的 repr · str · 格式化都是 redacted;只在发请求处取出;日志 · 抓包 · 转储 · 警告脱敏"]
+  TESTS["测试&lt;br/&gt;特征测试固定今天的行为,修复时逐个翻转;每个策略一个名字一个家"]
 
   DECL --&gt; READER
   MCPIN --&gt; READER
@@ -697,35 +730,50 @@ flowchart TB
   READER --&gt; TD
   READER --&gt; GROUPS
   READER --&gt; PARTS
+  READER --&gt; TCG
+  READER --&gt; SECRET
   GROUPS --&gt; SRC
+  GROUPS --&gt; CONN
   SRC &lt;--&gt; CACHE
-  SRC --&gt;|"取不到"| FAIL
-  GROUPS -.-&gt; CONN
+  SRC --&gt; GUARD
+  GUARD --&gt; FAIL
   SRC --&gt; MODE
   TD --&gt; MODE
   PARTS --&gt; MODE
+  TCG --&gt; MODE
   MODE --&gt; FILTER
   FILTER --&gt; ENF
-  ENF --&gt;|"原生"| NATIVE
-  ENF --&gt;|"展开"| FUNC
-  MODE -.-&gt;|"要审批且不能询问"| INJECT
+  FILTER --&gt; CHK
+  ADMIN -.-&gt; CHK
+  ENF --&gt; NATIVE
+  ENF --&gt; FUNC
+  ENF --&gt; WOTHER
+  MODE -.-&gt; INJECT
   INJECT --&gt; ENFORCE
   ENFORCE --&gt; DENY
   NATIVE --&gt; UP
   FUNC --&gt; UP
+  WOTHER --&gt; UP
   UP --&gt; RESPR
   RESPR -.-&gt; ENFORCE
-  READER -.-&gt; SECRET
   NATIVE --&gt; TESTS
   FUNC --&gt; TESTS
   ENFORCE --&gt; TESTS
   FAIL --&gt; TESTS
+  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  classDef targetgap fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,UP,SECRET,TESTS target
+  class ADMIN,WOTHER,RESPR,INJECT,ENFORCE,DENY target
+  L1["已落地"]:::target
+  L2["设计内的可选步骤"]:::targetgap
+  L3["目标"]:::target
+  L4["无"]:::target
 </pre></div></div>
   </div></div></div>
 </section>
 <section id="calls_actual">
   <h2><span class="num">06</span>tool call 与 tool result 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。</li><li>最下面一块是规格与代码不一致、哪边对没有确认的几处。</li><li>没有做线上运行验证。</li><li>2026-11-30 重核:参数解析失败的兜底形状已统一(#1871),Google 的 response 对象已整体保留(#1891),Responses 一侧的 MCP 调用已读成调用加内联结果(Messages 与 Interactions 仍丢);其余红色项没有变化。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">与第 9 页共用同一份节点骨架(calls.base.mmd):同样的 7 个组、15 个节点、同一批边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>绿色已落地,橙色部分或单向,红色是仍然成立的缺口。</li><li>2026-12-02 的状态:五种格式的线上形状、IR 的调用与结果、审批部件、配对(按 call_id)、参数解析失败的兜底(tool_input 为空对象 + raw_arguments)、降级成 function 对、写回各格式、流事件、测试全部落地;MCP 在 Messages · Interactions · generateContent 上的读写都已合并(见第 6 页)。</li><li>仍是橙色或红色的:1) Responses 的 status 一律写 completed,caller 与 async 丢失,内置工具的回放仍不稳;2) Google 的结果仍按名字先进先出配对,无 id 的调用仍会生成一个随机后缀的 id 并写回;3) 流里的 done 还没有完全在真实时刻发。</li><li>未决的两条:tool search 的 item 只同格式透传;规格与代码不一致处以实机为准。</li><li>红色节点只有 OPEN(未决项)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_actual"><pre class="mmd-src" id="m-calls_actual">---
@@ -735,39 +783,62 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph WIRE["线上形状:调用 → 结果"]
-    RESP["open_responses(中立规格只有 function_call 与 function_call_output;其余是 OpenAI profile)&lt;br/&gt;function_call item:id + call_id,arguments 是字符串&lt;br/&gt;→ function_call_output item(call_id) · custom_tool_call&lt;br/&gt;mcp_call 与 web_search_call 等把结果内联在同一 item&lt;br/&gt;computer · shell · apply_patch 用单独的 *_output"]
-    CHAT["chat_completions&lt;br/&gt;assistant.tool_calls[]:id,function.arguments 字符串,或 custom&lt;br/&gt;→ role:tool 消息(tool_call_id)&lt;br/&gt;没有 status · 命名空间 · 内联结果"]
-    MSG["messages&lt;br/&gt;tool_use 块:id · name · input 对象 · caller&lt;br/&gt;→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)&lt;br/&gt;server_tool_use + 单独的 *_tool_result · mcp_tool_use / mcp_tool_result"]
-    GGEN["google_generate&lt;br/&gt;functionCall 部件:name · args 对象 · id 可选&lt;br/&gt;→ functionResponse 部件:name · id 可选 · response 对象&lt;br/&gt;executableCode + codeExecutionResult"]
-    GINT["google_interactions&lt;br/&gt;function_call step:id · name · arguments 对象&lt;br/&gt;→ function_result step:call_id · name · is_error · result&lt;br/&gt;mcp_server_tool_call / result step · tool_search step"]
+  subgraph WIRE["线上形状(读)"]
+    RESP["open_responses&lt;br/&gt;function_call: id + call_id,arguments 字符串&lt;br/&gt;function_call_output(call_id) · custom_tool_call&lt;br/&gt;mcp_call 把结果内联在同一 item;computer · shell 用单独的 *_output"]
+    CHAT["chat_completions&lt;br/&gt;assistant.tool_calls[]: id,function.arguments 字符串,或 custom&lt;br/&gt;→ role:tool 消息(tool_call_id)&lt;br/&gt;没有 status · 命名空间 · 内联结果"]
+    MSG["messages&lt;br/&gt;tool_use 块: id · name · input 对象 · caller&lt;br/&gt;→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)&lt;br/&gt;mcp_tool_use + mcp_tool_result · server_tool_use + *_tool_result"]
+    GGEN["google_generate&lt;br/&gt;functionCall 部件: name · args 对象 · id 可选&lt;br/&gt;→ functionResponse 部件: name · id · response 对象&lt;br/&gt;MCP 走 toolCall / toolResponse(带 includeServerSideToolInvocations)&lt;br/&gt;executableCode + codeExecutionResult"]
+    GINT["google_interactions&lt;br/&gt;function_call step: id · name · arguments 对象&lt;br/&gt;→ function_result step: call_id · name · is_error · result&lt;br/&gt;mcp_server_tool_call / result step · tool_search step"]
   end
-  subgraph IRBOX["IR · ir/model/parts.py"]
-    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)&lt;br/&gt;ToolResultPart:tool_call_id · content · is_error · tool_type&lt;br/&gt;没有 status · caller · 内联标志 · server_label&lt;br/&gt;参数统一:tool_input 总是对象,解析失败时另存 raw_arguments(#1871)&lt;br/&gt;流事件:tool_call_start / delta,没有 done"]
+  subgraph IRBOX["IR 的调用与结果"]
+    CALL["ToolCallPart&lt;br/&gt;call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group&lt;br/&gt;provider_metadata: 各格式的 id · 签名 · approval_request_id"]
+    RES["ToolResultPart&lt;br/&gt;tool_call_id · result · is_error · tool_type · intrinsic_kind"]
+    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用"]
   end
-  L1["MCP 读写:Messages · Interactions · generateContent 都已读写调用与结果&lt;br/&gt;Messages(#1896 body · #1902 流式);Interactions(#1904 body · #1910 流式;名字 server:tool,结果 call_tool_result_json,流里的参数与结果在一个 step.delta 里);generateContent(#1915:toolCall / toolResponse 部件,按 toolConfig.includeServerSideToolInvocations 开关,缺省只有文本;历史是相邻 functionCall + functionResponse,冒号名;客户端适配器也已服务,#1917)&lt;br/&gt;仍有的缺口:mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃&lt;br/&gt;(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
-  L2["Google 配对仍靠名字&lt;br/&gt;response 对象现已整体保留(#1891;只有空 {} 仍读成空结果)&lt;br/&gt;无 id 的调用生成 call_&lt;hex&gt; 并写回 · 结果按名字先进先出配对"]
-  L3["状态与归属&lt;br/&gt;Responses 的 status 一律写 completed · caller 与 async 丢失&lt;br/&gt;arguments.done 与 output_item.done 在流末一起发"]
-  L5["内置调用回放不稳&lt;br/&gt;image_generation · local_shell · apply_patch 及输出在请求输入里被跳过&lt;br/&gt;file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
-  M1["规格与代码不一致(哪边对未确认)&lt;br/&gt;Interactions 参数 delta:规格 arguments_delta,代码 arguments + call_id&lt;br/&gt;thought_summary:规格 content,代码 text · FunctionCallStep 规格无 signature&lt;br/&gt;Chat 流写出 custom: chunk,规格只定义 function"]
+  PAIR["配对规则&lt;br/&gt;按 call_id;格式没有 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配并对"]
+  PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;tool_input 为空对象 + raw_arguments"]
+  DEGRADE["目标没有对应形状时&lt;br/&gt;归一成 function_call + function_result 对,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
+  subgraph WRITE["线上形状(写)"]
+    WR["每个格式一个 writer&lt;br/&gt;call_id 与 item id 分开 · status 如实 · 结果整体保留&lt;br/&gt;内联结果(MCP · 内置工具)写成目标自己的形状"]
+  end
+  subgraph STREAMG["流"]
+    STREAM["统一事件&lt;br/&gt;start · 参数 delta · done · result&lt;br/&gt;done 在真实时刻发&lt;br/&gt;不透明 item 在流里有记录,终态 output 由它们建出"]
+  end
+  TESTS["测试&lt;br/&gt;leg-agreement:五种格式互转的调用与结果一致&lt;br/&gt;改一处要能在测试里看到"]
+  OPEN["未决&lt;br/&gt;tool search 的 item 只同格式透传&lt;br/&gt;规格与代码不一致处以实机为准"]
 
-  RESP --&gt; IRP
-  CHAT --&gt; IRP
-  MSG --&gt; IRP
-  GGEN --&gt; IRP
-  GINT --&gt; IRP
-  IRP --&gt;|"各 converter 写出"| WIRE
-  MSG ==&gt; L1
-  GINT ==&gt; L1
-  GGEN ==&gt; L2
-  RESP ==&gt; L3
-  RESP ==&gt; L5
-  CHAT ==&gt; L5
-  GINT ==&gt; M1
-  CHAT ==&gt; M1
-  linkStyle 6,7,8,9,10,11,12,13 stroke:#c0392b,stroke-width:2px
+  RESP --&gt; CALL
+  CHAT --&gt; CALL
+  MSG --&gt; CALL
+  GGEN --&gt; CALL
+  GINT --&gt; CALL
+  RESP --&gt; RES
+  CHAT --&gt; RES
+  MSG --&gt; RES
+  GGEN --&gt; RES
+  GINT --&gt; RES
+  RESP --&gt; APPROVAL
+  MSG --&gt; APPROVAL
+  CALL --&gt; PAIR
+  RES --&gt; PAIR
+  CALL --&gt; PARSE
+  PAIR --&gt; DEGRADE
+  DEGRADE --&gt; WR
+  WR --&gt; STREAM
+  PAIR --&gt; TESTS
+  DEGRADE --&gt; TESTS
+  STREAM --&gt; TESTS
+  OPEN -.-&gt; PAIR
+  OPEN -.-&gt; STREAM
+  classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  classDef doing fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
+  classDef gap fill:#f8d7da,stroke:#c0392b,color:#4a0f14
+  class CHAT,MSG,GINT,CALL,PAIR,PARSE,DEGRADE,WR,TESTS,APPROVAL done
+  class RES,GGEN,RESP,STREAM doing
+  class OPEN gap
 </pre></div></div>
-  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象(草案)</h3><p class="sub">草案,尚未经过确认。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志(提供方执行的调用与结果在同一个 item)。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一化成 function_call 加 function_result 并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发。</li><li>参数是否统一成对象加原始字符串、并行同名调用的配对规则、规格与代码不一致几处以谁为准,都还没有定。</li><li>2026-11-30 同步:参数统一成对象加原始字符串已定并已合并(#1871);审批部件在输入侧已有,响应与流里也要产出,流要有对应事件;MCP 工具列表不是部件,折成带 tool_group 的组成员;内置工具要走向透明可转译,先统一 web_search 与 code_execution(盘点见 #1862 评论)。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象</h3><p class="sub">与第 8 页共用同一份节点骨架(calls.base.mmd):同样的组、节点与边,目标是把第 8 页的橙色与红色都消掉。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一成 function_call + function_result 对并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发;并行同名调用按出现顺序配并对;tool search 的 item 也带类型跨格式。</li></ul></details><div class="panel">
     <span class="tag ">目标 · 草案</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_ideal"> <span id="z-calls_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_ideal"><pre class="mmd-src" id="m-calls_ideal">---
@@ -778,36 +849,54 @@ config:
 ---
 flowchart TB
   subgraph WIRE["线上形状(读)"]
-    RD["每种线上形状一个读函数,流与 body 共用&lt;br/&gt;Responses · Chat · Messages · Google · Interactions&lt;br/&gt;读的是完整的调用与结果,内联结果(mcp_call · 内置工具)一并读入&lt;br/&gt;MCP 工具列表不是调用,也不是部件:读成组成员(带 tool_group 的 ToolDefinition),写原生格式时再合成列表项"]
+    RESP["open_responses&lt;br/&gt;function_call: id + call_id,arguments 字符串&lt;br/&gt;function_call_output(call_id) · custom_tool_call&lt;br/&gt;mcp_call 把结果内联在同一 item;computer · shell 用单独的 *_output"]
+    CHAT["chat_completions&lt;br/&gt;assistant.tool_calls[]: id,function.arguments 字符串,或 custom&lt;br/&gt;→ role:tool 消息(tool_call_id)&lt;br/&gt;没有 status · 命名空间 · 内联结果"]
+    MSG["messages&lt;br/&gt;tool_use 块: id · name · input 对象 · caller&lt;br/&gt;→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)&lt;br/&gt;mcp_tool_use + mcp_tool_result · server_tool_use + *_tool_result"]
+    GGEN["google_generate&lt;br/&gt;functionCall 部件: name · args 对象 · id 可选&lt;br/&gt;→ functionResponse 部件: name · id · response 对象&lt;br/&gt;MCP 走 toolCall / toolResponse(带 includeServerSideToolInvocations)&lt;br/&gt;executableCode + codeExecutionResult"]
+    GINT["google_interactions&lt;br/&gt;function_call step: id · name · arguments 对象&lt;br/&gt;→ function_result step: call_id · name · is_error · result&lt;br/&gt;mcp_server_tool_call / result step · tool_search step"]
   end
-  subgraph IRBOX["IR · 调用与结果"]
-    CALL["ToolCall&lt;br/&gt;call_id(规范,唯一) · name · group · kind · executor(client | provider) · caller&lt;br/&gt;arguments(解析后的对象) + raw_arguments(解析失败时保留)&lt;br/&gt;status(in_progress | completed | incomplete) · carriers(各格式的 id · 签名)"]
-    RES["ToolResult&lt;br/&gt;call_id · content(块列表) · is_error · status&lt;br/&gt;inline(提供方执行:调用与结果在同一 item,如 mcp_call · 内置工具) · carriers"]
-    APPROVAL["中性审批部件 ToolApproval(request / response;IR 里已有 ApprovalRequestPart / ApprovalResponsePart 管输入侧,响应与流同样产出它们,流有对应事件)&lt;br/&gt;call_id · 工具名 · 参数 · 原因 · 决定;不是 MCP 专用&lt;br/&gt;MCP 的 mcp_approval_request / response 只是它的一种线上映射;以后普通工具的内置审批提交组件也用它(对应 toolregistry 的 allow / deny / ask)"]
+  subgraph IRBOX["IR 的调用与结果"]
+    CALL["ToolCallPart&lt;br/&gt;call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group&lt;br/&gt;provider_metadata: 各格式的 id · 签名 · approval_request_id"]
+    RES["ToolResultPart&lt;br/&gt;tool_call_id · result · is_error · tool_type · intrinsic_kind"]
+    APPROVAL["审批部件&lt;br/&gt;ApprovalRequestPart · ApprovalResponsePart&lt;br/&gt;不是 MCP 专用"]
   end
-  PAIR["配对规则&lt;br/&gt;按 call_id;Google 无 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配对并保留顺序标记(待定)"]
-  DEGRADE["内置工具:每种有至少两个格式等价物的 kind 一个规范形状(先 web_search 与 code_execution),带类型的结果部件;_native 与不透明透传不再是常规路径,没有等价物时降成 function 对并带警告&lt;br/&gt;目标没有对应形状时&lt;br/&gt;归一化成 function_call 加 function_result,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
-  subgraph OUT["线上形状(写)"]
-    WR["每种线上形状一个写函数&lt;br/&gt;Responses:call_id 与 id 分开,status 如实 · Chat:role:tool · Messages:tool_result&lt;br/&gt;Google:functionResponse.response 整体保留 · Interactions:function_result"]
+  PAIR["配对规则&lt;br/&gt;按 call_id;格式没有 id 时由网关生成并记录&lt;br/&gt;并行同名调用按出现顺序配并对"]
+  PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;tool_input 为空对象 + raw_arguments"]
+  DEGRADE["目标没有对应形状时&lt;br/&gt;归一成 function_call + function_result 对,由请求内映射还原&lt;br/&gt;损失进 conversion_warnings,不静默"]
+  subgraph WRITE["线上形状(写)"]
+    WR["每个格式一个 writer&lt;br/&gt;call_id 与 item id 分开 · status 如实 · 结果整体保留&lt;br/&gt;内联结果(MCP · 内置工具)写成目标自己的形状"]
   end
-  STREAM["流事件统一&lt;br/&gt;start · 参数 delta · done · result,done 在真实时刻发,不在流末一起发&lt;br/&gt;规格形状的 delta 也能读"]
-  PARSE["参数解析失败只有一个兜底形状&lt;br/&gt;raw_arguments,两个格式一致"]
-  TESTS["leg-agreement 测试补齐&lt;br/&gt;并行同名调用 · 无 id 调用 · 内联结果 · MCP 往返 · 解析失败兜底 · 规格形状的 delta"]
-  OPEN["待定&lt;br/&gt;并行同名调用的配对规则(参数已统一成对象加原始字符串,#1871)&lt;br/&gt;规格与代码不一致的几处以实机为准"]
+  subgraph STREAMG["流"]
+    STREAM["统一事件&lt;br/&gt;start · 参数 delta · done · result&lt;br/&gt;done 在真实时刻发&lt;br/&gt;不透明 item 在流里有记录,终态 output 由它们建出"]
+  end
+  TESTS["测试&lt;br/&gt;leg-agreement:五种格式互转的调用与结果一致&lt;br/&gt;改一处要能在测试里看到"]
+  OPEN["未决&lt;br/&gt;tool search 的 item 只同格式透传&lt;br/&gt;规格与代码不一致处以实机为准"]
 
-  RD --&gt; CALL
-  RD --&gt; RES
-  RD --&gt; APPROVAL
+  RESP --&gt; CALL
+  CHAT --&gt; CALL
+  MSG --&gt; CALL
+  GGEN --&gt; CALL
+  GINT --&gt; CALL
+  RESP --&gt; RES
+  CHAT --&gt; RES
+  MSG --&gt; RES
+  GGEN --&gt; RES
+  GINT --&gt; RES
+  RESP --&gt; APPROVAL
+  MSG --&gt; APPROVAL
   CALL --&gt; PAIR
   RES --&gt; PAIR
+  CALL --&gt; PARSE
   PAIR --&gt; DEGRADE
   DEGRADE --&gt; WR
-  CALL --&gt; PARSE
   WR --&gt; STREAM
-  STREAM --&gt; TESTS
   PAIR --&gt; TESTS
   DEGRADE --&gt; TESTS
+  STREAM --&gt; TESTS
   OPEN -.-&gt; PAIR
+  OPEN -.-&gt; STREAM
+  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  class RESP,CHAT,MSG,GGEN,GINT,CALL,RES,APPROVAL,PAIR,PARSE,DEGRADE,WR,STREAM,TESTS,OPEN target
 </pre></div></div>
   </div></div></div>
 </section>

@@ -5,34 +5,57 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph WIRE["线上形状:调用 → 结果"]
-    RESP["open_responses(中立规格只有 function_call 与 function_call_output;其余是 OpenAI profile)<br/>function_call item:id + call_id,arguments 是字符串<br/>→ function_call_output item(call_id) · custom_tool_call<br/>mcp_call 与 web_search_call 等把结果内联在同一 item<br/>computer · shell · apply_patch 用单独的 *_output"]
-    CHAT["chat_completions<br/>assistant.tool_calls[]:id,function.arguments 字符串,或 custom<br/>→ role:tool 消息(tool_call_id)<br/>没有 status · 命名空间 · 内联结果"]
-    MSG["messages<br/>tool_use 块:id · name · input 对象 · caller<br/>→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)<br/>server_tool_use + 单独的 *_tool_result · mcp_tool_use / mcp_tool_result"]
-    GGEN["google_generate<br/>functionCall 部件:name · args 对象 · id 可选<br/>→ functionResponse 部件:name · id 可选 · response 对象<br/>executableCode + codeExecutionResult"]
-    GINT["google_interactions<br/>function_call step:id · name · arguments 对象<br/>→ function_result step:call_id · name · is_error · result<br/>mcp_server_tool_call / result step · tool_search step"]
+  subgraph WIRE["线上形状(读)"]
+    RESP["open_responses<br/>function_call: id + call_id,arguments 字符串<br/>function_call_output(call_id) · custom_tool_call<br/>mcp_call 把结果内联在同一 item;computer · shell 用单独的 *_output"]
+    CHAT["chat_completions<br/>assistant.tool_calls[]: id,function.arguments 字符串,或 custom<br/>→ role:tool 消息(tool_call_id)<br/>没有 status · 命名空间 · 内联结果"]
+    MSG["messages<br/>tool_use 块: id · name · input 对象 · caller<br/>→ 下一条用户消息里的 tool_result 块(tool_use_id · is_error · content)<br/>mcp_tool_use + mcp_tool_result · server_tool_use + *_tool_result"]
+    GGEN["google_generate<br/>functionCall 部件: name · args 对象 · id 可选<br/>→ functionResponse 部件: name · id · response 对象<br/>MCP 走 toolCall / toolResponse(带 includeServerSideToolInvocations)<br/>executableCode + codeExecutionResult"]
+    GINT["google_interactions<br/>function_call step: id · name · arguments 对象<br/>→ function_result step: call_id · name · is_error · result<br/>mcp_server_tool_call / result step · tool_search step"]
   end
-  subgraph IRBOX["IR · ir/model/parts.py"]
-    IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)<br/>ToolResultPart:tool_call_id · content · is_error · tool_type<br/>没有 status · caller · 内联标志 · server_label<br/>参数统一:tool_input 总是对象,解析失败时另存 raw_arguments(#1871)<br/>流事件:tool_call_start / delta,没有 done"]
+  subgraph IRBOX["IR 的调用与结果"]
+    CALL["ToolCallPart<br/>call_id · name · tool_input(对象)+ raw_arguments(解析失败时)· tool_type · tool_group<br/>provider_metadata: 各格式的 id · 签名 · approval_request_id"]
+    RES["ToolResultPart<br/>tool_call_id · result · is_error · tool_type · intrinsic_kind"]
+    APPROVAL["审批部件<br/>ApprovalRequestPart · ApprovalResponsePart<br/>不是 MCP 专用"]
   end
-  L1["MCP 读写:Messages · Interactions · generateContent 都已读写调用与结果<br/>Messages(#1896 body · #1902 流式);Interactions(#1904 body · #1910 流式;名字 server:tool,结果 call_tool_result_json,流里的参数与结果在一个 step.delta 里);generateContent(#1915:toolCall / toolResponse 部件,按 toolConfig.includeServerSideToolInvocations 开关,缺省只有文本;历史是相邻 functionCall + functionResponse,冒号名;客户端适配器也已服务,#1917)<br/>仍有的缺口:mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃<br/>(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
-  L2["Google 配对仍靠名字<br/>response 对象现已整体保留(#1891;只有空 {} 仍读成空结果)<br/>无 id 的调用生成 call_<hex> 并写回 · 结果按名字先进先出配对"]
-  L3["状态与归属<br/>Responses 的 status 一律写 completed · caller 与 async 丢失<br/>arguments.done 与 output_item.done 在流末一起发"]
-  L5["内置调用回放不稳<br/>image_generation · local_shell · apply_patch 及输出在请求输入里被跳过<br/>file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
-  M1["规格与代码不一致(哪边对未确认)<br/>Interactions 参数 delta:规格 arguments_delta,代码 arguments + call_id<br/>thought_summary:规格 content,代码 text · FunctionCallStep 规格无 signature<br/>Chat 流写出 custom: chunk,规格只定义 function"]
+  PAIR["配对规则<br/>按 call_id;格式没有 id 时由网关生成并记录<br/>并行同名调用按出现顺序配并对"]
+  PARSE["参数解析失败只有一个兜底形状<br/>tool_input 为空对象 + raw_arguments"]
+  DEGRADE["目标没有对应形状时<br/>归一成 function_call + function_result 对,由请求内映射还原<br/>损失进 conversion_warnings,不静默"]
+  subgraph WRITE["线上形状(写)"]
+    WR["每个格式一个 writer<br/>call_id 与 item id 分开 · status 如实 · 结果整体保留<br/>内联结果(MCP · 内置工具)写成目标自己的形状"]
+  end
+  subgraph STREAMG["流"]
+    STREAM["统一事件<br/>start · 参数 delta · done · result<br/>done 在真实时刻发<br/>不透明 item 在流里有记录,终态 output 由它们建出"]
+  end
+  TESTS["测试<br/>leg-agreement:五种格式互转的调用与结果一致<br/>改一处要能在测试里看到"]
+  OPEN["未决<br/>tool search 的 item 只同格式透传<br/>规格与代码不一致处以实机为准"]
 
-  RESP --> IRP
-  CHAT --> IRP
-  MSG --> IRP
-  GGEN --> IRP
-  GINT --> IRP
-  IRP -->|"各 converter 写出"| WIRE
-  MSG ==> L1
-  GINT ==> L1
-  GGEN ==> L2
-  RESP ==> L3
-  RESP ==> L5
-  CHAT ==> L5
-  GINT ==> M1
-  CHAT ==> M1
-  linkStyle 6,7,8,9,10,11,12,13 stroke:#c0392b,stroke-width:2px
+  RESP --> CALL
+  CHAT --> CALL
+  MSG --> CALL
+  GGEN --> CALL
+  GINT --> CALL
+  RESP --> RES
+  CHAT --> RES
+  MSG --> RES
+  GGEN --> RES
+  GINT --> RES
+  RESP --> APPROVAL
+  MSG --> APPROVAL
+  CALL --> PAIR
+  RES --> PAIR
+  CALL --> PARSE
+  PAIR --> DEGRADE
+  DEGRADE --> WR
+  WR --> STREAM
+  PAIR --> TESTS
+  DEGRADE --> TESTS
+  STREAM --> TESTS
+  OPEN -.-> PAIR
+  OPEN -.-> STREAM
+  classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  classDef doing fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
+  classDef gap fill:#f8d7da,stroke:#c0392b,color:#4a0f14
+  class CHAT,MSG,GINT,CALL,PAIR,PARSE,DEGRADE,WR,TESTS,APPROVAL done
+  class RES,GGEN,RESP,STREAM doing
+  class OPEN gap
