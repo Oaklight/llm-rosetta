@@ -224,8 +224,11 @@ class MessagesStreamReader:
                 # Same fold as the block reader: a newer code-execution version
                 # reports itself as ``bash_code_execution``, a kind no shim
                 # declares.  Folding only on the non-streaming path left the
-                # two disagreeing for the same response.
-                tool_name = canonical_server_tool_kind(tool_name)
+                # two disagreeing for the same response.  A kind whose row
+                # keeps the call name (tool search's regex/BM25 tools) keeps
+                # its own spelling; the kind is carried separately below.
+                kind = canonical_server_tool_kind(tool_name)
+                tool_name = MessagesToolOps.server_call_name(kind, tool_name)
 
             start_evt = ToolCallStartEvent(
                 type="tool_call_start",
@@ -240,7 +243,7 @@ class MessagesStreamReader:
                 # restores ``server_tool_use`` without inferring it from the
                 # name.  ``tool_name`` is already folded above.
                 start_evt["tool_type"] = "intrinsic"
-                start_evt["intrinsic_kind"] = tool_name
+                start_evt["intrinsic_kind"] = kind
             # The same two fields ``p_tool_call_to_ir`` keeps on the
             # non-streaming part, so a streamed call does not lose what the
             # block carries: a cache breakpoint, and a non-``direct`` caller

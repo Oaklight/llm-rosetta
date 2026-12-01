@@ -241,9 +241,11 @@ class TestTheMessagesClient:
         ]
 
 
-class TestScope:
-    def test_a_streaming_messages_client_keeps_todays_path(self) -> None:
-        w = _World([_chat("no tools needed")])
+class TestStreamingMessages:
+    def test_a_streaming_messages_client_is_bridged_and_gets_its_blocks(self) -> None:
+        w = _World(
+            [_chat(calls=[("c1", "tool_search", {"query": "weather"})]), _chat("done")]
+        )
         body = {
             "model": "m",
             "stream": True,
@@ -262,15 +264,25 @@ class TestScope:
                 },
             ],
         }
-        _run(w, body, bridge=True, source="messages")
-        names = _tool_names(w.upstream_bodies[0])
-        # Today's path: the declaration and the deferred tool both go upstream.
-        assert "tool_search_tool_regex" in names and "get_weather" in names
+        events = _events(_stream(w, body, bridge=True, source="messages"))
+        blocks = [
+            event["content_block"]
+            for event in events
+            if event.get("type") == "content_block_start"
+        ]
+        types = [block["type"] for block in blocks]
+        assert "server_tool_use" in types and "tool_search_tool_result" in types
+        call = next(b for b in blocks if b["type"] == "server_tool_use")
+        assert call["name"] == "tool_search_tool_regex"
+        result = next(b for b in blocks if b["type"] == "tool_search_tool_result")
+        assert result["content"]["tool_references"] == [
+            {"type": "tool_reference", "tool_name": "get_weather"}
+        ]
 
 
-def _stream(w: _World, body: dict[str, Any], bridge: bool):
+def _stream(w: _World, body: dict[str, Any], bridge: bool, source="open_responses"):
     route = ResolvedRoute(
-        source_provider="open_responses",
+        source_provider=source,
         target_provider="chat_completions",
         provider_name="up",
         upstream_model="m",
@@ -289,7 +301,7 @@ def _stream(w: _World, body: dict[str, Any], bridge: bool):
             json.loads(json.dumps(body)),
             transport=transport,
             metadata_store=ProviderMetadataStore(),
-            selection=SelectionContext("m", "open_responses"),
+            selection=SelectionContext("m", source),
             config=_Config(bridge),
         )
         chunks: list[str] = []

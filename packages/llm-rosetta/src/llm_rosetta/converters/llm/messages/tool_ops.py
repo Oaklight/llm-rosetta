@@ -91,6 +91,14 @@ def _server_result_content(kind: str, result: Any) -> Any:
     (#1862 decision 4); it is typed as the canonical ``CodeExecutionResult``
     on its way into Anthropic's own object shape.
     """
+    if kind == "tool_search" and isinstance(result, str):
+        # The block reader stores the result object as JSON text.  A rebuilt
+        # block (one without the stored native payload) needs the object back.
+        try:
+            parsed = json.loads(result)
+        except ValueError:
+            return result
+        return parsed if isinstance(parsed, dict) else result
     if kind != "code_execution" or isinstance(result, dict):
         return result
     normalized: CodeExecutionResult = {
@@ -339,6 +347,26 @@ class MessagesToolOps(BaseToolOps):
             ir_tool_call,
         )
 
+    @staticmethod
+    def server_call_name(kind: str, tool_name: str) -> str:
+        """The wire name of a server-tool call.
+
+        Most kinds are addressed by their canonical kind.  A kind whose row
+        keeps the call name (Anthropic ships a regex and a BM25 tool search)
+        is addressed by the client's own spelling, which the reader preserved.
+
+        Args:
+            kind: Canonical intrinsic kind.
+            tool_name: The IR call's ``tool_name``.
+
+        Returns:
+            The name to write in the call block.
+        """
+        row = _MS_ROWS.get(kind)
+        if row is not None and row.keeps_call_name and tool_name in row.declared_types:
+            return tool_name
+        return kind
+
     @classmethod
     def ir_intrinsic_call_to_p(
         cls,
@@ -370,7 +398,9 @@ class MessagesToolOps(BaseToolOps):
             {
                 "type": "server_tool_use",
                 "id": prefixed_tool_call_id(ir_tool_call["tool_call_id"], "srvtoolu_"),
-                "name": kind,
+                "name": cls.server_call_name(
+                    kind, str(ir_tool_call.get("tool_name") or "")
+                ),
                 "input": ir_tool_call.get("tool_input", {}),
             },
             ir_tool_call,
@@ -483,7 +513,9 @@ class MessagesToolOps(BaseToolOps):
             # onto the canonical kind the shim declares; keep ``tool_name`` in
             # step so the IR does not carry two identities for one call.
             kind = canonical_server_tool_kind(tool_name)
-            part["tool_name"] = kind
+            row = _MS_ROWS.get(kind)
+            if row is None or not row.keeps_call_name:
+                part["tool_name"] = kind
             part["intrinsic_kind"] = kind
 
         # Preserve non-default caller for Anthropic round-trip
