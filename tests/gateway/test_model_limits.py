@@ -372,14 +372,20 @@ class TestOpenAiShapedListing:
         assert not set(_LIMIT_FIELDS) & set(entry)
 
     def test_an_undeclared_entry_is_the_entry_the_gateway_always_wrote(self):
+        """#1908: an undeclared model's listed capabilities are the wire
+        format's baseline now, not a hardcoded ``["text"]`` — the gateway
+        has one capability default source (``resolve_capabilities()``), the
+        same one routing and the proxy's enforcement read."""
         cfg = _config({"m": "a"})
-        assert _entry(handle_list_models, cfg, "m") == {
+        entry = _entry(handle_list_models, cfg, "m")
+        caps = entry.pop("capabilities")
+        assert set(caps) == {"text", "vision", "tools", "reasoning"}
+        assert entry == {
             "id": "m",
             "object": "model",
             "created": 0,
             "owned_by": "a",
             "api_standard": "chat_completions",
-            "capabilities": ["text"],
             "type": "llm",
             "display_name": "m",
             "created_at": "1970-01-01T00:00:00Z",
