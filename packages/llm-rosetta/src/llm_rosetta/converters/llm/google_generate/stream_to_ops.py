@@ -45,6 +45,7 @@ from ...base.helpers.opaque import (
     is_own_origin,
 )
 
+from . import mcp_parts
 from .response_ops import (
     _grounding_metadata_from_ir,
     _google_finish_reason,
@@ -53,7 +54,7 @@ from .response_ops import (
 
 if TYPE_CHECKING:
     from llm_rosetta.ir.model import ToolResultPart
-    from .tool_ops import GoogleGenerateToolOps
+from .tool_ops import GoogleGenerateToolOps
 
 
 class GoogleGenerateStreamToOps:
@@ -213,6 +214,8 @@ class GoogleGenerateStreamToOps:
         with a warning, but never as a client call.  (#986)
         """
         tool_type = event.get("tool_type", "function")
+        if tool_type == "mcp":
+            mcp_parts.stream_note_call(event, context)
         if context is not None:
             context.register_tool_call(
                 event["tool_call_id"],
@@ -242,6 +245,11 @@ class GoogleGenerateStreamToOps:
         server result is never downgraded to a client ``functionResponse``.
         (#986)
         """
+        if event.get("tool_type") == "mcp":
+            return cast(
+                "dict[str, Any] | list[dict[str, Any]]",
+                mcp_parts.stream_result_chunks(event, context),
+            )  # ty: ignore[invalid-return-type]
         if event.get("tool_type") != "intrinsic":
             return {}
         kind = intrinsic_kind_of(event)
@@ -338,11 +346,20 @@ class GoogleGenerateStreamToOps:
     def _handle_ir_tool_call_delta_to_p(
         self, event: ToolCallDeltaEvent, context: StreamContext | None
     ) -> dict[str, Any]:
-        """Handle ToolCallDeltaEvent → accumulate args, no output."""
+        """Handle ToolCallDeltaEvent → accumulate args, no output.
+
+        An MCP call is the exception: its ``toolCall`` chunk is written as soon
+        as its arguments parse whole, so it stays ahead of its result.
+        """
         if context is not None:
             context.append_tool_call_args(
                 event["tool_call_id"], event["arguments_delta"]
             )
+            if mcp_parts.stream_is_call(context, event["tool_call_id"]):
+                return cast(
+                    "dict[str, Any]",
+                    mcp_parts.stream_call_delta_chunks(event, context),
+                )  # ty: ignore[invalid-return-type]
         return {}
 
     def _flushed_intrinsic_part(
@@ -519,6 +536,10 @@ class GoogleGenerateStreamToOps:
         """The tool calls held during the stream, as finish-chunk parts."""
         parts: list[dict[str, Any]] = []
         for call_id, tool_name, args_str in context.get_pending_tool_calls():
+            if context.get_tool_type(call_id) == "mcp":
+                # Written as its own ``toolCall`` chunk, or not at all when the
+                # client did not ask for it (see ``mcp_parts``).
+                continue
             if context.get_tool_type(call_id) == "intrinsic":
                 provider_metadata = (
                     context.get_tool_call_provider_metadata(call_id) or {}

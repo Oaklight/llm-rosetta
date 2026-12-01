@@ -36,6 +36,7 @@ from ...base.helpers.opaque import (
     set_opaque_origin,
 )
 from llm_rosetta.ir.primitives.native import record_native
+from . import mcp_parts
 from ._constants import (
     GOOGLE_REASON_FROM_PROVIDER,
     generate_tool_call_id,
@@ -336,6 +337,7 @@ class GoogleGenerateStreamFromOps:
         text = part.get("text")
         func_call = part.get("function_call") or part.get("functionCall")
         thought_sig = part.get("thoughtSignature") or part.get("thought_signature")
+        mcp_ir = mcp_parts.read_part(part)
         # Google puts a turn's thought signature on its own part, where the
         # empty ``text`` is a placeholder for the signature rather than content.
         signature_only = bool(thought_sig) and text == ""
@@ -364,7 +366,7 @@ class GoogleGenerateStreamFromOps:
         # part is excluded: _handle_p_function_call_to_ir already carries its
         # signature on the tool_call_start, and emitting it here too would put
         # one signature on two IR carriers.
-        if thought_sig and not func_call:
+        if thought_sig and not func_call and mcp_ir is None:
             sig_event = ReasoningDeltaEvent(
                 type="reasoning_delta",
                 reasoning="",
@@ -378,6 +380,17 @@ class GoogleGenerateStreamFromOps:
         if func_call:
             self._handle_p_function_call_to_ir(
                 func_call, part, choice_index, context, events
+            )
+            return
+
+        # An MCP call Google ran (``toolCall``) and its ``toolResponse``,
+        # each whole in its own chunk.
+        if mcp_ir is not None:
+            events.extend(
+                cast(
+                    "list[IRStreamEvent]",
+                    mcp_parts.stream_read_events(mcp_ir, choice_index, context),
+                )
             )
             return
 

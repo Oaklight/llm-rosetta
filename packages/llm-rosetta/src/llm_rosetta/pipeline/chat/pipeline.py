@@ -1089,6 +1089,10 @@ class ConversionPipeline(PipelineIntrospection):
         to_ctx.options["preserve_fields"] = self._source_preserve_fields
         from_ctx.options["store_default"] = self._target_store_default
         to_ctx.options["store_default"] = self._source_store_default
+        # What the client asked of the provider's own tool calls (Google's
+        # ``includeServerSideToolInvocations``) decides what the stream shows.
+        if ctx.options.get("include_server_side_tool_invocations"):
+            to_ctx.options["include_server_side_tool_invocations"] = True
         if "_request_echo" in ctx.metadata:
             to_ctx.metadata["_request_echo"] = ctx.metadata["_request_echo"]
         # What the request enabled upstream is what lets the stream reader tell

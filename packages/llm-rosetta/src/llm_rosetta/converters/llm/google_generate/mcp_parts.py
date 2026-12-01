@@ -238,3 +238,150 @@ def _as_function_result(
     google["response_object"] = True
     out["provider_metadata"] = {**metadata, "google": google}
     return out
+
+
+# ==================== Streaming ====================
+
+
+def stream_read_events(
+    ir: dict[str, Any], choice_index: int, context: Any
+) -> list[Any]:
+    """IR stream events of a streamed ``toolCall`` or ``toolResponse`` part.
+
+    Google sends each part whole in its own chunk, so a call is its start and
+    one delta with all its arguments, and a result is one event.
+    """
+    if ir["type"] == "tool_result":
+        event: dict[str, Any] = {
+            "type": "tool_result",
+            "tool_call_id": ir["tool_call_id"],
+            "result": ir["result"],
+            "tool_type": "mcp",
+            "choice_index": choice_index,
+        }
+        if ir.get("is_error"):
+            event["is_error"] = True
+        if ir.get("provider_metadata"):
+            event["provider_metadata"] = ir["provider_metadata"]
+        return [event]
+    call_id = ir["tool_call_id"]
+    if context is not None:
+        context.register_tool_call(
+            call_id,
+            ir["tool_name"],
+            tool_type="mcp",
+            provider_metadata=ir.get("provider_metadata"),
+        )
+    index = context.tool_call_count - 1 if context is not None else 0
+    start: dict[str, Any] = {
+        "type": "tool_call_start",
+        "tool_call_id": call_id,
+        "tool_name": ir["tool_name"],
+        "choice_index": choice_index,
+        "tool_call_index": index,
+        "tool_type": "mcp",
+    }
+    if ir.get("tool_group"):
+        start["tool_group"] = ir["tool_group"]
+    if ir.get("provider_metadata"):
+        start["provider_metadata"] = ir["provider_metadata"]
+    args_json = json.dumps(ir.get("tool_input") or {})
+    delta: dict[str, Any] = {
+        "type": "tool_call_delta",
+        "tool_call_id": call_id,
+        "arguments_delta": args_json,
+        "choice_index": choice_index,
+        "tool_call_index": index,
+    }
+    if context is not None:
+        context.append_tool_call_args(call_id, args_json)
+    return [start, delta]
+
+
+def _stream_state(context: Any) -> dict[str, Any]:
+    state = context.metadata.get("_google_generate_mcp")
+    if not isinstance(state, dict):
+        state = {"calls": {}, "args": {}, "emitted": set()}
+        context.metadata["_google_generate_mcp"] = state
+    return state
+
+
+def _chunk(part: dict[str, Any], choice_index: int) -> dict[str, Any]:
+    return {
+        "candidates": [
+            {"index": choice_index, "content": {"role": "model", "parts": [part]}}
+        ]
+    }
+
+
+def stream_note_call(event: Any, context: Any) -> None:
+    """Remember an MCP call that starts; it is written when its arguments are whole."""
+    if context is None:
+        return
+    _stream_state(context)["calls"][event["tool_call_id"]] = {
+        "tool_group": event.get("tool_group"),
+        "tool_name": event["tool_name"],
+        "choice_index": event.get("choice_index", 0),
+        "provider_metadata": event.get("provider_metadata"),
+    }
+
+
+def stream_is_call(context: Any, call_id: str) -> bool:
+    """Whether *call_id* is an MCP call this stream is writing."""
+    return context is not None and call_id in _stream_state(context)["calls"]
+
+
+def _call_chunks(call_id: str, args: dict[str, Any], context: Any) -> list[Any]:
+    state = _stream_state(context)
+    if call_id in state["emitted"]:
+        return []
+    state["emitted"].add(call_id)
+    call = state["calls"][call_id]
+    part = response_part(
+        {
+            "type": "tool_call",
+            "tool_call_id": call_id,
+            "tool_name": call["tool_name"],
+            "tool_group": call["tool_group"],
+            "tool_input": args,
+            "provider_metadata": call["provider_metadata"],
+        },
+        expose=bool(context.options.get(CONTEXT_KEY)),
+    )
+    return [_chunk(part, call["choice_index"])] if part else []
+
+
+def stream_call_delta_chunks(event: Any, context: Any) -> list[Any]:
+    """The ``toolCall`` chunk, once the call's argument fragments parse whole."""
+    state = _stream_state(context)
+    call_id = event["tool_call_id"]
+    buffer = state["args"].pop(call_id, "") + (event.get("arguments_delta") or "")
+    if not buffer:
+        return []
+    try:
+        args = json.loads(buffer)
+    except (ValueError, TypeError):
+        state["args"][call_id] = buffer
+        return []
+    return _call_chunks(call_id, args if isinstance(args, dict) else {}, context)
+
+
+def stream_result_chunks(event: Any, context: Any) -> list[Any]:
+    """The ``toolResponse`` chunk, after the call's own if it was not written yet."""
+    call_id = event["tool_call_id"]
+    chunks: list[Any] = []
+    if context is not None and stream_is_call(context, call_id):
+        chunks.extend(_call_chunks(call_id, {}, context))
+    part = response_part(
+        {
+            "type": "tool_result",
+            "tool_call_id": call_id,
+            "result": event.get("result", ""),
+            "is_error": event.get("is_error"),
+            "provider_metadata": event.get("provider_metadata"),
+        },
+        expose=bool(context.options.get(CONTEXT_KEY)) if context is not None else False,
+    )
+    if part:
+        chunks.append(_chunk(part, event.get("choice_index", 0)))
+    return chunks
