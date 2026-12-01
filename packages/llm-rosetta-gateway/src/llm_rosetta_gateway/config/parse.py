@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .errors import RetiredConfigName
@@ -26,6 +27,77 @@ logger = logging.getLogger("llm-rosetta-gateway")
 #: request can require, so an unknown one reserves nothing: a typo would
 #: silently narrow the entry to no traffic at all, which is why it is refused.
 ENTRY_CAPABILITIES = frozenset({"text", "vision", "tools", "reasoning"})
+
+
+@dataclass(frozen=True, slots=True)
+class EmulatedBatchLimits:
+    """What an emulated batch may carry, and how it runs (#1509 B5).
+
+    An emulated batch spends the interactive pool: every item is an ordinary
+    request, so the defaults are deliberately low — a 50 000-item batch must
+    be a configuration change, not an accident.
+
+    Attributes:
+        max_items: The most items one emulated batch may carry.
+        max_bytes: The most request bytes one emulated batch may carry.
+        window_seconds: How long an emulated batch may run before its
+            unfinished items are marked expired.
+        attempts: How many times one item is tried before its failure line.
+        concurrency: Bounded in-flight requests per provider.
+        workers: How many emulated batches may run at once.
+    """
+
+    max_items: int = 500
+    max_bytes: int = 5_000_000
+    window_seconds: int = 86_400
+    attempts: int = 3
+    concurrency: int = 4
+    workers: int = 2
+
+
+#: What ``emulated_batch`` may declare.
+_EMULATED_BATCH_KEYS: tuple[str, ...] = (
+    "max_items",
+    "max_bytes",
+    "window_seconds",
+    "attempts",
+    "concurrency",
+    "workers",
+)
+
+
+def parse_emulated_batch(raw: Any) -> EmulatedBatchLimits:
+    """Read the ``emulated_batch`` section, or the defaults.
+
+    Args:
+        raw: The section's value, or ``None`` when it is absent.
+
+    Returns:
+        The limits.
+
+    Raises:
+        ValueError: The section is not a mapping, carries an unknown key, or
+            a value is not a positive integer.
+    """
+    if raw is None:
+        return EmulatedBatchLimits()
+    if not isinstance(raw, dict):
+        raise ValueError("emulated_batch must be a mapping")
+    unknown = sorted(set(raw) - set(_EMULATED_BATCH_KEYS))
+    if unknown:
+        raise ValueError(
+            f"emulated_batch: unknown key(s) {', '.join(unknown)}; "
+            f"known keys are {', '.join(_EMULATED_BATCH_KEYS)}"
+        )
+    values: dict[str, int] = {}
+    for key in _EMULATED_BATCH_KEYS:
+        value = raw.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(f"emulated_batch.{key} must be a positive integer")
+        values[key] = value
+    return EmulatedBatchLimits(**values)
 
 
 def parse_entry_capabilities(raw: Any, *, label: str) -> tuple[str, ...] | None:

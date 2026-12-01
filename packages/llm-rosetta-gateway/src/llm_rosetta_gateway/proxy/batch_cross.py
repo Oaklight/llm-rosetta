@@ -41,9 +41,9 @@ from llm_rosetta.api import (
 from ..batch.multipart import encode_multipart
 from .batch_relay import (
     ResolvedBatchProvider,
+    batch_declaration,
     batch_url,
     files_url,
-    native_batch_declaration,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -90,8 +90,10 @@ class CrossTarget:
         provider: The configured provider's name.
         info: Its runtime resolution (base URL, key ring, transport).
         format: The upstream wire format.
-        spec: The format's batch record.
-        dialect: The batch codec id the shim declares.
+        spec: The format's batch record, or ``None`` for an emulated target
+            whose format has no measured batch dialect (``google_interactions``).
+        dialect: The batch codec id the shim declares; ``emulated`` means the
+            gateway runs the items itself (B5).
         batch: The shim's own declaration.
         upstream_model: The model name the upstream knows, when configured
             under a different name than the client's.
@@ -100,13 +102,14 @@ class CrossTarget:
     provider: str
     info: Any
     format: str
-    spec: BatchSpec
+    spec: BatchSpec | None
     dialect: str
     batch: BatchDeclaration
     upstream_model: str | None
 
     def resolved(self) -> ResolvedBatchProvider:
         """The B3 resolution record, for the URL builders."""
+        assert self.spec is not None  # a native relay always has one
         return ResolvedBatchProvider(
             self.provider,
             self.info,
@@ -181,15 +184,23 @@ def resolve_cross_target(
             upstream_model = entry.upstream_model or config.model_upstream_names.get(
                 model
             )
-    declaration = native_batch_declaration(config, provider)
+    declaration = batch_declaration(config, provider)
     if declaration is None:
         return "unsupported"
     fmt, batch = declaration
-    spec = batch_spec_for("llm", fmt)
-    if spec is None:
-        return "unsupported"
-    if fmt == client_format:
-        return "same_dialect"
+    if batch.dialect != "emulated":
+        spec = batch_spec_for("llm", fmt)
+        if spec is None:
+            return "unsupported"
+        if fmt == client_format:
+            return "same_dialect"
+    else:
+        # An emulated target has no upstream batch surface to relay to, so it
+        # is never ``same_dialect``: B3 would forward the create to an
+        # endpoint that does not exist.  The record is optional here —
+        # ``google_interactions`` has none — and only the client's own
+        # container needs one.
+        spec = batch_spec_for("llm", fmt)
     return CrossTarget(
         provider=provider,
         info=config.providers[provider],
@@ -272,6 +283,8 @@ async def submit(
             with a body the dialect cannot be read from.
     """
     resolved = target.resolved()
+    spec = target.spec
+    assert spec is not None  # a native dialect always has its record
     uploaded: str | None = None
     if target.dialect == "openai_file":
         lines = list(container)
@@ -279,7 +292,7 @@ async def submit(
         uploaded = await _upload_file(transport, resolved, data)
         body = {
             "input_file_id": uploaded,
-            "endpoint": target.spec.supported_endpoints[0],
+            "endpoint": spec.supported_endpoints[0],
             "completion_window": "24h",
         }
         raw = await _post_json(transport, resolved, batch_url(resolved, "create"), body)
@@ -418,6 +431,10 @@ def render_client_job(
     counts = render_job_counts(
         client_format, cast(Mapping[str, int], job.get("counts", {}))
     )
+    # The billing fact travels with the body: an emulated job consumed the
+    # interactive pool and earns no batch discount, so a client (or its logs)
+    # can tell the two apart without guessing.
+    mode = job.get("mode", "native")
     if client_format in ("chat_completions", "open_responses"):
         spec = batch_spec_for("llm", client_format)
         body: dict[str, Any] = {
@@ -428,7 +445,7 @@ def render_client_job(
             "completion_window": "24h",
             "status": state,
             "request_counts": counts,
-            "metadata": {},
+            "metadata": {"mode": mode} if mode == "emulated" else {},
             "errors": None,
         }
         if output_file_id is not None:
@@ -450,6 +467,8 @@ def render_client_job(
             "cancel_initiated_at": None,
             "archived_at": None,
         }
+        if mode == "emulated":
+            body["mode"] = mode
         if (created := job.get("created_at")) is not None:
             body["created_at"] = _iso(created)
         if (expires := job.get("expires_at")) is not None:
@@ -462,6 +481,8 @@ def render_client_job(
         "createTime": _iso(job.get("created_at")),
         "metadata": {},
     }
+    if mode == "emulated":
+        body["mode"] = mode
     if results is not None:
         # The writer returns the inline-responses array; the job resource
         # carries it under ``dest``.

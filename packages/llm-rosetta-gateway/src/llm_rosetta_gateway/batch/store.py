@@ -42,8 +42,13 @@ _COLUMNS = (
     "client_batch_id, client_format, client_dialect, provider, "
     "upstream_format, upstream_dialect, upstream_id, model, state, "
     "retry_safe, last_error, dedupe_key, client_file_id, item_order, "
-    "created_at, submitted_at, expires_at, finished_at"
+    "created_at, submitted_at, expires_at, finished_at, mode, job_id"
 )
+
+#: A batch relayed to an upstream that runs it.
+MODE_NATIVE = "native"
+#: A batch the gateway executes itself, item by item (B5).
+MODE_EMULATED = "emulated"
 
 
 def _now_iso() -> str:
@@ -77,6 +82,9 @@ class BatchClientJob:
         submitted_at: When the upstream id was recorded.
         expires_at: The upstream job's own deadline, when it reported one.
         finished_at: When the client's job ended.
+        mode: ``native`` (relayed or converted and submitted) or
+            ``emulated`` (the gateway runs the items itself).
+        job_id: The ``jobs`` row that executes an emulated batch.
     """
 
     client_batch_id: str
@@ -97,6 +105,8 @@ class BatchClientJob:
     submitted_at: str | None
     expires_at: str | None
     finished_at: str | None
+    mode: str = MODE_NATIVE
+    job_id: str | None = None
 
 
 class BatchClientJobStore:
@@ -121,6 +131,8 @@ class BatchClientJobStore:
         dedupe_key: str,
         client_file_id: str | None = None,
         item_order: tuple[str, ...] = (),
+        mode: str = MODE_NATIVE,
+        expires_at: str | None = None,
     ) -> tuple[BatchClientJob, bool]:
         """Record a batch before submitting it.
 
@@ -138,6 +150,10 @@ class BatchClientJobStore:
             client_file_id: The gateway file the create read, for a client
                 dialect that arrives as a file.
             item_order: The client refs in the order they are submitted.
+            mode: ``native`` for a relayed or converted batch, ``emulated``
+                for one the gateway runs itself.
+            expires_at: The batch's own deadline, when the gateway sets one
+                (an emulated batch's window).
 
         Returns:
             ``(job, created)``.  ``created`` is False when an existing row
@@ -152,8 +168,8 @@ class BatchClientJobStore:
                     "client_batch_id, client_format, client_dialect, provider, "
                     "upstream_format, upstream_dialect, model, state, "
                     "retry_safe, dedupe_key, client_file_id, item_order, "
-                    "created_at"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+                    "created_at, mode, expires_at"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
                     (
                         client_batch_id,
                         client_format,
@@ -167,6 +183,8 @@ class BatchClientJobStore:
                         client_file_id,
                         json.dumps(list(item_order)),
                         _now_iso(),
+                        mode,
+                        expires_at,
                     ),
                 )
         except sqlite3.IntegrityError:
@@ -244,6 +262,32 @@ class BatchClientJobStore:
                     upstream_id,
                     _now_iso(),
                     expires_at,
+                    client_batch_id,
+                    STATE_SUBMITTING,
+                ),
+            )
+            return cur.rowcount > 0
+
+    async def record_job(self, client_batch_id: str, job_id: str) -> bool:
+        """Record the jobs row that executes an emulated batch.
+
+        Positional upstreams apart, this is the agenda a restart resumes: the
+        row is ``submitted`` once the job owns it, and the job's own recovery
+        returns an interrupted run to the queue.  A row whose create died
+        before this call stays ``submitting`` and is reconciled exactly as a
+        native submission is — never run twice.
+
+        Returns:
+            Whether a row was moved.
+        """
+        async with self._p.transaction() as conn:
+            cur = await conn.execute(
+                "UPDATE batch_client_jobs SET state = ?, job_id = ?, "
+                "submitted_at = ? WHERE client_batch_id = ? AND state = ?",
+                (
+                    STATE_SUBMITTED,
+                    job_id,
+                    _now_iso(),
                     client_batch_id,
                     STATE_SUBMITTING,
                 ),
@@ -343,10 +387,14 @@ def _row_to_job(row: Any) -> BatchClientJob:
         submitted_at=row[15],
         expires_at=row[16],
         finished_at=row[17],
+        mode=row[18],
+        job_id=row[19],
     )
 
 
 __all__ = [
+    "MODE_EMULATED",
+    "MODE_NATIVE",
     "STATE_FINISHED",
     "STATE_SUBMITTED",
     "STATE_SUBMITTING",

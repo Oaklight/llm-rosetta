@@ -352,6 +352,13 @@ class GatewayConfig:
         apply_mcp_settings(self, raw.get("mcp"))
         apply_extensions_settings(self, raw.get("extensions"))
 
+        # An emulated batch spends the interactive pool, so its caps are read
+        # here like every other load-time setting: a malformed section fails
+        # the load, not the first batch create (#1509 B5).
+        from .parse import parse_emulated_batch
+
+        self.emulated_batch = parse_emulated_batch(raw.get("emulated_batch"))
+
         validate(self, raw.get("models", {}))
 
         # Build ProviderInfo objects (with key rotation support)
