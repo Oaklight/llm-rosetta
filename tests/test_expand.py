@@ -174,6 +174,30 @@ def test_a_tool_call_is_a_start_and_a_delta():
     assert json.loads(delta["arguments_delta"]) == {"q": "x"}
 
 
+def test_raw_arguments_expand_as_the_text_the_model_wrote():
+    """A call whose arguments were not JSON keeps them when it is expanded.
+
+    The IR keeps such text in ``raw_arguments``; dumping the empty object the
+    call was read as would lose it on every string-format writer (#1862).
+    """
+    events = _expand(
+        _response(
+            [
+                {
+                    "type": "tool_call",
+                    "tool_call_id": "call_1",
+                    "tool_name": "lookup",
+                    "tool_input": {},
+                    "raw_arguments": "not json {",
+                }
+            ]
+        )
+    )
+
+    delta = next(e for e in events if e["type"] == "tool_call_delta")
+    assert delta["arguments_delta"] == "not json {"
+
+
 def test_a_tool_result_is_one_event():
     events = _expand(
         _response(

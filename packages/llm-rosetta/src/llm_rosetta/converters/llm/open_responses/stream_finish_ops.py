@@ -11,6 +11,7 @@ from llm_rosetta.ir.model.stream import (
 from llm_rosetta.ir.context import StreamContext
 from .stream_context import MessageItemState, OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
+from . import mcp_items
 from ._constants import (
     RESPONSES_FAILURE_ERROR,
     RESPONSES_REASON_TO_INCOMPLETE_REASON,
@@ -218,6 +219,19 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                         ),
                     )
                 )
+            elif tool_type == "mcp":
+                entries.append(
+                    (
+                        tc_index,
+                        self._build_stream_mcp_call_item(
+                            context,
+                            item_id=tc_item_id,
+                            call_id=call_id,
+                            tool_name=tool_name,
+                            arguments=arguments,
+                        ),
+                    )
+                )
             else:
                 entries.append(
                     (
@@ -345,6 +359,42 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
             namespace = context._tool_call_groups.get(call_id)
             if namespace:
                 item["namespace"] = namespace
+        return item
+
+    def _build_stream_mcp_call_item(
+        self,
+        context: OpenResponsesStreamContext | None,
+        *,
+        item_id: str,
+        call_id: str,
+        tool_name: str,
+        arguments: str,
+    ) -> dict[str, Any]:
+        """Build a streamed ``mcp_call`` item with the result it has.
+
+        A call the provider ran carries its own ``output`` or ``error``; the
+        API announces it on the call rather than as a result item (measured
+        2026-11-30).  The status and the result come from what the reader
+        recorded for the call; a call with no result yet stays in progress.
+        """
+        item = mcp_items.mcp_call_item(
+            item_id,
+            context._tool_call_groups.get(call_id, "") if context is not None else "",
+            tool_name,
+            arguments,
+        )
+        result = context._mcp_call_results.get(call_id) if context is not None else None
+        if isinstance(result, dict):
+            mcp_items.merge_call_result(
+                item,
+                {
+                    "type": "tool_result",
+                    "tool_call_id": call_id,
+                    "result": result.get("result"),
+                    "is_error": bool(result.get("is_error")),
+                    "tool_type": "mcp",
+                },
+            )
         return item
 
     def _build_stream_intrinsic_item(
@@ -579,6 +629,44 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                         "type": ResponsesEventType.OUTPUT_ITEM_DONE,
                         "output_index": output_index,
                         "item": intrinsic_item,
+                    }
+                )
+            elif tool_type == "mcp":
+                # The API sends the arguments pair, then the call's own
+                # completed/failed, then the done item carrying its result
+                # (measured 2026-11-30).
+                item = self._build_stream_mcp_call_item(
+                    context,
+                    item_id=item_id,
+                    call_id=call_id,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                )
+                results.append(
+                    {
+                        "type": ResponsesEventType.MCP_CALL_ARGS_DONE,
+                        "item_id": item_id,
+                        "output_index": output_index,
+                        "arguments": arguments,
+                    }
+                )
+                failed = item.get("status") == "failed"
+                results.append(
+                    {
+                        "type": (
+                            ResponsesEventType.MCP_CALL_FAILED
+                            if failed
+                            else ResponsesEventType.MCP_CALL_COMPLETED
+                        ),
+                        "item_id": item_id,
+                        "output_index": output_index,
+                    }
+                )
+                results.append(
+                    {
+                        "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                        "output_index": output_index,
+                        "item": item,
                     }
                 )
             elif tool_type == "custom":

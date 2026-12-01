@@ -98,6 +98,14 @@ class OpenResponsesStreamContext(StreamContext):
     # at tool_call_start so the later completed/done items can restore it.
     _tool_call_groups: dict[str, str] = field(default_factory=dict, repr=False)
 
+    # What the provider returned for a call it ran itself (call_id → the
+    # ``output`` or ``error`` an ``mcp_call`` item carries).  An ``mcp_call``
+    # has no result item of its own: its result rides on the call, and the
+    # stream announces it when the call's item is done.
+    _mcp_call_results: dict[str, dict[str, Any]] = field(
+        default_factory=dict, repr=False
+    )
+
     # Reasoning items being assembled outbound (IR → Responses), in
     # arrival order.  A turn can hold several — one per stretch of
     # thinking between tool calls — and each carries its own

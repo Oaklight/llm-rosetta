@@ -26,6 +26,14 @@ class ResponsesEventType:
     # ``output_item.done`` (measured 2026-11-30).
     MCP_LIST_TOOLS_IN_PROGRESS = "response.mcp_list_tools.in_progress"
     MCP_LIST_TOOLS_COMPLETED = "response.mcp_list_tools.completed"
+    # An ``mcp_call`` item's own events, in the order the API sends them
+    # (measured 2026-11-30): in_progress, the arguments pair, then
+    # completed/failed, with the result on the done item.
+    MCP_CALL_IN_PROGRESS = "response.mcp_call.in_progress"
+    MCP_CALL_ARGS_DELTA = "response.mcp_call_arguments.delta"
+    MCP_CALL_ARGS_DONE = "response.mcp_call_arguments.done"
+    MCP_CALL_COMPLETED = "response.mcp_call.completed"
+    MCP_CALL_FAILED = "response.mcp_call.failed"
     CONTENT_PART_ADDED = "response.content_part.added"
     CONTENT_PART_DONE = "response.content_part.done"
     OUTPUT_TEXT_DELTA = "response.output_text.delta"

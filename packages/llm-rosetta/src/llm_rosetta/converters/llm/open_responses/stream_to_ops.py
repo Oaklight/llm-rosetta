@@ -633,7 +633,7 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         self,
         event: ToolCallStartEvent,
         context: StreamContext | None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | list[dict[str, Any]]:
         call_id = sanitize_tool_call_id(event["tool_call_id"])
         tool_name = event["tool_name"]
         tool_type = event.get("tool_type", "function")
@@ -693,6 +693,36 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         if tool_type == "intrinsic":
             assert intrinsic_item is not None
             item = intrinsic_item
+        elif tool_type == "mcp":
+            # A call the provider runs is an ``mcp_call`` item of its server,
+            # never a client ``function_call`` (measured 2026-11-30).  Its id
+            # is the call's, as the body leg writes it.
+            mcp_item_id = call_id or item_id
+            if stream_ctx is not None and call_id:
+                stream_ctx.register_tool_call_item(call_id, mcp_item_id)
+            item = mcp_items.mcp_call_item(
+                mcp_item_id,
+                tool_call_group(event) or "",
+                tool_name,
+                "",
+                approval_request_id=(
+                    pm.get("approval_request_id")
+                    if isinstance(pm.get("approval_request_id"), str)
+                    else None
+                ),
+            )
+            return [
+                {
+                    "type": ResponsesEventType.OUTPUT_ITEM_ADDED,
+                    "output_index": output_index,
+                    "item": item,
+                },
+                {
+                    "type": ResponsesEventType.MCP_CALL_IN_PROGRESS,
+                    "item_id": mcp_item_id,
+                    "output_index": output_index,
+                },
+            ]
         elif tool_type == "custom":
             item = self._build_stream_custom_tool_call_item(
                 stream_ctx,
@@ -783,11 +813,12 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             # the accumulated bytes are kept for the done/completed item and
             # no provider delta event is emitted.
             return {}
-        event_type = (
-            ResponsesEventType.CUSTOM_TOOL_CALL_INPUT_DELTA
-            if tool_type == "custom"
-            else ResponsesEventType.FUNCTION_CALL_ARGS_DELTA
-        )
+        if tool_type == "mcp":
+            event_type = ResponsesEventType.MCP_CALL_ARGS_DELTA
+        elif tool_type == "custom":
+            event_type = ResponsesEventType.CUSTOM_TOOL_CALL_INPUT_DELTA
+        else:
+            event_type = ResponsesEventType.FUNCTION_CALL_ARGS_DELTA
 
         result: dict[str, Any] = {
             "type": event_type,
@@ -813,6 +844,10 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         result is never re-encoded as a client ``function_call_output``.
         """
         pm = event.get("provider_metadata") or {}
+        if event.get("tool_type") == "mcp":
+            # An ``mcp_call`` carries its own result; there is no item of its
+            # own, and nothing is announced until the call's item is done.
+            return self._record_mcp_result(event, context)
         native = pm.get("_native")
         if isinstance(native, dict) and native.get("base") == self._CONVERTER_TAG:
             native_item = native.get("item")
@@ -844,6 +879,25 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 )
             return {}
         return self._stream_result_chunk(item, event, context)
+
+    @staticmethod
+    def _record_mcp_result(
+        event: ToolResultEvent, context: StreamContext | None
+    ) -> dict[str, Any]:
+        """Keep a provider-run call's result for the item it belongs to.
+
+        An ``mcp_call`` has no result item: the API puts ``output`` or
+        ``error`` on the call itself and announces nothing between its
+        arguments and its own ``completed`` event (measured 2026-11-30).
+        """
+        if isinstance(context, OpenResponsesStreamContext):
+            call_id = sanitize_tool_call_id(str(event.get("tool_call_id") or ""))
+            if call_id:
+                context._mcp_call_results[call_id] = {
+                    "result": event.get("result", ""),
+                    "is_error": bool(event.get("is_error")),
+                }
+        return {}
 
     @staticmethod
     def _stream_result_chunk(
