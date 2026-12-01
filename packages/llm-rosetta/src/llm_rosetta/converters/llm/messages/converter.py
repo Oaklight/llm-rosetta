@@ -52,12 +52,29 @@ from ._constants import (
     ANTHROPIC_REASON_FROM_PROVIDER,
     AnthropicEventType,
 )
+from . import mcp_blocks
 from .config_ops import MessagesConfigOps
 from .content_ops import MessagesContentOps
 from .message_ops import MessagesMessageOps
 from .stream_reader import MessagesStreamReader
 from .stream_writer import MessagesStreamWriter, _anthropic_stop_reason
 from .tool_ops import MessagesToolOps
+
+
+def _written_stop_reason(
+    reason: str,
+    blocks: list[dict[str, Any]],
+    response_id: str,
+    metadata: Mapping[str, Any] | None,
+) -> str:
+    """The ``stop_reason`` for a written turn.
+
+    An MCP call written with its result was run in the turn, so the client is
+    owed no answer: the turn ended, it did not stop on ``tool_use``.
+    """
+    if reason == "tool_calls" and mcp_blocks.call_run_in_turn(blocks):
+        reason = "stop"
+    return _anthropic_stop_reason(reason, response_id, metadata)
 
 
 class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverter):
@@ -377,7 +394,12 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
 
         return ir_response
 
-    def _ir_part_to_anthropic_block(self, part: Any) -> dict[str, Any] | None:
+    def _ir_part_to_anthropic_block(
+        self,
+        part: Any,
+        mcp_paired: set[str] | None = None,
+        warnings: list[str] | None = None,
+    ) -> dict[str, Any] | None:
         """Convert one IR content part to an Anthropic block, or ``None``.
 
         Reasoning parts return ``None`` when the block was dropped (nothing
@@ -387,13 +409,24 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
         block either: this is the response leg, so it is dropped rather than
         handed to the client as a call it would have to run.
 
+        An MCP call and its result, paired in this turn, are written as the
+        connector's ``mcp_tool_use`` and ``mcp_tool_result`` blocks.
+
         Args:
             part: IR content part.
+            mcp_paired: The ids of the turn's paired MCP calls
+                (:func:`mcp_blocks.paired_call_ids`).
+            warnings: Optional warning sink for what an MCP part loses.
 
         Returns:
             The Anthropic content block, or ``None`` when the part maps to no
             block.
         """
+        block, handled = mcp_blocks.write_part(
+            part, mcp_paired or set(), warnings=warnings
+        )
+        if handled:
+            return block
         if is_text_part(part):
             return self.content_ops.ir_text_to_p(part)
         if is_tool_call_part(part):
@@ -462,6 +495,7 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
 
                 refusal_part = None
                 sink = citation_warning_sink(kwargs, context)
+                mcp_paired = mcp_blocks.paired_call_ids(content_parts)
                 for part in content_parts:
                     if is_refusal_part(part):
                         refusal_part = part
@@ -469,7 +503,7 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
                     if is_citation_part(part):
                         self._attach_response_citation(part, anthropic_content, sink)
                         continue
-                    block = self._ir_part_to_anthropic_block(part)
+                    block = self._ir_part_to_anthropic_block(part, mcp_paired, sink)
                     if block is not None:
                         anthropic_content.append(block)
 
@@ -478,9 +512,9 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
 
             # Map finish_reason back to stop_reason
             finish_reason = choice.get("finish_reason", {})
-            reason = finish_reason.get("reason", "stop")
-            provider_response["stop_reason"] = _anthropic_stop_reason(
-                reason,
+            provider_response["stop_reason"] = _written_stop_reason(
+                finish_reason.get("reason", "stop"),
+                provider_response["content"],
                 ir_response.get("id", ""),
                 (message or {}).get("provider_metadata"),
             )

@@ -1,0 +1,211 @@
+{
+ "source": "api.anthropic.com/v1/messages, repo .env, model claude-haiku-4-5-20251001, MCP server https://mcp.deepwiki.com/mcp (no auth), request mcp_servers + mcp_toolset, captured 2026-11-30",
+ "request": {
+  "model": "claude-haiku-4-5-20251001",
+  "max_tokens": 600,
+  "mcp_servers": [
+   {
+    "type": "url",
+    "url": "https://mcp.deepwiki.com/mcp",
+    "name": "deepwiki"
+   }
+  ],
+  "tools": [
+   {
+    "type": "mcp_toolset",
+    "mcp_server_name": "deepwiki"
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "Use the deepwiki tool read_wiki_structure for repo facebook/react, then say one short sentence."
+   }
+  ]
+ },
+ "response_with_listing": {
+  "anthropic_beta": "mcp-client-2026-09-15",
+  "content": [
+   {
+    "type": "mcp_tool_listing",
+    "mcp_server_name": "deepwiki",
+    "tools": [
+     {
+      "name": "ask_wiki_question",
+      "description": "Ask any question about a GitHub repository's codebase and get an AI-powered answer\ngrounded in its DeepWiki.",
+      "input_schema": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "repoName": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          }
+         ],
+         "description": "GitHub repository or list of repositories (max 10) in owner/repo format."
+        },
+        "question": {
+         "description": "The question to ask about the repository.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "repoName",
+        "question"
+       ]
+      }
+     },
+     {
+      "name": "read_wiki_contents",
+      "description": "View documentation about a GitHub repository.",
+      "input_schema": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "repoName": {
+         "description": "GitHub repository in owner/repo format (e.g. \"facebook/react\").",
+         "type": "string"
+        }
+       },
+       "required": [
+        "repoName"
+       ]
+      }
+     },
+     {
+      "name": "read_wiki_structure",
+      "description": "Get a list of documentation topics for a GitHub repository.",
+      "input_schema": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "repoName": {
+         "description": "GitHub repository in owner/repo format (e.g. \"facebook/react\").",
+         "type": "string"
+        }
+       },
+       "required": [
+        "repoName"
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "type": "mcp_tool_use",
+    "id": "mcptoolu_011aywdHpQiJY8x7nuRUBTLy",
+    "name": "read_wiki_structure",
+    "input": {
+     "repoName": "facebook/react"
+    },
+    "server_name": "deepwiki"
+   },
+   {
+    "type": "mcp_tool_result",
+    "tool_use_id": "mcptoolu_011aywdHpQiJY8x7nuRUBTLy",
+    "is_error": false,
+    "content": [
+     {
+      "type": "text",
+      "text": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary"
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "The React repository contains comprehensive documentation covering its core architecture, rendering targets, compiler, DevTools, and build system across 8 main sections."
+   }
+  ]
+ },
+ "response_without_listing": {
+  "anthropic_beta": "mcp-client-2025-11-20",
+  "content": [
+   {
+    "type": "mcp_tool_use",
+    "id": "mcptoolu_01EqEVr5waJDNxQovvKsFPne",
+    "name": "read_wiki_structure",
+    "input": {
+     "repoName": "facebook/react"
+    },
+    "server_name": "deepwiki"
+   },
+   {
+    "type": "mcp_tool_result",
+    "tool_use_id": "mcptoolu_01EqEVr5waJDNxQovvKsFPne",
+    "is_error": false,
+    "content": [
+     {
+      "type": "text",
+      "text": "Available pages for facebook/react:\n\n- 1 React Repository Overview\n  - 1.1 Repository Structure and Packages\n  - 1.2 Feature Flags System\n- 2 Core Reconciler Architecture\n  - 2.1 Fiber Work Loop and Scheduling\n  - 2.2 Hooks Implementation\n  - 2.3 Host Configurations and Renderer Interface\n  - 2.4 Suspense, Error Boundaries, and Concurrent Features\n  - 2.5 Scheduler Package\n- 3 Rendering Targets\n  - 3.1 React DOM: Client Rendering\n  - 3.2 React DOM: Event System\n  - 3.3 Server-Side Rendering: Fizz\n  - 3.4 React Server Components: Flight Protocol\n  - 3.5 React Native Renderer (Fabric)\n  - 3.6 View Transitions and Gesture Scheduling\n- 4 React Compiler\n  - 4.1 Compiler Pipeline and HIR\n  - 4.2 Compiler Validation Passes\n  - 4.3 Compiler Tooling: ESLint Plugin, Playground, LSP, and MCP Server\n  - 4.4 Compiler Rust Port\n- 5 React DevTools\n  - 5.1 DevTools Backend: Hook, Agent, and Renderer Interface\n  - 5.2 DevTools Frontend: Store, Components Panel, and Profiler\n  - 5.3 DevTools Distribution: Extensions, Standalone, Inline, Facade, and CDT-MCP\n- 6 Build System and Tooling\n  - 6.1 Rollup Build Pipeline\n  - 6.2 Jest Test Infrastructure\n  - 6.3 ESLint, Flow, and Code Quality\n  - 6.4 Release Process and CI/CD\n- 7 Additional Packages and Utilities\n  - 7.1 React Refresh (Fast Refresh)\n  - 7.2 Test Renderer, react-is, and Utility Packages\n  - 7.3 Fixtures and Integration Examples\n- 8 Glossary"
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "The React repository's documentation covers everything from core reconciliation and rendering to the compiler, DevTools, and build infrastructure."
+   }
+  ]
+ },
+ "replays": [
+  {
+   "name": "history with listing, server declared, beta 2026-09-15",
+   "status": 200
+  },
+  {
+   "name": "history without listing, server declared, beta 2025-11-20",
+   "status": 200
+  },
+  {
+   "name": "history without listing, server NOT declared",
+   "status": 200
+  },
+  {
+   "name": "mcp_tool_result without its mcp_tool_use",
+   "status": 400,
+   "error": "unexpected `tool_use_id` found in `mcp_tool_result` blocks ... Each `mcp_tool_result` block must have a corresponding `mcp_tool_use` block before it."
+  },
+  {
+   "name": "mcp_tool_use without its mcp_tool_result",
+   "status": 400,
+   "error": "`mcp_tool_use` with id `mcptoolu_...` was found without a corresponding `mcp_tool_result` block"
+  },
+  {
+   "name": "mcp_tool_listing with beta 2025-11-20",
+   "status": 400,
+   "error": "Input tag 'mcp_tool_listing' found using 'type' does not match any of the expected tags"
+  },
+  {
+   "name": "id call_abc123 / mcp_123 / fc_1",
+   "status": 200
+  },
+  {
+   "name": "id a.b",
+   "status": 400,
+   "error": "mcp_tool_use.id: String should match pattern '^[a-zA-Z0-9_-]+$'"
+  },
+  {
+   "name": "result content as a string",
+   "status": 200
+  },
+  {
+   "name": "result is_error true",
+   "status": 200
+  },
+  {
+   "name": "mcp_tool_use server_name naming no declared server",
+   "status": 200
+  },
+  {
+   "name": "mcp_tool_use without server_name",
+   "status": 400,
+   "error": "mcp_tool_use.server_name: Field required"
+  }
+ ]
+}
