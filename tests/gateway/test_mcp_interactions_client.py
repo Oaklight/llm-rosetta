@@ -19,7 +19,11 @@ from _mcp_world import _chat, _World, install
 from llm_rosetta.contracts.routing import ResolvedRoute
 from llm_rosetta_gateway.proxy import ProviderMetadataStore, handle_non_streaming
 from llm_rosetta_gateway.proxy.mcp_adapters import InteractionsAdapter
-from llm_rosetta_gateway.proxy.mcp_loop import McpResult, adapter_for
+from llm_rosetta_gateway.proxy.mcp_loop import (
+    McpResult,
+    adapter_for,
+    serves_mcp,
+)
 from llm_rosetta_gateway.routing import SelectionContext
 from llm_rosetta_gateway.transport.mcp_exec import ExecPolicy
 from llm_rosetta_gateway.transport.mcp_fetch import FetchPolicy
@@ -124,6 +128,9 @@ class TestTheAdapter:
         assert adapter_for("google_interactions") is InteractionsAdapter
         assert not InteractionsAdapter.approvals
 
+    def test_a_streaming_request_is_served_too(self) -> None:
+        assert serves_mcp("google_interactions", {"stream": True})
+
     def test_it_declares_through_an_mcp_server_tool(self) -> None:
         assert InteractionsAdapter.declares_mcp({"tools": [{"type": "mcp_server"}]})
         assert not InteractionsAdapter.declares_mcp({"tools": [{"type": "function"}]})
@@ -185,3 +192,83 @@ class TestTheAdapter:
             [], {"steps": []}, {}, status="incomplete", reason="mcp_budget"
         )
         assert merged["status"] == "incomplete"
+
+
+def _stream(w: _World, body: dict[str, Any]) -> list[dict[str, Any]]:
+    from llm_rosetta_gateway._vendor.httpserver import StreamingResponse
+    from llm_rosetta_gateway.proxy import handle_streaming
+
+    route = ResolvedRoute(
+        source_provider="google_interactions",
+        target_provider="chat_completions",
+        provider_name="up",
+        upstream_model="m",
+    )
+    info = MagicMock()
+    info.upstream_url.return_value = "https://api.example.com/v1/chat/completions"
+    info.auth_headers.return_value = {"authorization": "Bearer sk-up"}
+    info.proxy_url = None
+    transport = MagicMock()
+    transport.send = AsyncMock(side_effect=w.send)
+
+    async def go() -> list[str]:
+        response, _ = await handle_streaming(
+            route,
+            info,
+            json.loads(json.dumps(body)),
+            transport=transport,
+            metadata_store=ProviderMetadataStore(),
+            selection=SelectionContext("m", "google_interactions"),
+            config=_Config(),
+        )
+        assert isinstance(response, StreamingResponse)
+        return [
+            c if isinstance(c, str) else c.decode()
+            async for c in response._generator  # noqa: SLF001
+        ]
+
+    events: list[dict[str, Any]] = []
+    for chunk in asyncio.run(go()):
+        for line in chunk.splitlines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+    return events
+
+
+class TestAStreamingClient:
+    def test_it_gets_the_pair_and_the_answer_as_an_interactions_stream(
+        self, world
+    ) -> None:
+        w = world(
+            [_chat(calls=[("c1", "ask", {"q": "x"})]), _chat("A gateway is a node.")]
+        )
+        events = _stream(w, _body(stream=True))
+        assert events[0]["event_type"] == "interaction.created"
+        assert events[-1]["event_type"] == "interaction.completed"
+        steps = [
+            (
+                e["event_type"],
+                e["index"],
+                (e.get("step") or e.get("delta") or {}).get("type"),
+            )
+            for e in events
+            if e["event_type"] in ("step.start", "step.delta", "step.stop")
+        ]
+        assert steps == [
+            ("step.start", 0, "mcp_server_tool_call"),
+            ("step.delta", 0, "mcp_server_tool_call"),
+            ("step.stop", 0, None),
+            ("step.start", 1, "mcp_server_tool_result"),
+            ("step.delta", 1, "mcp_server_tool_result"),
+            ("step.stop", 1, None),
+            ("step.start", 2, "model_output"),
+            ("step.delta", 2, "text"),
+            ("step.stop", 2, None),
+        ]
+        delta = [
+            e for e in events if e["event_type"] == "step.delta" and e["index"] == 1
+        ]
+        assert json.loads(delta[0]["delta"]["result"]["call_tool_result_json"]) == {
+            "content": [{"type": "text", "text": "result of ask"}]
+        }
+        assert events[-1]["interaction"]["status"] == "completed"

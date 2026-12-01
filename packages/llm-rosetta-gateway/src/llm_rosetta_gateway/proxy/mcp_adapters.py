@@ -199,8 +199,10 @@ class InteractionsAdapter:
     """
 
     approvals: ClassVar[bool] = False
-    #: Set when the converter writes the stream events of a finished MCP turn.
-    streams: ClassVar[bool] = False
+    #: The converter writes the stream events of a finished MCP turn
+    #: (``replay_response_stream``: the call and result steps keep their own
+    #: index and their ``step.stop``), so a streaming client is served too.
+    streams: ClassVar[bool] = True
 
     @staticmethod
     def _steps(body: Mapping[str, Any]) -> list[dict[str, Any]]:
