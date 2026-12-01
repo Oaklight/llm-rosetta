@@ -283,6 +283,20 @@ class _Socks5Handler(socketserver.StreamRequestHandler):
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture()
+def batch_upstream():
+    """The batch relay's recording fake upstream (#1509 B3).
+
+    Defined here rather than in the test module so both the wire-level tests
+    and the SDK-driven ones use one upstream.  The fake itself lives in
+    ``batch_harness`` beside the client and config builders.
+    """
+    from .batch_harness import start_batch_upstream
+
+    with start_batch_upstream() as started:
+        yield started
+
+
 @pytest.fixture(scope="session")
 def httpbin_url():
     """Start a local httpbin-compatible server and yield its base URL."""
