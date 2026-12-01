@@ -17,6 +17,7 @@ from llm_rosetta.api import (
 from ....admin_api import RetiredNameError, admin_context, catalogue
 from .._shared import (
     _TOKEN_COMMAND_MARKER,
+    _expand_env,
     _get_config_io,
     _get_config_path,
     _mask_api_key,
@@ -495,6 +496,14 @@ async def get_config(request: Any) -> Response:
 
     config = cast("GatewayConfig", admin_context(request).served_config())
     server = _effective_server_section(raw.get("server", {}), config)
+    try:
+        # The operator-only MCP settings, with the policy defaults filled in.
+        # The loader expands ``${ENV}`` placeholders before parsing, so the
+        # panel does the same; a value that is still malformed is reported
+        # here rather than shown as a half-filled form.
+        mcp = catalogue().mcp_settings(_expand_env(raw.get("mcp")))
+    except ValueError as exc:
+        return JSONResponse({"error": f"Failed to read config: {exc}"}, status_code=500)
     return JSONResponse(
         {
             "config_path": os.path.basename(config_path),
@@ -502,6 +511,7 @@ async def get_config(request: Any) -> Response:
             "providers": masked_providers,
             "models": models_normalized,
             "server": server,
+            "mcp": mcp,
             "shims": raw.get("shims", {}),
             "shim_sources": _shim_status_payload(request),
             "debug": raw.get("debug", {}),
