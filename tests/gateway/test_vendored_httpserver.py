@@ -86,7 +86,7 @@ def test_vendored_httpserver_matches_the_lock():
     # the bundle at v2026.11.11 and ``mcp`` at v2026.11.29; the hashes below
     # are what actually moved.
     assert lock["source"]["ref"] == "v2026.11.29"
-    assert lock["modules"]["httpserver"]["version"] == "0.7.1"
+    assert lock["modules"]["httpserver"]["version"] == "0.8.0"
     for filename, expected in lock["modules"]["httpserver"]["files"].items():
         actual = hashlib.sha256((_VENDOR / filename).read_bytes()).hexdigest()
         assert actual == expected
