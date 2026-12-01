@@ -7,6 +7,7 @@ config:
 flowchart TB
   subgraph DECL["声明面"]
     YAML["shim provider.yaml<br/>reasoning · model_reasoning · tools: · request: · hoist_system_messages · default_capabilities"]
+  RESOLVED["ResolvedCapabilities · resolve_capabilities<br/>已合并(#1911):冻结类型,唯一的解析函数,永不返回 None<br/>先看声明列表(空列表也算声明),否则用 shim.default_capabilities,都没有是空集"]
     SIDE["shim transforms.py<br/>pre_ir / post_ir / ir_transforms / response_body_transforms<br/>core 30 个 yaml,8 个 transforms.py"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>messages · google_generate · google_interactions"]
     GWCAP["gateway 配置里 provider 条目的 capabilities<br/>缺省 [text](config/parse.py · resolve.py)"]
@@ -30,6 +31,7 @@ flowchart TB
   PREP["gateway proxy/prepare.py<br/>构造 pipeline(read_request → mcp_resolve → write_request);之后 flatten_system_content<br/>MCP 展开且需要代执行时由 proxy/mcp_loop.py 接管"]
 
   YAML --> ENF
+  RESOLVED -.->|"还没有调用方(#1908)"| ENF
   YAML --> CONVERT
   SIDE --> CT
   CT --> BODY
