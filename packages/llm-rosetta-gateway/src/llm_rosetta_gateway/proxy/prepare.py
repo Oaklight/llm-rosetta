@@ -48,7 +48,7 @@ from .fidelity import (
     _fidelity_check_and_dump,
 )
 from .image_fetch import fetch_image
-from .mcp_loop import has_mcp_adapter
+from .mcp_loop import serves_mcp
 from .mcp_resolve import resolve_mcp_groups
 from .metadata import (
     ProviderMetadataStore,
@@ -221,7 +221,7 @@ async def prepare_request(
         reasoning_config_override=route.reasoning_override,
         supports_custom_tools=route.supports_custom_tools,
         allow_permission_widening=route.allow_permission_widening,
-        mcp_executor=has_mcp_adapter(route.source_provider),
+        mcp_executor=serves_mcp(route.source_provider, body),
         log_warnings=not quiet,
         max_tool_description_length=route.max_tool_description_length,
         hoist_system_messages=route.hoist_system_messages,

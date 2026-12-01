@@ -32,6 +32,7 @@ class _Toy:
     """A client format whose body is ``{"blocks": [...], "tokens": {...}}``."""
 
     approvals: ClassVar[bool] = False
+    streams: ClassVar[bool] = False
 
     @staticmethod
     def declares_mcp(body: Any) -> bool:
@@ -198,7 +199,9 @@ class TestTheRegistry:
         assert adapter_for("open_responses") is ResponsesAdapter
         assert has_mcp_adapter("open_responses")
 
-    @pytest.mark.parametrize("fmt", ["chat_completions", "messages", "google_generate"])
+    @pytest.mark.parametrize(
+        "fmt", ["chat_completions", "google_interactions", "google_generate"]
+    )
     def test_a_format_without_an_adapter_is_not_served(self, fmt: str) -> None:
         assert adapter_for(fmt) is None
         assert not declares_mcp(fmt, {"tools": [{"type": "mcp"}]})

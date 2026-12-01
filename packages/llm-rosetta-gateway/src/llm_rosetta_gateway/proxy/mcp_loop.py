@@ -383,7 +383,9 @@ def adapter_for(source_provider: str) -> type[ClientAdapter] | None:
     """
     from llm_rosetta.api import resolve_format
 
-    return _ADAPTERS.get(resolve_format(source_provider))
+    from .mcp_adapters import ADAPTERS
+
+    return {**_ADAPTERS, **ADAPTERS}.get(resolve_format(source_provider))
 
 
 def has_mcp_adapter(source_provider: str) -> bool:
@@ -391,10 +393,28 @@ def has_mcp_adapter(source_provider: str) -> bool:
     return adapter_for(source_provider) is not None
 
 
+def serves_mcp(source_provider: str, body: Mapping[str, Any]) -> bool:
+    """Whether the gateway runs the calls of this request when it expands a server.
+
+    The format needs an adapter, and a streaming request needs the format's
+    adapter to replay a finished body as a stream: a streaming request it
+    cannot replay is not expanded, because its calls would reach the client as
+    plain function calls that nothing runs.
+    """
+    adapter = adapter_for(source_provider)
+    if adapter is None:
+        return False
+    return adapter.streams or not body.get("stream")
+
+
 def declares_mcp(source_provider: str, body: Mapping[str, Any]) -> bool:
     """Whether a request of this client format may need the MCP loop."""
     adapter = adapter_for(source_provider)
-    return adapter is not None and adapter.declares_mcp(body)
+    return (
+        adapter is not None
+        and serves_mcp(source_provider, body)
+        and adapter.declares_mcp(body)
+    )
 
 
 def state_from_pipeline(
@@ -466,6 +486,10 @@ class ClientAdapter(Protocol):
     """
 
     approvals: ClassVar[bool]
+    #: Whether a finished body of this format can be replayed as a stream
+    #: (``BaseConverter.replay_response_stream`` writes it).  A format that
+    #: cannot is served only for a non-streaming request.
+    streams: ClassVar[bool]
 
     @staticmethod
     def declares_mcp(body: Mapping[str, Any]) -> bool:
@@ -541,6 +565,7 @@ class ResponsesAdapter:
     """
 
     approvals: ClassVar[bool] = True
+    streams: ClassVar[bool] = True
 
     @staticmethod
     def _items(body: Mapping[str, Any]) -> list[dict[str, Any]]:
