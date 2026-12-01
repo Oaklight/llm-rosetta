@@ -107,6 +107,8 @@ function openSettings() {
   renderSessionSettings();
   // Sync external shim sources
   renderShimSources();
+  // Sync the operator-only MCP settings: the fetch allowlist and exec bounds.
+  renderMcpSettings();
 }
 
 /** Rewrite a duration <select>'s option labels in the current language. */
@@ -176,6 +178,79 @@ async function saveSettingsField(field, value) {
     if (!res.ok) throw new Error(res.error || t('toast.error'));
     await window.loadConfig(); showToast(t('toast.saved'));
   } catch (e) { showToast(String(e.message || e) || t('toast.error'), 'error'); }
+}
+
+// The exec bounds the panel shows, in display order.  The list mirrors
+// ExecPolicy in transport/mcp_exec.py; the values come from the config
+// payload, which fills in the policy defaults.
+const MCP_EXEC_FIELDS = [
+  ['max_steps', 'label.mcpExecMaxSteps', '1'],
+  ['total_time_s', 'label.mcpExecTotalTime', '0.1'],
+  ['call_time_s', 'label.mcpExecCallTime', '0.1'],
+  ['result_bytes', 'label.mcpExecResultBytes', '1'],
+  ['response_bytes', 'label.mcpExecResponseBytes', '1'],
+  ['total_result_bytes', 'label.mcpExecTotalResultBytes', '1'],
+  ['max_calls', 'label.mcpExecMaxCalls', '1'],
+  ['concurrency', 'label.mcpExecConcurrency', '1'],
+];
+
+/** Paint the MCP pane from the effective settings, defaults included. */
+function renderMcpSettings() {
+  const mcp = S.configData?.mcp || {};
+  const hosts = document.getElementById('mcpAllowHosts');
+  if (hosts) hosts.value = (mcp.fetch?.allow_hosts || []).join('\n');
+  const grid = document.getElementById('mcpExecFields');
+  if (grid) {
+    grid.textContent = '';
+    for (const [key, labelKey, step] of MCP_EXEC_FIELDS) {
+      const item = document.createElement('div');
+      item.className = 'settings-popup-item';
+      const label = document.createElement('label');
+      label.textContent = t(labelKey);
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = step;
+      input.id = 'mcpExec_' + key;
+      const value = mcp.exec ? mcp.exec[key] : undefined;
+      input.value = value == null ? '' : String(value);
+      item.append(label, input);
+      grid.append(item);
+    }
+  }
+  const err = document.getElementById('mcpError');
+  if (err) err.textContent = '';
+}
+
+/** Save the MCP pane; the gateway reloads the config before it answers. */
+async function saveMcpSettings() {
+  const errEl = document.getElementById('mcpError');
+  if (errEl) errEl.textContent = '';
+  const exec = {};
+  for (const [key] of MCP_EXEC_FIELDS) {
+    const raw = document.getElementById('mcpExec_' + key)?.value ?? '';
+    const value = Number(raw);
+    if (raw === '' || !Number.isFinite(value) || value <= 0) {
+      if (errEl) errEl.textContent = t('error.mcpExecPositive');
+      return;
+    }
+    exec[key] = value;
+  }
+  const allowHosts = (document.getElementById('mcpAllowHosts')?.value || '')
+    .split('\n').map(line => line.trim()).filter(Boolean);
+  try {
+    const res = await api.put('/admin/api/config/mcp', {
+      fetch: { allow_hosts: allowHosts },
+      exec,
+    });
+    if (!res.ok) throw new Error(res.error || t('toast.error'));
+    await window.loadConfig();
+    renderMcpSettings();
+    showToast(t('toast.saved'));
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (errEl) errEl.textContent = msg; else showToast(msg, 'error');
+  }
 }
 
 function updateCvLabel(on) {
@@ -855,6 +930,7 @@ export {
 // --- Expose to global scope for inline handlers ---
 Object.assign(window, {
   openSettings, saveSettingsField, saveAutoRefresh, saveRetentionPart, updateCvLabel,
+  renderMcpSettings, saveMcpSettings,
   applyAdminCustomCss, saveAdminTheme, resetAdminTheme, renderAdminTheme,
   copyAdminToken, changeAdminPassword, showLoginOverlay, doLogin, toggleLoginReveal,
   renderSessionSettings, saveSessionSettings, renderLoginForm: _renderLoginForm,

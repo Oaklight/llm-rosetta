@@ -933,6 +933,7 @@
     <nav class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections" data-i18n-aria-label="aria.settingsSections">
       <button type="button" class="settings-nav-btn is-active" role="tab" id="settingsNav-appearance" aria-selected="true" aria-controls="settingsPane-appearance" data-pane="appearance" onclick="setSettingsPane('appearance')" data-i18n="settings.nav.appearance">Appearance</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-behavior" aria-selected="false" aria-controls="settingsPane-behavior" data-pane="behavior" onclick="setSettingsPane('behavior')" data-i18n="settings.nav.behavior">Behavior</button>
+      <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-mcp" aria-selected="false" aria-controls="settingsPane-mcp" data-pane="mcp" onclick="setSettingsPane('mcp')" data-i18n="settings.nav.mcp">MCP tools</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-rateLimit" aria-selected="false" aria-controls="settingsPane-rateLimit" data-pane="rateLimit" onclick="setSettingsPane('rateLimit')" data-i18n="settings.nav.rateLimit">Rate limiting</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-retention" aria-selected="false" aria-controls="settingsPane-retention" data-pane="retention" onclick="setSettingsPane('retention')" data-i18n="settings.nav.retention">Retention &amp; cleanup</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-security" aria-selected="false" aria-controls="settingsPane-security" data-pane="security" onclick="setSettingsPane('security')" data-i18n="settings.nav.security">Security</button>
@@ -1055,6 +1056,42 @@
           </div>
           <div class="net-diag" id="netDiagResults"></div>
         </div>
+      </section>
+      <section class="settings-pane" id="settingsPane-mcp" role="tabpanel" aria-labelledby="settingsNav-mcp">
+        <header class="settings-pane-head">
+          <h3 data-i18n="settings.nav.mcp">MCP tools</h3>
+          <span class="scope-badge server-save"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverSave">Server config · saves on Save</span></span>
+        </header>
+        <div class="settings-group">
+          <div class="settings-group-head">
+            <div class="settings-group-title">
+              <h4 data-i18n="label.mcpFetch">MCP fetch</h4>
+              <span class="scope-badge server-save"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="label.mcpOperatorOnly">Operator-only</span></span>
+            </div>
+            <p data-i18n-html="hint.mcpFetch">Where the gateway may fetch a client-supplied MCP server from.</p>
+          </div>
+          <div class="settings-fields">
+            <div class="settings-popup-item">
+              <label data-i18n="label.mcpAllowHosts">Allowed hosts and networks</label>
+              <textarea id="mcpAllowHosts" rows="5" spellcheck="false" placeholder="localhost&#10;10.0.0.0/8"></textarea>
+              <p class="quota-hint" data-i18n-html="hint.mcpAllowHosts">One host name or CIDR network per line, exempt from the public-address rule. Empty means public addresses only.</p>
+            </div>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="settings-group-head">
+            <div class="settings-group-title">
+              <h4 data-i18n="label.mcpExec">Tool-call bounds</h4>
+            </div>
+            <p data-i18n="hint.mcpExec">The bounds of the tool calls the gateway runs for one request.</p>
+          </div>
+          <div class="settings-grid" id="mcpExecFields"></div>
+          <div class="settings-group-actions">
+            <button class="btn btn-sm" onclick="saveMcpSettings()" data-i18n="btn.save">Save</button>
+            <span id="mcpError" class="prov-error" role="status"></span>
+          </div>
+        </div>
+        <p class="quota-hint" data-i18n-html="hint.mcpOperatorOnly">Operator-only: these values come from the gateway config. A client, a provider entry, or a tool declaration cannot set them.</p>
       </section>
       <section class="settings-pane" id="settingsPane-rateLimit" role="tabpanel" aria-labelledby="settingsNav-rateLimit">
         <header class="settings-pane-head">
@@ -1518,6 +1555,11 @@
         <div class="form-group">
           <div class="checkbox-group">
             <label><input type="checkbox" id="provPreflightTokens"> <span data-i18n="label.preflightTokenCount">Preflight token count</span></label><span class="hint-icon">i<span class="menu hint-popup" style="width:340px;text-align:left" data-i18n-html="hint.preflightTokens">Send a cheap non-streaming request (<code>max_tokens=1</code>) before each streaming request to obtain exact <code>input_tokens</code> in the Anthropic-format <code>message_start</code> event.<br><br><b>When enabled:</b> adds one extra API round-trip (~0.5–1s) and bills input tokens twice. Only fires for cross-format streaming (source ≠ target).<br><br><b>When disabled:</b> <code>input_tokens</code> will be 0 in <code>message_start</code> for non-Anthropic upstreams (usage is still reported at stream end).<br><br>Can also be toggled per-request via the <code>X-Rosetta-Preflight-Tokens</code> header.</span></span>
+          </div>
+        </div>
+        <div class="form-group">
+          <div class="checkbox-group">
+            <label><input type="checkbox" id="provAllowWidening"> <span data-i18n="label.allowPermissionWidening">Allow permission widening</span></label><span class="hint-icon">i<span class="menu hint-popup" style="width:340px;text-align:left" data-i18n-html="hint.allowPermissionWidening">The gateway refuses a conversion that would drop a restriction the client set — an <code>allowed_tools</code> choice or an MCP approval requirement the upstream format cannot state — and answers <code>400</code>.<br><br><b>When enabled:</b> this provider accepts the widened result, so its tool can do more than the client asked for.<br><b>When disabled:</b> such a request is refused with a message naming the key.</span></span>
           </div>
         </div>
         <div class="form-group" style="max-width:200px">
