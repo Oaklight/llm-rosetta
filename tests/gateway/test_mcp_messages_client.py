@@ -142,11 +142,9 @@ class TestTheAdapter:
         )
         assert not MessagesAdapter.declares_mcp({"tools": [{"name": "f"}]})
 
-    def test_a_streaming_request_is_not_served_until_its_replay_is_written(
-        self,
-    ) -> None:
+    def test_a_streaming_request_is_served_too(self) -> None:
         assert serves_mcp("messages", {})
-        assert not serves_mcp("messages", {"stream": True})
+        assert serves_mcp("messages", {"stream": True})
 
     def test_a_use_with_its_result_is_not_pending(self) -> None:
         body = {
@@ -187,3 +185,72 @@ class TestTheAdapter:
             [], {"content": []}, {}, status="incomplete", reason="mcp_budget"
         )
         assert merged["stop_reason"] == "pause_turn"
+
+
+def _stream(w: _World, body: dict[str, Any]) -> list[dict[str, Any]]:
+    from llm_rosetta_gateway._vendor.httpserver import StreamingResponse
+    from llm_rosetta_gateway.proxy import handle_streaming
+
+    route = ResolvedRoute(
+        source_provider="messages",
+        target_provider="chat_completions",
+        provider_name="up",
+        upstream_model="m",
+    )
+    info = MagicMock()
+    info.upstream_url.return_value = "https://api.example.com/v1/chat/completions"
+    info.auth_headers.return_value = {"authorization": "Bearer sk-up"}
+    info.proxy_url = None
+    transport = MagicMock()
+    transport.send = AsyncMock(side_effect=w.send)
+
+    async def go() -> list[str]:
+        response, _ = await handle_streaming(
+            route,
+            info,
+            json.loads(json.dumps(body)),
+            transport=transport,
+            metadata_store=ProviderMetadataStore(),
+            selection=SelectionContext("m", "messages"),
+            config=_Config(),
+        )
+        assert isinstance(response, StreamingResponse)
+        return [
+            c if isinstance(c, str) else c.decode()
+            async for c in response._generator  # noqa: SLF001
+        ]
+
+    events: list[dict[str, Any]] = []
+    for chunk in asyncio.run(go()):
+        for line in chunk.splitlines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+    return events
+
+
+class TestAStreamingClient:
+    def test_it_gets_the_pair_and_the_answer_as_a_messages_stream(self, world) -> None:
+        w = world(
+            [_chat(calls=[("c1", "ask", {"q": "x"})]), _chat("A gateway is a node.")]
+        )
+        events = _stream(w, _body(stream=True))
+        assert events[0]["type"] == "message_start"
+        assert events[-1]["type"] == "message_stop"
+        starts = [
+            e["content_block"]["type"]
+            for e in events
+            if e["type"] == "content_block_start"
+        ]
+        assert starts == ["mcp_tool_use", "mcp_tool_result", "text"]
+        text = "".join(
+            e["delta"]["text"]
+            for e in events
+            if e["type"] == "content_block_delta" and e["delta"]["type"] == "text_delta"
+        )
+        assert text == "A gateway is a node."
+
+    def test_the_stop_reason_is_end_turn_once_the_pair_is_done(self, world) -> None:
+        w = world([_chat(calls=[("c1", "ask", {})]), _chat("ok")])
+        events = _stream(w, _body(stream=True))
+        (delta,) = [e for e in events if e["type"] == "message_delta"]
+        assert delta["delta"]["stop_reason"] == "end_turn"

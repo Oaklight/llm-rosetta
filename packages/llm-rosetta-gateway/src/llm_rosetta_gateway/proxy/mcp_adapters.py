@@ -36,8 +36,9 @@ class MessagesAdapter:
     """
 
     approvals: ClassVar[bool] = False
-    #: Set when the converter writes the stream blocks of a finished MCP turn.
-    streams: ClassVar[bool] = False
+    #: The converter writes the stream blocks of a finished MCP turn
+    #: (``replay_response_stream``), so a streaming client is served too.
+    streams: ClassVar[bool] = True
 
     @staticmethod
     def _blocks(body: Mapping[str, Any]) -> list[dict[str, Any]]:

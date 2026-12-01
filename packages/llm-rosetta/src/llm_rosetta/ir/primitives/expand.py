@@ -181,8 +181,12 @@ def _expand_choice(
         elif is_tool_call_part(part):
             events.extend(_tool_call_events(part, call_index, choice_index, multi))
             call_index += 1
+            # A dialect that numbers its content blocks gives a call a block of
+            # its own, so the blocks after it count from the next index.
+            block_index += 1
         elif is_tool_result_part(part):
             events.append(_tool_result_event(part, choice_index, multi))
+            block_index += 1
 
     return events, block_index
 

@@ -759,7 +759,7 @@ async def serve_mcp_stream(
     depend on the body.
     """
     from ..transport.sse_format import SSE_FORMATTERS
-    from .mcp_replay import replay_events
+    from .mcp_replay import replayed
 
     non_streaming = json.loads(json.dumps(body))
     non_streaming["stream"] = False
@@ -799,7 +799,7 @@ async def serve_mcp_stream(
             final, final_profile = task.result()
             profile.update(final_profile)
             data = json.loads(bytes(final.body).decode("utf-8"))
-            for event in replay_events(data):
+            for event in replayed(route.source_provider, data):
                 yield format_sse(event)
         finally:
             if not task.done():
