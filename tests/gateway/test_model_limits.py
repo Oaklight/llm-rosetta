@@ -13,6 +13,7 @@ from llm_rosetta_gateway.app.routes_models import (
     handle_list_models,
     handle_list_models_google,
 )
+from llm_rosetta_gateway.app import models_limits
 from llm_rosetta_gateway.config import GatewayConfig
 
 _PROVIDERS = {
@@ -177,6 +178,168 @@ class TestSeveralProviders:
             {"m": {"providers": ["a", "b"]}}, model_defaults={"max_output_tokens": 64}
         )
         assert cfg.model_max_output_tokens == {"m": 64}
+
+
+# ---------------------------------------------------------------------------
+# The three sources of a limit
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _upstream(monkeypatch):
+    """Answer every provider with no limits unless a test says otherwise.
+
+    A test that wants data assigns ``calls["values"][provider] = {...}``.
+    """
+    state: dict[str, Any] = {"values": {}, "calls": []}
+
+    async def fake_fetch(info, path, **kwargs):
+        state["calls"].append(info.config_name)
+        return state["values"].get(info.config_name)
+
+    monkeypatch.setattr(models_limits, "fetch_model_limits", fake_fetch)
+    models_limits.reset_cache()
+    yield state
+    models_limits.reset_cache()
+
+
+def _limits(**fields: int):
+    from llm_rosetta.contracts.shim import ModelLimits
+
+    return ModelLimits(**fields)
+
+
+def _resolve(cfg: GatewayConfig, names: list[str] | None = None):
+    return asyncio.run(
+        models_limits.advertised_limits(cfg, names or sorted(cfg.models))
+    )
+
+
+class TestUpstreamValues:
+    def test_a_provider_listing_supplies_the_value(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 64000}}
+        cfg = _config({"m": "a"})
+        windows, outputs = _resolve(cfg)
+        assert windows == {"m": 64000}
+        assert outputs == {}
+
+    def test_the_listing_is_read_once_per_provider(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 64000}, "n": {}}
+        cfg = _config({"m": "a", "n": "a"})
+        _resolve(cfg)
+        assert _upstream["calls"] == ["a"]
+
+    def test_an_explicit_config_value_wins(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 64000}}
+        cfg = _config({"m": {"provider": "a", "context_window": 200000}})
+        windows, _ = _resolve(cfg)
+        assert windows == {"m": 200000}
+
+    def test_a_model_levels_default_wins_over_the_listing(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 64000}}
+        cfg = _config({"m": "a"}, model_defaults={"context_window": 200000})
+        assert _resolve(cfg)[0] == {"m": 200000}
+
+    def test_the_shim_supplies_a_value_the_listing_lacks(self, _upstream, monkeypatch):
+        monkeypatch.setattr(
+            models_limits,
+            "_shim_limits",
+            lambda cfg, name: {"m": _limits(context_window=32000)},
+        )
+        windows, _ = _resolve(_config({"m": "a"}))
+        assert windows == {"m": 32000}
+
+    def test_the_listing_wins_over_the_shim(self, _upstream, monkeypatch):
+        monkeypatch.setattr(
+            models_limits,
+            "_shim_limits",
+            lambda cfg, name: {"m": _limits(context_window=32000)},
+        )
+        _upstream["values"]["a"] = {"m": {"context_window": 64000}}
+        assert _resolve(_config({"m": "a"}))[0] == {"m": 64000}
+
+    def test_the_lane_upstream_model_is_the_lookup_key(self, _upstream, monkeypatch):
+        monkeypatch.setattr(
+            models_limits,
+            "_shim_limits",
+            lambda cfg, name: {"vendor-id": _limits(max_output_tokens=1000)},
+        )
+        cfg = _config(
+            {
+                "m": {
+                    "providers": [
+                        {"name": "a", "upstream_model": "vendor-id"},
+                    ]
+                }
+            }
+        )
+        outputs = _resolve(cfg)[1]
+        assert outputs == {"m": 1000}
+
+    def test_a_failed_read_declares_nothing(self, _upstream):
+        cfg = _config({"m": "a"})
+        assert _resolve(cfg) == ({}, {})
+
+
+class TestSeveralLanes:
+    def _two_lane_config(self, **model_fields: Any) -> GatewayConfig:
+        return _config(
+            {
+                "m": {
+                    "providers": ["a", "b"],
+                    **model_fields,
+                }
+            }
+        )
+
+    def test_the_smallest_value_over_the_lanes_is_advertised(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 200000}}
+        _upstream["values"]["b"] = {"m": {"context_window": 128000}}
+        assert _resolve(self._two_lane_config())[0] == {"m": 128000}
+
+    def test_a_lane_with_no_value_withdraws_the_field(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 200000}}
+        assert _resolve(self._two_lane_config())[0] == {}
+
+    def test_the_shim_fills_the_lane_the_listing_lacks(self, _upstream, monkeypatch):
+        _upstream["values"]["a"] = {"m": {"context_window": 200000}}
+        monkeypatch.setattr(
+            models_limits,
+            "_shim_limits",
+            lambda cfg, name: (
+                {"m": _limits(context_window=150000)} if name == "b" else None
+            ),
+        )
+        assert _resolve(self._two_lane_config())[0] == {"m": 150000}
+
+    def test_a_model_declaring_both_limits_needs_no_read(self, _upstream):
+        windows, outputs = _resolve(
+            self._two_lane_config(context_window=90000, max_output_tokens=8000)
+        )
+        assert (windows, outputs) == ({"m": 90000}, {"m": 8000})
+        assert _upstream["calls"] == []
+
+    def test_one_declared_limit_still_reads_for_the_other(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"max_output_tokens": 8000}}
+        _upstream["values"]["b"] = {"m": {"max_output_tokens": 8000}}
+        windows, outputs = _resolve(self._two_lane_config(context_window=90000))
+        assert windows == {"m": 90000}
+        assert outputs == {"m": 8000}
+        assert _upstream["calls"] == ["a", "b"]
+
+    def test_a_disabled_lane_takes_no_part(self, _upstream):
+        _upstream["values"]["a"] = {"m": {"context_window": 200000}}
+        cfg = _config(
+            {
+                "m": {
+                    "providers": [
+                        "a",
+                        {"name": "b", "enabled": False},
+                    ]
+                }
+            }
+        )
+        assert _resolve(cfg)[0] == {"m": 200000}
 
 
 # ---------------------------------------------------------------------------

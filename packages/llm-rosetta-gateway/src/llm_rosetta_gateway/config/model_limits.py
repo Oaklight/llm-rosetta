@@ -18,9 +18,11 @@ then the top-level ``model_defaults`` block.  ``model_defaults`` is inherited by
 every model that has no value of its own, and never overrides one a model
 states.
 
-A model served by several providers advertises its one value: every lane
-inherits it.  A value per provider, and the smallest of them for a weighted
-route, waits for a source of per-provider values.
+A model served by several providers takes the smallest value over its lanes,
+and no value when any lane has none: a listing must not promise a limit one
+lane cannot honour.  Each lane's value comes from, in order: the config (the
+model entry or ``model_defaults``), the vendor's own models listing, then the
+shim's ``model_limits`` table.
 """
 
 from __future__ import annotations
@@ -126,3 +128,79 @@ def resolve_model_limits(
             if value is not None:
                 target[name] = value
     return windows, outputs
+
+
+#: The two limits this module resolves, in the order of its result tuple.
+LIMIT_FIELDS: tuple[str, str] = ("context_window", "max_output_tokens")
+
+
+def lane_upstream(lane: Any, fallback: str) -> str:
+    """The upstream model id one lane sends, falling back to the model name."""
+    return getattr(lane, "upstream_model", None) or fallback
+
+
+def _lane_value(
+    lane: Any,
+    field: str,
+    upstream_model: str,
+    upstream: dict[str, dict[str, dict[str, int]]],
+    shim_limits: dict[str, Any],
+    explicit: int | None,
+) -> int | None:
+    """One lane's value for *field*: config, then upstream, then the shim."""
+    if explicit is not None:
+        return explicit
+    from_upstream = upstream.get(lane.name, {}).get(upstream_model, {}).get(field)
+    if from_upstream is not None:
+        return from_upstream
+    table = shim_limits.get(lane.name) or {}
+    declared = table.get(upstream_model)
+    return None if declared is None else getattr(declared, field, None)
+
+
+def resolve_advertised(
+    routes: dict[str, Any],
+    explicit: dict[str, dict[str, int]],
+    upstream_names: dict[str, str],
+    upstream: dict[str, dict[str, dict[str, int]]],
+    shim_limits: dict[str, Any],
+) -> dict[str, dict[str, int]]:
+    """The limits each model advertises, over all three sources.
+
+    Args:
+        routes: Parsed routes by model name; each has ``providers``, its lanes.
+        explicit: Already resolved config values (``model_context_windows`` or
+            ``model_max_output_tokens``): the highest tier.
+        upstream_names: Model name → upstream model id, when they differ.
+        upstream: Provider name → upstream model id → ``{field: value}``, read
+            from each vendor's own models listing.  A provider with no reading
+            is absent.
+        shim_limits: Provider name → the shim's ``model_limits`` table (a
+            mapping of upstream model id to a :class:`ModelLimits`), or
+            ``None`` when the shim declares none.
+
+    Returns:
+        ``{field: {model: value}}`` for the two fields in
+        :data:`LIMIT_FIELDS`.  A model is absent from a field when it has no
+        value, or when one of its lanes has none.
+    """
+    resolved: dict[str, dict[str, int]] = {field: {} for field in LIMIT_FIELDS}
+    for name, route in routes.items():
+        upstream_model = upstream_names.get(name) or name
+        for field in LIMIT_FIELDS:
+            explicit_value = explicit[field].get(name)
+            values = [
+                _lane_value(
+                    lane,
+                    field,
+                    lane_upstream(lane, upstream_model),
+                    upstream,
+                    shim_limits,
+                    explicit_value,
+                )
+                for lane in route.providers
+            ]
+            if not values or any(value is None for value in values):
+                continue
+            resolved[field][name] = min(value for value in values if value is not None)
+    return resolved

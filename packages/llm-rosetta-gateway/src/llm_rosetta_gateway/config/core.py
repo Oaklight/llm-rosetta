@@ -131,6 +131,7 @@ class GatewayConfig:
     model_flatten_system: Any
     model_max_tool_description_length: Any
     model_max_output_tokens: Any
+    provider_models_paths: dict[str, str]
     model_context_windows: Any
     model_reasoning_overrides: Any
     model_stream_url_templates: Any
@@ -375,6 +376,19 @@ class GatewayConfig:
         from .providers import validate_provider_profiles
 
         validate_provider_profiles(self.providers)
+
+        # Where each provider's models catalogue is read from, resolved once:
+        # the entry's own key, the shim's declaration, the format default.
+        from .providers import resolve_models_path
+
+        self.provider_models_paths: dict[str, str] = {
+            name: resolve_models_path(
+                self._raw_providers[name],
+                self.provider_shim_names.get(name),
+                self.provider_types.get(name, "unknown"),
+            )
+            for name in self.providers
+        }
 
         # Attach the process-wide quota state: the key ring learns which
         # credentials a probe or an in-band 429 has demoted.  State outlives a
