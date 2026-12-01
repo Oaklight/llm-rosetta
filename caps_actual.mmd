@@ -63,8 +63,7 @@ flowchart TB
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
   classDef part fill:#fde8c8,stroke:#e08a00,color:#4a2c00
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
-  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,PREP,TESTS done
-  class RESPN,STR,CONVERT part
-  STR ==>|"只有 body 变换;响应方向没有 IR 级变换,没有能力策略"| STR
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS done
+  class CONVERT part
   CONVERT ==>|"reasoning_cap 已由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
   GWCAP ==>|"模型缺省 [text] 与格式基线是两套默认来源"| BASE

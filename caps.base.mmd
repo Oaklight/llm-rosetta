@@ -21,8 +21,8 @@ flowchart TB
   end
   subgraph RUN["运行(pipeline/chat/pipeline.py)"]
     REQ["请求方向<br/>策略 pass → IR 级变换 → body 变换"]
-    RESPN["响应方向<br/>target pre_ir → target→IR → IR→source → source post_ir"]
-    STR["流式<br/>逐 chunk 的变换"]
+    RESPN["响应方向<br/>target body 变换 → target pre_ir → target→IR → IR 级阶段(同一张顺序表)→ IR→source → source post_ir"]
+    STR["流式<br/>逐 chunk 的 body 变换 + IR 事件阶段(与正文同一张顺序表)"]
   end
   subgraph USE["读取方"]
     CONVERT["converters<br/>只该读策略层算好的选项"]

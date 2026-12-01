@@ -400,7 +400,7 @@ flowchart TB
 </section>
 <section id="caps_actual">
   <h2><span class="num">04</span>capabilities 与 transforms 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">与第 5 页共用同一份节点骨架(caps.base.mmd):同样的 6 个组、18 个节点、同一批边,两页可以逐组对照,只有状态着色与说明不同。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,红色自环是今天仍然存在的差距。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>仍是橙色的是三处:1) 响应方向没有 IR 级变换,也没有能力策略,请求方向有策略而响应方向只有 body 变换,两个方向不对称;2) 流式只对每个 chunk 应用 body 变换,没有 IR 级事件处理;3) converter 仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独使用 converter 时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底,这是有意保留的窄修法)。</li><li>另有一处结构性差距画在 GWCAP→BASE 的红线上:网关给模型写缺省 [text] 是隐式默认,和格式基线是两套默认来源,理想态里只有一处默认。</li><li>第 5 页是目标:同一份节点,橙色与红色的差距消失。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">与第 5 页共用同一份节点骨架(caps.base.mmd):同样的 6 个组、18 个节点、同一批边,两页可以逐组对照,只有状态着色与说明不同。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,红色自环是今天仍然存在的差距。</li><li>2026-12-01 的状态:声明面(5 个节点)、解析(ResolvedCapabilities · resolve_capabilities,#1911 落地、#1916 接入)、策略层(enforcement · ir/passes · routing)全部落地且读同一份;原语层三个节点落地,TransformContext 的 model_capabilities 字段已删。</li><li>2026-12-02:#1919 补上了响应方向与流式:响应腿的 IR 级阶段与整条腿的顺序表在同一处声明,正文与流式两条路径都经它(#1919),架构测试断言直接调用阶段即红;唯一只能对完整 body 做的阶段(restore-mcp-calls)在表里记录原因并按现状跳过。</li><li>仍是橙色的是 converter 仍从 ctx.options 读 reasoning_cap(pipeline 路径上已由策略层算好,#1916;单独使用 converter 时仍有 config_ops 的 DEFAULT_REASONING_CAPS 兜底,这是有意保留的窄修法)。</li><li>另有一处结构性差距画在 GWCAP→BASE 的红线上:网关给模型写缺省 [text] 是隐式默认,和格式基线是两套默认来源,理想态里只有一处默认。</li><li>第 5 页是目标:同一份节点,橙色与红色的差距消失。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -468,13 +468,12 @@ flowchart TB
   classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
   classDef part fill:#fde8c8,stroke:#e08a00,color:#4a2c00
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
-  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,PREP,TESTS done
-  class RESPN,STR,CONVERT part
-  STR ==&gt;|"只有 body 变换;响应方向没有 IR 级变换,没有能力策略"| STR
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,PREP,TESTS done
+  class CONVERT part
   CONVERT ==&gt;|"reasoning_cap 已由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
   GWCAP ==&gt;|"模型缺省 [text] 与格式基线是两套默认来源"| BASE
 </pre></div></div>
-  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">与第 4 页共用同一份节点骨架(caps.base.mmd):同样的组与节点,目标是把第 4 页橙色和红色的差距都消掉。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>三条原则:凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>要补的三处:响应方向与请求方向用同一张顺序表并对称,流式也在同一张表上(不只是 body 变换),converter 只读策略层算好的选项(兜底随单独使用 converter 的路径一起收掉)。</li><li>另要收掉 GWCAP 的隐式缺省 [text],让“默认”只剩格式基线一处。</li><li>类型名和顺序表的具体形状已经定了(#1911 · #1916),剩下的是这三处与默认来源的收口。</li></ul></details><div class="panel">
+  </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">与第 4 页共用同一份节点骨架(caps.base.mmd):同样的组与节点,目标是把第 4 页橙色和红色的差距都消掉。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>三条原则:凡由模型能力决定如何改写请求的取舍都在策略层,transforms 只放与模型无关的字段级改动;未声明 = 未知 = 没有,只有一个二值状态;能力在一处解析并冻结,库入口与网关、策略层、路由、converter 读同一份。</li><li>2026-12-02 已落地:响应方向与请求方向用同一套顺序概念,流式也在同一张表上(#1919)。</li><li>剩下要收的是 converter 只读策略层算好的选项(兜底随单独使用 converter 的路径一起收掉),以及另要收掉 GWCAP 的隐式缺省 [text],让“默认”只剩格式基线一处。</li><li>类型名和顺序表的具体形状已经定了(#1911 · #1916),剩下的是这三处与默认来源的收口。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1908</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_ideal"> <span id="z-caps_ideal">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_ideal"><pre class="mmd-src" id="m-caps_ideal">---
@@ -541,7 +540,6 @@ flowchart TB
   ROUTE --&gt; TESTS
   classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
   class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,CONVERT,PREP,TESTS target
-  REQ ==&gt;|"顺序表在一处声明,请求与响应都用它"| RESPN
 </pre></div></div>
   </div></div></div>
 </section>
