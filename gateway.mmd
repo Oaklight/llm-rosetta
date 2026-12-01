@@ -23,7 +23,7 @@ flowchart TB
     SHIMS["shims/<br/>extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/<br/>prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors<br/>batch_relay:按格式解析批次提供方,把请求原样转给上游(批次 epic #1509 的 B3)<br/>MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)<br/>attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
+    PROXY["proxy/<br/>prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors<br/>batch_relay:B3 同方言中继 · 跨方言 job 代理(B4) · 仿真 job(B5)<br/>MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)<br/>attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/<br/>embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]

@@ -193,7 +193,7 @@ flowchart TB
 </section>
 <section id="gateway">
   <h2><span class="num">02</span>gateway 后端的组件与关系</h2>
-  <p class="sub">这一页同时是现状和目标:#1830(A1 到 A13)已全部完成,原来的“gateway 现实”与“gateway 理想”两页逐边对照后边集合完全相同、没有红线,说明文字也已并入各节点,所以合并成这一页(2026-11-30)。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>后面的页码因此各提前两页。</li><li>分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</li><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li><li>2026-12-02:APP 记上 routes_batch,PROXY 记上 batch_relay(批次 epic #1509 的 B3 已合并);Google 的同一份路由同时挂 /v1 与 /v1beta,共享 URL 按 x-goog-api-key 分流(#1939)。</li></ul></details><div class="panel">
+  <p class="sub">这一页同时是现状和目标:#1830(A1 到 A13)已全部完成,原来的“gateway 现实”与“gateway 理想”两页逐边对照后边集合完全相同、没有红线,说明文字也已并入各节点,所以合并成这一页(2026-11-30)。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>后面的页码因此各提前两页。</li><li>分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</li><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li><li>2026-12-01:批次 epic #1509 完成——B3 同方言中继(#1935)、B4 跨方言 job 代理(#1943)、B5 无 batch API 上游的仿真(#1948);job 仍是记录单位,仿真项逐项走 chat 管线;Google 的同一份路由同时挂 /v1 与 /v1beta,共享 URL 按 x-goog-api-key 分流(#1939)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gateway"> <span id="z-gateway">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gateway"><pre class="mmd-src" id="m-gateway">---
@@ -221,7 +221,7 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;batch_relay:按格式解析批次提供方,把请求原样转给上游(批次 epic #1509 的 B3)&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;batch_relay:B3 同方言中继 · 跨方言 job 代理(B4) · 仿真 job(B5)&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
