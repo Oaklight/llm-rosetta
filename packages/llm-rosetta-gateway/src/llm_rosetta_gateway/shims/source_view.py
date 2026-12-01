@@ -129,6 +129,11 @@ def vendor_view(
     # (else the newest).
     shown = pin_record or record
     exclusion = excluded_by(selectors, source_id, vendor)
+    # What of the release is already registered in this process: a built-in,
+    # or a loaded extension with no installation record.  The state must agree
+    # with this list; "available" beside a non-empty core_provides told the
+    # operator to install something core already serves (#1923).
+    core_provides = sorted(set(record.shims if record else ()) & set(core_names))
     return {
         "vendor": vendor,
         # The record that would be installed names the vendor and its mark
@@ -151,7 +156,7 @@ def vendor_view(
         "requires_ok": (installed_problem is None) if installed else None,
         "update_available": _has_update(installed, installable),
         **_described(installed, record, tags),
-        "core_provides": sorted(set(record.shims if record else ()) & set(core_names)),
+        "core_provides": core_provides,
         "selected_by": selector.raw if selector is not None else None,
         "selected_origin": selector.origin if selector is not None else None,
         # The version an explicit `<source>:<vendor>@<version>` holds, and why
@@ -163,7 +168,7 @@ def vendor_view(
         # so and its Install can remove it.
         "excluded_by": exclusion.raw if exclusion is not None else None,
         "claimed_by": claimed_by,
-        **_status_fields(status, installed, selector),
+        **_status_fields(status, installed, selector, core_provides),
     }
 
 
@@ -192,14 +197,24 @@ def _status_fields(
     status: ShimSourceStatus | None,
     installed: Mapping[str, Any],
     selector: InstallSelector | None,
+    core_provides: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """The card's state word and what the last rebuild reported."""
+    """The card's state word and what the last rebuild reported.
+
+    A release whose shims core already registers is ``skipped`` even when the
+    rebuild left no status row for it: installing it would collide, and the
+    card carries ``core_provides`` saying so.
+    """
+    skipped = status.skipped if status is not None else None
     if status is not None and status.skipped:
         state = "skipped"
     elif status is not None and not status.ok:
         state = "failed"
     elif installed.get("version"):
         state = "installed"
+    elif core_provides:
+        state = "skipped"
+        skipped = "already provided by core: " + ", ".join(core_provides)
     elif selector is not None:
         state = "selected"
     else:
@@ -207,7 +222,7 @@ def _status_fields(
     return {
         "state": state,
         "installed_shims": list(status.shim_names) if status is not None else [],
-        "skipped": status.skipped if status is not None else None,
+        "skipped": skipped,
         "error": status.error if status is not None and not status.ok else None,
         "stale": bool(status.stale) if status is not None else False,
     }
