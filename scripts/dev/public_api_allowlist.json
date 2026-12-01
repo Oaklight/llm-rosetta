@@ -3,15 +3,15 @@
   "acknowledged": [
     {
       "key": "llm_rosetta::ConversionPipeline::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta::convert::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta::convert_response::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta.observability::DEFAULT_ERROR_MAX::removed",
@@ -23,15 +23,15 @@
     },
     {
       "key": "llm_rosetta.auto_detect::convert::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta.auto_detect::convert_response::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta.pipeline::ConversionPipeline::removed-parameter::force_conversion",
-      "reason": "0.14.0 replaced force_conversion (default False) with its inverse baseline (default True). Landed before this check existed."
+      "reason": "0.14.0 replaced force_conversion with the baseline parameter. Landed before this check existed. The default of baseline on convert() and convert_response() is False since #1862."
     },
     {
       "key": "llm_rosetta.pipeline::PassthroughStreamProcessor::removed",

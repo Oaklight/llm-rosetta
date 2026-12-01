@@ -348,11 +348,15 @@ class TestConvert:
         result = convert(body, "google_generate", source_provider="chat_completions")
         assert "contents" in result
 
-    def test_convert_same_provider(self):
-        """测试源和目标相同时直接返回"""
+    def test_convert_same_provider_explicit_baseline(self):
+        """An explicit baseline=True hands a same-format body back untouched.
+
+        The default became baseline=False (#1862), so the original intent of
+        this test needs the argument spelled out.
+        """
         openai_body = {"messages": [{"role": "user", "content": "Hello"}]}
 
-        result = convert(openai_body, "chat_completions")
+        result = convert(openai_body, "chat_completions", baseline=True)
         assert result == openai_body
 
     def test_convert_same_provider_baseline_off(self):
@@ -604,8 +608,11 @@ class TestConvertResponse:
         assert "choices" in openai_response
         assert openai_response["choices"][0]["message"]["content"] == "Hi there!"
 
-    def test_same_provider_baseline(self):
-        """Same-provider response conversion returns body as-is."""
+    def test_same_provider_explicit_baseline(self):
+        """An explicit baseline=True returns a same-provider body as-is.
+
+        The default became baseline=False (#1862).
+        """
         from llm_rosetta import convert_response
 
         request = {"model": "gpt-4", "messages": [{"role": "user", "content": "hi"}]}
@@ -624,6 +631,7 @@ class TestConvertResponse:
             request,
             source_provider="chat_completions",
             target_provider="chat_completions",
+            baseline=True,
         )
         assert result == response
 
@@ -657,6 +665,155 @@ class TestConvertResponse:
             baseline=False,
         )
         assert "choices" in result
+        assert result["choices"][0]["message"]["content"] == "hello"
+
+
+class TestSameFormatThroughIr:
+    """The library entry points take the IR path for a same-format call (#1862).
+
+    The default of ``baseline`` is ``False``: the library and the gateway run
+    the same path, and only an explicit ``baseline=True`` skips the IR.
+    """
+
+    _RESPONSES_FORCED_NAMELESS = {
+        "model": "m",
+        "input": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "hi"}],
+            }
+        ],
+        "tools": [{"type": "function", "name": "a", "parameters": {"type": "object"}}],
+        "tool_choice": {"type": "function"},
+    }
+
+    def test_convert_normalises_a_same_format_body_by_default(self):
+        body = {
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_tokens": 256,
+        }
+
+        result = convert(body, "chat_completions")
+
+        assert result["max_completion_tokens"] == 256
+        assert "max_tokens" not in result
+
+    def test_convert_default_matches_an_explicit_baseline_false(self):
+        body = {
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_tokens": 256,
+        }
+
+        assert convert(body, "chat_completions") == convert(
+            body, "chat_completions", baseline=False
+        )
+
+    def test_convert_baseline_true_still_returns_the_body_untouched(self):
+        body = {
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_tokens": 256,
+        }
+
+        assert convert(body, "chat_completions", baseline=True) == body
+
+    def test_a_body_the_reader_rejects_raises_by_default(self):
+        from llm_rosetta.converters.base.errors import ConversionError
+
+        body = {
+            "model": "m",
+            "max_tokens": 5,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "image", "source": {"type": "bogus"}}],
+                }
+            ],
+        }
+
+        with pytest.raises(ConversionError):
+            convert(body, "messages", source_provider="messages")
+
+    def test_the_same_rejected_body_passes_through_with_baseline_true(self):
+        body = {
+            "model": "m",
+            "max_tokens": 5,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "image", "source": {"type": "bogus"}}],
+                }
+            ],
+        }
+
+        result = convert(body, "messages", source_provider="messages", baseline=True)
+
+        assert result == body
+
+    def test_a_same_format_choice_that_widens_permissions_raises_by_default(self):
+        from llm_rosetta.converters.base.errors import ConversionError
+
+        with pytest.raises(ConversionError, match="more freedom"):
+            convert(
+                self._RESPONSES_FORCED_NAMELESS,
+                "open_responses",
+                source_provider="open_responses",
+            )
+
+    def test_allow_permission_widening_lets_the_same_format_choice_through(self):
+        result = convert(
+            self._RESPONSES_FORCED_NAMELESS,
+            "open_responses",
+            source_provider="open_responses",
+            allow_permission_widening=True,
+        )
+
+        assert result["tool_choice"] == "required"
+
+    def test_baseline_true_keeps_the_nameless_forced_choice_as_written(self):
+        result = convert(
+            self._RESPONSES_FORCED_NAMELESS,
+            "open_responses",
+            source_provider="open_responses",
+            baseline=True,
+        )
+
+        assert result["tool_choice"] == {"type": "function"}
+
+    def test_convert_response_goes_through_the_ir_by_default(self):
+        from llm_rosetta import convert_response
+
+        request = {"model": "gpt-4", "messages": [{"role": "user", "content": "hi"}]}
+        response = {
+            "id": "chatcmpl-123",
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "hello"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+
+        result = convert_response(
+            response,
+            request,
+            source_provider="chat_completions",
+            target_provider="chat_completions",
+        )
+        explicit = convert_response(
+            response,
+            request,
+            source_provider="chat_completions",
+            target_provider="chat_completions",
+            baseline=False,
+        )
+
+        assert result != response
+        assert result == explicit
+        assert result["object"] == "chat.completion"
         assert result["choices"][0]["message"]["content"] == "hello"
 
 
