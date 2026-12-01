@@ -453,6 +453,20 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
         ],
         "max_count": 23,
     },
+    # The batch codecs (#1509 B2): the IR request/result containers one
+    # dialect's wire shape round-trips through, offline and network-free.
+    "llm_rosetta.batch": {
+        "items": [
+            "BatchReadError",
+            "UnsupportedBatchFormat",
+            "batch_results_to_ir",
+            "batch_spec_and_codec",
+            "batch_to_ir",
+            "ir_to_batch",
+            "ir_to_batch_results",
+        ],
+        "max_count": 7,
+    },
 }
 
 

@@ -38,6 +38,7 @@ imports and that no ``REMOVED`` module does.
 
 USER: tuple[str, ...] = (
     "llm_rosetta",
+    "llm_rosetta.batch",
     "llm_rosetta.converters",
     "llm_rosetta.converters.base",
     "llm_rosetta.converters.decisions",
