@@ -253,26 +253,6 @@ def result_to_p(
     return step
 
 
-def report_streamed_step(step: dict[str, Any], warnings: list[str] | None) -> None:
-    """Say what a streamed MCP step does not carry.
-
-    Measured (``tests/fixtures/google_interactions_mcp_live_stream.json``): a
-    streamed ``mcp_server_tool_call`` has no ``arguments`` and a streamed
-    ``mcp_server_tool_result`` has no ``result``, and the steps' deltas are
-    only signatures.  The API does not stream them, so a streamed MCP turn
-    cannot be converted whole; the non-streaming body can.
-    """
-    what = "arguments" if step.get("type") == CALL_STEP else "result"
-    report_loss(
-        f"A streamed {step.get('type')} step of the MCP server "
-        f"{step.get('server_name')!r} carries no {what}: the Interactions "
-        "stream does not send it, so it is missing from the converted stream",
-        code=DROPPED,
-        subject=str(step.get("server_name") or step.get("type") or "mcp"),
-        warnings=warnings,
-    )
-
-
 def part_to_p(
     part: Any, calls: dict[str, dict[str, Any]], *, warnings: list[str] | None = None
 ) -> dict[str, Any] | None:
@@ -348,3 +328,252 @@ def call_run_in_turn(steps: Sequence[Any]) -> bool:
     called = {s["id"] for s in steps if s.get("type") == CALL_STEP}
     answered = {s["call_id"] for s in steps if s.get("type") == RESULT_STEP}
     return called <= answered
+
+
+# ==================== Streaming ====================
+#
+# A real Interactions stream opens each MCP step with its identity (``id`` or
+# ``call_id``, ``name``, ``server_name``) and carries the payload in one
+# ``step.delta`` under the step's own type: ``arguments`` for a call, ``result``
+# for a result (measured, ``tests/fixtures/google_interactions_mcp_live_stream.json``).
+# The writer below writes the same shape; the reader also takes a payload on the
+# ``step.start`` itself, and says so when a step stops without any.
+
+
+def _stream_state(context: Any) -> dict[str, Any]:
+    state = context.metadata.get("_interactions_mcp")
+    if not isinstance(state, dict):
+        state = {
+            "pending": {},  # step index -> the step that still lacks its payload
+            "steps": set(),  # step indexes written as an MCP call
+            "args": {},  # step index -> argument fragments not yet a whole object
+            "calls": {},  # call id -> {"tool_group", "tool_name"}
+            "answered": set(),  # call ids whose result step was written
+            "plain": False,  # whether a plain function call was written
+        }
+        context.metadata["_interactions_mcp"] = state
+    return state
+
+
+def stream_read_start(step: dict[str, Any], index: int, context: Any) -> list[Any]:
+    """IR events of a streamed MCP step's ``step.start``."""
+    if context is None:
+        return []
+    state = _stream_state(context)
+    if step.get("type") == CALL_STEP:
+        part = call_to_ir(step)
+        context.block_index_to_tool_call_id[index] = part["tool_call_id"]
+        start: dict[str, Any] = {
+            "type": "tool_call_start",
+            "tool_call_id": part["tool_call_id"],
+            "tool_name": part["tool_name"],
+            "tool_call_index": index,
+            "tool_type": "mcp",
+        }
+        if part.get("tool_group"):
+            start["tool_group"] = part["tool_group"]
+        if part.get("provider_metadata"):
+            start["provider_metadata"] = part["provider_metadata"]
+        events: list[Any] = [start]
+        if isinstance(step.get("arguments"), dict):
+            events.append(
+                _arguments_event(part["tool_call_id"], step["arguments"], index)
+            )
+        else:
+            state["pending"][index] = step
+        return events
+    context.block_index_to_tool_call_id[index] = str(step.get("call_id") or "")
+    if "result" in step:
+        return [_result_event(step, index)]
+    state["pending"][index] = step
+    return []
+
+
+def stream_read_delta(
+    delta: dict[str, Any], index: int, context: Any
+) -> list[Any] | None:
+    """IR events of a streamed MCP step's ``step.delta``, or ``None`` if not one."""
+    kind = delta.get("type")
+    if kind not in STEP_TYPES or context is None:
+        return None
+    state = _stream_state(context)
+    call_id = context.block_index_to_tool_call_id.get(index, "")
+    if kind == CALL_STEP and isinstance(delta.get("arguments"), dict):
+        state["pending"].pop(index, None)
+        event = _arguments_event(call_id, delta["arguments"], index)
+        if delta.get("signature"):
+            event["provider_metadata"] = {"google": {SIGNATURE_KEY: delta["signature"]}}
+        return [event]
+    if kind == RESULT_STEP and "result" in delta:
+        state["pending"].pop(index, None)
+        return [
+            _result_event({**delta, "call_id": delta.get("call_id") or call_id}, index)
+        ]
+    return []
+
+
+def stream_read_stop(index: int, context: Any) -> None:
+    """Say what a streamed MCP step never carried, when it stops without it."""
+    if context is None:
+        return
+    step = _stream_state(context)["pending"].pop(index, None)
+    if step is None:
+        return
+    what = "arguments" if step.get("type") == CALL_STEP else "result"
+    report_loss(
+        f"A streamed {step.get('type')} step of the MCP server "
+        f"{step.get('server_name')!r} carries no {what}: the Interactions "
+        "stream does not send it, so it is missing from the converted stream",
+        code=DROPPED,
+        subject=str(step.get("server_name") or step.get("type") or "mcp"),
+        warnings=getattr(context, "warnings", None),
+    )
+
+
+def _arguments_event(call_id: str, arguments: dict[str, Any], index: int) -> Any:
+    return {
+        "type": "tool_call_delta",
+        "tool_call_id": call_id,
+        "arguments_delta": json.dumps(arguments),
+        "block_index": index,
+    }
+
+
+def _result_event(step: dict[str, Any], index: int) -> Any:
+    part = result_to_ir(step)
+    event: dict[str, Any] = {
+        "type": "tool_result",
+        "tool_call_id": part["tool_call_id"],
+        "result": part["result"],
+        "tool_type": "mcp",
+        "block_index": index,
+    }
+    if part.get("is_error"):
+        event["is_error"] = True
+    if part.get("provider_metadata"):
+        event["provider_metadata"] = part["provider_metadata"]
+    return event
+
+
+def stream_call_step(event: Any, context: Any) -> dict[str, Any] | None:
+    """The ``step.start`` step for a streamed MCP call, or ``None``.
+
+    ``None`` means it is not one this module writes: a call that names no
+    server is a plain function call (reported), as in history.
+    """
+    if event.get("tool_type") != "mcp":
+        return None
+    group = event.get("tool_group")
+    if not group:
+        report_loss(
+            f"The MCP call {event.get('tool_name')!r} names no server, which an "
+            "mcp_server_tool_call needs; it was written as a plain function call",
+            code=DOWNGRADED,
+            subject=str(event.get("tool_name") or "mcp_call"),
+            warnings=getattr(context, "warnings", None),
+        )
+        return None
+    step: dict[str, Any] = {
+        "type": CALL_STEP,
+        "id": event["tool_call_id"],
+        "name": _step_name(group, event["tool_name"]),
+        "server_name": group,
+    }
+    if context is not None:
+        _stream_state(context)["calls"][event["tool_call_id"]] = {
+            "tool_group": group,
+            "tool_name": event["tool_name"],
+            "signature": _event_signature(event),
+        }
+    return step
+
+
+def _event_signature(event: Any) -> str | None:
+    google = (event.get("provider_metadata") or {}).get("google") or {}
+    return google.get(SIGNATURE_KEY)
+
+
+def stream_note_step(context: Any, index: int, *, mcp: bool) -> None:
+    """Record whether the call step opened at *index* is an MCP call."""
+    if context is None:
+        return
+    state = _stream_state(context)
+    if mcp:
+        state["steps"].add(index)
+    else:
+        state["plain"] = True
+
+
+def is_stream_call_index(context: Any, index: int) -> bool:
+    """Whether the step at *index* was written as an MCP call."""
+    state = context.metadata.get("_interactions_mcp") if context is not None else None
+    return isinstance(state, dict) and index in state["steps"]
+
+
+def stream_call_delta(event: Any, index: int, context: Any) -> dict[str, Any]:
+    """The ``step.delta`` for an MCP call's arguments: the whole object, once.
+
+    The IR delivers JSON fragments; they are held until they parse, then
+    written as one delta under the step's own type, as a built-in server
+    call's are.
+    """
+    buffers = _stream_state(context)["args"]
+    buffer = buffers.pop(index, "") + (event.get("arguments_delta") or "")
+    if not buffer:
+        return {}
+    try:
+        arguments = json.loads(buffer)
+    except (ValueError, TypeError):
+        buffers[index] = buffer
+        return {}
+    call = _stream_state(context)["calls"].get(event["tool_call_id"]) or {}
+    delta: dict[str, Any] = {"type": CALL_STEP, "arguments": arguments}
+    if call.get("tool_group"):
+        delta["name"] = _step_name(call["tool_group"], call["tool_name"])
+        delta["server_name"] = call["tool_group"]
+    signature = _event_signature(event) or call.get("signature")
+    if signature:
+        delta["signature"] = signature
+    return {"event_type": "step.delta", "index": index, "delta": delta}
+
+
+def stream_result_step(event: Any, context: Any) -> list[dict[str, Any]]:
+    """The chunks of an MCP result: a ``step.start``, then its payload delta.
+
+    The order and shape of the real stream (measured): the start names the
+    step, and the payload rides a ``step.delta`` under the step's own type.
+    Empty when the result has no name to write.
+    """
+    state = _stream_state(context) if context is not None else None
+    calls = state["calls"] if state is not None else {}
+    step = result_to_p(
+        event,
+        calls,  # ty: ignore[invalid-argument-type]
+        warnings=getattr(context, "warnings", None),
+    )
+    if step is None:
+        return []
+    if state is not None:
+        state["answered"].add(str(event["tool_call_id"]))
+    index = event.get("block_index", 0)
+    payload: dict[str, Any] = {"result": step.pop("result")}
+    for key in ("name", "server_name", "signature"):
+        if key in step:
+            payload[key] = step[key]
+    step.pop("signature", None)
+    return [
+        {"event_type": "step.start", "index": index, "step": step},
+        {
+            "event_type": "step.delta",
+            "index": index,
+            "delta": {"type": RESULT_STEP, **payload},
+        },
+    ]
+
+
+def stream_turn_ran(context: Any) -> bool:
+    """Whether every call written was an MCP call with its result, and there was one."""
+    state = context.metadata.get("_interactions_mcp") if context is not None else None
+    if not isinstance(state, dict) or state["plain"] or not state["calls"]:
+        return False
+    return set(state["calls"]) <= state["answered"]

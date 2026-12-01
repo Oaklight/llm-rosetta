@@ -405,16 +405,24 @@ class TestTheResponseLeg:
 
 
 class TestTheStream:
-    def test_the_stream_cannot_carry_the_pair_and_says_so(self):
+    def test_the_real_stream_carries_the_pair_and_nothing_is_reported(self):
+        # Flipped (#1862): this test said the stream carried no arguments and no
+        # result, from a capture read only to its first 300 characters.  The
+        # payload rides each step's ``step.delta``; see ``test_stream_mcp.py``.
         converter = GoogleInteractionsConverter()
         context = StreamContext()
         sink = WarningSink()
         context.warnings = sink
+        events: list[Any] = []
         for chunk in _STREAM:
-            converter.stream_response_from_provider(chunk, context=context)
+            events.extend(
+                converter.stream_response_from_provider(chunk, context=context)
+            )
 
-        assert [(w.code, w.subject) for w in sink] == [
-            (DROPPED, "deepwiki"),
-            (DROPPED, "deepwiki"),
+        assert [
+            e["type"] for e in events if e["type"] in ("tool_call_delta", "tool_result")
+        ] == [
+            "tool_call_delta",
+            "tool_result",
         ]
-        assert "arguments" in str(sink[0]) and "result" in str(sink[1])
+        assert list(sink) == []

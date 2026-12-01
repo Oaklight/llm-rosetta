@@ -53,7 +53,7 @@
   ],
   "status": "completed"
  },
- "stream_note": "Streamed (alt=sse), the mcp_server_tool_call step.start carries id, name and server_name but no arguments, and the mcp_server_tool_result step.start carries call_id, name and server_name but no result; each step's delta is only its signature. See tests/fixtures/google_interactions_mcp_live_stream.json.",
+ "stream_note": "Streamed (alt=sse), each MCP step opens with its identity only (the mcp_server_tool_call step.start has id, name, server_name and an empty signature; the mcp_server_tool_result step.start has call_id, name, server_name) and the payload rides one step.delta under the step's own type: arguments for the call, result {call_tool_result_json} for the result, with the signature. See tests/fixtures/google_interactions_mcp_live_stream.json.",
  "replays": [
   {
    "name": "captured steps, mcp_server tool declared",
