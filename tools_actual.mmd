@@ -39,7 +39,7 @@ flowchart TB
   subgraph PIPE["管线(都在 IR 上)"]
     ENF["能力与损失策略<br/>custom 降级带 grammar · 名字限定 · MCP 历史重建 · 请求约束"]
     CHK["权限闸门<br/>会放宽权限的损失默认 400;allow_permission_widening 才放行"]
-    ADMIN["管理界面<br/>把 allow_permission_widening 和 MCP 相关开关暴露给运维"]
+    ADMIN["管理界面<br/>provider 编辑器的 allow permission widening 开关<br/>Settings → MCP tools(mcp.fetch.allow_hosts 与 mcp.exec 边界)"]
   end
   subgraph WRITE["从 IR 写出:write_request"]
     NATIVE["原生路径<br/>声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
@@ -102,8 +102,8 @@ flowchart TB
   class L2 doing
   class L3 todo
   class L4 gap
-  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR done
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,ADMIN,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR done
   class WOTHER doing
-  class ADMIN todo
+  
   class RESPR done
   PARTS ==>|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传;并行同名调用的配对规则未定"| PARTS
