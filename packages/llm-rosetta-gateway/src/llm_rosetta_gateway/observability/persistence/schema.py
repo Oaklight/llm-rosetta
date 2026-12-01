@@ -330,6 +330,45 @@ class _SchemaMixin(_StoreState):
                 "ALTER TABLE request_log ADD COLUMN forwarded_for TEXT",
             ],
         ),
+        (
+            # A cross-dialect batch cannot be found by re-resolving the call
+            # the way the same-dialect relay does: the client's id and dialect
+            # are the gateway's, not the upstream's.  The row is written
+            # before the upstream submit, so a restart leaves a record.
+            18,
+            "add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
+            [
+                "CREATE TABLE IF NOT EXISTS batch_client_jobs ("
+                "    client_batch_id  TEXT PRIMARY KEY,"
+                "    client_format    TEXT NOT NULL,"
+                "    client_dialect   TEXT NOT NULL,"
+                "    provider         TEXT NOT NULL,"
+                "    upstream_format  TEXT NOT NULL,"
+                "    upstream_dialect TEXT NOT NULL,"
+                "    upstream_id      TEXT,"
+                "    model            TEXT NOT NULL,"
+                "    state            TEXT NOT NULL,"
+                "    retry_safe       INTEGER NOT NULL DEFAULT 1,"
+                "    last_error       TEXT,"
+                "    dedupe_key       TEXT NOT NULL,"
+                "    created_at       TEXT NOT NULL,"
+                "    submitted_at     TEXT,"
+                "    expires_at       TEXT,"
+                "    finished_at      TEXT"
+                ")",
+                # A duplicate create is the same request while its outcome may
+                # still be an upstream job: an active row, or a finished one
+                # whose submission outcome is unknown (retry_safe = 0).  A
+                # cleanly finished job releases the key, so a client can ask
+                # for the work again.  The store's active_for_key() repeats
+                # this predicate; the two must stay in step.
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_batch_client_dedupe "
+                "ON batch_client_jobs(dedupe_key) "
+                "WHERE finished_at IS NULL OR retry_safe = 0",
+                "CREATE INDEX IF NOT EXISTS idx_batch_client_state "
+                "ON batch_client_jobs(state)",
+            ],
+        ),
     ]
 
     async def _run_migrations(self) -> None:
