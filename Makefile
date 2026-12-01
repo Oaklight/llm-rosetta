@@ -71,6 +71,14 @@ admin-settings-check:
 	python -m tools.admin_settings_check --out admin-settings-out
 
 
+# Drive the extension panel against a throwaway gateway: an extension outside
+# the extensions directory, a disable and an enable each surviving a restart,
+# and a leftover shim with no installation record.  Needs Playwright.
+admin-extension-check:
+	@echo "Checking the extension panel: image row, disable, restart, orphan..."
+	python -m tools.admin_extension_check --out admin-extension-out
+
+
 # ──────────────────────────────────────────────
 # Shim source drift
 # ──────────────────────────────────────────────
