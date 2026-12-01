@@ -215,10 +215,27 @@ def error_text(error: Any) -> str:
     return json.dumps(error)
 
 
+def result_text(value: Any) -> str:
+    """The text a result part says, for an ``mcp_call``'s ``output`` or error.
+
+    A result of text blocks (a Messages ``mcp_tool_result`` reads as IR text
+    parts) is the text itself, one block per line, not a JSON dump of the
+    blocks; a result holding any other block, or no list at all, is dumped.
+    """
+    if isinstance(value, str):
+        return value
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(b, dict) and b.get("type") == "text" for b in value)
+    ):
+        return "\n".join(str(b.get("text", "")) for b in value)
+    return json.dumps(value)
+
+
 def merge_call_result(item: dict[str, Any], result: Any) -> None:
     """Write an inline result part onto its ``mcp_call`` item."""
-    value = result.get("result")
-    text = value if isinstance(value, str) else json.dumps(value)
+    text = result_text(result.get("result"))
     if result.get("is_error"):
         carried = (result.get("provider_metadata") or {}).get(ERROR_KEY)
         item["error"] = (
