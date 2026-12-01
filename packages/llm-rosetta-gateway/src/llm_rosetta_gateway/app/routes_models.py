@@ -261,3 +261,27 @@ async def handle_list_models_google(request: Any) -> Response:
             )
 
     return JSONResponse({"models": models_list})
+
+
+def prefers_google(request: Any) -> bool:
+    """Whether this request came from a Google GenAI client.
+
+    ``/v1/models`` serves two shapes whose URL is the same under the stable
+    API version (#1936): Google's SDK always sends its own credential header
+    ``x-goog-api-key`` (a form the gateway's auth already accepts), so its
+    presence is what tells the two apart.  The OpenAI/Anthropic clients send
+    a bearer token instead.
+    """
+    return bool(request.headers.get("x-goog-api-key"))
+
+
+async def handle_list_models_v1(request: Any) -> Response:
+    """``GET /v1/models``: the Google listing for a Google client, else ours.
+
+    A ``google-genai`` 3.x client (default API version ``v1``) lists models at
+    ``/v1/models``; every other client gets the OpenAI/Anthropic-shaped body
+    it has always got there.
+    """
+    if prefers_google(request):
+        return await handle_list_models_google(request)
+    return await handle_list_models(request)

@@ -23,6 +23,7 @@ from ..middleware.auth import (
 from llm_rosetta.contracts.routing import ResolvedRoute
 
 from ..config import GatewayConfig
+from .google_versions import google_route_paths
 from ..routing import SelectionContext
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
 from ..transport import ProviderInfo
@@ -556,7 +557,11 @@ def _register_llm_routes(app: App) -> None:
                 f"llm route {spec.path!r} names unknown source format "
                 f"{spec.source_format!r}"
             )
-        app.route(spec.path, methods=spec.methods)(_llm_route_handler(handler))
+        route = _llm_route_handler(handler)
+        # The Gemini lane accepts both API-version prefixes (#1936); every
+        # other format's path is returned unchanged by the helper.
+        for path in google_route_paths(spec.path):
+            app.route(path, methods=spec.methods)(route)
 
 
 def _llm_route_handler(handler: Callable[..., Any]) -> Callable[..., Any]:

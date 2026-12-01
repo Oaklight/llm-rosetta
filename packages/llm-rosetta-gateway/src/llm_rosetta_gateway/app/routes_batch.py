@@ -41,6 +41,9 @@ from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handl
 from ..transport._base import UpstreamConnectionError, UpstreamTimeoutError
 from ..transport.http.transport import HttpRawStream
 
+from .google_versions import google_route_paths
+
+
 #: The upload/inline-create routes' own body-size ceiling.  Short of the
 #: documented vendor limits (OpenAI 200 MiB, Anthropic 256 MiB, Gemini's file
 #: variant 2 GiB) on purpose: the gateway buffers the whole body in memory
@@ -663,6 +666,25 @@ def _wrap(handler: Any, *, surface: Surface, model_type: str = "llm") -> Any:
     return _route
 
 
+def _openai_or_gemini(openai_handler: Any, gemini_handler: Any) -> Any:
+    """One route for a path both the OpenAI and the Gemini lane answer.
+
+    ``x-goog-api-key`` is Google's own client credential header and a form the
+    gateway's auth already accepts, so its presence says which lane the request
+    means (see ``google_versions``); everything else stays with the OpenAI
+    relay, which is what the path has served since B3.
+    """
+    openai_route = _wrap(openai_handler, surface="openai")
+    gemini_route = _wrap(gemini_handler, surface="google")
+
+    async def _route(request: Any, **path_params: Any) -> Any:
+        if request.headers.get("x-goog-api-key"):
+            return await gemini_route(request, **path_params)
+        return await openai_route(request, **path_params)
+
+    return _route
+
+
 def register_batch_routes(app: App) -> None:
     """Register the OpenAI/Anthropic/Gemini batch-management routes.
 
@@ -687,14 +709,19 @@ def register_batch_routes(app: App) -> None:
     app.route("/v1/batches", methods=["POST"])(
         _wrap(_openai_batches_create, surface="openai")
     )
+    # Two of these paths are shared with the Gemini lane under ``/v1``
+    # (#1936): ``GET /v1/batches/{id}`` and ``GET /v1/batches`` mean the same
+    # URL to an OpenAI client and to a Google one.  The request's own Google
+    # credential header picks the lane; without it the OpenAI relay answers,
+    # which is what every existing client sends.
     app.route("/v1/batches/<batch_id>", methods=["GET"])(
-        _wrap(_openai_batches_get, surface="openai")
+        _openai_or_gemini(_openai_batches_get, _gemini_batches_get)
     )
     app.route("/v1/batches/<batch_id>/cancel", methods=["POST"])(
         _wrap(_openai_batches_cancel, surface="openai")
     )
     app.route("/v1/batches", methods=["GET"])(
-        _wrap(_openai_batches_list, surface="openai")
+        _openai_or_gemini(_openai_batches_list, _gemini_batches_list)
     )
 
     app.route("/v1/messages/batches", methods=["POST"])(
@@ -713,11 +740,15 @@ def register_batch_routes(app: App) -> None:
         _wrap(_anthropic_batches_list, surface="anthropic")
     )
 
+    # Gemini's job reads at ``/v1beta``.  Its ``:cancel`` shape collides with
+    # nothing, so it gets a plain ``/v1`` twin through the helper; the reads
+    # that *do* share a URL with OpenAI are dispatched above, under their
+    # ``/v1`` registration.
+    cancel = _wrap(_gemini_batches_cancel, surface="google")
+    for path in google_route_paths("/v1beta/batches/<batch_id>:cancel"):
+        app.route(path, methods=["POST"])(cancel)
     app.route("/v1beta/batches/<batch_id>", methods=["GET"])(
         _wrap(_gemini_batches_get, surface="google")
-    )
-    app.route("/v1beta/batches/<batch_id>:cancel", methods=["POST"])(
-        _wrap(_gemini_batches_cancel, surface="google")
     )
     app.route("/v1beta/batches", methods=["GET"])(
         _wrap(_gemini_batches_list, surface="google")
