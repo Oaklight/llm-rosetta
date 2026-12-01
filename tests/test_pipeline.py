@@ -17,6 +17,7 @@ from llm_rosetta.pipeline.enforcement import (
 from llm_rosetta.pipeline.enforcement import _apply_config_reasoning_override
 from llm_rosetta.conversion_warnings import DOWNGRADED, WarningSink
 from llm_rosetta.ir.context import ConversionContext
+from llm_rosetta.ir.model import ResolvedCapabilities
 from llm_rosetta.pipeline import apply_ir_transforms
 from llm_rosetta.contracts.shim import ProviderShim, ReasoningCapability
 from llm_rosetta.shims.provider_shim import register_shim, unregister_shim
@@ -188,11 +189,22 @@ class TestEnforceReasoning:
 
 
 class TestStripReasoningForNonReasoning:
+    """#1908: ``capabilities`` is a required ``ResolvedCapabilities``, no ``None``.
+
+    The old "no-op when model_capabilities is None (unknown)" case had no
+    mirror in the new contract — undeclared is no capability, never
+    "unknown, so allow everything" (#990/#1862) — so it is replaced below by
+    its opposite: no capabilities declared strips, same as an empty list did
+    before.
+    """
+
     def test_strips_when_no_reasoning_cap(self):
         """Reasoning config stripped when model lacks 'reasoning' capability."""
         ir = _simple_ir_request()
         ir["reasoning"] = {"mode": "auto", "effort": "high"}
-        result = strip_reasoning_for_non_reasoning(ir, model_capabilities=["text"])
+        result = strip_reasoning_for_non_reasoning(
+            ir, capabilities=ResolvedCapabilities(frozenset({"text"}))
+        )
         assert "reasoning" not in result
 
     def test_keeps_when_reasoning_cap_present(self):
@@ -200,22 +212,26 @@ class TestStripReasoningForNonReasoning:
         ir = _simple_ir_request()
         ir["reasoning"] = {"mode": "auto", "effort": "high"}
         result = strip_reasoning_for_non_reasoning(
-            ir, model_capabilities=["text", "reasoning"]
+            ir, capabilities=ResolvedCapabilities(frozenset({"text", "reasoning"}))
         )
         assert result["reasoning"]["mode"] == "auto"
         assert result["reasoning"]["effort"] == "high"
 
-    def test_noop_when_caps_none(self):
-        """No-op when model_capabilities is None (unknown)."""
+    def test_strips_when_no_capabilities_declared_at_all(self):
+        """No capabilities declared anywhere strips, never "unknown, so keep it"."""
         ir = _simple_ir_request()
         ir["reasoning"] = {"mode": "enabled"}
-        result = strip_reasoning_for_non_reasoning(ir, model_capabilities=None)
-        assert result["reasoning"]["mode"] == "enabled"
+        result = strip_reasoning_for_non_reasoning(
+            ir, capabilities=ResolvedCapabilities()
+        )
+        assert "reasoning" not in result
 
     def test_noop_when_no_reasoning_in_request(self):
         """No-op when request has no reasoning config."""
         ir = _simple_ir_request()
-        result = strip_reasoning_for_non_reasoning(ir, model_capabilities=["text"])
+        result = strip_reasoning_for_non_reasoning(
+            ir, capabilities=ResolvedCapabilities(frozenset({"text"}))
+        )
         assert "reasoning" not in result
 
 

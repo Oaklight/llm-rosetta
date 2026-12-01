@@ -256,8 +256,15 @@ class ChatCompletionsConfigOps(BaseConfigOps):
     def ir_reasoning_config_to_p(ir_reasoning: ReasoningConfig, **kwargs: Any) -> dict:
         """IR ReasoningConfig → OpenAI Chat reasoning parameters.
 
-        Delegates to the shared shim-driven helper.  A ``reasoning_cap``
-        kwarg overrides the built-in default.
+        Delegates to the shared shim-driven helper.  The policy layer
+        (``pipeline/enforcement.py``) now computes the same per-format
+        default and hands it in through ``reasoning_cap`` on every
+        pipeline-driven call (#1908), so this default is unreachable from
+        that path; it stays here as the contract for a caller that uses this
+        converter directly, with no pipeline in front of it — measured:
+        ~70 existing tests call ``ir_reasoning_config_to_p`` /
+        ``request_to_provider`` this way across the four formats, and
+        removing the fallback broke all of them.
 
         Args:
             ir_reasoning: IR reasoning config.

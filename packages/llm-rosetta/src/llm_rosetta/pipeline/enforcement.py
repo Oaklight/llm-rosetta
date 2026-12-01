@@ -23,13 +23,16 @@ from llm_rosetta.ir.primitives.image_limit import strip_images_for_non_vision
 from llm_rosetta.ir.primitives.parts import iter_tool_call_parts
 from llm_rosetta.conversion_warnings import (
     DOWNGRADED,
+    DROPPED,
     WarningSink,
     report_drop,
     report_loss,
 )
 from llm_rosetta.model_vocabulary import CUSTOM_TOOL_FORMATS, FORMATS_BY_TYPE
+from llm_rosetta.ir.model import ResolvedCapabilities
 from llm_rosetta.contracts.shim import ProviderShim, ReasoningCapability
 from llm_rosetta.contracts.resolver import match_model_reasoning, resolve_shim
+from llm_rosetta.converters.base.helpers.reasoning import DEFAULT_REASONING_CAPS
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +125,7 @@ def enforce_reasoning(
     *,
     model: str | None = None,
     config_override: dict[str, Any] | None = None,
+    target_format: str | None = None,
 ) -> None:
     """Configure reasoning capability in the conversion context.
 
@@ -140,14 +144,26 @@ def enforce_reasoning(
        declaration order as shell-style patterns, so a family such as
        ``deepseek-*`` covers every model that lane serves.
     3. ``shim.reasoning`` — provider-level default.
+    4. *target_format*'s own ``DEFAULT_REASONING_CAPS`` entry, when the shim
+       (or lack of one) gives nothing.  This used to be each converter's own
+       fallback (``kwargs.get("reasoning_cap", DEFAULT_REASONING_CAPS[fmt])``
+       in its ``config_ops.py``); it moved here so the policy layer always
+       hands the converter a decided value instead of the converter deciding
+       for itself (#1908).  A *target_format* this table has no entry for —
+       an ACP lane, say — leaves ``reasoning_cap`` unset, exactly as before
+       this change: nothing here widens what any target already got.
 
     Args:
         ctx: Conversion context to mutate.
         shim: ProviderShim instance, registered name, or None (no-op).
         model: Upstream model ID (for per-model reasoning overrides).
         config_override: External reasoning override (highest priority).
+        target_format: The target's wire format, for the step-4 fallback.
+            ``None`` skips it, leaving the old shim-only resolution.
     """
     cap = reasoning_capability(shim, model, config_override)
+    if cap is None and target_format is not None:
+        cap = DEFAULT_REASONING_CAPS.get(target_format)
     if cap is not None:
         ctx.options["reasoning_cap"] = cap
 
@@ -155,37 +171,48 @@ def enforce_reasoning(
 def strip_reasoning_for_non_reasoning(
     ir_request: dict[str, Any],
     *,
-    model_capabilities: list[str] | None = None,
+    capabilities: ResolvedCapabilities,
     model: str = "",
     request_id: str = "-",
+    warnings: WarningSink | None = None,
 ) -> dict[str, Any]:
     """Strip reasoning config from the IR request if the model lacks reasoning capability.
 
     Must be called **after** source → IR conversion (operates on the IR
     dict, not the raw provider body).
 
-    No-op when *model_capabilities* is ``None`` (unknown) or includes
-    ``"reasoning"``.
+    No-op when *capabilities* includes ``"reasoning"``.  There is no
+    "unknown" state to no-op on: *capabilities* is a
+    :class:`~llm_rosetta.ir.model.ResolvedCapabilities`, already resolved
+    from whatever the caller declared and the target shim's defaults, per
+    the settled #990/#1862 rule that nothing declared means no capabilities
+    (#1908).
 
     Args:
         ir_request: The IR request dict — **always use the return value**.
-        model_capabilities: Declared capabilities of the model.
+        capabilities: The target's resolved capabilities.
         model: Upstream model identifier (for logging).
         request_id: Request identifier (for logging).
+        warnings: Sink that receives the report, so a stripped reasoning
+            config is a recorded loss rather than only a log line.
 
     Returns:
         The IR request with reasoning config removed, or the original
         request if the model has reasoning capability.
     """
-    if model_capabilities is None or "reasoning" in model_capabilities:
+    if "reasoning" in capabilities:
         return ir_request
 
     reasoning = ir_request.pop("reasoning", None)
     if reasoning:
-        logger.info(
-            "[%s] model=%s: stripped reasoning config (model lacks 'reasoning' capability)",
-            request_id,
-            model,
+        where = f"[{request_id}] " if request_id not in ("", "-") else ""
+        report_loss(
+            f"{where}model={model!r}: stripped reasoning config (model lacks "
+            "'reasoning' capability)",
+            code=DROPPED,
+            subject="reasoning",
+            leg="request",
+            warnings=warnings,
         )
 
     return ir_request
@@ -280,7 +307,7 @@ def backfill_reasoning_replay(
 def enforce_vision(
     ir_request: dict[str, Any],
     *,
-    model_capabilities: list[str] | None = None,
+    capabilities: ResolvedCapabilities,
     model: str = "",
     request_id: str = "-",
     warnings: WarningSink | None = None,
@@ -290,12 +317,16 @@ def enforce_vision(
     Must be called **after** source → IR conversion (operates on the IR
     dict, not the raw provider body).
 
-    No-op when *model_capabilities* is ``None`` (unknown) or includes
-    ``"vision"``.
+    No-op when *capabilities* includes ``"vision"``.  There is no "unknown"
+    state to no-op on: *capabilities* is a
+    :class:`~llm_rosetta.ir.model.ResolvedCapabilities`, already resolved
+    from whatever the caller declared and the target shim's defaults, per
+    the settled #990/#1862 rule that nothing declared means no capabilities
+    (#1908).
 
     Args:
         ir_request: The IR request dict — **always use the return value**.
-        model_capabilities: Declared capabilities of the model.
+        capabilities: The target's resolved capabilities.
         model: Upstream model identifier (for logging).
         request_id: Request identifier (for logging).
         warnings: Sink that receives the report, so a stripped image is a
@@ -305,7 +336,7 @@ def enforce_vision(
         The IR request with images replaced by text placeholders, or
         the original request if the model has vision capability.
     """
-    if model_capabilities is None or "vision" in model_capabilities:
+    if "vision" in capabilities:
         return ir_request
 
     return strip_images_for_non_vision(
