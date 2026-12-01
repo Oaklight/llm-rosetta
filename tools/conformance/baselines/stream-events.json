@@ -82,9 +82,11 @@
         "refusal_delta",
         "citation_delta",
         "content_block_end",
+        "content_block_start",
         "tool_call_start",
         "tool_call_delta",
         "approval_request",
+        "content_block_end",
         "usage",
         "finish",
         "stream_end"
