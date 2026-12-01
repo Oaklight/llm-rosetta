@@ -2421,7 +2421,10 @@ class TestToolsMcp:
         """Undeclared means none: nothing else has been measured.
 
         Anthropic joined with the connector (``native``: it has no approval
-        concept; measured 2026-12-01, #1862).  The name stays as it was.
+        concept; measured 2026-12-01, #1862).  The Interactions lane joined
+        after a live end-to-end; ``approval`` is still not declared there, so a
+        server that needs approval stays on the gateway.  The name stays as it
+        was.
         """
         from llm_rosetta.shims import builtin
 
@@ -2434,4 +2437,5 @@ class TestToolsMcp:
         assert declared == {
             "openai--open_responses": "approval",
             "anthropic--messages": "native",
+            "google--google_interactions": "native",
         }
