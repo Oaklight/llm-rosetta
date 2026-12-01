@@ -21,6 +21,7 @@ from ...base.helpers.citations import report_dropped_citation
 from ...base.helpers.opaque import inject_interactions_function_call_signature
 from ...base.tools import is_intrinsic_part
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids
+from . import mcp_steps
 from .content_ops import GoogleInteractionsContentOps
 from .tool_ops import (
     GoogleInteractionsToolOps,
@@ -97,6 +98,14 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                 msg_t: ToolMessage = {"role": "tool", "content": [tr]}
                 messages.append(msg_t)
 
+            elif step_type == mcp_steps.CALL_STEP:
+                assistant_parts.append(mcp_steps.call_to_ir(step))
+
+            elif step_type == mcp_steps.RESULT_STEP:
+                # Inline in the turn that ran it, as a Responses ``mcp_call``'s
+                # result is: the pair is one call.
+                assistant_parts.append(mcp_steps.result_to_ir(step))
+
             elif step_type in SERVER_CALL_TYPES:
                 tc = self.tool_ops.p_server_call_to_ir(step)
                 assistant_parts.append(tc)
@@ -150,8 +159,9 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
         # same order google_generate uses. A pre-pass would be last-wins and
         # mislabel results when a tool_call_id is re-used in a later turn (#934).
         tool_call_index: dict[str, str] = {}
+        mcp_index: dict[str, dict[str, Any]] = {}
         steps: list[dict] = []
-        for msg in messages:
+        for msg in mcp_steps.prepare_history(list(messages), warnings=warnings):
             if not hasattr(msg, "get"):
                 continue
             role = msg.get("role")
@@ -166,9 +176,14 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                         tc_name = part.get("tool_name")
                         if tc_id and tc_name:
                             tool_call_index[tc_id] = tc_name
+                mcp_index.update(mcp_steps.call_names(content))
                 steps.extend(self._ir_assistant_to_steps(content, warnings=warnings))
             elif role == "tool":
-                steps.extend(self._ir_tool_to_steps(content, tool_call_index))
+                steps.extend(
+                    self._ir_tool_to_steps(
+                        content, tool_call_index, mcp_index, warnings=warnings
+                    )
+                )
 
         return steps
 
@@ -188,6 +203,7 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
         self, content: list, warnings: list[str] | None = None
     ) -> list[dict]:
         steps: list[dict] = []
+        mcp_calls = mcp_steps.call_names(content)
         for part in content:
             ptype = part.get("type")
             if ptype == "text":
@@ -197,6 +213,10 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                         "content": [self.content_ops.ir_text_to_p(part)],
                     }
                 )
+            elif mcp_steps.is_mcp_part(part):
+                step = mcp_steps.part_to_p(part, mcp_calls, warnings=warnings)
+                if step:
+                    steps.append(step)
             elif ptype == "reasoning":
                 steps.append(self.content_ops.ir_reasoning_to_p(part))
             elif ptype == "tool_call":
@@ -248,11 +268,22 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
         return steps
 
     def _ir_tool_to_steps(
-        self, content: list, tool_call_index: dict[str, str] | None = None
+        self,
+        content: list,
+        tool_call_index: dict[str, str] | None = None,
+        mcp_index: dict[str, dict[str, Any]] | None = None,
+        warnings: list[str] | None = None,
     ) -> list[dict]:
         steps: list[dict] = []
         for part in content:
             if part.get("type") != "tool_result":
+                continue
+            if mcp_steps.is_mcp_part(part):
+                mcp_step = mcp_steps.result_to_p(
+                    part, mcp_index or {}, warnings=warnings
+                )
+                if mcp_step:
+                    steps.append(mcp_step)
                 continue
             step = self.tool_ops.ir_tool_result_to_p(
                 part, tool_call_index=tool_call_index
