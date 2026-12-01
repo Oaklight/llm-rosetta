@@ -635,6 +635,39 @@ class BaseConverter(ABC):
         except (TypeError, AttributeError):
             pass
 
+    def replay_response_stream(
+        self, body: dict[str, Any], context: ConversionContext | None = None
+    ) -> list[dict[str, Any]]:
+        """A finished response body of this format, as the chunks of a stream of it.
+
+        The body is read into the IR, rendered as the events a stream of that
+        turn would have emitted (:func:`expand_response`), and written by this
+        converter's own stream writer, so a format needs no second table of
+        stream events to be replayed.  The gateway uses it to answer a
+        streaming client from a response it had to build whole.
+
+        Args:
+            body: A response body in this converter's format.
+            context: The conversion context for reading the body; one is
+                created when omitted.
+
+        Returns:
+            The provider stream chunks, in order.
+        """
+        from ...ir.primitives.expand import expand_response
+
+        ir_response = self.response_from_provider(
+            body, context=context if context is not None else ConversionContext()
+        )
+        stream_context = self.create_stream_context()
+        chunks: list[dict[str, Any]] = []
+        for event in expand_response(ir_response):
+            written = self.stream_response_to_provider(event, stream_context)
+            for chunk in written if isinstance(written, list) else [written]:
+                if chunk:
+                    chunks.append(chunk)
+        return chunks
+
     def stream_response_to_provider(
         self,
         event: IRStreamEvent,

@@ -125,3 +125,21 @@ def _message_events(
             "content_index": content_index,
             "part": part,
         }
+
+
+def replayed(source_provider: str, body: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    """The events of a stream of ``body``, in the client's own format.
+
+    A Responses body is replayed by the item-based writer above.  Any other
+    format is replayed through its converter: the body is read into the IR,
+    rendered as the events a stream of that turn would carry, and written by the
+    format's own stream writer, so no second table of stream events exists per
+    format (#1862, design note 7295783404).
+    """
+    from llm_rosetta.api import get_converter_for_provider, resolve_format
+
+    if resolve_format(source_provider) == "open_responses":
+        yield from replay_events(body)
+        return
+    converter = get_converter_for_provider(source_provider)
+    yield from converter.replay_response_stream(dict(body))
