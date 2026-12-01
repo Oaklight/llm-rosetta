@@ -356,6 +356,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "proxy": (
         "batch",
+        "jobs",
         "maintenance",
         "middleware",
         "observability",

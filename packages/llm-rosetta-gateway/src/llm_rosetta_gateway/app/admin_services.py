@@ -211,7 +211,21 @@ async def start_admin_services(
     # here, beside the services a handler needs; `run_gateway` starts the
     # workers once the loop is serving, so a test that builds the app never
     # leaves a worker running.
-    job_manager = JobManager(persistence) if persistence is not None else None
+    from ..jobs.model import LANE_NETWORK, LANE_SQLITE
+
+    job_manager = (
+        JobManager(
+            persistence,
+            lanes={
+                LANE_SQLITE: 1,
+                # An emulated batch waits on upstreams, not on the database
+                # writer; its items bound themselves per provider.
+                LANE_NETWORK: config.emulated_batch.workers,
+            },
+        )
+        if persistence is not None
+        else None
+    )
     app.jobs = job_manager
     # Unified ops context — used by gateway/ops/ operation layer
     _ops_ctx = OpsContext(
@@ -229,6 +243,12 @@ async def start_admin_services(
     # them here keeps `jobs` free of an import back into `admin`.
     if job_manager is not None:
         for kind, handler in data_handlers(_ops_ctx).items():
+            job_manager.registry.register(kind, handler)
+        # The emulated-batch handler runs ordinary requests through the app's
+        # own pipeline, so it is bound to the app rather than to a service.
+        from .batch_emulate_job import batch_handlers
+
+        for kind, handler in batch_handlers(app).items():
             job_manager.registry.register(kind, handler)
 
     # Wire amortized prune audit callback

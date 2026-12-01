@@ -16,11 +16,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta.api import (
     BatchItem,
+    BatchItemCounts,
     BatchJob,
     BatchReadError,
     BatchResultItem,
@@ -32,13 +34,23 @@ from llm_rosetta.api import (
 )
 
 from ..batch.files import ClientFileStore
+from ..batch.items import BatchEmulatedItemStore
 from ..batch.store import (
+    MODE_EMULATED,
     STATE_FINISHED,
     STATE_SUBMITTING,
     BatchClientJob,
     BatchClientJobStore,
 )
 from ..config import GatewayConfig
+from ..jobs.model import (
+    JOB_CANCELLED,
+    JOB_QUEUED,
+    JOB_RUNNING,
+    JOB_SUCCEEDED,
+    LANE_NETWORK,
+    PRIORITY_INTERACTIVE,
+)
 from ..proxy.batch_cross import (
     BatchUpstreamError,
     CrossTarget,
@@ -55,6 +67,14 @@ from ..proxy.batch_cross import (
     resolve_cross_target,
     submit,
     translate,
+)
+from ..proxy.batch_emulate import (
+    EMULATE_KIND,
+    job_state,
+    line_bodies,
+    normalized_counts,
+    result_container,
+    wire_bodies,
 )
 
 logger = logging.getLogger(__name__)
@@ -120,6 +140,18 @@ def file_store(app: Any) -> ClientFileStore:
             raise NoBatchState
         store = ClientFileStore(Path(persistence.db_path).parent / "batch_files")
         app.batch_file_store = store
+    return store
+
+
+def item_store(app: Any) -> BatchEmulatedItemStore:
+    """The emulated-batch item store on this app, built once."""
+    store = getattr(app, "batch_item_store", None)
+    if store is None:
+        persistence = getattr(app, "persistence", None)
+        if persistence is None:
+            raise NoBatchState
+        store = BatchEmulatedItemStore(persistence)
+        app.batch_item_store = store
     return store
 
 
@@ -248,6 +280,7 @@ async def create_openai(request: Any, config: GatewayConfig) -> dict[str, Any] |
         items,
         client_format,
         input_file_id=input_file_id,
+        bodies=line_bodies(text),
     )
     return _render(row, job)
 
@@ -286,7 +319,13 @@ async def create_inline(
                 "split it by provider",
             )
         return None
-    row, job = await _submit(request, outcome, items, client_format)
+    row, job = await _submit(
+        request,
+        outcome,
+        items,
+        client_format,
+        bodies=wire_bodies(client_format, container, model=model),
+    )
     return _render(row, job)
 
 
@@ -297,7 +336,17 @@ async def _submit(
     client_format: str,
     *,
     input_file_id: str | None = None,
+    bodies: list[dict[str, Any]] | None = None,
 ) -> tuple[BatchClientJob, BatchJob]:
+    if target.dialect == "emulated":
+        return await _submit_emulated(
+            request,
+            target,
+            items,
+            client_format,
+            bodies=bodies or [],
+            input_file_id=input_file_id,
+        )
     store = job_store(request.app)
     model = target.upstream_model or items[0]["request"].get("model", "")
     container = translate(target, rekey_for_target(items, target, model))
@@ -332,6 +381,82 @@ async def _submit(
     return (refreshed or row), submitted.job
 
 
+async def _submit_emulated(
+    request: Any,
+    target: CrossTarget,
+    items: list[BatchItem],
+    client_format: str,
+    *,
+    bodies: list[dict[str, Any]],
+    input_file_id: str | None,
+) -> tuple[BatchClientJob, BatchJob]:
+    """Record an emulated batch, its items, and the job that runs them.
+
+    The row is written first, the item bodies next, and the jobs row last:
+    a crash before the job exists leaves a ``submitting`` row, which startup
+    reconciliation finishes as an unknown outcome rather than running the
+    work twice.  A crash after it leaves a job the worker's own recovery
+    requeues.
+    """
+    if len(bodies) != len(items):
+        raise CrossRefusal(400, "a batch line could not be read as a request")
+    limits = request.app.gateway_config.emulated_batch
+    if len(items) > limits.max_items:
+        raise CrossRefusal(
+            400,
+            f"an emulated batch carries at most {limits.max_items} requests "
+            f"(this one has {len(items)}); emulation spends the interactive "
+            "rate-limit pool",
+        )
+    size = sum(len(json.dumps(body, ensure_ascii=False)) for body in bodies)
+    if size > limits.max_bytes:
+        raise CrossRefusal(
+            400,
+            f"an emulated batch carries at most {limits.max_bytes} bytes "
+            f"(this one has {size})",
+        )
+    model = target.upstream_model or items[0]["request"].get("model", "")
+    key = dedupe_key(
+        client_format=client_format, target=target, container=bodies, model=model
+    )
+    store = job_store(request.app)
+    expires = datetime.now(timezone.utc) + timedelta(seconds=limits.window_seconds)
+    row, created = await store.create(
+        client_format=client_format,
+        client_dialect=_client_dialect(client_format),
+        provider=target.provider,
+        upstream_format=target.format,
+        upstream_dialect="emulated",
+        model=model,
+        dedupe_key=key,
+        client_file_id=input_file_id,
+        item_order=item_refs(items),
+        mode=MODE_EMULATED,
+        expires_at=expires.isoformat(),
+    )
+    if not created:
+        return row, await _emulated_job(request, row)
+    await item_store(request.app).create_many(row.client_batch_id, items, bodies)
+    jobs = getattr(request.app, "jobs", None)
+    if jobs is None:
+        await store.finish(
+            row.client_batch_id,
+            error="this deployment runs no background jobs",
+            retry_safe=False,
+        )
+        raise CrossRefusal(503, "this deployment runs no background jobs")
+    job = await jobs.enqueue(
+        EMULATE_KIND,
+        {"client_batch_id": row.client_batch_id, "mode": "emulated"},
+        lane=LANE_NETWORK,
+        priority=PRIORITY_INTERACTIVE,
+        dedupe_key=f"batch:{row.client_batch_id}",
+    )
+    await store.record_job(row.client_batch_id, job.id)
+    refreshed = await store.get(row.client_batch_id) or row
+    return refreshed, await _emulated_job(request, refreshed)
+
+
 def _client_dialect(client_format: str) -> str:
     spec = batch_spec_for("llm", client_format)
     return spec.dialect if spec is not None else ""
@@ -348,6 +473,14 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
     row = await store.get(client_batch_id)
     if row is None:
         return None
+    if row.mode == MODE_EMULATED:
+        job = await _emulated_job(request, row)
+        results: list[BatchResultItem] | None = None
+        if job["state"] in _TERMINAL:
+            results = await _materialize_emulated(request, row)
+            if row.state != STATE_FINISHED:
+                await store.finish(row.client_batch_id)
+        return _render(row, job, results=results)
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
@@ -367,6 +500,26 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
     row = await store.get(client_batch_id)
     if row is None:
         return None
+    if row.mode == MODE_EMULATED:
+        jobs = getattr(request.app, "jobs", None)
+        cancelled_now = False
+        if jobs is not None and row.job_id:
+            _found, status = await jobs.cancel(row.job_id)
+            # A queued job is dropped outright, so no worker will mark its
+            # items; a running one marks them at its own checkpoint.
+            cancelled_now = status == JOB_CANCELLED
+        if cancelled_now:
+            from ..batch.items import ITEM_CANCELED
+
+            await item_store(request.app).mark_remaining(client_batch_id, ITEM_CANCELED)
+        refreshed = await store.get(client_batch_id) or row
+        job = await _emulated_job(request, refreshed)
+        results: list[BatchResultItem] | None = None
+        if job["state"] in _TERMINAL:
+            results = await _materialize_emulated(request, refreshed)
+            if refreshed.state != STATE_FINISHED:
+                await store.finish(refreshed.client_batch_id)
+        return _render(refreshed, job, results=results)
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
@@ -380,6 +533,15 @@ async def results_body(request: Any, client_batch_id: str) -> str | None:
     row = await store.get(client_batch_id)
     if row is None:
         return None
+    if row.mode == MODE_EMULATED:
+        job = await _emulated_job(request, row)
+        if job["state"] not in _TERMINAL:
+            raise CrossRefusal(
+                409, "the batch has not finished; results are not served yet"
+            )
+        entries = await _materialize_emulated(request, row)
+        container = render_client_results(row.client_format, entries)
+        return _as_text(container)
     entries = _read_cached(request.app, row)
     if entries is None:
         if not row.upstream_id:
@@ -420,6 +582,50 @@ def _row_job(row: BatchClientJob) -> BatchJob:
     return {"id": row.client_batch_id, "state": state, "mode": "native"}
 
 
+async def _emulated_job(request: Any, row: BatchClientJob) -> BatchJob:
+    """The envelope of a batch the gateway runs: its items' counts and state."""
+    counts = await item_store(request.app).counts(row.client_batch_id)
+    status = await _job_status(request.app, row)
+    job: BatchJob = {
+        "id": row.client_batch_id,
+        "state": job_state(status, counts),
+        "mode": "emulated",
+        "counts": cast(BatchItemCounts, normalized_counts(counts)),
+    }
+    created = _epoch(row.created_at)
+    if created is not None:
+        job["created_at"] = created
+    expires = _epoch(row.expires_at)
+    if expires is not None:
+        job["expires_at"] = expires
+    return job
+
+
+async def _job_status(app: Any, row: BatchClientJob) -> str:
+    """The jobs row's status, or one derived from the row's own record."""
+    jobs = getattr(app, "jobs", None)
+    if jobs is not None and row.job_id:
+        job = await jobs.store.get(row.job_id)
+        if job is not None:
+            return job.status
+    if row.finished_at:
+        return JOB_SUCCEEDED
+    return JOB_QUEUED if row.state != STATE_SUBMITTING else JOB_RUNNING
+
+
+def _epoch(value: str | None) -> int | None:
+    """A stored ISO timestamp as Unix seconds."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp())
+
+
 # ----------------------------------------------------------------------
 # Results cache
 # ----------------------------------------------------------------------
@@ -441,11 +647,19 @@ async def _materialize_results(
     cached = _read_cached(request.app, row)
     if cached is not None:
         return cached
-    files = file_store(request.app)
     entries = await read_results(request.app.transport, target, raw)
     entries = rekey_results(
         entries, target_dialect=target.dialect, item_order=row.item_order
     )
+    _write_result_files(request, row, entries)
+    return entries
+
+
+def _write_result_files(
+    request: Any, row: BatchClientJob, entries: list[BatchResultItem]
+) -> None:
+    """Store the client containers under the row's deterministic file ids."""
+    files = file_store(request.app)
     if row.client_format in ("chat_completions", "open_responses"):
         successes = [entry for entry in entries if entry.get("response") is not None]
         failures = [entry for entry in entries if entry.get("response") is None]
@@ -457,14 +671,47 @@ async def _materialize_results(
                 filename=f"{kind}.jsonl",
                 purpose="batch_output",
             )
-    else:
-        text = _as_text(render_client_results(row.client_format, entries))
-        files.put_as(
-            result_file_id(row.client_batch_id, "all"),
-            text.encode("utf-8"),
-            filename="results.jsonl",
-            purpose="batch_output",
-        )
+        return
+    text = _as_text(render_client_results(row.client_format, entries))
+    files.put_as(
+        result_file_id(row.client_batch_id, "all"),
+        text.encode("utf-8"),
+        filename="results.jsonl",
+        purpose="batch_output",
+    )
+
+
+async def _materialize_emulated(
+    request: Any, row: BatchClientJob
+) -> list[BatchResultItem]:
+    """Compose an emulated batch's client containers from its item rows.
+
+    The item bodies are already the client's dialect (each item ran through
+    the pipeline), so they are read back the way a native result container is
+    — through the dialect's own codec — and written under the same
+    deterministic file ids a converted batch uses.
+    """
+    cached = _read_cached(request.app, row)
+    if cached is not None:
+        return cached
+    items = await item_store(request.app).items(row.client_batch_id)
+    entries: list[BatchResultItem] = []
+    for entry in batch_results_to_ir(
+        row.client_format, result_container(row.client_format, items)
+    ):
+        if isinstance(entry, BatchReadError):
+            entries.append(
+                {
+                    "client_ref": entry.client_ref,
+                    "error": {
+                        "code": entry.error["code"],
+                        "message": entry.error["message"],
+                    },
+                }
+            )
+        else:
+            entries.append(entry)
+    _write_result_files(request, row, entries)
     return entries
 
 
