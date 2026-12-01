@@ -694,7 +694,7 @@ class _ConfigPlanner:
                 remotes_member.value,
                 "shims.remotes",
                 "remotes",
-                "removed in 0.15.0, and an explicit archive URL has no manifest "
+                "removed in 0.14.0, and an explicit archive URL has no manifest "
                 "equivalent: publish an extension index and declare it in "
                 "shims.sources, or install the extension folder into the "
                 "extensions directory; the gateway refuses the key until it "

@@ -132,7 +132,7 @@ def _check_qualifiers(
             logger.warning("%s; it matches nothing", message)
 
 
-#: ``shims`` keys 0.14.x read and 0.15.0 refuses, with what replaced them.
+#: ``shims`` keys an earlier release read and 0.14.0 refuses, with what replaced them.
 RETIRED_KEYS: dict[str, str] = {
     "presets": "declare the vendor in 'shims.install' (for example "
     "'argonne:alcf'); 'llm-rosetta gateway migrate --config <path>' rewrites the key",
@@ -152,7 +152,7 @@ RETIRED_KEYS: dict[str, str] = {
 
 
 def _refuse_retired_keys(section: Mapping[str, Any]) -> None:
-    """Refuse a ``shims`` key the gateway stopped reading in 0.15.0.
+    """Refuse a ``shims`` key the gateway stopped reading in 0.14.0.
 
     Every retired key the section carries is named in one error, so an operator
     does not meet them one restart at a time.  A key holding nothing (``null``,
@@ -160,7 +160,7 @@ def _refuse_retired_keys(section: Mapping[str, Any]) -> None:
     gateway for a value that selects and installs nothing.
     """
     found = [
-        f"'shims.{key}' was removed in 0.15.0: {advice}"
+        f"'shims.{key}' was removed in 0.14.0: {advice}"
         for key, advice in RETIRED_KEYS.items()
         if section.get(key)
     ]
