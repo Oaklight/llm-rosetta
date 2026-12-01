@@ -17,13 +17,13 @@ LLM-Rosetta 的公共 API 分三个稳定性层级。看完这页你会知道该
 | 转换器 | `ChatCompletionsConverter`、`MessagesConverter`、`GoogleGenerateConverter`、`OpenAIResponsesConverter`、`OpenResponsesConverter`、`BaseConverter` | `llm_rosetta` |
 | 上下文 | `ConversionContext`、`StreamContext` | `llm_rosetta` |
 | 便捷接口 | `detect_provider`、`get_converter_for_provider`、`convert`、`ProviderType` | `llm_rosetta` |
-| 核心 IR 类型 | `Message`、`IRRequest`、`IRResponse`、`ContentPart`、`TextPart`、`ToolCallPart`、流式事件等 | `llm_rosetta.types.ir` |
+| 核心 IR 类型 | `Message`、`IRRequest`、`IRResponse`、`ContentPart`、`TextPart`、`ToolCallPart`、流式事件等 | `llm_rosetta.ir.model` |
 
 ```python
 # 推荐：稳定导入
 from llm_rosetta import ChatCompletionsConverter, MessagesConverter
 from llm_rosetta import ConversionContext
-from llm_rosetta.types.ir import Message, IRRequest, IRResponse, TextPart
+from llm_rosetta.ir.model import Message, IRRequest, IRResponse, TextPart
 ```
 
 ### 高级 API（Advanced）
@@ -32,20 +32,20 @@ from llm_rosetta.types.ir import Message, IRRequest, IRResponse, TextPart
 
 | 类别 | 示例 | 导入路径 |
 |------|------|----------|
-| 类型守卫 | `is_text_part`、`is_tool_call_part`、`is_stream_start_event`、`is_message` 等 | `llm_rosetta.types.ir.type_guards`、`llm_rosetta.types.ir.messages` |
-| 消息工厂函数 | `create_system_message`、`create_user_message`、`create_assistant_message`、`create_tool_message` | `llm_rosetta.types.ir.messages` |
-| 内容辅助函数 | `extract_text_content`、`extract_all_text`、`extract_tool_calls`、`create_tool_result_message` | `llm_rosetta.types.ir.helpers` |
-| 扩展项守卫 | `is_extension_item` | `llm_rosetta.types.ir.extensions_experimental` |
+| 类型守卫 | `is_text_part`、`is_tool_call_part`、`is_stream_start_event`、`is_message` 等 | `llm_rosetta.ir.model.type_guards`、`llm_rosetta.ir.model.messages` |
+| 消息工厂函数 | `create_system_message`、`create_user_message`、`create_assistant_message`、`create_tool_message` | `llm_rosetta.ir.model.messages` |
+| 内容辅助函数 | `extract_text_content`、`extract_all_text`、`extract_tool_calls`、`create_tool_result_message` | `llm_rosetta.ir.model.helpers` |
+| 扩展项守卫 | `is_extension_item` | `llm_rosetta.ir.model.extensions_experimental` |
 
 ```python
 # 高级：从子模块导入
-from llm_rosetta.types.ir.type_guards import is_text_part, is_tool_call_part
-from llm_rosetta.types.ir.messages import create_user_message
-from llm_rosetta.types.ir.helpers import extract_text_content
+from llm_rosetta.ir.model.type_guards import is_text_part, is_tool_call_part
+from llm_rosetta.ir.model.messages import create_user_message
+from llm_rosetta.ir.model.helpers import extract_text_content
 ```
 
 !!! note
-    这些符号也可以从 `llm_rosetta.types.ir` 直接导入，但它们不在稳定的 `__all__` 暴露面中。
+    这些符号也可以从 `llm_rosetta.ir.model` 直接导入，但它们不在稳定的 `__all__` 暴露面中。
 
 ### 内部 API（Internal）
 
@@ -53,8 +53,8 @@ from llm_rosetta.types.ir.helpers import extract_text_content
 
 | 类别 | 示例 | 导入路径 |
 |------|------|----------|
-| 类型映射 | `TYPE_CLASS_MAP`、`get_part_type`、`isinstance_part` | `llm_rosetta.types.ir.type_guards` |
-| 验证工具 | `ValidationError`、`validate_ir_request`、`validate_ir_response` | `llm_rosetta.types.ir.validation` |
+| 类型映射 | `TYPE_CLASS_MAP`、`get_part_type`、`isinstance_part` | `llm_rosetta.ir.model.type_guards` |
+| 验证工具 | `ValidationError`、`validate_ir_request`、`validate_ir_response` | `llm_rosetta.ir.model.validation` |
 | Ops 基类 | `BaseContentOps`、`BaseToolOps`、`BaseMessageOps`、`BaseConfigOps` | `llm_rosetta.converters.base.content` 等 |
 | Schema 工具 | `sanitize_schema` | `llm_rosetta.converters.base.tools.schema` |
 | 内容转换辅助 | `convert_content_blocks_to_ir`、`convert_ir_content_blocks_to_p` | `llm_rosetta.converters.base.tools.content` |
@@ -62,7 +62,7 @@ from llm_rosetta.types.ir.helpers import extract_text_content
 
 ```python
 # 内部：使用深层子模块导入
-from llm_rosetta.types.ir.validation import validate_ir_request
+from llm_rosetta.ir.model.validation import validate_ir_request
 from llm_rosetta.converters.base.helpers import sanitize_schema
 ```
 
@@ -70,12 +70,13 @@ from llm_rosetta.converters.base.helpers import sanitize_schema
 
 ```text
 llm_rosetta                              # 稳定：转换器、上下文、便捷接口
-llm_rosetta.types.ir                     # 稳定：核心 IR 数据类型
-llm_rosetta.types.ir.type_guards         # 高级：is_*_part、is_*_event 守卫
-llm_rosetta.types.ir.messages            # 高级：create_*、is_*_message
-llm_rosetta.types.ir.helpers             # 高级：extract_*、create_tool_result_message
-llm_rosetta.types.ir.validation          # 内部：验证工具
-llm_rosetta.converters.base              # 稳定：BaseConverter、上下文类
+llm_rosetta.ir.model                     # 稳定：核心 IR 数据类型
+llm_rosetta.ir.context                   # 稳定：ConversionContext、StreamContext
+llm_rosetta.ir.model.type_guards         # 高级：is_*_part、is_*_event 守卫
+llm_rosetta.ir.model.messages            # 高级：create_*、is_*_message
+llm_rosetta.ir.model.helpers             # 高级：extract_*、create_tool_result_message
+llm_rosetta.ir.model.validation          # 内部：验证工具
+llm_rosetta.converters.base              # 稳定：BaseConverter
 llm_rosetta.converters.base.content      # 内部：BaseContentOps
 llm_rosetta.converters.base.tools        # 内部：BaseToolOps 及工具相关辅助函数（schema、orphan fix、batch、intrinsic 等）
 llm_rosetta.converters.base.helpers      # 内部：非工具类辅助函数（cache、reasoning、truncate 等）

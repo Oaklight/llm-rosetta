@@ -80,7 +80,7 @@ state = [
 ## IR 类型
 
 ```python
-from llm_rosetta.types.ir.decision import (
+from llm_rosetta.ir.model.decision import (
     # 共享 entry 与值别名
     DecisionEntry,       # {label, description?} —— 一个选项 / 层级 / 断言侧
     Description,         # str | dict | list（丰富文本槽）

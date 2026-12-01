@@ -9,7 +9,7 @@ title: IR 类型
 ## 消息
 
 ```python
-from llm_rosetta.types.ir import SystemMessage, UserMessage, AssistantMessage, ToolMessage
+from llm_rosetta.ir.model import SystemMessage, UserMessage, AssistantMessage, ToolMessage
 ```
 
 | 类型 | 角色 | 典型内容 |
@@ -27,7 +27,7 @@ from llm_rosetta.types.ir import SystemMessage, UserMessage, AssistantMessage, T
 中用于正确分组工具结果。
 
 ```python
-from llm_rosetta.types.ir.messages import create_tool_message
+from llm_rosetta.ir.model.messages import create_tool_message
 
 msg = create_tool_message(
     tool_call_id="call_abc123",

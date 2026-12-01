@@ -46,7 +46,7 @@ IR 只有 `tool_call_id`（映射到 `call_id`）。`id` 在第 1 轮通过 `pro
 Converter 层在 `ConversionContext` 上提供标准 API，用于导出和导入桥接状态。Converter 不关心会话、缓存或 HTTP —— 它们只读写 context。
 
 ```python
-from llm_rosetta.converters.base.context import ConversionContext
+from llm_rosetta.ir.context import ConversionContext
 
 # 响应转换完成后 — 提取需要桥接的状态
 ctx1 = ConversionContext()

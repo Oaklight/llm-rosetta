@@ -30,7 +30,7 @@ sequenceDiagram
 
 ```python
 from llm_rosetta import ChatCompletionsConverter, MessagesConverter
-from llm_rosetta.types.ir import extract_text_content, IRRequest
+from llm_rosetta.ir.model import extract_text_content, IRRequest
 
 openai_conv = ChatCompletionsConverter()
 anthropic_conv = MessagesConverter()

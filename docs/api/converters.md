@@ -21,9 +21,9 @@ title: Converters
 
 ## Conversion Context
 
-::: llm_rosetta.converters.base.context.ConversionContext
+::: llm_rosetta.ir.context.ConversionContext
 
-::: llm_rosetta.converters.base.context.StreamContext
+::: llm_rosetta.ir.context.StreamContext
 
 ## 转换警告
 
