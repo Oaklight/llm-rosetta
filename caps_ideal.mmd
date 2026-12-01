@@ -6,37 +6,43 @@ config:
 ---
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
-    YAML["shim provider.yaml capabilities<br/>未声明 = 没有;未知 = 未声明"]
-    BASE["格式基线 contracts/capabilities.py<br/>LLM_FORMAT_BASELINE_CAPABILITIES:模型之外的格式本身能表达什么<br/>库入口没有模型信息时落到这里,不是空集"]
-    SIDE["shim transforms.py<br/>只放与模型无关的字段级改动"]
-    CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>同上,只放与模型无关的改动"]
-    GWCAP["gateway provider 条目的 capabilities<br/>和 shim 的声明合成同一份"]
+    YAML["shim provider.yaml capabilities<br/>按模型/类型声明;未声明 = 没有"]
+    GWCAP["gateway 的 provider 与模型条目 capabilities<br/>显式声明;模型缺省 [text] 是网关的隐式默认"]
+    BASE["格式基线 contracts/capabilities.py<br/>LLM_FORMAT_BASELINE_CAPABILITIES<br/>格式本身能表达什么,给没有模型信息的库调用"]
+    SIDE["shim transforms.py<br/>pre_ir · post_ir · ir_transforms · response_body_transforms"]
+    CONV["converter _INTRINSIC_IR_TRANSFORMS<br/>messages · google_generate · google_interactions"]
   end
-  RESOLVE["ResolvedCapabilities<br/>已落地(#1911 · 调用方接入 #1916):库入口、策略层、路由、converter 策略读同一份<br/>一次解析、冻结、没有 None<br/>库入口与 gateway 用同一个解析函数,缺省都是没有<br/>库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
-  subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
-    ENF["pipeline/enforcement.py<br/>reasoning · vision · intrinsic tools · custom tools · reasoning replay · mcp 计划(plan_mcp_groups 按 shim 的 tools.mcp 与已解析列表判定原生或展开,已在 write_request 最前面)<br/>每一条按模型能力改写请求的取舍都在这里"]
-    PASSES["ir/passes/<br/>与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
+  subgraph RESOLVE["解析(一处)"]
+    RESOLVED["ResolvedCapabilities · resolve_capabilities<br/>显式声明(空列表也算) > shim.default_capabilities(非空) > 格式基线 > 空集<br/>永不返回 None"]
   end
-  subgraph PRIM["原语层 · transforms 与模型能力无关"]
-    BODY["ir/primitives/body.py<br/>按 body 字段的小改动"]
-    IRP["ir/primitives/ir.py<br/>TransformContext 不带 model_capabilities<br/>需要读能力的改写必须在策略层"]
-    CT["contracts/transform.py"]
+  subgraph POLICY["策略层:按能力改写请求的取舍住在这里"]
+    ENF["pipeline/enforcement.py<br/>reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
+    PASSES["ir/passes/<br/>description limit · intrinsic history · tool names · request constraints · mcp history"]
+    ROUTE["gateway routing/eligibility.py<br/>按能力判断条目能不能接这个请求"]
   end
-  subgraph RUN["运行"]
-    REQ["请求方向<br/>先策略,后原语:策略层 pass → IR 级变换 → body 变换<br/>顺序在一处声明,请求与响应两个方向对称<br/>请求方向分两段:read_request(源 → IR)与 write_request(plan_mcp_groups 开头 → 策略 → IR → 目标),网关在两段之间解析 MCP 工具列表"]
-    RESPN["响应方向<br/>同一个顺序表,按方向取反"]
+  subgraph PRIM["原语层:与模型能力无关的字段级改写"]
+    BODY["ir/primitives/body.py<br/>strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
+    IRP["ir/primitives/ir.py 与 TransformContext<br/>hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls"]
+    CT["contracts/transform.py<br/>把原语再导出给 shim"]
   end
-  CONVERT["converters<br/>不读能力,只读策略层交给它的已决定选项<br/>reasoning_cap 也由策略层算好再传入"]
-  ROUTE["gateway routing/eligibility.py<br/>读同一个 ResolvedCapabilities"]
-  TESTS["每个策略一个测试,一个名字一个家<br/>架构测试:transforms 不读 model_capabilities,converters 不读 capabilities"]
+  subgraph RUN["运行(pipeline/chat/pipeline.py)"]
+    REQ["请求方向<br/>策略 pass → IR 级变换 → body 变换"]
+    RESPN["响应方向<br/>target pre_ir → target→IR → IR→source → source post_ir"]
+    STR["流式<br/>逐 chunk 的变换"]
+  end
+  subgraph USE["读取方"]
+    CONVERT["converters<br/>只该读策略层算好的选项"]
+    PREP["gateway proxy/prepare.py 与 mcp_loop<br/>read_request → mcp_resolve → write_request;代执行"]
+    TESTS["测试<br/>每个策略一个测试;架构测试守住分层"]
+  end
 
-  YAML --> RESOLVE
-  BASE --> RESOLVE
-  GWCAP --> RESOLVE
-  RESOLVE --> ENF
-  RESOLVE --> PASSES
-  RESOLVE --> ROUTE
-  RESOLVE --> CONVERT
+  YAML --> RESOLVED
+  GWCAP --> RESOLVED
+  BASE --> RESOLVED
+  RESOLVED --> ENF
+  RESOLVED --> PASSES
+  RESOLVED --> ROUTE
+  RESOLVED --> CONVERT
   SIDE --> CT
   CONV --> IRP
   CT --> BODY
@@ -45,8 +51,15 @@ flowchart TB
   PASSES --> REQ
   IRP --> REQ
   BODY --> REQ
+  BODY --> STR
+  ENF --> RESPN
   REQ --> CONVERT
   RESPN --> CONVERT
-  ENF --> RESPN
+  PREP --> REQ
+  PREP --> RESPN
   CONVERT --> TESTS
   ENF --> TESTS
+  ROUTE --> TESTS
+  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,CONVERT,PREP,TESTS target
+  REQ ==>|"顺序表在一处声明,请求与响应都用它"| RESPN

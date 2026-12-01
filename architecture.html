@@ -410,51 +410,69 @@ config:
     considerModelOrder: NONE
 ---
 flowchart TB
-  subgraph DECL["声明面"]
-    YAML["shim provider.yaml&lt;br/&gt;reasoning · model_reasoning · tools: · request: · hoist_system_messages · default_capabilities"]
-  RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;已合并(#1911)并被调用(#1916):冻结类型,唯一的解析函数,永不返回 None&lt;br/&gt;显式声明(空列表也算) &gt; shim.default_capabilities(非空才认) &gt; 格式基线 LLM_FORMAT_BASELINE_CAPABILITIES &gt; 空集"]
-    SIDE["shim transforms.py&lt;br/&gt;pre_ir / post_ir / ir_transforms / response_body_transforms&lt;br/&gt;core 30 个 yaml,8 个 transforms.py"]
+  subgraph DECL["声明面(只有声明,没有行为)"]
+    YAML["shim provider.yaml capabilities&lt;br/&gt;按模型/类型声明;未声明 = 没有"]
+    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;模型缺省 [text] 是网关的隐式默认"]
+    BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES&lt;br/&gt;格式本身能表达什么,给没有模型信息的库调用"]
+    SIDE["shim transforms.py&lt;br/&gt;pre_ir · post_ir · ir_transforms · response_body_transforms"]
     CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
-    GWCAP["gateway 配置里 provider 条目的 capabilities&lt;br/&gt;缺省 [text](config/parse.py · resolve.py)"]
   end
-  subgraph POLICY["策略层(读 model_capabilities 或 shim 声明)"]
+  subgraph RESOLVE["解析(一处)"]
+    RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;显式声明(空列表也算) &gt; shim.default_capabilities(非空) &gt; 格式基线 &gt; 空集&lt;br/&gt;永不返回 None"]
+  end
+  subgraph POLICY["策略层:按能力改写请求的取舍住在这里"]
     ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
-    PASSES["ir/passes/&lt;br/&gt;description_limit · intrinsic history · tool names · request constraints&lt;br/&gt;不导入 converters 与 contracts&lt;br/&gt;新增 mcp_history(rebuild_mcp_history · restore_mcp_calls)"]
+    PASSES["ir/passes/&lt;br/&gt;description limit · intrinsic history · tool names · request constraints · mcp history"]
+    ROUTE["gateway routing/eligibility.py&lt;br/&gt;按能力判断条目能不能接这个请求"]
   end
-  subgraph PRIM["原语层"]
-    BODY["ir/primitives/body.py&lt;br/&gt;body 级工厂:strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
-    IRP["ir/primitives/ir.py&lt;br/&gt;IR 级工厂:hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls&lt;br/&gt;TransformContext 的 model_capabilities 字段已删除(#1916);需要读能力的改写只在策略层"]
-    CT["contracts/transform.py&lt;br/&gt;重新导出给 shim"]
+  subgraph PRIM["原语层:与模型能力无关的字段级改写"]
+    BODY["ir/primitives/body.py&lt;br/&gt;strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
+    IRP["ir/primitives/ir.py 与 TransformContext&lt;br/&gt;hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls"]
+    CT["contracts/transform.py&lt;br/&gt;把原语再导出给 shim"]
   end
   subgraph RUN["运行(pipeline/chat/pipeline.py)"]
-    REQ["请求方向,拆成两段:read_request(网关在两段之间解析 MCP 工具列表)&lt;br/&gt;读:enforce_reasoning → 源 pre_ir → 源→IR&lt;br/&gt;写:plan_mcp_groups → rebuild_mcp_history → enforce_vision → strip_reasoning → backfill_reasoning_replay&lt;br/&gt;→ resolve_intrinsic_tools → drop_nameless_tools → degrade_intrinsic_history → enforce_custom_tools&lt;br/&gt;→ qualify_tool_names → dedupe → relocate_oversized_tool_descriptions → apply_ir_transforms(converter 先,shim 后)&lt;br/&gt;→ 工具名映射 → IR→目标 → 拒绝放宽权限(WIDENED 警告 → 400,除非 allow_permission_widening) → 目标 post_ir&lt;br/&gt;request_constraints 在 IR→目标 之前合并"]
-    RESPN["响应方向&lt;br/&gt;目标 response_body → 目标 pre_ir → 目标→IR → restore_custom_tool_calls → restore_client_tool_names&lt;br/&gt;→ restore_mcp_calls(展开过的 MCP 组还原成 mcp_call)→ IR→源 → 源 post_ir&lt;br/&gt;没有 IR 级变换,没有能力策略"]
-    STR["streaming.py&lt;br/&gt;对每个 chunk 应用 body 变换"]
+    REQ["请求方向&lt;br/&gt;策略 pass → IR 级变换 → body 变换"]
+    RESPN["响应方向&lt;br/&gt;target pre_ir → target→IR → IR→source → source post_ir"]
+    STR["流式&lt;br/&gt;逐 chunk 的变换"]
   end
-  CONVERT["converters&lt;br/&gt;从 ctx.options 读 reasoning_cap(messages/converter.py · message_ops.py)&lt;br/&gt;pipeline 把 multimodal_result · tool_groups 等 shim 字段传进去"]
-  ROUTE["gateway routing/eligibility.py&lt;br/&gt;按 ResolvedCapabilities 判断请求需要什么;只有显式声明过能力的模型参与过滤(#1916),未声明的不受影响"]
-  PREP["gateway proxy/prepare.py&lt;br/&gt;构造 pipeline(read_request → mcp_resolve → write_request);之后 flatten_system_content&lt;br/&gt;MCP 展开且需要代执行时由 proxy/mcp_loop.py 接管"]
+  subgraph USE["读取方"]
+    CONVERT["converters&lt;br/&gt;只该读策略层算好的选项"]
+    PREP["gateway proxy/prepare.py 与 mcp_loop&lt;br/&gt;read_request → mcp_resolve → write_request;代执行"]
+    TESTS["测试&lt;br/&gt;每个策略一个测试;架构测试守住分层"]
+  end
 
-  YAML --&gt; ENF
+  YAML --&gt; RESOLVED
+  GWCAP --&gt; RESOLVED
+  BASE --&gt; RESOLVED
   RESOLVED --&gt; ENF
+  RESOLVED --&gt; PASSES
   RESOLVED --&gt; ROUTE
-  YAML --&gt; CONVERT
+  RESOLVED --&gt; CONVERT
   SIDE --&gt; CT
+  CONV --&gt; IRP
   CT --&gt; BODY
   CT --&gt; IRP
-  CONV --&gt; IRP
-  GWCAP --&gt; PREP
-  GWCAP --&gt; ROUTE
-  PREP --&gt; REQ
   ENF --&gt; REQ
   PASSES --&gt; REQ
   IRP --&gt; REQ
   BODY --&gt; REQ
   BODY --&gt; STR
+  ENF --&gt; RESPN
   REQ --&gt; CONVERT
   RESPN --&gt; CONVERT
-  ENF ==&gt;|"reasoning_cap 由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
-  CONVERT ==&gt;|"策略读取散在 converter 里,不在策略层"| ENF
+  PREP --&gt; REQ
+  PREP --&gt; RESPN
+  CONVERT --&gt; TESTS
+  ENF --&gt; TESTS
+  ROUTE --&gt; TESTS
+  classDef done fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  classDef part fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,PREP,TESTS done
+  class RESPN,STR,CONVERT part
+  STR ==&gt;|"只有 body 变换;响应方向没有 IR 级变换,没有能力策略"| STR
+  CONVERT ==&gt;|"reasoning_cap 已由策略层算好传入(#1916);config_ops 的 DEFAULT_REASONING_CAPS 兜底保留,只给直接调用 converter 的路径"| CONVERT
+  GWCAP ==&gt;|"模型缺省 [text] 与格式基线是两套默认来源"| BASE
 </pre></div></div>
   </div></div><div class="half"><h3>capabilities 与 transforms 理想:一个策略之家</h3><p class="sub">目标态,依据是 #990 的结论:凡由模型能力决定如何改写请求的取舍都在 capabilities,transforms 只放与模型无关的字段级改动。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>未声明等于未知等于没有,只有一个二值状态,不再有 None 表示全放行。</li><li>能力在一处解析并冻结(库入口和 gateway 用同一个函数),策略层、路由和 converter 读同一份;converter 不再自己读能力。</li><li>请求与响应两个方向用同一张顺序表。</li><li>这是方向草图;跟踪议题是 #1908(ResolvedCapabilities、唯一的解析函数、六个分片 PR),会改变已部署行为的三点(库入口缺省、路由里 None 条目的兜底、顺序表的声明位置)落地前单独决定。</li><li>2026-11-30 同步:库入口不再同格式直通(baseline 默认 False),库与网关走同一条经过 IR 的路径;请求方向分 read_request 与 write_request 两段;plan_mcp_groups 是策略层的一员,读 shim 的 tools.mcp。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #990</span>
@@ -467,37 +485,43 @@ config:
 ---
 flowchart TB
   subgraph DECL["声明面(只有声明,没有行为)"]
-    YAML["shim provider.yaml capabilities&lt;br/&gt;未声明 = 没有;未知 = 未声明"]
-    BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES:模型之外的格式本身能表达什么&lt;br/&gt;库入口没有模型信息时落到这里,不是空集"]
-    SIDE["shim transforms.py&lt;br/&gt;只放与模型无关的字段级改动"]
-    CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;同上,只放与模型无关的改动"]
-    GWCAP["gateway provider 条目的 capabilities&lt;br/&gt;和 shim 的声明合成同一份"]
+    YAML["shim provider.yaml capabilities&lt;br/&gt;按模型/类型声明;未声明 = 没有"]
+    GWCAP["gateway 的 provider 与模型条目 capabilities&lt;br/&gt;显式声明;模型缺省 [text] 是网关的隐式默认"]
+    BASE["格式基线 contracts/capabilities.py&lt;br/&gt;LLM_FORMAT_BASELINE_CAPABILITIES&lt;br/&gt;格式本身能表达什么,给没有模型信息的库调用"]
+    SIDE["shim transforms.py&lt;br/&gt;pre_ir · post_ir · ir_transforms · response_body_transforms"]
+    CONV["converter _INTRINSIC_IR_TRANSFORMS&lt;br/&gt;messages · google_generate · google_interactions"]
   end
-  RESOLVE["ResolvedCapabilities&lt;br/&gt;已落地(#1911 · 调用方接入 #1916):库入口、策略层、路由、converter 策略读同一份&lt;br/&gt;一次解析、冻结、没有 None&lt;br/&gt;库入口与 gateway 用同一个解析函数,缺省都是没有&lt;br/&gt;库入口也不再同格式直通(baseline 默认 False),所以两边走同一条经过 IR 的路径,能力策略对两边都生效"]
-  subgraph POLICY["策略层 · capabilities 是唯一的策略之家"]
-    ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay · mcp 计划(plan_mcp_groups 按 shim 的 tools.mcp 与已解析列表判定原生或展开,已在 write_request 最前面)&lt;br/&gt;每一条按模型能力改写请求的取舍都在这里"]
-    PASSES["ir/passes/&lt;br/&gt;与 shim 无关的 pass,同样只读 ResolvedCapabilities"]
+  subgraph RESOLVE["解析(一处)"]
+    RESOLVED["ResolvedCapabilities · resolve_capabilities&lt;br/&gt;显式声明(空列表也算) &gt; shim.default_capabilities(非空) &gt; 格式基线 &gt; 空集&lt;br/&gt;永不返回 None"]
   end
-  subgraph PRIM["原语层 · transforms 与模型能力无关"]
-    BODY["ir/primitives/body.py&lt;br/&gt;按 body 字段的小改动"]
-    IRP["ir/primitives/ir.py&lt;br/&gt;TransformContext 不带 model_capabilities&lt;br/&gt;需要读能力的改写必须在策略层"]
-    CT["contracts/transform.py"]
+  subgraph POLICY["策略层:按能力改写请求的取舍住在这里"]
+    ENF["pipeline/enforcement.py&lt;br/&gt;reasoning · vision · intrinsic tools · custom tools · reasoning replay"]
+    PASSES["ir/passes/&lt;br/&gt;description limit · intrinsic history · tool names · request constraints · mcp history"]
+    ROUTE["gateway routing/eligibility.py&lt;br/&gt;按能力判断条目能不能接这个请求"]
   end
-  subgraph RUN["运行"]
-    REQ["请求方向&lt;br/&gt;先策略,后原语:策略层 pass → IR 级变换 → body 变换&lt;br/&gt;顺序在一处声明,请求与响应两个方向对称&lt;br/&gt;请求方向分两段:read_request(源 → IR)与 write_request(plan_mcp_groups 开头 → 策略 → IR → 目标),网关在两段之间解析 MCP 工具列表"]
-    RESPN["响应方向&lt;br/&gt;同一个顺序表,按方向取反"]
+  subgraph PRIM["原语层:与模型能力无关的字段级改写"]
+    BODY["ir/primitives/body.py&lt;br/&gt;strip_fields · rename_field · strip_fields_for_model · flatten_system_content"]
+    IRP["ir/primitives/ir.py 与 TransformContext&lt;br/&gt;hoist_late_system_messages · auto_cache_breakpoints · truncate_images · unwind_parallel_tool_calls"]
+    CT["contracts/transform.py&lt;br/&gt;把原语再导出给 shim"]
   end
-  CONVERT["converters&lt;br/&gt;不读能力,只读策略层交给它的已决定选项&lt;br/&gt;reasoning_cap 也由策略层算好再传入"]
-  ROUTE["gateway routing/eligibility.py&lt;br/&gt;读同一个 ResolvedCapabilities"]
-  TESTS["每个策略一个测试,一个名字一个家&lt;br/&gt;架构测试:transforms 不读 model_capabilities,converters 不读 capabilities"]
+  subgraph RUN["运行(pipeline/chat/pipeline.py)"]
+    REQ["请求方向&lt;br/&gt;策略 pass → IR 级变换 → body 变换"]
+    RESPN["响应方向&lt;br/&gt;target pre_ir → target→IR → IR→source → source post_ir"]
+    STR["流式&lt;br/&gt;逐 chunk 的变换"]
+  end
+  subgraph USE["读取方"]
+    CONVERT["converters&lt;br/&gt;只该读策略层算好的选项"]
+    PREP["gateway proxy/prepare.py 与 mcp_loop&lt;br/&gt;read_request → mcp_resolve → write_request;代执行"]
+    TESTS["测试&lt;br/&gt;每个策略一个测试;架构测试守住分层"]
+  end
 
-  YAML --&gt; RESOLVE
-  BASE --&gt; RESOLVE
-  GWCAP --&gt; RESOLVE
-  RESOLVE --&gt; ENF
-  RESOLVE --&gt; PASSES
-  RESOLVE --&gt; ROUTE
-  RESOLVE --&gt; CONVERT
+  YAML --&gt; RESOLVED
+  GWCAP --&gt; RESOLVED
+  BASE --&gt; RESOLVED
+  RESOLVED --&gt; ENF
+  RESOLVED --&gt; PASSES
+  RESOLVED --&gt; ROUTE
+  RESOLVED --&gt; CONVERT
   SIDE --&gt; CT
   CONV --&gt; IRP
   CT --&gt; BODY
@@ -506,11 +530,18 @@ flowchart TB
   PASSES --&gt; REQ
   IRP --&gt; REQ
   BODY --&gt; REQ
+  BODY --&gt; STR
+  ENF --&gt; RESPN
   REQ --&gt; CONVERT
   RESPN --&gt; CONVERT
-  ENF --&gt; RESPN
+  PREP --&gt; REQ
+  PREP --&gt; RESPN
   CONVERT --&gt; TESTS
   ENF --&gt; TESTS
+  ROUTE --&gt; TESTS
+  classDef target fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  class YAML,GWCAP,BASE,SIDE,CONV,RESOLVED,ENF,PASSES,ROUTE,BODY,IRP,CT,REQ,RESPN,STR,CONVERT,PREP,TESTS target
+  REQ ==&gt;|"顺序表在一处声明,请求与响应都用它"| RESPN
 </pre></div></div>
   </div></div></div>
 </section>
