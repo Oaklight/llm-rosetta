@@ -675,13 +675,13 @@ class TestChatAndAcpWriters:
         assert call["tool_name"] == ir_name
         assert call["tool_type"] == "function"
 
-    def test_KNOWN_WRONG_acp_cuts_an_underscored_tool_name_at_its_last_underscore(
-        self,
-    ):
+    def test_acp_keeps_an_underscored_tool_name_whole(self):
+        # Flipped (#1862, was ``KNOWN_WRONG``): the name was cut at its last
+        # underscore, so ``mcp_srv_get_weather`` became the tool ``weather``.
         call = AcpToolOps.p_tool_call_to_ir(
             {"name": "mcp_srv_get_weather", "toolCallId": "c"}
         )
-        assert call["tool_name"] == "weather"
+        assert call["tool_name"] == "get_weather"
 
 
 # ---------------------------------------------------------------------------
