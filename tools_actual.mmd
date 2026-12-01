@@ -44,7 +44,7 @@ flowchart TB
   subgraph WRITE["从 IR 写出:write_request"]
     NATIVE["原生路径<br/>声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
     FUNC["函数路径<br/>成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
-    WOTHER["尚未有原生形状的目标<br/>只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
+    WOTHER["没有原生 MCP 形状的目标<br/>上游方向:展开成普通 function 工具,网关代执行(已是现状)<br/>generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
   end
   subgraph APPROVAL["审批"]
     INJECT["拦截<br/>被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]

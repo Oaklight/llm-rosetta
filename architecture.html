@@ -547,7 +547,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(9 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>2026-12-02:#1921 合并后,配对规则不再是未决项(见第 8 页)。</li><li>节点上仍记录的未决项只剩一条:tool search 的 item 只同格式透传。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(9 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>橙色一处,WOTHER 现在写明它的两个方向:上游方向本来就是展开成普通 function 工具、网关代执行,这是最终方案不是未完成;只有 generateContent 作为客户端时,回写必须用它自己的 toolCall / toolResponse(实测该部件不能历史回放,历史仍读 functionCall / functionResponse)。</li><li>2026-12-02:#1921 合并后,配对规则不再是未决项(见第 8 页)。</li><li>节点上仍记录的未决项只剩一条:tool search 的 item 只同格式透传。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -596,7 +596,7 @@ flowchart TB
   subgraph WRITE["从 IR 写出:write_request"]
     NATIVE["原生路径&lt;br/&gt;声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
     FUNC["函数路径&lt;br/&gt;成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
-    WOTHER["尚未有原生形状的目标&lt;br/&gt;只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
+    WOTHER["没有原生 MCP 形状的目标&lt;br/&gt;上游方向:展开成普通 function 工具,网关代执行(已是现状)&lt;br/&gt;generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
   end
   subgraph APPROVAL["审批"]
     INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
@@ -709,7 +709,7 @@ flowchart TB
   subgraph WRITE["从 IR 写出:write_request"]
     NATIVE["原生路径&lt;br/&gt;声明 · 列表项 · 调用与结果写成目标自己的 MCP 形状;流事件直接转发;提供方执行"]
     FUNC["函数路径&lt;br/&gt;成员展开成 function(server__tool);网关代位执行循环;响应里带客户端自己格式的已执行调用"]
-    WOTHER["尚未有原生形状的目标&lt;br/&gt;只走展开;generateContent 没有 MCP 专用部件,按实测写 toolCall / toolResponse"]
+    WOTHER["没有原生 MCP 形状的目标&lt;br/&gt;上游方向:展开成普通 function 工具,网关代执行(已是现状)&lt;br/&gt;generateContent 客户端回写按实测写 toolCall / toolResponse(自定义部件,不能历史回放)"]
   end
   subgraph APPROVAL["审批"]
     INJECT["拦截&lt;br/&gt;被保护的调用被扣下,用真实参数构造客户端的审批项;批准后网关执行,再交给上游继续"]
