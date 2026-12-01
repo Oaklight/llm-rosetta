@@ -102,9 +102,8 @@ flowchart TB
   class L2 doing
   class L3 todo
   class L4 gap
-  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS done
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR done
   class WOTHER doing
   class ADMIN todo
-  class RESPR gap
-  RESPR ==>|"F 未做:客户端声明 MCP 时合成列表项;响应侧与流式仍是不透明透传"| RESPR
+  class RESPR done
   PARTS ==>|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传;并行同名调用的配对规则未定"| PARTS

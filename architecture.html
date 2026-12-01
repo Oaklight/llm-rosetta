@@ -545,7 +545,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(7 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>仍是红/灰的两处:1) 响应腿的列表项合成(F)未做,客户端声明 MCP 时响应里仍不合成列表项,响应侧与流式的 MCP 项仍是不透明透传;2) 管理界面还没有 allow_permission_widening 与 MCP 相关开关的控件。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>另有两条记录在节点上的未决项:tool search 的 item 只同格式透传,并行同名调用的配对规则未定。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(8 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>仍是灰的一处:管理界面还没有 allow_permission_widening 与 MCP 相关开关的控件。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>另有两条记录在节点上的未决项:tool search 的 item 只同格式透传,并行同名调用的配对规则未定。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -652,11 +652,10 @@ flowchart TB
   class L2 doing
   class L3 todo
   class L4 gap
-  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS done
+  class DECL,MCPIN,HIST,READER,TD,GROUPS,PARTS,TCG,SRC,CACHE,GUARD,FAIL,CONN,MODE,FILTER,ENF,CHK,NATIVE,FUNC,INJECT,ENFORCE,DENY,UP,SECRET,TESTS,RESPR done
   class WOTHER doing
   class ADMIN todo
-  class RESPR gap
-  RESPR ==&gt;|"F 未做:客户端声明 MCP 时合成列表项;响应侧与流式仍是不透明透传"| RESPR
+  class RESPR done
   PARTS ==&gt;|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传;并行同名调用的配对规则未定"| PARTS
 </pre></div></div>
   </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">与第 6 页共用同一份节点骨架(tools.base.mmd):同样的组、节点与边,目标是第 6 页的红、灰、橙都消掉。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前本地解析出这个会话的具体工具列表,取不到就返回 400;网关只在上游没有原生执行能力时代位执行,并把已执行的调用写成客户端自己格式的形状。</li><li>MCP 工具列表就是组成员(带 tool_group 的 ToolDefinition),不是单独的部件;原生 writer 由成员合成列表项;审批在响应与流里也是带类型的部件,终态 output 由它们建出;强制 tool_choice 只管第一步。</li><li>组是单值、参与身份的标记;MCP 服务器是带来源的组,Responses 的 namespace 是没有来源的组。</li></ul></details><div class="panel">
@@ -771,7 +770,7 @@ flowchart TB
 </section>
 <section id="calls_actual">
   <h2><span class="num">06</span>tool call 与 tool result 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">与第 9 页共用同一份节点骨架(calls.base.mmd):同样的 7 个组、15 个节点、同一批边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(5 条)</summary><ul><li>绿色已落地,橙色部分或单向,红色是仍然成立的缺口。</li><li>2026-12-02 的状态:五种格式的线上形状、IR 的调用与结果、审批部件、配对(按 call_id)、参数解析失败的兜底(tool_input 为空对象 + raw_arguments)、降级成 function 对、写回各格式、流事件、测试全部落地;MCP 在 Messages · Interactions · generateContent 上的读写都已合并(见第 6 页)。</li><li>仍是橙色或红色的:1) Responses 的 status 一律写 completed,caller 与 async 丢失,内置工具的回放仍不稳;2) Google 的结果仍按名字先进先出配对,无 id 的调用仍会生成一个随机后缀的 id 并写回;3) 流里的 done 还没有完全在真实时刻发。</li><li>未决的两条:tool search 的 item 只同格式透传;规格与代码不一致处以实机为准。</li><li>红色节点只有 OPEN(未决项)。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">与第 9 页共用同一份节点骨架(calls.base.mmd):同样的 7 个组、15 个节点、同一批边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>绿色已落地,橙色部分或单向,红色是仍然成立的缺口。</li><li>2026-12-02 的状态:五种格式的线上形状、IR 的调用与结果、审批部件、配对(按 call_id)、参数解析失败的兜底(tool_input 为空对象 + raw_arguments)、降级成 function 对、写回各格式、流事件、测试全部落地;MCP 在 Messages · Interactions · generateContent 上的读写都已合并(见第 6 页)。</li><li>2026-12-02:流式把 provider 执行的调用写成 mcp_call 的事件与终态 item,与真实 API 一致(#1920)。</li><li>仍是橙色或红色的:1) Responses 的 status 一律写 completed,caller 与 async 丢失,内置工具的回放仍不稳;2) Google 的结果仍按名字先进先出配对,无 id 的调用仍会生成一个随机后缀的 id 并写回;3) 流里的 done 还没有完全在真实时刻发;4) 并行同名调用的配对规则未定,而审批按工具加参数匹配,同一轮两个同名调用可能配错。</li><li>未决的两条:tool search 的 item 只同格式透传;规格与代码不一致处以实机为准。</li><li>红色节点只有 OPEN(未决项)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-calls_actual"><pre class="mmd-src" id="m-calls_actual">---
@@ -832,8 +831,8 @@ flowchart TB
   classDef doing fill:#fde8c8,stroke:#e08a00,color:#4a2c00
   classDef todo fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   classDef gap fill:#f8d7da,stroke:#c0392b,color:#4a0f14
-  class CHAT,MSG,GINT,CALL,PAIR,PARSE,DEGRADE,WR,TESTS,APPROVAL done
-  class RES,GGEN,RESP,STREAM doing
+  class CHAT,MSG,GINT,CALL,PAIR,PARSE,DEGRADE,WR,TESTS,APPROVAL,STREAM done
+  class RES,GGEN,RESP doing
   class OPEN gap
 </pre></div></div>
   </div></div><div class="half"><h3>tool call 与 tool result 理想:统一的调用与结果对象</h3><p class="sub">与第 8 页共用同一份节点骨架(calls.base.mmd):同样的组、节点与边,目标是把第 8 页的橙色与红色都消掉。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>调用对象含规范的 call_id、name、group、kind、executor、caller、解析后的参数对象(解析失败时保留 raw_arguments)和 status;结果对象含 call_id、内容块、is_error、status 和内联标志。</li><li>每种线上形状一个读函数和一个写函数,流与 body 共用;目标没有对应形状时归一成 function_call + function_result 对并由请求内映射还原,损失进 conversion_warnings;流事件的 done 在真实时刻发;并行同名调用按出现顺序配并对;tool search 的 item 也带类型跨格式。</li></ul></details><div class="panel">
