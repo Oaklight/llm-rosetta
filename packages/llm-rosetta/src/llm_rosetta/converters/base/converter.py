@@ -773,6 +773,17 @@ class BaseConverter(ABC):
         filters falsy provider chunks from its output list.
         """
         if event["provider"] != self._CONVERTER_TAG:
+            # A passthrough event is provider-native and can only be replayed
+            # to the dialect that produced it (#1862 phase 2): the conversion
+            # has already dropped it; name the loss instead of returning an
+            # empty chunk without a trace.
+            report_loss(
+                f"A provider-specific stream event from {event['provider']!r} "
+                f"cannot be replayed to {self._CONVERTER_TAG!r}; dropped",
+                code=DROPPED,
+                subject=str(event["provider"]),
+                warnings=getattr(context, "warnings", None),
+            )
             return {}
         return dict(event["payload"])
 
