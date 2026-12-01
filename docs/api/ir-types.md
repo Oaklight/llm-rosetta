@@ -47,7 +47,7 @@ Provider 映射通过 `visibility_modes` 按 shim 配置。
 
 IR 推理配置 TypedDict，用于 `ir_request["reasoning"]`。
 
-::: llm_rosetta.types.ir.reasoning.ReasoningConfig
+::: llm_rosetta.ir.model.reasoning.ReasoningConfig
     options:
       show_source: false
       heading_level: 3
