@@ -52,6 +52,7 @@
             "cohere",
             "jina",
             "voyage",
+            "minimax",
             "systemone",
             "openai_decisions"
           ]
@@ -91,6 +92,14 @@
             "minLength": 1
           },
           "description": "The programs this shim needs on the gateway host: names from its extension's plugin.yaml external[], or 'node' for the managed Node.js. Absent means every program the extension declares."
+        },
+        "request_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Request-bound fields this provider accepts beyond the base format's own set (e.g. the OpenAI-only request parameters). Additive; the base format's spec-level set always applies.",
+          "default": []
         },
         "preserve_fields": {
           "type": "array",
@@ -356,6 +365,40 @@
                   }
                 }
               }
+            }
+          }
+        },
+        "batch": {
+          "type": "object",
+          "description": "This lane's batch surface (#1509). Absent means none: the lane answers 'unsupported' rather than being downgraded to a gateway-run emulated job. Declare it only for a vendor whose batch API has been measured.",
+          "additionalProperties": false,
+          "required": [
+            "dialect"
+          ],
+          "properties": {
+            "dialect": {
+              "type": "string",
+              "description": "Batch codec id from llm_rosetta.formats.batch.DECLARABLE_DIALECTS (openai_file, anthropic_inline, gemini_inline, gemini_file), or 'emulated'. A dialect this lane's own (model_type, format) record does not offer is refused at load."
+            },
+            "supports_files": {
+              "type": "boolean",
+              "description": "Whether the upstream's Files API can carry a batch input or output. OpenAI's batch surface is built on it; Anthropic's inline create is not."
+            },
+            "create_path": {
+              "type": "string",
+              "description": "Job-creation path override; the dialect's documented path is the default."
+            },
+            "retrieve_path": {
+              "type": "string",
+              "description": "Job-read path override."
+            },
+            "cancel_path": {
+              "type": "string",
+              "description": "Job-cancel path override."
+            },
+            "results_path": {
+              "type": "string",
+              "description": "Results path override, for a dialect whose results are fetched from a path rather than a file."
             }
           }
         },

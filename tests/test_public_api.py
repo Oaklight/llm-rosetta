@@ -115,6 +115,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "FormatSpec",
             "default_path",
             "spec_for",
+            # Batch surfaces
+            "BatchSpec",
+            "batch_spec_for",
             # Provider and shim names
             "ProviderType",
             "retired_names",

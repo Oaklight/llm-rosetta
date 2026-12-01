@@ -12,6 +12,12 @@ logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/openai
 connection:
   base_url: https://api.openai.com/v1
 
+# Same Files API and /v1/batches surface the chat_completions shim declares
+# (#1509 B3); only the file lines' ``url`` differs (/v1/responses).
+batch:
+  dialect: openai_file
+  supports_files: true
+
 tools:
   # A client's tool container goes upstream as the client wrote it,
   # ``{"type": "namespace", "name", "description", "tools"}``.  Measured live

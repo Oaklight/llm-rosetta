@@ -5,6 +5,16 @@ logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/anthro
 
 connection:
   base_url: https://api.anthropic.com
+
+# Measured against api.anthropic.com, #1509 B3 (2026-12-01): POST
+# /v1/messages/batches, GET /v1/messages/batches/{id}, POST
+# /v1/messages/batches/{id}/cancel and GET …/results all answer as the
+# Message Batches API guide documents
+# (https://platform.claude.com/docs/en/build-with-claude/batch-processing).
+# No Files API: the whole batch is inline on the create call.
+batch:
+  dialect: anthropic_inline
+
 response_id_prefix: "msg_"
 reasoning:
   thinking_modes:

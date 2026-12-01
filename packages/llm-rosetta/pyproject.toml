@@ -49,6 +49,9 @@ gateway = ["llm-rosetta-gateway"]
 
 dev = [
     "python-dotenv",
+    # Validates every shipped shim against provider.schema.json in
+    # tests/test_shim_schema.py; a test-only use, never imported at runtime.
+    "jsonschema>=4.0",
     "pytest",
     "pytest-asyncio",
     "llm-comply>=0.2.0",

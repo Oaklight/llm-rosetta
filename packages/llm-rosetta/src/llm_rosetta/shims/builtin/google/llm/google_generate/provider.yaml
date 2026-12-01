@@ -3,6 +3,16 @@ model_type: llm
 format: google_generate
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/google.svg
 
+# Measured against generativelanguage.googleapis.com, #1509 B3 (2026-12-01):
+# POST /v1beta/models/{model}:batchGenerateContent, GET /v1beta/batches/{id}
+# and POST /v1beta/batches/{id}:cancel all answer as the Gemini Batch API
+# guide documents (https://ai.google.dev/gemini-api/docs/batch-api).  Only
+# the inline request container is relayed in B3; the file variant
+# (gemini_file) needs the Files API's resumable upload protocol, which B3
+# does not add (see #1931 for the same reason on the OpenAI side).
+batch:
+  dialect: gemini_inline
+
 reasoning:
   effort_field: thinking_level
   effort_range: [minimal, high]
