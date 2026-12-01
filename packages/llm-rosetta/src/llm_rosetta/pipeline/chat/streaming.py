@@ -5,8 +5,9 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Protocol, runtime_checkable
 
 from llm_rosetta.ir.context import add_usage
-from llm_rosetta.ir.passes import ToolNameMap, restore_client_tool_names
+from llm_rosetta.ir.passes import ToolNameMap
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
+from .response_order import ResponseState, apply_event_stages
 from llm_rosetta.conversion_warnings import recording_to
 from llm_rosetta.contracts.usage.semantics import GOOGLE_METADATA, USAGE_SHAPES
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
@@ -381,11 +382,19 @@ class StreamProcessor:
                 "_response_extras"
             ]
 
-        # Restore custom tool types for downgraded tools
-        ir_events = self._custom_tools.restore_events(ir_events)
-
-        # Undo any request-leg tool renaming before events reach the client
-        restore_client_tool_names(ir_events, name_map=self._name_map)
+        # Step 4 of RESPONSE_LEG_ORDER (see response_order.py): the same IR
+        # stages the body leg runs, in the same order, in their per-chunk
+        # forms.  A stage with no stream form is skipped, not emulated; the
+        # table records why.  The restorer is the processor's one instance,
+        # so its per-call buffers survive across chunks.
+        ir_events = apply_event_stages(
+            ir_events,
+            ResponseState(
+                custom_tools=self._custom_tools,
+                name_map=self._name_map,
+                mcp_expanded=frozenset(),
+            ),
+        )
 
         # IR → Source events
         result: list[dict[str, Any]] = []
