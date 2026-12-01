@@ -109,7 +109,7 @@
     <span><i class="green"></i>接线(注册处理器)</span>
   </div>
 </header>
-<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#gap_actual">04 gateway 现实与理想</a><a href="#caps_actual">05 capabilities 与 transforms 的现状与理想</a><a href="#tools_actual">06 tools 的现状与理想</a><a href="#calls_actual">07 tool call 与 tool result 的现状与理想</a></nav>
+<nav class="toc"><a href="#core">01 core 现状:组件与依赖</a><a href="#gateway">02 gateway 后端的组件与关系</a><a href="#admin">03 admin 页面与组件的关系</a><a href="#caps_actual">04 capabilities 与 transforms 的现状与理想</a><a href="#tools_actual">05 tools 的现状与理想</a><a href="#calls_actual">06 tool call 与 tool result 的现状与理想</a></nav>
 
 <section id="core">
   <h2><span class="num">01</span>core 现状:组件与依赖</h2>
@@ -198,7 +198,7 @@ flowchart TB
 </section>
 <section id="gateway">
   <h2><span class="num">02</span>gateway 后端的组件与关系</h2>
-  <p class="sub">分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</p><details class="notes"><summary>说明(2 条)</summary><ul><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li></ul></details><div class="panel">
+  <p class="sub">这一页同时是现状和目标:#1830(A1 到 A13)已全部完成,原来的“gateway 现实”与“gateway 理想”两页逐边对照后边集合完全相同、没有红线,说明文字也已并入各节点,所以合并成这一页(2026-11-30)。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>后面的页码因此各提前两页。</li><li>分层来自 tests/gateway/test_layers.py,只能向下导入;另一条路径已经隐含的包间导入没有画(传递性约简),带标签的线保留,完整的边用 python gen_gateway.py --full 生成;包间的边直接取自该文件的 GATEWAY_EDGES(由 gen_gateway.py 生成)。</li><li>每个包都会用 core,图里只画了几条代表性的到 CORE 的线。</li><li>admin 除了 admin_api 之外还有一批 legacy allowlist 导入(config、keystore、maintenance、middleware、observability、ops、quota、routing、shims、transport、updates),名单只允许缩小,图里没画。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gateway"> <span id="z-gateway">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-gateway"><pre class="mmd-src" id="m-gateway">---
@@ -210,15 +210,15 @@ flowchart TB
     KEYSTORE["keystore/&lt;br/&gt;SQLite API key 库 · maintenance(schema 步骤)"]
     MAINT["maintenance/&lt;br/&gt;backfills · dumps · startup"]
     JOBS["jobs/&lt;br/&gt;envelope · queue · worker · handlers"]
-    QUOTA["quota/&lt;br/&gt;service · allowance · lane_allowance · lane_command · signals · probes · rate_limit"]
+    QUOTA["quota/&lt;br/&gt;service · allowance · lane_allowance · lane_command · signals · probes · rate_limit&lt;br/&gt;每个 app 一个读数库(lane_allowance),重载后重新绑定到 provider;lane_command 读本地命令"]
     ROUTING["routing/&lt;br/&gt;select · strategy · failover · session · same_format"]
   end
   subgraph POLICY["policy"]
-    CONFIG["config/&lt;br/&gt;loader · parse · resolve · providers · settings · migrate/(配置迁移)"]
+    CONFIG["config/&lt;br/&gt;loader · parse · resolve · providers · settings · migrate/(配置迁移)&lt;br/&gt;providers.py:build_provider_info 装配 ProviderInfo;ACP lane 解析在 transport/acp/lane.py"]
     MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)"]
+    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)&lt;br/&gt;ProviderInfo 的 58 个属性是已知现状,决定不拆;acp/lane.py 解析 ACP lane,acp/usage.py 只解码;不导入 quota"]
     SURF["surface.py"]
     OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]
@@ -226,11 +226,11 @@ flowchart TB
     SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
   end
   subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)"]
+    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
     PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
   end
   subgraph OPERATIONS["operations"]
-    OPS["ops/&lt;br/&gt;OpsBase 审计层 · data · keys · security · proxy · lifecycle(启动/关闭/重载审计)"]
+    OPS["ops/&lt;br/&gt;OpsBase 审计层 · data · keys · security · proxy · lifecycle(启动/关闭/重载审计)&lt;br/&gt;唯一的审计写入者"]
   end
   subgraph ENTRY["entry"]
     CLI["cli/&lt;br/&gt;llm-rosetta-gateway · banner&lt;br/&gt;注册 gateway 与 serve 两个命令;gateway 下分发 serve/init/add/credential/password/db/usage/migrate"]
@@ -239,9 +239,9 @@ flowchart TB
   CORE["llm_rosetta.api + llm_rosetta.contracts&lt;br/&gt;(gateway 进入 core 的唯一入口,测试强制)"]
   UP(["上游提供方"])
   subgraph SERVING["serving"]
-    ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability"]
-    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html"]
-    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context"]
+    ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability&lt;br/&gt;admin 到 gateway 的唯一通道,含 reload_config"]
+    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html&lt;br/&gt;只导入 admin_api / admin;不读 request.app.&lt;attr&gt;,已生效配置经 AdminContext.served_config()"]
+    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;已生效配置只有一个家 app.gateway_config;热重载在这里"]
   end
   ADMIN --&gt;|"唯一允许"| ADMINAPI
   APP -.-&gt;|"只有 factory.py"| ADMIN
@@ -398,165 +398,9 @@ flowchart TB
 </pre></div></div>
   </div>
 </section>
-<section id="gap_actual">
-  <h2><span class="num">04</span>gateway 现实与理想</h2>
-  <div class="compare"><div class="half"><h3>gateway 现实:当前的完整架构与仍偏离设计的地方</h3><p class="sub">和第 2 页同一批节点、同一张包间导入表。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>A1 已落地:admin 只导入 admin、admin_api 和 _vendor.httpserver,也不读 request.app.&lt;attr&gt;(tests/gateway/test_admin_app_reads.py 的 test_admin_never_reads_the_app 守着),已生效配置经 AdminContext.served_config() 读取;ProviderInfo 的 58 个属性是已知现状,决定不拆。</li><li>当前没有红线。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
-    <span class="tag now">现状 · master @ master</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gap_actual"> <span id="z-gap_actual">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-gap_actual"><pre class="mmd-src" id="m-gap_actual">---
-config:
-  layout: elk
----
-flowchart TB
-  subgraph STATE["state"]
-    KEYSTORE["keystore/&lt;br/&gt;SQLite API key 库 · maintenance(schema 步骤)"]
-    MAINT["maintenance/&lt;br/&gt;backfills · dumps · startup"]
-    JOBS["jobs/&lt;br/&gt;envelope · queue · worker · handlers"]
-    QUOTA["quota/&lt;br/&gt;service · allowance · lane_allowance · lane_command · signals · probes · rate_limit"]
-    ROUTING["routing/&lt;br/&gt;select · strategy · failover · session · same_format"]
-  end
-  subgraph POLICY["policy"]
-    CONFIG["config/&lt;br/&gt;loader · parse · resolve · providers · settings · migrate/(配置迁移)&lt;br/&gt;providers.py:build_provider_info 装配 ProviderInfo;ACP lane 解析在 transport/acp/lane.py"]
-    MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
-  end
-  subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)&lt;br/&gt;provider_info.py:ProviderInfo 58 个属性(不拆) · acp/transport.py 2535 行"]
-    SURF["surface.py"]
-    OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
-    UPD["updates.py"]
-    MT["model_types/"]
-    SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
-  end
-  subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)"]
-    PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
-  end
-  subgraph OPERATIONS["operations"]
-    OPS["ops/&lt;br/&gt;OpsBase 审计层 · data · keys · security · proxy · lifecycle(启动/关闭/重载审计)"]
-  end
-  subgraph ENTRY["entry"]
-    CLI["cli/&lt;br/&gt;llm-rosetta-gateway · banner&lt;br/&gt;注册 gateway 与 serve 两个命令;gateway 下分发 serve/init/add/credential/password/db/usage/migrate"]
-  end
-  CLIENT(["客户端&lt;br/&gt;OpenAI / Anthropic / Google 格式"])
-  CORE["llm_rosetta.api + llm_rosetta.contracts&lt;br/&gt;(gateway 进入 core 的唯一入口,测试强制)"]
-  UP(["上游提供方"])
-  subgraph SERVING["serving"]
-    ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability"]
-    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html&lt;br/&gt;只导入 admin_api/admin;不读 request.app.&lt;attr&gt;,已生效配置经 AdminContext.served_config()"]
-    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;已生效配置只有一个家 app.gateway_config"]
-  end
-  ADMIN --&gt;|"唯一允许"| ADMINAPI
-  APP -.-&gt;|"只有 factory.py"| ADMIN
-  APP --&gt; JOBS
-  APP --&gt;|"内置类型处理函数表 BUILTIN_HANDLERS"| PIPES
-  APP --&gt; SURF
-  APP --&gt; UPD
-  CLI -.-&gt;|"serve"| APP
-  CONFIG --&gt; MW
-  CONFIG --&gt; MT
-  CONFIG --&gt; ROUTING
-  CONFIG --&gt; SHIMS
-  JOBS --&gt; OPS
-  KEYSTORE --&gt; OBS
-  MAINT --&gt; KEYSTORE
-  MAINT --&gt; QUOTA
-  MW --&gt; KEYSTORE
-  OPS --&gt; CONFIG
-  PIPES --&gt; PROXY
-  PROXY --&gt; MAINT
-  PROXY --&gt; OPS
-  QUOTA --&gt; OBS
-  QUOTA --&gt; TRANSPORT
-  ROUTING --&gt; QUOTA
-  CONFIG --&gt; CORE
-  TRANSPORT --&gt;|HTTP/SSE · ACP stdio| UP
-  OBS --&gt; CORE
-  SHIMS --&gt; CORE
-  TRANSPORT --&gt; CORE
-  CLIENT --&gt;|HTTP| APP
-  PROXY --&gt; CORE
-</pre></div></div>
-  </div></div><div class="half"><h3>gateway 理想:最终的架构</h3><p class="sub">同一批节点,没有红线。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>admin 只经 AdminContext;热重载和已生效配置在 app 里,审计写入只经 ops;上游尝试的记账是 proxy 里的一个 attempt_upstream;ACP lane 解析在 transport/acp/lane.py 里,ACP 是 transport/ 下的一个文件夹(和 http/ 对应);quota 的读数和锁在 quota/(每个 app 一个读数库,重载后重新绑定到 provider)。</li><li>2026-11-30 同步:MCP 的网关一侧(proxy 里的 mcp_resolve · mcp_loop · mcp_approval · mcp_replay,transport 里的 mcp_fetch · mcp_exec)画进了 proxy 与 transport 两个节点,分层不变。</li><li>这是目标态,每一项落地后,左图对应的红线就去掉。</li><li>为了读得清楚,这一页不画能由其他路径推出的包间依赖(传递约简,A→B→C 已经隐含 A→C),红线和带标签的边总是画出;完整的边表在第 2 页,布局用 ELK。</li></ul></details><div class="panel">
-    <span class="tag ">目标 · #1830</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="gap_ideal"> <span id="z-gap_ideal">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-gap_ideal"><pre class="mmd-src" id="m-gap_ideal">---
-config:
-  layout: elk
----
-flowchart TB
-  subgraph STATE["state"]
-    KEYSTORE["keystore/&lt;br/&gt;SQLite API key 库 · maintenance(schema 步骤)"]
-    MAINT["maintenance/&lt;br/&gt;backfills · dumps · startup"]
-    JOBS["jobs/&lt;br/&gt;envelope · queue · worker · handlers"]
-    QUOTA["quota/&lt;br/&gt;service · allowance · lane_allowance · lane_command · signals · probes · rate_limit&lt;br/&gt;lane_allowance(每个 app 一个读数库,重载后重新绑定)· lane_command(本地命令读取)"]
-    ROUTING["routing/&lt;br/&gt;select · strategy · failover · session · same_format"]
-  end
-  subgraph POLICY["policy"]
-    CONFIG["config/&lt;br/&gt;loader · parse · resolve · providers · settings · migrate/(配置迁移)&lt;br/&gt;解析与装配;ACP lane 解析在 transport/acp/lane.py"]
-    MW["middleware/&lt;br/&gt;auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
-  end
-  subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)&lt;br/&gt;http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · lane(ACP lane 解析)· usage(纯解码)&lt;br/&gt;lane_allowance(接收器接口) · 不导入 quota"]
-    SURF["surface.py"]
-    OBS["observability/&lt;br/&gt;logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
-    UPD["updates.py"]
-    MT["model_types/"]
-    SHIMS["shims/&lt;br/&gt;extension_view · manifest_sources · source_view(读扩展 index.json)"]
-  end
-  subgraph ENGINE["engine"]
-    PROXY["proxy/&lt;br/&gt;prepare · attempt(attempt_upstream:上游尝试记账) · engine · streaming · failover · fidelity · preflight · lifecycle · errors&lt;br/&gt;MCP:mcp_resolve(解析工具列表) · mcp_loop(代位执行循环) · mcp_approval(审批拦截) · mcp_replay(把完成的响应体重放成流事件)&lt;br/&gt;attempt.py:attempt_upstream 是上游尝试记账的唯一入口,pipelines 与 relay 路由经它"]
-    PIPES["pipelines/&lt;br/&gt;embeddings · rerank · decision"]
-  end
-  subgraph OPERATIONS["operations"]
-    OPS["ops/&lt;br/&gt;OpsBase 审计层 · data · keys · security · proxy · lifecycle(启动/关闭/重载审计)&lt;br/&gt;唯一的审计写入者"]
-  end
-  subgraph ENTRY["entry"]
-    CLI["cli/&lt;br/&gt;llm-rosetta-gateway · banner&lt;br/&gt;注册 gateway 与 serve 两个命令;gateway 下分发 serve/init/add/credential/password/db/usage/migrate"]
-  end
-  CLIENT(["客户端&lt;br/&gt;OpenAI / Anthropic / Google 格式"])
-  CORE["llm_rosetta.api + llm_rosetta.contracts&lt;br/&gt;(gateway 进入 core 的唯一入口,测试强制)"]
-  UP(["上游提供方"])
-  subgraph SERVING["serving"]
-    ADMINAPI["admin_api.py&lt;br/&gt;AdminContext 协议;不导入 app 与 observability&lt;br/&gt;admin 到 gateway 的唯一通道,含 reload_config"]
-    ADMIN["admin/&lt;br/&gt;routes/ · js/ · admin.html"]
-    APP["app/&lt;br/&gt;factory · routes_llm · routes_typed · routes_models&lt;br/&gt;routes_compact · routes_count_tokens · routes_health · tasks · admin_context&lt;br/&gt;热重载与唯一的已生效配置"]
-  end
-  ADMIN --&gt;|"唯一允许"| ADMINAPI
-  APP -.-&gt;|"只有 factory.py"| ADMIN
-  APP --&gt; JOBS
-  APP --&gt;|"内置类型处理函数表 BUILTIN_HANDLERS"| PIPES
-  APP --&gt; SURF
-  APP --&gt; UPD
-  CLI -.-&gt;|"serve"| APP
-  CONFIG --&gt; MW
-  CONFIG --&gt; MT
-  CONFIG --&gt; ROUTING
-  CONFIG --&gt; SHIMS
-  JOBS --&gt; OPS
-  KEYSTORE --&gt; OBS
-  MAINT --&gt; KEYSTORE
-  MAINT --&gt; QUOTA
-  MW --&gt; KEYSTORE
-  OPS --&gt; CONFIG
-  PIPES --&gt; PROXY
-  PROXY --&gt; MAINT
-  PROXY --&gt; OPS
-  QUOTA --&gt; OBS
-  QUOTA --&gt; TRANSPORT
-  ROUTING --&gt; QUOTA
-  CONFIG --&gt; CORE
-  TRANSPORT --&gt;|HTTP/SSE · ACP stdio| UP
-  OBS --&gt; CORE
-  SHIMS --&gt; CORE
-  TRANSPORT --&gt; CORE
-  CLIENT --&gt;|HTTP| APP
-  PROXY --&gt; CORE
-</pre></div></div>
-  </div></div></div>
-</section>
 <section id="caps_actual">
-  <h2><span class="num">05</span>capabilities 与 transforms 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li><li>2026-11-30 按 origin/master 重核:红色的四处冲突仍然成立(行号随代码移动,enforcement.py 现在是 180 与 308,eligibility.py 仍是 377);变化的是运行顺序:请求方向拆成 read_request 与 write_request,网关在两段之间解析 MCP 工具列表,write_request 以 plan_mcp_groups 开头,随后重建 MCP 历史,响应方向多一步 restore_mcp_calls,还有一道拒绝放宽权限(WIDENED 警告变 400)。</li><li>第 7 页的目标还没有开工,这一页的红色冲突一处都没有消除。</li></ul></details><div class="panel">
+  <h2><span class="num">04</span>capabilities 与 transforms 的现状与理想</h2>
+  <div class="compare"><div class="half"><h3>capabilities 与 transforms 现状:策略层、原语层与运行顺序</h3><p class="sub">按 origin/master 画:声明面(shim yaml、shim 的 transforms.py、converter 的内置变换、gateway 条目的 capabilities)、策略层(pipeline/enforcement.py 与 ir/passes/)、原语层(ir/primitives/ 的 body 与 ir 工厂)和运行顺序。</p><details class="notes"><summary>说明(6 条)</summary><ul><li>#990 里的重复策略已不存在:strip_non_vision_images 在代码里找不到,strip_images_for_non_vision 只被 enforce_vision 调用。</li><li>TransformContext.model_capabilities 已填充,但没有任何变换读它。</li><li>红线是和“未声明 = 没有”冲突的地方:库入口与 gateway 对缺省能力的处理相反;路由把 capabilities 为 None 的条目当成对任何请求都合格;reasoning_cap 缺省时回填被跳过、converter 再套默认方言;converter 里也有读能力的策略。</li><li>这些读取位置来自一次只读的代码阅读,没有运行验证。</li><li>2026-11-30 按 origin/master 重核:红色的四处冲突仍然成立(行号随代码移动,enforcement.py 现在是 180 与 308,eligibility.py 仍是 377);变化的是运行顺序:请求方向拆成 read_request 与 write_request,网关在两段之间解析 MCP 工具列表,write_request 以 plan_mcp_groups 开头,随后重建 MCP 历史,响应方向多一步 restore_mcp_calls,还有一道拒绝放宽权限(WIDENED 警告变 400)。</li><li>第 5 页的目标还没有开工,这一页的红色冲突一处都没有消除。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="caps_actual"> <span id="z-caps_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-caps_actual"><pre class="mmd-src" id="m-caps_actual">---
@@ -670,8 +514,8 @@ flowchart TB
   </div></div></div>
 </section>
 <section id="tools_actual">
-  <h2><span class="num">06</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 9 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(13 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已合并(#1895)。</li><li>之后的决定(同日):库入口的同格式直通取消(baseline 默认改 False,已分配);MCP 工具在 IR 里透明(列表就是带 tool_group 的 ToolDefinition 成员,原生 writer 由成员合成 mcp_list_tools);审批在响应与流里也是带类型的部件;内置工具以后也要透明可转译(已盘点,见 #1862 评论)。</li></ul></details><div class="panel">
+  <h2><span class="num">05</span>tools 的现状与理想</h2>
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">按 #1862 与 origin/master 画,阶段分组与第 7 页的目标图一一对应,左右并排对照:绿色已合并,橙色进行中,灰色虚线未开始,红色是今天仍然成立的缺口。</p><details class="notes"><summary>说明(13 条)</summary><ul><li>这一页取代了原来的“tools 现状”和“06 工具建模:当前进度”两页:原来的现状图里 custom 降级丢 definition、静默丢弃那几条早已不成立,而且其中“open_responses 的 mcp 定义往返后成了空名 function”并不准确(实测无名的会被丢并记警告,有名的写回 function)。</li><li>已合并的:ToolSpec 进 IR;custom 降级带 grammar 的 definition,三个没有 custom 类型的格式上的声称也走降级,降级记警告;会放宽权限的损失默认返回 400;强制工具名的读取修复;McpServerDecl 与 Secret;工具调用参数统一成对象加可选的原始字符串;zerodep mcp 0.4.2 从发布 tag 引入网关;取 tools/list 的地址限制(目前没有调用方);convert_request 拆成 read_request 与 write_request;组表与四个 reader 把 MCP 声明读进组表,namespace 的描述迁进组表;Responses 的 converter 读写请求历史里的列表与审批项;两批特征测试(工具呈现 56 个,MCP 75 个)。</li><li>已合并的还有:历史里已执行的 MCP 调用读成调用加内联结果、非原生目标重建成函数调用对(E1a 第 1 部分,#1882),shim 的 tools.mcp 字段和 OpenAI 原生 writer(C2),以及解析阶段(D):prepare_request 现在是读进 IR、解析、写出,工具列表来自带回的列表项、缓存或实时取,取不到返回 400。</li><li>plan_mcp_groups 的模式表、受保护集合和成员选择也已合并(E1a 第 2 部分,#1883),执行器也已合并:核心与 call_tool(#1884),接入非流式(#1885),流式(#1886);对声明 MCP 的 Responses 客户端、上游不支持 MCP、不要审批的服务器,网关展开工具、代位执行并返回 mcp_call,2026-11-30 用 Agents SDK 做过端到端实测(贴在 #1862)。</li><li>要审批的声明(包括 OpenAI 缺省的 always)现在也有服务;Anthropic、Interactions、generateContent 客户端仍没有服务,模型会在没有工具的情况下回答。</li><li>审批的拦截也已合并(E2,#1887),2026-11-30 用 Agents SDK 做过批准与拒绝的实测(流式也走通,贴在 #1862)。</li><li>实测发现的三处修正也已合并(#1888):mcp_call 的 error 写成规格要求的对象形状,超过大小上限的工具回答有清楚的类别且响应上限单独成配置键,网关自己处理过的审批在非流式路径不再记警告;之后又实测一次,大页面返回截断后的结果,拒绝是对象形式的错误。</li><li>未开始的是:响应里合成列表项(F)、ToolChoice 的组值、管理界面的开关,以及 Anthropic 与 Interactions 客户端的执行适配器。</li><li>最近一次决定(2026-11-30):声明 MCP 的客户端把执行交给了提供方,上游没有原生执行能力时由网关代位执行(取代之前的“网关不执行”);强制建立在网关实际看到的那次调用上,先做拦截,注入推迟。</li><li>今天仍然成立的缺口画成红色,其中最需要留意的是:三类客户端(Anthropic、Interactions、generateContent)的 MCP 声明被静默丢掉,客户端拿到一份没用工具的回答,响应里没有任何提示。</li><li>进度来自 PR 与 issue 的记录,合并结果由负责的会话报告并核对过提交的文件清单,没有在每个 PR 上重新跑测试。</li><li>2026-11-30 冒烟(四个上游 × 五种格式,含第二轮和 MCP 声明)之后又合并了四处修正(#1891 到 #1894,见图中绿色节点);同一次实测还发现一处新缺口:原生路径流式时终态 output 缺 MCP 项,Agents SDK 流式拿不到批准请求,修复已合并(#1895)。</li><li>之后的决定(同日):库入口的同格式直通取消(baseline 默认改 False,已分配);MCP 工具在 IR 里透明(列表就是带 tool_group 的 ToolDefinition 成员,原生 writer 由成员合成 mcp_list_tools);审批在响应与流里也是带类型的部件;内置工具以后也要透明可转译(已盘点,见 #1862 评论)。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -703,11 +547,11 @@ flowchart TB
     PARTS["中性的列表部件(每个工具带注解,两种注解拼写归一)· 审批请求部件 · 审批回复部件&lt;br/&gt;参数:解析后的对象 + 可选 raw_arguments,失败只有一种回退形状&lt;br/&gt;#1877 #1871"]:::done
     TCG["ToolChoice 的组值:Responses 的 namespace tool_choice 读成 auto 并记 DOWNGRADED;{type: mcp, server_label, name} 读成 auto 而且没有任何警告&lt;br/&gt;已分配:IR 加 tool_group,写在 plan_mcp_groups 之后(原生写回 mcp 形式,展开成成员的强制或 allowed_tools,没有 allow-list 的目标 WIDENED)"]:::doing
   end
-  subgraph RESOLVE["解析阶段(第 9 页)"]
+  subgraph RESOLVE["解析阶段(第 7 页)"]
     GUARD["取 tools/list 的地址限制:公网地址只解析一次并固定连接;不走代理、不跟随重定向、只许 https;白名单 mcp.fetch.allow_hosts;凭据只在发请求处取出&lt;br/&gt;zerodep mcp 0.4.2 从发布 tag 引入网关;解析阶段已经在调用它&lt;br/&gt;#1872 #1874"]:::done
     RES["解析阶段(网关,prepare_request 里:读进 IR → 解析 → 写出):带回的列表部件 → 网关缓存(256 项,带凭据或带 query 的不缓存)→ 实时取(请求期总时限 5 秒);取不到 → 400,消息只写服务器标签和原因类别&lt;br/&gt;connector_id 与 tunnel_id:OpenAI 系目标直接通过,其余目标按“没有 URL”拒绝&lt;br/&gt;D · #1880 #1881"]:::done
   end
-  subgraph PLAN["plan_mcp_groups(第 9 页)"]
+  subgraph PLAN["plan_mcp_groups(第 7 页)"]
     PLN["plan_mcp_groups:write_request 最前面的同步核心 pass,按声明、已解析列表和目标的 tools.mcp 判定每个 MCP 组原生还是展开,算出受保护集合,按 allowed / denied / read_only 选成员&lt;br/&gt;展开只在网关能完成时开启:有执行器的客户端格式(现在只有 Responses)、工具已解析;需要审批的服务器也展开,调用被扣下等批准;打开了 allow_permission_widening 的 provider 不拦截并记 WIDENED&lt;br/&gt;E1a 第 2 部分 · #1883;展开的开启 · #1885 #1886 #1887"]:::done
     SHIM["shim 字段 tools.mcp: none | native | approval(未声明就是 none),只有 openai/llm/open_responses 声明 approval&lt;br/&gt;C2 · #1878"]:::done
   end
@@ -724,7 +568,7 @@ flowchart TB
     HIST["历史里已执行的 MCP 调用:原生目标原样重放;其他目标重建成函数调用对加工具消息(ir/passes/mcp_history,网关不存状态);批准项只有“已批准且调用有结果”才静默消费,拒绝或未执行的记 DROPPED&lt;br/&gt;E1a 第 1 部分 · #1882"]:::done
     EXP["函数路径:列表展开成 function;网关代位执行这些成员的调用,响应带已执行的调用(Responses 的 mcp_call,带 output 与 error)&lt;br/&gt;循环:每步是完整的 handle_non_streaming,状态就是客户端的请求体;步数 · 总时间 · 单次调用时间 · 结果大小 · 调用数都有上限;预算用完再做一次不带工具的调用;后面某步失败返回已执行的调用,状态 incomplete;混合轮先执行 MCP 调用再一起返回&lt;br/&gt;流式:内部各步非流式,完成后缓冲并重放成事件序列,每 10 秒一条 keep-alive 注释&lt;br/&gt;executor 核心与 call_tool · #1884;非流式接入 · #1885;流式 · #1886"]:::done
   end
-  subgraph APPROVAL["审批(第 9 页):没有网关执行"]
+  subgraph APPROVAL["审批(第 7 页):没有网关执行"]
     OAI["OpenAI 原生:缺省即 always;批准后 mcp_call 带 approval_request_id;拒绝时没有任何 item;全历史写法可行,store 为 true 时要连同 reasoning 重放&lt;br/&gt;已实测"]:::done
     ENFORCE["拦截:被保护的调用被扣下,用模型真实调用的工具和参数构造 mcp_approval_request;客户端带回请求和回复后,网关在第一步上游调用前原样执行被携带的调用(批准)或写入 denied by user 的错误结果(拒绝);一次批准一次调用;无服务端状态;三种 400(回复找不到请求、批准指向未声明或不受保护的工具、末尾有没回答的请求)&lt;br/&gt;实测(2026-11-30,Agents SDK,Chat 上游,缺省 always):批准与拒绝都走通,流式也一样;拒绝时工具没有运行,返回 status failed 的 mcp_call&lt;br/&gt;E2 · #1887"]:::done
   end
@@ -848,7 +692,7 @@ flowchart TB
   </div></div></div>
 </section>
 <section id="calls_actual">
-  <h2><span class="num">07</span>tool call 与 tool result 的现状与理想</h2>
+  <h2><span class="num">06</span>tool call 与 tool result 的现状与理想</h2>
   <div class="compare"><div class="half"><h3>tool call 与 tool result 现状:五个格式的呈现与映射</h3><p class="sub">按 origin/master 的代码与今天刷新的规格画:五个格式里调用对象和结果对象的形状(参数是字符串还是对象、id 怎么分、结果放在哪、靠什么和调用对应),到 IR 的 ToolCallPart 与 ToolResultPart,再写回各格式。</p><details class="notes"><summary>说明(4 条)</summary><ul><li>红色是读代码得到的损失:MCP 基本丢失,Google 的结果内容只读 output 或 error 且按名字配对,Responses 的 status 与 caller 丢失,参数解析失败的兜底形状在 Responses 与 Chat 不一致,内置调用的回放不稳。</li><li>最下面一块是规格与代码不一致、哪边对没有确认的几处。</li><li>没有做线上运行验证。</li><li>2026-11-30 重核:参数解析失败的兜底形状已统一(#1871),Google 的 response 对象已整体保留(#1891),Responses 一侧的 MCP 调用已读成调用加内联结果(Messages 与 Interactions 仍丢);其余红色项没有变化。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="calls_actual"> <span id="z-calls_actual">100%</span></label></div>
