@@ -198,6 +198,7 @@ from .stream import (
     ToolCallDeltaEvent,
     ToolCallStartEvent,
     ToolResultEvent,
+    ApprovalRequestEvent,
     UsageEvent,
 )
 
@@ -365,6 +366,7 @@ __all__ = [
     "ToolCallStartEvent",
     "ToolCallDeltaEvent",
     "ToolResultEvent",
+    "ApprovalRequestEvent",
     "FinishEvent",
     "UsageEvent",
     # ========== Embedding 类型 Embedding types ==========

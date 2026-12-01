@@ -4,6 +4,7 @@ import time
 from typing import Any, cast
 
 from llm_rosetta.ir.model.stream import (
+    ApprovalRequestEvent,
     CitationDeltaEvent,
     ContentBlockEndEvent,
     ContentBlockStartEvent,
@@ -827,6 +828,42 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             "delta": delta,
         }
         return result
+
+    def _handle_ir_approval_request_to_p(
+        self,
+        event: ApprovalRequestEvent,
+        context: StreamContext | None,
+    ) -> list[dict[str, Any]]:
+        """Handle ApprovalRequestEvent → the ``mcp_approval_request`` item.
+
+        The item is whole: announced as ``added`` and ``done`` with nothing
+        between, the way the API streams it.  The completed response is told
+        about it here, since no delta follows.
+        """
+        item = mcp_items.approval_request_to_p(cast(Any, event))
+        output_index = event.get("block_index")
+        if isinstance(context, OpenResponsesStreamContext):
+            if output_index is None:
+                output_index = context.next_output_index()
+            else:
+                context._output_item_counter = max(
+                    context._output_item_counter, output_index + 1
+                )
+            context._result_items.append((output_index, item))
+        elif output_index is None:
+            output_index = 0
+        return [
+            {
+                "type": ResponsesEventType.OUTPUT_ITEM_ADDED,
+                "output_index": output_index,
+                "item": item,
+            },
+            {
+                "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                "output_index": output_index,
+                "item": item,
+            },
+        ]
 
     def _handle_ir_tool_result_to_p(
         self,

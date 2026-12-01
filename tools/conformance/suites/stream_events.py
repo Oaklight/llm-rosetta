@@ -55,6 +55,12 @@ SEQUENCE: tuple[dict[str, Any], ...] = (
     {"type": "tool_call_start", "tool_call_id": "call_1", "tool_name": "f"},
     {"type": "tool_call_delta", "tool_call_id": "call_1", "arguments_delta": '{"a":1}'},
     {"type": "tool_result", "tool_call_id": "call_1", "result": {"ok": True}},
+    {
+        "type": "approval_request",
+        "approval_id": "appr_1",
+        "tool_name": "f",
+        "tool_input": {"a": 1},
+    },
     {"type": "finish", "finish_reason": {"reason": "stop"}},
     {
         "type": "usage",
