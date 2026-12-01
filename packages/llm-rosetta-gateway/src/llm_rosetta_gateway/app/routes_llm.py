@@ -495,6 +495,29 @@ async def handle_google_generate(
         return await _proxy_handler(
             request, source_provider="google_generate", model_override=model
         )
+    elif model_path.endswith(":batchGenerateContent"):
+        # Same-dialect batch relay (#1509 B3): this shares the chat route's
+        # path pattern and method, so it is dispatched here rather than
+        # registered a second time; it gets the chat route's own
+        # instrumented_handler wrapping, not batch_relay's convenience one
+        # (routes_batch._wrap), which is for routes with no model in the URL.
+        from .routes_batch import gemini_batch_create
+
+        model = model_path.removesuffix(":batchGenerateContent")
+        config = request.app.gateway_config
+        assert config is not None
+
+        async def _handle(request: Any, config: Any) -> Response:
+            return await gemini_batch_create(request, config, model)
+
+        return await instrumented_handler(
+            request,
+            config,
+            _handle,
+            source_format="google_generate",
+            error_phase="relay",
+            error_format="google_generate",
+        )
     else:
         return Response(
             body='{"error": "Unknown Google GenAI method"}',
