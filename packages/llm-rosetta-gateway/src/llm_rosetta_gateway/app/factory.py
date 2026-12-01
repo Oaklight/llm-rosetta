@@ -56,6 +56,7 @@ from .routes_count_tokens import (
 from .routes_llm import (
     _register_llm_routes,
 )
+from .google_versions import LISTING_PATH
 from .routes_batch import (
     register_batch_routes,
 )
@@ -63,8 +64,8 @@ from .routes_typed import (
     _register_non_llm_routes,
 )
 from .routes_models import (
-    handle_list_models,
     handle_list_models_google,
+    handle_list_models_v1,
 )
 from .routes_health import (
     handle_health,
@@ -532,9 +533,11 @@ async def create_app(
         # counting endpoint, relayed rather than converted (see the module).
         app.route(COUNT_TOKENS_PATH, methods=["POST"])(route_messages_count_tokens)
 
-        # Utility / listing / health routes
-        app.route("/v1/models", methods=["GET"])(handle_list_models)
-        app.route("/v1beta/models", methods=["GET"])(handle_list_models_google)
+        # Utility / listing / health routes.  ``/v1/models`` serves both
+        # shapes: a Google client (``x-goog-api-key``) gets the Google listing,
+        # every other client the OpenAI/Anthropic one (see ``google_versions``).
+        app.route("/v1/models", methods=["GET"])(handle_list_models_v1)
+        app.route(LISTING_PATH, methods=["GET"])(handle_list_models_google)
         app.route("/health", methods=["GET"])(handle_health)
         app.route("/health/live", methods=["GET"])(handle_health_live)
         app.route("/health/ready", methods=["GET"])(handle_health_ready)
