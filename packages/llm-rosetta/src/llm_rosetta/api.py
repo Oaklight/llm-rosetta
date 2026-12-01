@@ -102,6 +102,10 @@ from llm_rosetta.formats import (
     FormatSpec,
     spec_for,
 )
+from llm_rosetta.formats.batch import (
+    BatchSpec,
+    batch_spec_for,
+)
 from llm_rosetta.formats.catalog import default_path
 from llm_rosetta.pipeline.tool_locations import ToolDeclaration, read_tool_declarations
 from llm_rosetta.model_vocabulary import FORMATS_BY_TYPE
@@ -175,6 +179,9 @@ __all__ = [
     "MODEL_TYPES",
     "default_path",
     "spec_for",
+    # Batch surfaces (the per-format record a batch relay reads)
+    "BatchSpec",
+    "batch_spec_for",
     # Provider and shim names
     "ProviderType",
     "retired_names",

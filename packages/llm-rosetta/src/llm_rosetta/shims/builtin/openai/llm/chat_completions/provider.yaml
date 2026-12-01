@@ -6,6 +6,15 @@ logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/openai
 connection:
   base_url: https://api.openai.com/v1
 
+# Measured against api.openai.com, #1509 B3 (2026-12-01): POST /v1/files
+# (purpose=batch, multipart), POST /v1/batches, GET /v1/batches/{id}, POST
+# /v1/batches/{id}/cancel and GET /v1/files/{id}/content all answer as the
+# OpenAI Batch API guide documents
+# (https://developers.openai.com/api/docs/guides/batch).
+batch:
+  dialect: openai_file
+  supports_files: true
+
 tools:
   custom_tools: true
   max_description_length: 1024

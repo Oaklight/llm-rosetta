@@ -44,10 +44,22 @@ class TestUndeclared:
 
         assert shim.batch is None
 
-    def test_the_whole_builtin_registry_loads_without_a_declaration(self):
-        """Batch is new: a shipped shim that never declares it keeps loading."""
-        assert list_shims(), "the built-in registry was not loaded"
-        assert all(shim.batch is None for shim in list_shims())
+    def test_the_builtin_registry_loads_and_declares_the_native_surfaces(self):
+        """Batch is opt-in: a shipped shim that never declares it keeps loading.
+
+        #1509 B3 flipped the four native surfaces on, so the registry now
+        carries exactly those declarations and nothing else; a vendor shim
+        that gains one without a matching spec would fail to load instead.
+        """
+        shims = list_shims()
+        assert shims, "the built-in registry was not loaded"
+        declared = {shim.name: shim.batch.dialect for shim in shims if shim.batch}
+        assert declared == {
+            "openai--chat_completions": "openai_file",
+            "openai--open_responses": "openai_file",
+            "anthropic--messages": "anthropic_inline",
+            "google--google_generate": "gemini_inline",
+        }
 
     def test_the_dataclass_default_is_none(self):
         assert ProviderShim(name="acme", format="chat_completions").batch is None
