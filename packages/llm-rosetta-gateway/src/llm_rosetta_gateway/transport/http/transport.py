@@ -79,6 +79,39 @@ class HttpUpstreamStream(UpstreamStream):
         await self._resp.aclose()
 
 
+class HttpRawStream:
+    """A binary streaming upstream answer, read in chunks.
+
+    Unlike :class:`HttpUpstreamStream` this is not SSE: a batch result or
+    file-content download has no event framing, so the chunks are whatever
+    bytes the upstream wrote, in order, with no attempt to parse them.
+    """
+
+    def __init__(self, resp: HttpStreamingResponse) -> None:
+        self.status_code = resp.status_code
+        # Lower-cased: a relay hands these on by name, and HTTP header names
+        # are case-insensitive (the vendored client preserves the wire case).
+        self.headers: dict[str, str] = {
+            key.lower(): value for key, value in resp.headers.items()
+        }
+        self._resp = resp
+
+    @property
+    def is_error(self) -> bool:
+        return self.status_code >= 400
+
+    def aiter_bytes(self, chunk_size: int = 65536) -> AsyncIterator[bytes]:
+        """Yield the body in order, without buffering it whole."""
+        return self._resp.aiter_bytes(chunk_size)
+
+    async def read_error(self) -> bytes:
+        """Read the whole body — only valid once, and only on an error status."""
+        return await self._resp.aread()
+
+    async def close(self) -> None:
+        await self._resp.aclose()
+
+
 # ---------------------------------------------------------------------------
 # HttpTransport
 # ---------------------------------------------------------------------------
@@ -220,6 +253,129 @@ class HttpTransport:
 
         assert isinstance(resp, HttpStreamingResponse)
         return HttpUpstreamStream(resp)
+
+    async def send_raw(
+        self,
+        provider_info: ProviderInfo,
+        method: str,
+        url: str,
+        *,
+        data: bytes | None = None,
+        content_type: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> UpstreamResponse:
+        """Relay one request byte-for-byte: no JSON encoding on the way out.
+
+        For the batch relay (#1509): the gateway does not
+        reinterpret a batch request body, so it must not re-serialize it
+        either — a client's exact JSON (field order, number formatting) and a
+        multipart upload's exact bytes both go upstream unchanged.  Not part
+        of :class:`~llm_rosetta.contracts.transport.UpstreamTransport`: a
+        batch surface is HTTP-only (no ACP lane speaks it), so this stays a
+        concrete ``HttpTransport`` method rather than a protocol addition
+        every other transport would have to grow.
+
+        Args:
+            provider_info: The resolved upstream.
+            method: HTTP method, as the client's own request named it.
+            url: Full upstream URL.
+            data: Raw request body, or ``None`` for a bodyless request (GET,
+                a cancel POST with no body).
+            content_type: ``Content-Type`` for *data* (e.g. the client's own
+                ``multipart/form-data; boundary=...``).  Omitted for a
+                bodyless request, where no Content-Type should be sent.
+            extra_headers: Request-scoped headers (forwarded client headers).
+            params: Query parameters to append to *url*.
+
+        Returns:
+            The upstream's answer, unparsed beyond a best-effort JSON decode
+            for logging — ``raw_content`` is what callers relay to the client.
+        """
+        headers = self._build_headers(provider_info, extra_headers)
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        elif data is None:
+            headers.pop("Content-Type", None)
+        client = self._pool.get(provider_info.proxy_url)
+        try:
+            kwargs: dict[str, Any] = {}
+            if provider_info.timeout is not None:
+                kwargs["timeout"] = provider_info.timeout
+            resp = await client.request(
+                method, url, data=data, headers=headers, params=params, **kwargs
+            )
+        except TooManyRedirects:
+            raise UpstreamConnectionError(
+                f"Upstream {url} returned a redirect (blocked for security)"
+            )
+        except HttpTimeoutError as exc:
+            raise UpstreamTimeoutError(str(exc)) from exc
+        except HttpClientError as exc:
+            raise UpstreamConnectionError(str(exc)) from exc
+
+        assert isinstance(resp, HttpResponse)
+        body = None
+        if "json" in _lookup(resp.headers, "content-type").lower():
+            try:
+                body = resp.json()
+            except ValueError:
+                body = None
+        return UpstreamResponse(
+            status_code=resp.status_code,
+            body=body,
+            raw_content=resp.content,
+        )
+
+    async def send_raw_streaming(
+        self,
+        provider_info: ProviderInfo,
+        method: str,
+        url: str,
+        *,
+        data: bytes | None = None,
+        content_type: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> HttpRawStream:
+        """Like :meth:`send_raw`, reading the upstream's answer as it arrives.
+
+        For a batch result/content download: the upstream body is read in
+        bounded chunks (``aiter_bytes``) and never buffered whole, so a large
+        result file does not grow the gateway's memory with its size.  The
+        matching growth on the *upload* side (a large file sent upstream) is
+        not solved here — see #1931.
+        """
+        headers = self._build_headers(provider_info, extra_headers)
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        elif data is None:
+            headers.pop("Content-Type", None)
+        client = self._pool.get(provider_info.proxy_url)
+        try:
+            kwargs: dict[str, Any] = {}
+            if provider_info.timeout is not None:
+                kwargs["timeout"] = provider_info.timeout
+            resp = await client.request(
+                method,
+                url,
+                data=data,
+                headers=headers,
+                params=params,
+                stream=True,
+                **kwargs,
+            )
+        except TooManyRedirects:
+            raise UpstreamConnectionError(
+                f"Upstream {url} returned a redirect (blocked for security)"
+            )
+        except HttpTimeoutError as exc:
+            raise UpstreamTimeoutError(str(exc)) from exc
+        except HttpClientError as exc:
+            raise UpstreamConnectionError(str(exc)) from exc
+
+        assert isinstance(resp, HttpStreamingResponse)
+        return HttpRawStream(resp)
 
     async def close(self) -> None:
         """Close all pooled HTTP clients."""
