@@ -1,0 +1,140 @@
+{
+ "source": "generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent, repo .env, one request per Tool entry with the prompt 'Say hi in two words.', captured 2026-12-01",
+ "cases": [
+  {
+   "name": "unknown key only",
+   "tool": {
+    "fooBar": {}
+   },
+   "status": 400,
+   "error": "Invalid JSON payload received. Unknown name \"fooBar\" at 'tools[0]': Cannot find field."
+  },
+  {
+   "name": "unknown key beside functionDeclarations",
+   "tool": {
+    "functionDeclarations": [
+     {
+      "name": "f",
+      "description": "d",
+      "parameters": {
+       "type": "OBJECT",
+       "properties": {
+        "q": {
+         "type": "STRING"
+        }
+       }
+      }
+     }
+    ],
+    "fooBar": {}
+   },
+   "status": 400,
+   "error": "Invalid JSON payload received. Unknown name \"fooBar\" at 'tools[0]': Cannot find field."
+  },
+  {
+   "name": "empty tool",
+   "tool": {},
+   "status": 200
+  },
+  {
+   "name": "urlContext",
+   "tool": {
+    "urlContext": {}
+   },
+   "status": 200
+  },
+  {
+   "name": "googleMaps",
+   "tool": {
+    "googleMaps": {}
+   },
+   "status": 200
+  },
+  {
+   "name": "fileSearch",
+   "tool": {
+    "fileSearch": {}
+   },
+   "status": 200
+  },
+  {
+   "name": "computerUse",
+   "tool": {
+    "computerUse": {
+     "environment": "ENVIRONMENT_BROWSER"
+    }
+   },
+   "status": 200
+  },
+  {
+   "name": "codeExecution",
+   "tool": {
+    "codeExecution": {}
+   },
+   "status": 200
+  },
+  {
+   "name": "googleSearch",
+   "tool": {
+    "googleSearch": {}
+   },
+   "status": 200
+  },
+  {
+   "name": "mcpServers",
+   "tool": {
+    "mcpServers": [
+     {
+      "name": "deepwiki",
+      "streamableHttpTransport": {
+       "url": "https://mcp.deepwiki.com/mcp"
+      }
+     }
+    ]
+   },
+   "status": 200
+  },
+  {
+   "name": "snake_case function_declarations",
+   "tool": {
+    "function_declarations": [
+     {
+      "name": "f",
+      "description": "d",
+      "parameters": {
+       "type": "OBJECT",
+       "properties": {
+        "q": {
+         "type": "STRING"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "status": 200
+  },
+  {
+   "name": "googleSearch beside functionDeclarations",
+   "tool": {
+    "functionDeclarations": [
+     {
+      "name": "f",
+      "description": "d",
+      "parameters": {
+       "type": "OBJECT",
+       "properties": {
+        "q": {
+         "type": "STRING"
+        }
+       }
+      }
+     }
+    ],
+    "googleSearch": {}
+   },
+   "status": 400,
+   "error": "Please enable tool_config.include_server_side_tool_invocations to use Built-in tools with Function calling."
+  }
+ ]
+}

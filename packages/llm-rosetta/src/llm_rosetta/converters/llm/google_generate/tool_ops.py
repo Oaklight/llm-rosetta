@@ -26,7 +26,7 @@ from llm_rosetta.ir.model import (
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg, sink_leg
-from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, WIDENED, report_loss
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
 from ...base.tools import (
@@ -57,6 +57,60 @@ _INTRINSIC_TOOL_KEYS: dict[str, str] = {
     "code_execution": "code_execution",
     "codeExecution": "code_execution",
 }
+
+
+#: Fields of a generateContent ``Tool`` the API accepts (measured 2026-12-01,
+#: ``tests/fixtures/google_generate_tool_keys_live.json``) that this reader has
+#: no IR form for.  Any other key is not a ``Tool`` field and the API answers
+#: ``400 Unknown name``.
+_UNMODELLED_TOOL_FIELDS = frozenset(
+    {
+        "urlContext",
+        "url_context",
+        "googleMaps",
+        "google_maps",
+        "fileSearch",
+        "file_search",
+        "computerUse",
+        "computer_use",
+        "googleSearchRetrieval",
+        "google_search_retrieval",
+    }
+)
+
+_FUNCTION_KEYS = ("function_declarations", "functionDeclarations")
+
+
+def _report_unread_tool_keys(provider_tool: dict[str, Any], read: set[str]) -> None:
+    """Say what a ``Tool`` entry carried that the reader did not take.
+
+    One entry may hold several keys; the reader takes one kind and used to
+    drop the rest without a word, so the model silently lost a tool (a
+    ``urlContext`` the API accepts) or the client's typo went unnoticed.
+    """
+    for key in provider_tool:
+        if key in read:
+            continue
+        if key in _INTRINSIC_TOOL_KEYS:
+            why = (
+                "was dropped: this library reads one kind of tool from a Tool "
+                "entry, and the entry already held another"
+            )
+        elif key in _UNMODELLED_TOOL_FIELDS:
+            why = (
+                "is a generateContent tool this library has no form for, so the "
+                "model cannot use it on any target"
+            )
+        else:
+            why = (
+                "is not a field of a generateContent Tool (the API answers "
+                "'Unknown name'), so it was ignored"
+            )
+        report_loss(
+            f"The tool key {key!r} {why}",
+            code=DROPPED,
+            subject=str(key),
+        )
 
 
 def _normalize_schema_types(schema: Any, to_upper: bool = False) -> Any:
@@ -303,6 +357,7 @@ class GoogleGenerateToolOps(BaseToolOps):
         )
 
         if func_decls:
+            _report_unread_tool_keys(provider_tool, set(_FUNCTION_KEYS))
             results: list[ToolDefinition] = []
             for func in func_decls:
                 parameters = _normalize_schema_types(func.get("parameters", {}))
@@ -325,6 +380,7 @@ class GoogleGenerateToolOps(BaseToolOps):
         # Intrinsic tool declarations (e.g. {"google_search": {}}, {"code_execution": {}})
         for key, kind in _INTRINSIC_TOOL_KEYS.items():
             if key in provider_tool:
+                _report_unread_tool_keys(provider_tool, {key})
                 return cast(
                     ToolDefinition,
                     make_intrinsic_tool_definition(
@@ -338,6 +394,7 @@ class GoogleGenerateToolOps(BaseToolOps):
         # Bare function declaration (no wrapper)
         func = provider_tool
         if not func.get("name"):
+            _report_unread_tool_keys(provider_tool, set())
             return None
         parameters = _normalize_schema_types(func.get("parameters", {}))
         result: dict[str, Any] = {
