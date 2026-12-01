@@ -19,9 +19,9 @@ import { cssValue, jsArg, logoUrl, safeUrl } from '../core/html.js';
 import { toggleCard } from '../core/disclosure.js';
 import { installOutcome, installRequest, programRow } from '../core/extension-cards.js';
 import {
-  checkUpdatesRequest, declaredFor, extensionForVendor, neededPrograms, planRequest,
-  removalSummary, removeRequest, rowActions, skippedDeclaration, updateLine, updateRequest,
-  writeOutcome,
+  checkUpdatesRequest, declaredFor, enableRequest, extensionForVendor, neededPrograms,
+  planRequest, removalSummary, removeRequest, rowActions, skippedDeclaration, updateLine,
+  updateRequest, writeOutcome,
 } from '../core/extension-manage.js';
 import {
   declareSource, deselectVendor, followLatest, notInstalledVendors, pinVendor, selectVendor,
@@ -205,40 +205,97 @@ function _extensionRowHtml(ext) {
   const declared = declaredFor(_sourceCat, ext.id);
   const skipped = skippedDeclaration(_sourceCat, ext.id);
   const a = rowActions(ext, update, declared);
+  const orphan = a.provenance === 'orphan';
+  // An orphan has no record for `declaredFor` to read; any source that
+  // publishes the vendor can take it over.
+  const source = declared ? declared.source : _sourceForVendor(ext.id);
   const line = updateLine(ext, update);
   const id = jsArg(ext.id);
+  const toggleFn = a.toggleVia === 'shims' ? 'toggleOrphanShims' : 'toggleExtension';
   const programs = (ext.external || []).filter((p) => (p.used_by || []).length)
     .map((p) => `${p.name}: ${t('ext.status.' + programRow(p).status)}`).join(' · ');
-  const origin = t(a.origin === 'image' ? 'extMgr.originImage' : 'extMgr.originDir');
+  const origin = t('extMgr.provenance.' + a.provenance);
   const buttons = [
     a.canUpdate ? `<button type="button" class="btn btn-sm btn-primary" onclick="updateExtensionTo(this, ${id}, ${jsArg(a.updateTo)})">${esc(t('extMgr.update', {v: a.updateTo}))}</button>` : '',
-    `<button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, ${id})">${esc(t('extMgr.check'))}</button>`,
-    a.replace === 'declared' ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, true)">${esc(t('extMgr.useDeclared'))}</button>` : '',
+    a.canCheck ? `<button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, ${id})">${esc(t('extMgr.check'))}</button>` : '',
+    orphan && source
+      ? `<button type="button" class="btn btn-sm btn-primary" onclick="followDeclaredSource(this, ${id}, ${jsArg(source)})">${esc(t('extMgr.reinstall'))}</button>`
+      : '',
+    // A declared source takes over a removable install by replacing it; a
+    // copy outside the extensions directory is shadowed by the installed
+    // wheel, so no removal is needed (and none is possible).
+    a.replace === 'declared'
+      ? (a.canRemove
+        ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, true)">${esc(t('extMgr.useDeclared'))}</button>`
+        : `<button type="button" class="btn btn-sm" onclick="followDeclaredSource(this, ${id}, ${jsArg(declared.source)})">${esc(t('extMgr.useDeclared'))}</button>`)
+      : '',
     a.canRemove ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, false)">${esc(t('extMgr.remove'))}</button>` : '',
+    // The row a removal cannot clear is not a dead end: switch it off here.
+    a.canToggle
+      ? `<button type="button" class="btn btn-sm" onclick="${toggleFn}(this, ${id}, ${a.disabled})">${esc(t(a.disabled ? 'extMgr.enable' : 'extMgr.disable'))}</button>`
+      : '',
   ].join('');
   const versions = a.versions.length
     ? `<select class="ext-ver" id="${esc('extVer-' + ext.id)}" aria-label="${esc(t('extMgr.pickVersion'))}">`
       + a.versions.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('')
       + `</select><button type="button" class="btn btn-sm" onclick="installExtensionVersion(this, ${id})">${esc(t('extMgr.installVersion'))}</button>`
     : '';
-  return `<div class="ext-row" data-extension="${esc(ext.id)}" data-origin="${esc(a.origin)}">`
+  const manualHint = a.provenance === 'manual' && !a.canRemove
+    ? `<div class="ext-row-line is-warn">${esc(t('extMgr.manualHint'))}</div>` : '';
+  return `<div class="ext-row${a.disabled ? ' is-disabled' : ''}" id="ext-row-${esc(ext.id)}" data-extension="${esc(ext.id)}" data-origin="${esc(a.provenance)}">`
     + `<div class="ext-row-head"><b>${esc(ext.id)}</b>`
     + `<span class="shim-vendor-meta">${esc(ext.version || '')}</span>${_tag(origin)}`
+    + (a.disabled ? `<span class="tag is-square is-warn">${esc(t('extMgr.disabled'))}</span>` : '')
     + (ext.shims || []).slice(0, 3).map(_tag).join('')
     + ((ext.shims || []).length > 3 ? _tag(`+${ext.shims.length - 3}`) : '')
     + `<span class="ext-row-programs">${esc(programs || t('extMgr.noPrograms'))}</span></div>`
     + (line ? `<div class="ext-row-line ${esc(line.cls || '')}">${esc(t(line.key, line.params))}</div>` : '')
     + (skipped ? `<div class="ext-row-line is-warn">${esc(t('extMgr.declaredSkipped', {source: skipped.source, reason: skipped.reason}))}</div>` : '')
     + (a.removeHint ? `<div class="ext-row-line is-warn">${esc(a.removeHint)}</div>` : '')
+    + (orphan && ext.reason ? `<div class="ext-row-line is-warn">${esc(ext.reason)}</div>` : '')
+    + manualHint
     + `<div class="ext-row-act">${versions}<span class="sp"></span>${buttons}</div></div>`;
+}
+
+/** The loaded shims no installation record owns, grouped by vendor (#1923).
+ *
+ * An external `ext remove` or a folder deleted by hand does not rebuild a
+ * running gateway's registry.  The leftover shims stay loadable, and their
+ * record is gone; the panel shows them as one row per vendor so they can be
+ * reinstalled from a source or switched off (`shims.disabled`), and says that
+ * a restart drops what the registry still holds.
+ */
+function _orphanExtensionRows() {
+  const groups = new Map();
+  for (const shim of _shims) {
+    if (!shim.orphan) continue;
+    const vendor = vendorOf(shim.name);
+    if (!groups.has(vendor)) groups.set(vendor, []);
+    groups.get(vendor).push(shim);
+  }
+  return [...groups.entries()].map(([vendor, rows]) => ({
+    id: vendor,
+    version: null,
+    origin: 'image',
+    provenance: 'orphan',
+    removable: false,
+    disabled: rows.every((row) => row.enabled === false),
+    state: 'orphan',
+    reason: rows[0].reason || null,
+    shims: rows.map((row) => row.name),
+    transports: [],
+    external: [],
+    missing_dependencies: [],
+  }));
 }
 
 function _paintExtensionRows() {
   const box = document.getElementById('shimExtensionRows');
   if (!box) return;
-  box.innerHTML = _extensions === null ? ''
-    : _extensions.length
-      ? _extensions.map(_extensionRowHtml).join('')
+  const rows = _extensions === null ? null : [..._extensions, ..._orphanExtensionRows()];
+  box.innerHTML = rows === null ? ''
+    : rows.length
+      ? rows.map(_extensionRowHtml).join('')
       : `<div class="shim-empty">${esc(t('ext.empty'))}</div>`;
 }
 
@@ -264,6 +321,68 @@ async function checkExtensionUpdates(btn, id) {
 async function _afterExtensionWrite() {
   _updates = {};
   await loadShimsPage();
+}
+
+/** Switch one extension off or on by id; the gateway reloads its policy. */
+async function toggleExtension(btn, id, enabled) {
+  const { url, body } = enableRequest(id, enabled);
+  await withBusyButton(btn, async () => {
+    const outcome = writeOutcome(await api.post(url, body));
+    if (!outcome.ok) {
+      showToast(outcome.error, 'error');
+      return;
+    }
+    const r = outcome.result;
+    showToast(r.reload_error
+      ? t('extMgr.reloadFailed', {reason: r.reload_error})
+      : t(enabled ? 'extMgr.enabledDone' : 'extMgr.disabledDone', {id}),
+    r.reload_error ? 'error' : undefined);
+    await _afterExtensionWrite();
+  });
+}
+
+/** Take over a copy outside the extensions directory from its declared source. */
+function followDeclaredSource(btn, id, sourceId) {
+  return selectShimSourceVendor(btn, sourceId, id);
+}
+
+/** The first manifest source that publishes *vendor*, or `null`. */
+function _sourceForVendor(vendor) {
+  for (const src of (_sourceCat && _sourceCat.sources) || []) {
+    if ((src.vendors || []).some((v) => v.vendor === vendor)) return src.id;
+  }
+  return null;
+}
+
+/** Switch an orphan vendor's shims off or on: it has no record to name. */
+async function toggleOrphanShims(btn, vendor, enabled) {
+  const names = _shims
+    .filter((shim) => shim.orphan && vendorOf(shim.name) === vendor)
+    .map((shim) => shim.name);
+  await withBusyButton(btn, async () => {
+    try {
+      for (const name of names) {
+        await _mustWrite(() => api.post(
+          `/admin/api/config/shims/${encodeURIComponent(name)}/enabled`, { enabled },
+        ));
+      }
+    } catch (e) {
+      showToast(String(e.message || e), 'error');
+      return;
+    }
+    showToast(t(enabled ? 'extMgr.enabledDone' : 'extMgr.disabledDone', {id: vendor}));
+    await _afterExtensionWrite();
+  });
+}
+
+/** Jump from a source vendor row to the installed extension's own row. */
+function scrollToExtension(id) {
+  if (_view !== 'sources') setShimsView('sources');
+  const row = document.getElementById('ext-row-' + id);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('is-flash');
+  window.setTimeout(() => row.classList.remove('is-flash'), 1200);
 }
 
 async function _installRelease(btn, id, version) {
@@ -698,6 +817,14 @@ function _sourceVendorCard(src, v) {
     ? `<button type="button" class="btn btn-sm" onclick="startProviderFromShim(${jsArg(v.installed_shims[0])})">${esc(t('shimPage.addProvider'))}</button>`
     : '';
   const action = _vendorActions(src, v);
+  // The installed extension's own row is on this page; a vendor row is where
+  // an operator looks for its controls (#1923).
+  const installed = extensionForVendor(_extensions, v.vendor)
+    || _orphanExtensionRows().find((row) => row.id === v.vendor)
+    || null;
+  const manage = installed
+    ? `<button type="button" class="btn btn-sm" onclick="scrollToExtension(${jsArg(installed.id)})">${esc(t('extMgr.manage'))}</button>`
+    : '';
   return `
     <article class="shim-card shim-src-card${open ? ' is-open' : ''}" data-srcvendor="${esc(key)}">
       <button type="button" class="shim-card-head" aria-expanded="${open}" aria-controls="${bodyId}"
@@ -717,7 +844,7 @@ function _sourceVendorCard(src, v) {
         <div class="shim-card-shims" role="list" aria-label="${esc(t('shimSrc.shimList'))}">${shims}</div>
         ${_selectedLine(v)}
         ${v.installed ? '' : `<p class="shim-trust" role="note">${esc(t('shimPage.trustWarning'))}</p>`}
-        <div class="shim-card-actions"><span class="shim-card-buttons">${action}${add}</span></div>
+        <div class="shim-card-actions"><span class="shim-card-buttons">${action}${manage}${add}</span></div>
       </div>
     </article>`;
 }
@@ -998,6 +1125,7 @@ Object.assign(window, {
   installExtensionProgram,
   checkExtensionUpdates, updateExtensionTo, installExtensionVersion,
   askRemoveExtension, confirmRemoveExtension,
+  toggleExtension, toggleOrphanShims, followDeclaredSource, scrollToExtension,
   toggleShimSourceVendor, selectShimSourceVendor, deselectShimSourceVendor,
   pinShimSourceVendor, followShimSourceVendor,
   // Repainted on a language change: the per-shim rows carry translated marks.

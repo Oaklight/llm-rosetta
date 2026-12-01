@@ -5,13 +5,18 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 import {
-  checkUpdatesRequest, declaredFor, extensionForVendor, humanSize, neededPrograms,
+  checkUpdatesRequest, declaredFor, enableRequest, extensionForVendor, humanSize, neededPrograms,
   planRequest, removalSummary, removeRequest, rowActions, skippedDeclaration,
   unreadyPrograms, updateLine, updateRequest, writeOutcome,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/extension-manage.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 const program = (name, status, usedBy) => ({ name, status, used_by: usedBy });
 const claude = (over = {}) => ({
@@ -76,10 +81,52 @@ test('an image extension offers neither a button that fails nor an update', () =
   assert.equal(a.origin, 'image');
   assert.equal(a.canRemove, false);
   assert.equal(a.canUpdate, false);
-  assert.equal(a.replace, null);
+  // A declared source can still take it over: the wheel it installs into the
+  // extensions directory shadows the image copy, so no removal is needed.
+  assert.equal(a.replace, 'declared');
   assert.equal(a.removeHint, 'pip uninstall llm-rosetta-ext-claude');
   assert.deepEqual(a.versions, []);
   assert.equal(a.canCheck, true);
+});
+
+test('an image extension with no declared source has no replace action', () => {
+  const a = rowActions(claude({ origin: 'image' }), null, null);
+  assert.equal(a.replace, null);
+});
+
+test('the row carries the three provenances and the switch only outside the directory', () => {
+  assert.equal(rowActions(claude(), null, null).provenance, 'directory');
+  assert.equal(rowActions(claude(), null, null).canToggle, false);
+  assert.equal(rowActions(claude({ provenance: 'image' }), null, null).canToggle, true);
+  assert.equal(rowActions(claude({ provenance: 'manual', removable: false }), null, null).canToggle, true);
+});
+
+test('the stored removable flag decides, not the origin', () => {
+  const a = rowActions(claude({ origin: 'image', removable: true }), null, null);
+  assert.equal(a.canRemove, true);
+  assert.equal(a.canUpdate, false);
+});
+
+test('an orphan shim row toggles through the shim switch, not an extension id', () => {
+  const a = rowActions(claude({ provenance: 'orphan' }), null, null);
+  assert.equal(a.canToggle, true);
+  assert.equal(a.toggleVia, 'shims');
+  assert.equal(a.canCheck, false);
+  assert.equal(a.canUpdate, false);
+  assert.equal(a.replace, null);
+});
+
+test('a disabled extension says so on its row', () => {
+  assert.equal(rowActions(claude({ disabled: true }), null, null).disabled, true);
+  assert.equal(rowActions(claude(), null, null).disabled, false);
+});
+
+test('the enable request carries the id and the wanted state', () => {
+  assert.deepEqual(enableRequest('acme', false), {
+    url: '/admin/api/extensions/acme/enabled',
+    body: { enabled: false },
+  });
+  assert.deepEqual(enableRequest('acme', true).body, { enabled: true });
 });
 
 test('an unknown origin is treated as removable only when it says directory', () => {
@@ -159,4 +206,16 @@ test('a write is a success only when it says ok true', () => {
   assert.deepEqual(writeOutcome({ ok: false, error: 'busy' }), { ok: false, error: 'busy' });
   assert.equal(writeOutcome({ extension: 'kilo' }).ok, false);
   assert.equal(writeOutcome(null).ok, false);
+});
+
+test('the disable button asks for the new state, not its inverse', () => {
+  const page = readFileSync(
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/shims-page.js'),
+    'utf8',
+  );
+  // The third argument is the state to reach: true enables, false disables.
+  // An inverted argument made the Disable button post enabled=true, which the
+  // real-gateway harness caught before this test existed.
+  assert.match(page, /onclick="\$\{toggleFn\}\(this, \$\{id\}, \$\{a\.disabled\}\)"/);
+  assert.doesNotMatch(page, /a\.disabled \? 'false' : 'true'/);
 });
