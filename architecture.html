@@ -545,7 +545,7 @@ flowchart TB
 </section>
 <section id="tools_actual">
   <h2><span class="num">05</span>tools 的现状与理想</h2>
-  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(8 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>另有两条记录在节点上的未决项:tool search 的 item 只同格式透传,并行同名调用的配对规则未定。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
+  <div class="compare"><div class="half"><h3>tools 现状与进度:今天的结构,已合并的,进行中的,仍然存在的缺口</h3><p class="sub">与第 7 页共用同一份节点骨架(tools.base.mmd):同样的 10 个组、同样的节点与边,两页可以逐组对照,只有着色与说明不同。</p><details class="notes"><summary>说明(9 条)</summary><ul><li>绿色已落地,橙色部分或仍是单向的,灰色是未开始,红色是今天仍然成立的缺口。</li><li>2026-12-02 的状态:客户端声明、读进 IR、IR 的四个部件、解析(来源顺序 · 缓存 · 公网地址策略 · 失败 · connector)、plan_mcp_groups(模式表 · 过滤编译)、管线(能力与损失策略 · 权限闸门)、原生与函数两条写出路径、审批三段、回应腿、机密处理与测试全部落地。</li><li>四种声明 MCP 的客户端(Responses · Anthropic · Interactions · generateContent)都有服务,Anthropic 与 Interactions 走原生。</li><li>2026-12-02:响应腿的列表项合成(F)已合并(#1920):客户端声明 MCP 且计划走原生时,响应以 mcp_list_tools 开头,工具来自已解析的列表,历史已带回的列表不重复;流式把代执行的调用写成 mcp_call,与真实 API 一致。</li><li>2026-12-01:管理界面已落地(#1922),provider 编辑器有 allow permission widening 开关,Settings → MCP tools 可看可改 mcp.fetch.allow_hosts 与 mcp.exec 的全部边界(默认值由策略解析器填充)。</li><li>橙色一处:generateContent 没有原生 MCP 部件,按实测写 toolCall / toolResponse,不是原生形状。</li><li>2026-12-02:#1921 合并后,配对规则不再是未决项(见第 8 页)。</li><li>节点上仍记录的未决项只剩一条:tool search 的 item 只同格式透传。</li><li>合并历史与逐 PR 的证据见各节点说明与 #1862。</li></ul></details><div class="panel">
     <span class="tag now">现状 · master @ master</span>
     <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="tools_actual"> <span id="z-tools_actual">100%</span></label></div>
     <div class="scroll"><div class="stage" id="stage-tools_actual"><pre class="mmd-src" id="m-tools_actual">---
@@ -656,7 +656,7 @@ flowchart TB
   class WOTHER doing
   
   class RESPR done
-  PARTS ==&gt;|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传;并行同名调用的配对规则未定"| PARTS
+  PARTS ==&gt;|"tool search 的 item(tool_search_call / tool_search_output / additional_tools)只同格式透传"| PARTS
 </pre></div></div>
   </div></div><div class="half"><h3>tools 理想:读进 IR,解析 MCP 工具列表,规划组,再从 IR 写出</h3><p class="sub">与第 6 页共用同一份节点骨架(tools.base.mmd):同样的组、节点与边,目标是第 6 页的红、灰、橙都消掉。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>三条原则:客户端请求始终先读进 IR,再从 IR 写到上游,没有格式到格式的路径;每个 URL 来源的 MCP 声明,不管上游是否原生,网关都在读完之后、写出之前本地解析出这个会话的具体工具列表,取不到就返回 400;网关只在上游没有原生执行能力时代位执行,并把已执行的调用写成客户端自己格式的形状。</li><li>MCP 工具列表就是组成员(带 tool_group 的 ToolDefinition),不是单独的部件;原生 writer 由成员合成列表项;审批在响应与流里也是带类型的部件,终态 output 由它们建出;强制 tool_choice 只管第一步。</li><li>组是单值、参与身份的标记;MCP 服务器是带来源的组,Responses 的 namespace 是没有来源的组。</li></ul></details><div class="panel">
     <span class="tag ">目标 · #1862</span>
