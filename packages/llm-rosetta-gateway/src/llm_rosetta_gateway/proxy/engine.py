@@ -62,12 +62,15 @@ from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
 from .mcp_approval import ApprovalError, carries_approvals, release
 from .mcp_loop import (
+    BRIDGE_SERVER,
     Budget,
     McpRequestState,
+    McpServer,
     adapter_for,
     run_loop,
     state_from_pipeline,
 )
+from .tool_search_bridge import adapter_with_bridge, bridge_for
 from .prepare import (
     RequestRefused,
     _inject_stream_flags,
@@ -599,6 +602,7 @@ async def handle_non_streaming(
         per-phase timing data merged from the conversion pipeline and
         gateway-level measurements (upstream latency).
     """
+    bridge = bridge_for(route, body, config)
     options: dict[str, Any] = {
         "transport": transport,
         "metadata_store": metadata_store,
@@ -608,6 +612,7 @@ async def handle_non_streaming(
         "entry_id": entry_id,
         "selection": selection,
         "config": config,
+        "tool_search_bridge": bridge,
     }
     first, state, earlier, spent = await _start_mcp(
         route, provider_info, body, options, _failover_budget
@@ -624,6 +629,9 @@ async def handle_non_streaming(
             **options,
         )
 
+    adapter = adapter_for(route.source_provider)
+    if state.bridge is not None and adapter is not None:
+        adapter = adapter_with_bridge(adapter, state.bridge)
     return await run_loop(
         first,
         body,
@@ -631,7 +639,7 @@ async def handle_non_streaming(
         step,
         earlier=earlier,
         budget=spent,
-        adapter=adapter_for(route.source_provider),
+        adapter=adapter,
     )
 
 
@@ -696,7 +704,20 @@ async def _start_mcp(
         _mcp_state=found,
         **options,
     )
-    return first, (found[0] if found else None), [], None
+    state = found[0] if found else None
+    bridge = options.get("tool_search_bridge")
+    if state is None and bridge is not None and bridge.synthetic_name:
+        # The search is a pseudo server with one tool, so the same loop runs
+        # it; no MCP server is expanded (the bridge is off for such requests).
+        state = McpRequestState(
+            servers={
+                BRIDGE_SERVER: McpServer(
+                    url="", tools=frozenset({bridge.synthetic_name})
+                )
+            },
+            bridge=bridge,
+        )
+    return first, state, [], None
 
 
 async def _look_at_mcp(
@@ -725,6 +746,7 @@ async def _look_at_mcp(
             profile=profile,
             config=options["config"],
             quiet=True,
+            tool_search_bridge=options.get("tool_search_bridge"),
         )
     except RequestRefused as refused:
         return None, (refused.response, refused.profile)
@@ -777,6 +799,9 @@ async def serve_mcp_stream(
     async def finish() -> tuple[Response, dict[str, Any]]:
         if state is None:
             return first
+        adapter = adapter_for(route.source_provider)
+        if state.bridge is not None and adapter is not None:
+            adapter = adapter_with_bridge(adapter, state.bridge)
         return await run_loop(
             first,
             non_streaming,
@@ -784,7 +809,7 @@ async def serve_mcp_stream(
             step,
             earlier=earlier,
             budget=spent,
-            adapter=adapter_for(route.source_provider),
+            adapter=adapter,
         )
 
     task = asyncio.ensure_future(finish())
@@ -824,6 +849,7 @@ async def _non_streaming_step(  # noqa: C901
     config: Any | None = None,
     _failover_budget: FailoverBudget | None = None,
     _mcp_state: list[McpRequestState] | None = None,
+    tool_search_bridge: Any = None,
 ) -> tuple[Response, dict[str, Any]]:
     """One non-streaming step: convert -> forward -> convert back -> respond.
 
@@ -857,6 +883,7 @@ async def _non_streaming_step(  # noqa: C901
             selection=selection,
             profile=profile,
             config=config,
+            tool_search_bridge=tool_search_bridge,
         )
     except RequestRefused as refused:
         return refused.response, refused.profile

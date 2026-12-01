@@ -390,6 +390,59 @@ def apply_mcp_settings(config: GatewayConfig, _mcp: Any) -> None:
     )
 
 
+#: Defaults for the tool-search bridge.  Off by default: a request whose
+#: client dialect declares tool search is served only where the upstream
+#: renders the construct natively, and everything else keeps the drop/report
+#: path.  On is an explicit operator choice.
+TOOL_SEARCH_BRIDGE_DEFAULT = False
+TOOL_SEARCH_TOP_K_DEFAULT = 10
+TOOL_SEARCH_MIN_RELATIVE_SCORE_DEFAULT = 0.3
+
+
+def apply_tool_search_settings(config: GatewayConfig, section: Any) -> None:
+    """Parse the top-level ``tool_search`` section.
+
+    ``bridge`` switches on the synthetic search the gateway runs itself when a
+    client declared tool search and the upstream cannot render it.  ``top_k``
+    and ``min_relative_score`` bound that search; the score is relative to the
+    best hit, as the vendored component returns raw BM25 scores.
+
+    Args:
+        config: The config being built.
+        section: The ``tool_search`` object, or ``None`` when the key is absent.
+
+    Raises:
+        ValueError: If the section is malformed.
+    """
+    bridge = TOOL_SEARCH_BRIDGE_DEFAULT
+    top_k = TOOL_SEARCH_TOP_K_DEFAULT
+    floor = TOOL_SEARCH_MIN_RELATIVE_SCORE_DEFAULT
+    if section is not None:
+        if not isinstance(section, dict):
+            raise ValueError("config: tool_search must be an object")
+        value = section.get("bridge", bridge)
+        if not isinstance(value, bool):
+            raise ValueError("config: tool_search.bridge must be true or false")
+        bridge = value
+        value = section.get("top_k", top_k)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError("config: tool_search.top_k must be a positive integer")
+        top_k = value
+        value = section.get("min_relative_score", floor)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 1
+        ):
+            raise ValueError(
+                "config: tool_search.min_relative_score must be between 0 and 1"
+            )
+        floor = float(value)
+    config.tool_search_bridge = bridge
+    config.tool_search_top_k = top_k
+    config.tool_search_min_relative_score = floor
+
+
 def parse_disabled_extensions(section: Any) -> tuple[str, ...]:
     """Read the extension ids the top-level ``extensions.disabled`` switches off.
 

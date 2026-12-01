@@ -172,6 +172,7 @@ from llm_rosetta.ir.model import (
     BatchJobState,
     BatchResultItem,
     ResolvedCapabilities,
+    ToolDefinition,
     is_image_part,
     is_tool_result_part,
 )
@@ -320,6 +321,7 @@ __all__ = [
     "FidelityChecker",
     # IR the host inspects
     "ToolDeclaration",
+    "ToolDefinition",
     "ToolNameMap",
     "is_image_part",
     "is_tool_result_part",
