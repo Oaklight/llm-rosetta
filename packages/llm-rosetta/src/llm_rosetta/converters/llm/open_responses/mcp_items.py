@@ -110,6 +110,45 @@ def listing_item(server: str, tools: Any) -> dict[str, Any]:
     return listing_to_p(part)
 
 
+def mcp_call_item(
+    call_id: str,
+    server: str,
+    name: str,
+    arguments: str,
+    status: str = "in_progress",
+    *,
+    approval_request_id: str | None = None,
+) -> dict[str, Any]:
+    """An ``mcp_call`` item, as both legs write it.
+
+    The item carries its own result: ``output`` or ``error`` is written onto it
+    by :func:`merge_call_result` once the provider returns one.  One builder
+    for the body leg and the stream leg, so the two cannot drift.
+
+    Args:
+        call_id: The call's id.
+        server: The server's label.
+        name: The tool's name.
+        arguments: The arguments, as the model wrote them (JSON text).
+        status: ``in_progress`` until the call finished, then the outcome.
+        approval_request_id: The approval the call answered, when it had one.
+
+    Returns:
+        The item.
+    """
+    item: dict[str, Any] = {
+        "type": "mcp_call",
+        "id": call_id,
+        "server_label": server,
+        "name": name,
+        "arguments": arguments,
+        "status": status,
+    }
+    if approval_request_id:
+        item["approval_request_id"] = approval_request_id
+    return item
+
+
 def approval_request_to_ir(item: dict[str, Any]) -> ApprovalRequestPart:
     """``mcp_approval_request`` item to an approval request part."""
     tool_input, raw = parse_tool_arguments(

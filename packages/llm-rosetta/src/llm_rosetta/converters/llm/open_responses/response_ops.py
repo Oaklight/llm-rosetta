@@ -175,16 +175,14 @@ class OpenResponsesResponseMixin(OpenResponsesMixinHost):
             )
             if part is None:
                 continue
-            call = {
-                "type": "mcp_call",
-                "id": part["tool_call_id"],
-                "server_label": part.get("tool_group") or "",
-                "name": part.get("tool_name", ""),
+            call = mcp_items.mcp_call_item(
+                part["tool_call_id"],
+                part.get("tool_group") or "",
+                part.get("tool_name", ""),
                 # Text that was not a JSON object is kept as the model wrote it:
                 # the executor refuses it and the approval shows it (#1862).
-                "arguments": part.get("raw_arguments") or item.get("arguments", "{}"),
-                "status": "in_progress",
-            }
+                part.get("raw_arguments") or item.get("arguments", "{}"),
+            )
             result = results.get(part["tool_call_id"])
             if result is not None:
                 mcp_items.merge_call_result(call, result)

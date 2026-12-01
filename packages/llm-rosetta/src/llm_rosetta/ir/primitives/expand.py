@@ -42,9 +42,9 @@ first choice's message.
 
 from __future__ import annotations
 
-import json
 from typing import Any, cast
 
+from llm_rosetta.ir.tools.arguments import arguments_text
 from llm_rosetta.ir.model import (
     IRResponse,
     IRStreamEvent,
@@ -270,7 +270,10 @@ def _tool_call_events(
     delta: dict[str, Any] = {
         "type": "tool_call_delta",
         "tool_call_id": part["tool_call_id"],
-        "arguments_delta": json.dumps(part.get("tool_input") or {}, ensure_ascii=False),
+        # The text the model wrote.  A call whose arguments were not a JSON
+        # object keeps that text in ``raw_arguments``, and dumping the empty
+        # object it was read as would lose it on every string-format writer.
+        "arguments_delta": arguments_text(part),
         "tool_call_index": tool_call_index,
     }
     if part.get("intrinsic_kind"):
