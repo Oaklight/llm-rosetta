@@ -15,7 +15,7 @@ flowchart TB
   subgraph IRBOX["IR · ir/model/parts.py"]
     IRP["ToolCallPart:tool_call_id · name · arguments · tool_type · tool_group · provider_metadata(responses_item_id · 签名)<br/>ToolResultPart:tool_call_id · content · is_error · tool_type<br/>没有 status · caller · 内联标志 · server_label<br/>参数统一:tool_input 总是对象,解析失败时另存 raw_arguments(#1871)<br/>流事件:tool_call_start / delta,没有 done"]
   end
-  L1["MCP 在 Messages 流式腿与 Interactions 上仍丢失<br/>Messages 的 mcp_tool_use · mcp_tool_result body 腿已读写(#1896),流式腿没做,mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃;Interactions 的 mcp_server_tool_* 静默忽略<br/>(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
+  L1["MCP 在 Interactions 上仍丢失<br/>Messages 的 mcp_tool_use · mcp_tool_result body 腿(#1896)与流式腿(#1902)都已读写,mcp_tool_listing 因没有 beta 头无法写而带 DROPPED 报告丢弃;Interactions 的 mcp_server_tool_* 静默忽略<br/>(Responses 一侧已修:mcp_call 读成调用加内联结果,非原生目标重建成函数调用对,#1882)"]
   L2["Google 配对仍靠名字<br/>response 对象现已整体保留(#1891;只有空 {} 仍读成空结果)<br/>无 id 的调用生成 call_<hex> 并写回 · 结果按名字先进先出配对"]
   L3["状态与归属<br/>Responses 的 status 一律写 completed · caller 与 async 丢失<br/>arguments.done 与 output_item.done 在流末一起发"]
   L5["内置调用回放不稳<br/>image_generation · local_shell · apply_patch 及输出在请求输入里被跳过<br/>file_search · code_interpreter 载荷不全就变 function_call · shell 与 computer 历史一律变 function_call"]
