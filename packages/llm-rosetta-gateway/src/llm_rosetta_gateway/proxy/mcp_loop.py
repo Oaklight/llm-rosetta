@@ -52,7 +52,7 @@ import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar, Protocol
 
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import (
@@ -373,16 +373,28 @@ class McpRequestState:
         return bool(self.servers)
 
 
-def has_mcp_adapter(source_provider: str) -> bool:
-    """Whether the gateway can run the calls of a request in this client format."""
+def adapter_for(source_provider: str) -> type[ClientAdapter] | None:
+    """The adapter of a client format, or ``None`` when the gateway cannot run its calls.
+
+    One adapter per client format keeps what the loop needs to know about a
+    body (where its calls are, how a result is written beside a call, how a
+    later step's history is made) in one place; the loop itself is the same for
+    every format.
+    """
     from llm_rosetta.api import resolve_format
 
-    return resolve_format(source_provider) == "open_responses"
+    return _ADAPTERS.get(resolve_format(source_provider))
+
+
+def has_mcp_adapter(source_provider: str) -> bool:
+    """Whether the gateway can run the calls of a request in this client format."""
+    return adapter_for(source_provider) is not None
 
 
 def declares_mcp(source_provider: str, body: Mapping[str, Any]) -> bool:
     """Whether a request of this client format may need the MCP loop."""
-    return has_mcp_adapter(source_provider) and ResponsesAdapter.declares_mcp(body)
+    adapter = adapter_for(source_provider)
+    return adapter is not None and adapter.declares_mcp(body)
 
 
 def state_from_pipeline(
@@ -439,12 +451,96 @@ def relax_tool_choice(choice: Any) -> Any:
     return choice
 
 
+class ClientAdapter(Protocol):
+    """How the loop reads and writes the body of one client format.
+
+    The loop is the same for every format: it finds the calls a step made,
+    runs them, writes each result beside its call and builds the next step from
+    the history.  Everything that depends on the shape of the client's body is
+    behind this interface.  An adapter is a class of static and class methods;
+    the loop passes the class around, not an instance.
+
+    ``approvals`` says whether the format has an approval concept.  A format
+    without one means "not declared" (decision record 7271795156, item 5): the
+    plan gates nothing, and the loop never holds a call or asks.
+    """
+
+    approvals: ClassVar[bool]
+
+    @staticmethod
+    def declares_mcp(body: Mapping[str, Any]) -> bool:
+        """Whether the client's body declares an MCP server (a cheap pre-check)."""
+        ...
+
+    @classmethod
+    def pending(cls, body: Mapping[str, Any]) -> list[McpCall]:
+        """The calls to an MCP server's tools this step made and nobody ran."""
+        ...
+
+    @classmethod
+    def has_client_calls(cls, body: Mapping[str, Any]) -> bool:
+        """A call to a tool the client declared itself (a mixed turn)."""
+        ...
+
+    @classmethod
+    def complete(
+        cls, body: Mapping[str, Any], results: Mapping[str, McpResult]
+    ) -> list[dict[str, Any]]:
+        """The step's output items, each run call carrying its result."""
+        ...
+
+    @staticmethod
+    def next_body(
+        original: Mapping[str, Any],
+        earlier: list[dict[str, Any]],
+        listings: Mapping[str, list[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """The client's body plus what the earlier steps did."""
+        ...
+
+    @staticmethod
+    def merge(
+        earlier: list[dict[str, Any]],
+        last: Mapping[str, Any],
+        usage: Mapping[str, Any],
+        *,
+        status: str | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """The one response the client gets: every step's output, in order."""
+        ...
+
+    @staticmethod
+    def usage_of(body: Mapping[str, Any]) -> Any:
+        """The usage object a step's body carries."""
+        ...
+
+    @staticmethod
+    def without_items(body: Mapping[str, Any]) -> dict[str, Any]:
+        """The step's body with its output items taken out (what is left to merge)."""
+        ...
+
+    @staticmethod
+    def empty_body() -> dict[str, Any]:
+        """A body with nothing in it, for a merge when no step answered."""
+        ...
+
+    @classmethod
+    def ask(
+        cls, output: list[dict[str, Any]], held: list[McpCall]
+    ) -> list[dict[str, Any]]:
+        """The output with each held call replaced by its approval request."""
+        ...
+
+
 class ResponsesAdapter:
     """The Responses client's shape of an executed MCP call.
 
     A call the gateway has not run is an ``mcp_call`` item with no ``output``
     and no ``error``; a call it ran has one of the two.
     """
+
+    approvals: ClassVar[bool] = True
 
     @staticmethod
     def _items(body: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -571,6 +667,37 @@ class ResponsesAdapter:
             merged["incomplete_details"] = {"reason": reason} if reason else None
         return merged
 
+    @staticmethod
+    def usage_of(body: Mapping[str, Any]) -> Any:
+        return body.get("usage")
+
+    @staticmethod
+    def without_items(body: Mapping[str, Any]) -> dict[str, Any]:
+        return {**body, "output": []}
+
+    @staticmethod
+    def empty_body() -> dict[str, Any]:
+        return {"id": "", "object": "response", "output": [], "model": ""}
+
+    @classmethod
+    def ask(
+        cls, output: list[dict[str, Any]], held: list[McpCall]
+    ) -> list[dict[str, Any]]:
+        """The step's output with each held call replaced by its approval request."""
+        from .mcp_approval import approval_request_item
+
+        by_id = {c.call_id: c for c in held}
+        return [
+            approval_request_item(by_id[str(i.get("id") or "")])
+            if i.get("type") == "mcp_call" and str(i.get("id") or "") in by_id
+            else i
+            for i in output
+        ]
+
+
+#: The adapter of each client format (by wire format).
+_ADAPTERS: dict[str, type[ClientAdapter]] = {"open_responses": ResponsesAdapter}
+
 
 def add_usage(total: dict[str, Any], usage: Any) -> None:
     """Add one step's ``usage`` into the running total (numbers add, objects recurse)."""
@@ -603,6 +730,7 @@ async def run_loop(
     caller: Caller | None = None,
     earlier: list[dict[str, Any]] | None = None,
     budget: Budget | None = None,
+    adapter: type[ClientAdapter] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Run the upstream steps of one client request until the model is done.
 
@@ -615,6 +743,7 @@ async def run_loop(
         earlier: Items that already ran before the first step (the calls an
             approval released); they head the client's output.
         budget: What the request has spent already (the same release).
+        adapter: The client format's adapter (the Responses one by default).
 
     Returns:
         The one response the client gets, and the profile.  The response holds
@@ -623,7 +752,7 @@ async def run_loop(
         later step fails, as ``incomplete`` with the reason, so the client's
         history shows the side effects that happened.
     """
-    adapter = ResponsesAdapter
+    adapter = adapter or ResponsesAdapter
     budget = budget or Budget(state.exec_policy)
     earlier = list(earlier or [])
     usage: dict[str, Any] = {}
@@ -634,7 +763,7 @@ async def run_loop(
         if response.status_code != 200:
             return _after_failure(adapter, earlier, usage, response, profile, stats)
         data = json.loads(bytes(response.body).decode("utf-8"))
-        add_usage(usage, data.get("usage"))
+        add_usage(usage, adapter.usage_of(data))
         calls = adapter.pending(data)
         if not calls or closing:
             merged = adapter.merge(
@@ -661,9 +790,8 @@ async def run_loop(
             # Interception: a call that needs approval is not run.  The client
             # is asked about the very call the model made, and what ran in this
             # step is returned with the question (#1862, record 7271795156).
-            earlier.extend(_ask(adapter, done, outcome.held))
-            tail = dict(data)
-            tail["output"] = []
+            earlier.extend(adapter.ask(done, outcome.held))
+            tail = adapter.without_items(data)
             return _finish(
                 adapter.merge(earlier, tail, usage), profile, stats, response
             )
@@ -672,14 +800,12 @@ async def run_loop(
             # A mixed turn: the model also called a tool the client declared.
             # What the gateway could run has run; the client runs the rest and
             # sends everything back, and that is the next request.
-            tail = dict(data)
-            tail["output"] = []
+            tail = adapter.without_items(data)
             return _finish(
                 adapter.merge(earlier, tail, usage), profile, stats, response
             )
         if budget.remaining_s() <= 0:
-            tail = dict(data)
-            tail["output"] = []
+            tail = adapter.without_items(data)
             merged = adapter.merge(
                 earlier, tail, usage, status="incomplete", reason="max_time"
             )
@@ -700,31 +826,13 @@ async def run_loop(
         try:
             response, profile_k = await step(next_body)
         except Exception:  # noqa: BLE001 - what ran must still reach the client
-            tail = dict(data)
-            tail["output"] = []
+            tail = adapter.without_items(data)
             merged = adapter.merge(
                 earlier, tail, usage, status="incomplete", reason="upstream_error"
             )
             return _finish(merged, profile, stats, response)
         stats["steps"] += 1
         profile = _merge_profile(profile, profile_k)
-
-
-def _ask(
-    adapter: type[ResponsesAdapter],
-    output: list[dict[str, Any]],
-    held: list[McpCall],
-) -> list[dict[str, Any]]:
-    """The step's output with each held call replaced by its approval request."""
-    from .mcp_approval import approval_request_item
-
-    by_id = {c.call_id: c for c in held}
-    return [
-        approval_request_item(by_id[str(i.get("id") or "")])
-        if i.get("type") == "mcp_call" and str(i.get("id") or "") in by_id
-        else i
-        for i in output
-    ]
 
 
 def _merge_profile(first: dict[str, Any], later: dict[str, Any]) -> dict[str, Any]:
@@ -736,7 +844,7 @@ def _merge_profile(first: dict[str, Any], later: dict[str, Any]) -> dict[str, An
 
 
 def _after_failure(
-    adapter: type[ResponsesAdapter],
+    adapter: type[ClientAdapter],
     earlier: list[dict[str, Any]],
     usage: dict[str, Any],
     response: Any,
@@ -747,9 +855,12 @@ def _after_failure(
     profile = {**profile, "mcp_steps": stats["steps"], "mcp_calls": stats["calls"]}
     if not earlier:
         return response, profile
-    base = {"id": "", "object": "response", "output": [], "model": ""}
     merged = adapter.merge(
-        earlier, base, usage, status="incomplete", reason="upstream_error"
+        earlier,
+        adapter.empty_body(),
+        usage,
+        status="incomplete",
+        reason="upstream_error",
     )
     return _json_response(merged, response), profile
 
