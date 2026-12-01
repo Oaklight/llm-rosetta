@@ -12,7 +12,8 @@ from llm_rosetta.ir.model import (
     ToolResultPart,
 )
 from ...base import IntrinsicLeg
-from llm_rosetta.conversion_warnings import report_loss
+from ...base.tools.ops import sink_leg
+from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
 from ...base.tools import (
     intrinsic_kind_of,
     sanitize_tool_call_id,
@@ -200,6 +201,16 @@ class IntrinsicToolOpsMixin:
         Returns:
             A client ``function_call`` item.
         """
+        # The server call the provider ran is handed back as a call the client
+        # never declared: a loss, reported once here (#1862).
+        report_loss(
+            f"Server tool call of kind {intrinsic_kind_of(ir_tool_call)!r} has "
+            "no native form here; degraded to a client function call",
+            code=DOWNGRADED,
+            subject=intrinsic_kind_of(ir_tool_call),
+            leg=sink_leg(leg),
+            warnings=kwargs.get("warnings"),
+        )
         tool_input = ir_tool_call.get("tool_input")
         return {
             "type": "function_call",

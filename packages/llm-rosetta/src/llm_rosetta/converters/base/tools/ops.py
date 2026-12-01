@@ -23,7 +23,7 @@ from llm_rosetta.ir.model import (
     ToolResultPart,
 )
 from llm_rosetta.ir.model.tools import ToolCallConfig
-from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
 from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of, is_intrinsic_part
 
 
@@ -56,38 +56,60 @@ def sink_leg(leg: IntrinsicLeg) -> str:
     return "request" if leg == "history" else "response"
 
 
-def _report_dropped_intrinsic(
-    part: Any, kwargs: dict[str, Any], *, leg: IntrinsicLeg
+def report_intrinsic_dropped(
+    kind: str,
+    warnings: Any,
+    *,
+    part: str = "call",
+    where: str = "this target",
+    leg: str | None = None,
 ) -> None:
-    """Report a response-leg intrinsic drop.
+    """Report an intrinsic call or result the target cannot write.
+
+    The one implementation of the "server tool has no form here" loss, shared
+    by the tool-ops template and the streaming writers, so the message cannot
+    drift between them.  Every intrinsic drop goes through here: the unified
+    rule is that a kind the target's catalogue row cannot render is always
+    reported, never silently discarded.
+
+    Args:
+        kind: Canonical intrinsic kind.
+        warnings: The warning sink or list the conversion carries.
+        part: ``"call"`` or ``"result"``.
+        where: The target that cannot write it, as the message names it.
+        leg: The loss leg; ``"history"`` is the request leg, ``"response"`` the
+            turn just returned.  ``None`` leaves the sink's own leg.
+    """
+    report_loss(
+        f"Server tool {part} of kind {kind!r} has no form in {where}; dropped",
+        code=DROPPED,
+        subject=kind,
+        leg=leg,
+        warnings=warnings,
+    )
+
+
+def _report_dropped_intrinsic(
+    part_obj: Any, kwargs: dict[str, Any], *, leg: IntrinsicLeg
+) -> None:
+    """Report a response-leg intrinsic drop through :func:`report_intrinsic_dropped`.
 
     The conversion's sink is preferred when the caller named one, then the
     conversion in progress; only a library caller that reached this helper on
     its own — no context, no pipeline — gets the log line instead, so a drop
-    stays visible either way.  See
-    :mod:`llm_rosetta.conversion_warnings`.
-
-    The leg is named here rather than left to the sink's cursor: a caller that
-    installed its own sink keeps its own leg, so without this a response loss
-    would be reported as a request one.  ``history`` is the request leg replaying
-    a call the provider already ran; ``response`` is the turn just returned.
+    stays visible either way.
 
     Args:
-        part: IR tool call or result part being dropped.
+        part_obj: IR tool call or result part being dropped.
         kwargs: The caller's keyword arguments; a ``warnings`` list or sink is
             where the report goes when one is named.
         leg: Which leg the part is written on.
     """
-    kind = intrinsic_kind_of(part)
-    message = (
-        f"Server tool {'result' if part.get('type') == 'tool_result' else 'call'} "
-        f"of kind {kind!r} has no form in this target; dropped from the response"
-    )
-    report_loss(
-        message,
-        subject=kind,
+    report_intrinsic_dropped(
+        intrinsic_kind_of(part_obj),
+        kwargs.get("warnings"),
+        part="result" if part_obj.get("type") == "tool_result" else "call",
         leg=sink_leg(leg),
-        warnings=kwargs.get("warnings"),
     )
 
 
@@ -377,6 +399,17 @@ class BaseToolOps(ABC):
         Returns:
             The dialect's non-native write: a client call, or an empty drop.
         """
+        # A degradation is a loss too: the server call the provider ran is
+        # handed back as a client call the client never declared.  Reported
+        # once here, so no dialect's degrade path is silent (#1862).
+        report_loss(
+            f"Server tool call of kind {intrinsic_kind_of(ir_tool_call)!r} has "
+            "no native form here; degraded to a client function call",
+            code=DOWNGRADED,
+            subject=intrinsic_kind_of(ir_tool_call),
+            leg=sink_leg(leg),
+            warnings=kwargs.get("warnings"),
+        )
         return cls.ir_client_call_to_p(ir_tool_call, **kwargs)
 
     @classmethod
@@ -396,6 +429,16 @@ class BaseToolOps(ABC):
         Returns:
             The dialect's non-native write: a client result, or an empty drop.
         """
+        # The result half of the degradation reported by
+        # :meth:`non_native_intrinsic_call_to_p`.
+        report_loss(
+            f"Server tool result of kind {intrinsic_kind_of(ir_tool_result)!r} "
+            "has no native form here; degraded to a client tool result",
+            code=DOWNGRADED,
+            subject=intrinsic_kind_of(ir_tool_result),
+            leg=sink_leg(leg),
+            warnings=kwargs.get("warnings"),
+        )
         return cls.ir_client_result_to_p(ir_tool_result, **kwargs)
 
     # ==================== Intrinsic-aware write templates ====================
