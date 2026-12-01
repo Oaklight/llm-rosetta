@@ -10,6 +10,16 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    # A pull request that changes only top-level documentation (the root
+    # Markdown files, LICENSE) runs nothing: the public surface cannot have changed.
+    # Pushes to master still run everything, so a merge commit is never
+    # under-tested.  Markdown inside packages/, tests/ or tools/ is not listed,
+    # because package data and tests can read it.
+    paths-ignore:
+      - '*.md'
+      - 'LICENSE'
+      - '.github/pull_request_template.md'
+      - '.github/ISSUE_TEMPLATE/**'
 
 jobs:
   public-api-diff:

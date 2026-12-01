@@ -5,6 +5,16 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    # A pull request that changes only top-level documentation (the root
+    # Markdown files, LICENSE) runs nothing: there is no code for CI to check.
+    # Pushes to master still run everything, so a merge commit is never
+    # under-tested.  Markdown inside packages/, tests/ or tools/ is not listed,
+    # because package data and tests can read it.
+    paths-ignore:
+      - '*.md'
+      - 'LICENSE'
+      - '.github/pull_request_template.md'
+      - '.github/ISSUE_TEMPLATE/**'
 
 # Per-package groups (epic #1127).  The filters below only say which paths
 # belong to which package; the dependency direction is applied in the step and
