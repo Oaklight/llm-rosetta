@@ -705,7 +705,8 @@ class TestGoogleGenerateToolKeys:
     @pytest.mark.parametrize(
         "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
     )
-    def test_KNOWN_QUIET_a_tool_entry_with_only_an_unknown_key_is_dropped(self, dst):
+    def test_a_tool_entry_with_only_an_unknown_key_is_dropped_with_a_warning(self, dst):
+        # Flipped (#1862, was ``KNOWN_QUIET``): the entry went without a word.
         pipe, body = _request(
             "google_generate",
             dst,
@@ -713,7 +714,7 @@ class TestGoogleGenerateToolKeys:
         )
         assert pipe.ir_request["tools"] == []
         assert "tools" not in body
-        assert _records(pipe) == []
+        assert _records(pipe) == [("dropped", "request", "fooBar")]
 
     @pytest.mark.parametrize(
         "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
@@ -770,9 +771,10 @@ class TestGoogleGenerateToolKeys:
     @pytest.mark.parametrize(
         "dst", ["google_generate", "chat_completions", "open_responses"], ids=str
     )
-    def test_KNOWN_QUIET_an_unknown_key_is_dropped_beside_function_declarations(
+    def test_an_unknown_key_beside_function_declarations_is_reported_and_dropped(
         self, dst
     ):
+        # Flipped (#1862, was ``KNOWN_QUIET``): the key went without a word.
         pipe, body = _request(
             "google_generate",
             dst,
@@ -784,7 +786,7 @@ class TestGoogleGenerateToolKeys:
         )
         assert [t["name"] for t in pipe.ir_request["tools"]] == ["get_weather"]
         assert "fooBar" not in json.dumps(body)
-        assert _records(pipe) == []
+        assert _records(pipe) == [("dropped", "request", "fooBar")]
 
 
 _MCP_SERVER_TOOL = {
