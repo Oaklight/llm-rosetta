@@ -36,6 +36,7 @@ from llm_rosetta.conversion_warnings import report_loss
 from ...base.helpers.opaque import inject_google_function_call_signature
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids, merge_tool_messages
 from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of, is_intrinsic_part
+from . import mcp_parts
 from .content_ops import GoogleGenerateContentOps
 from .tool_ops import GoogleGenerateToolOps
 
@@ -143,8 +144,11 @@ class GoogleGenerateMessageOps(BaseMessageOps):
         # tool_call_id → tool_name, built incrementally as we iterate
         tool_call_index: dict[str, str] = {}
 
-        # Merge tool messages from the same batch before conversion
-        ir_input_list = merge_tool_messages(ir_messages)
+        # Merge tool messages from the same batch before conversion, and give
+        # an MCP call the function pair history can carry.
+        ir_input_list = mcp_parts.prepare_history(
+            list(merge_tool_messages(ir_messages)), warnings=warnings_list
+        )
 
         for item in ir_input_list:
             passthrough_warnings = self._restore_provider_passthrough_item(
@@ -438,6 +442,12 @@ class GoogleGenerateMessageOps(BaseMessageOps):
         tool_result_parts: list[ContentPart] = []
 
         for part in parts:
+            # An MCP call Google ran: ``toolCall`` and its ``toolResponse``,
+            # the result inline in the turn that made the call.
+            mcp_part = mcp_parts.read_part(part)
+            if mcp_part is not None:
+                content_parts.append(cast(ContentPart, mcp_part))
+                continue
             # Handle reasoning (thoughts)
             if part.get("thought") is True:
                 content_parts.append(self.content_ops.p_reasoning_to_ir(part))

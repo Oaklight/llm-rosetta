@@ -28,6 +28,7 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse, UsageInfo
 from ...base import BaseConverter
+from . import mcp_parts
 from .mcp_decl import read_mcp_groups
 from llm_rosetta.conversion_warnings import report_loss
 from llm_rosetta.converters.base.helpers.service_tier import google_service_tier
@@ -341,6 +342,11 @@ class GoogleGenerateConverter(
 
         # Provider extensions
         config.update(wire_extensions(ir_request, self._CONVERTER_TAG))
+        # The server-side invocation flag is a ``toolConfig`` field, not a
+        # top-level one: move it where the API reads it.
+        invocations = config.pop(mcp_parts.EXTENSION_KEY, None)
+        if invocations is not None:
+            config.setdefault("tool_config", {})[mcp_parts.EXTENSION_KEY] = invocations
 
         # System instruction belongs inside ``config``: that is where
         # ``google.genai``'s ``GenerateContentConfig`` declares it, and it makes
@@ -416,6 +422,7 @@ class GoogleGenerateConverter(
         )
         if tool_config:
             ir_request["tool_choice"] = self.tool_ops.p_tool_choice_to_ir(tool_config)
+            self._read_server_side_invocations(tool_config, ir_request, context)
 
         # Generation config — check SDK config first, then REST generationConfig
         gen_source = config
@@ -455,6 +462,30 @@ class GoogleGenerateConverter(
         self._apply_cache(provider_request, config, ir_request)
 
         return ir_request
+
+    @staticmethod
+    def _read_server_side_invocations(
+        tool_config: Any, ir_request: dict[str, Any], context: ConversionContext
+    ) -> None:
+        """Keep ``toolConfig.includeServerSideToolInvocations`` when it is set.
+
+        It asks Google to put the calls it runs (an MCP server's) in the
+        candidate.  The response leg of this conversion reads it from the
+        context; the request keeps it as a provider extension of this dialect,
+        so a Google target writes it back and any other target reports it.
+        """
+        if not isinstance(tool_config, dict):
+            return
+        flag = next(
+            (tool_config[k] for k in mcp_parts.FLAG_KEYS if k in tool_config), None
+        )
+        if flag is None:
+            return
+        ir_request.setdefault("provider_extensions", {})[mcp_parts.EXTENSION_KEY] = (
+            bool(flag)
+        )
+        if flag:
+            context.options[mcp_parts.CONTEXT_KEY] = True
 
     def _apply_cache(
         self,
@@ -633,6 +664,56 @@ class GoogleGenerateConverter(
 
         return ir_response
 
+    def _response_parts_to_p(
+        self, message: Any, context: ConversionContext
+    ) -> tuple[list[dict[str, Any]], list[CitationPart]]:
+        """The Google parts of one response message, and its citations.
+
+        A citation is not a part in Gemini; the caller rebuilds the candidate's
+        ``groundingMetadata`` from the ones returned here.
+        """
+        parts: list[dict[str, Any]] = []
+        grounding_citations: list[CitationPart] = []
+        for part in message.get("content", []):
+            if is_citation_part(part):
+                # A citation is not a content part in Gemini; it is rebuilt
+                # into the candidate's ``groundingMetadata`` below.
+                grounding_citations.append(part)
+                continue
+            if mcp_parts.is_mcp_part(part):
+                # Google shows the calls it runs only to a client that asked
+                # (``includeServerSideToolInvocations``); otherwise the turn
+                # is text, as the API answers it.
+                exposed = mcp_parts.response_part(
+                    part,
+                    expose=bool(context.options.get(mcp_parts.CONTEXT_KEY)),
+                )
+                if exposed:
+                    parts.append(exposed)
+                continue
+            # A client ``tool_result`` belongs to a separate tool turn,
+            # which the message path normalizes to a ``role: "tool"``
+            # message; a response is a single model turn, so it is dropped
+            # here as it was before the intrinsic writer was reused.  An
+            # intrinsic (server) result does belong inline next to its
+            # call, so only the client shape is skipped.  (#986)
+            if is_tool_result_part(part) and not is_intrinsic_part(part):
+                continue
+            # Route through the intrinsic-aware part writer: an intrinsic
+            # call becomes ``executableCode`` and a server result
+            # ``codeExecutionResult`` (or is dropped when Google cannot
+            # render it), never a client ``functionCall``.  This is the
+            # same writer the message path uses, and it is handed the same
+            # warnings sink, so a drop is reported on the conversion rather
+            # than only warned about.  (#986)
+            converted = self.message_ops._ir_content_part_to_p(
+                part, warnings_list=context.warnings
+            )
+            if converted:
+                parts.append(converted)
+
+        return parts, grounding_citations
+
     def _do_response_to_provider(
         self,
         ir_response: IRResponse,
@@ -666,35 +747,7 @@ class GoogleGenerateConverter(
 
             # Convert message back to Google Content format
             google_role = "model" if message.get("role") == "assistant" else "user"
-            parts: list[dict[str, Any]] = []
-
-            grounding_citations: list[CitationPart] = []
-            for part in message.get("content", []):
-                if is_citation_part(part):
-                    # A citation is not a content part in Gemini; it is rebuilt
-                    # into the candidate's ``groundingMetadata`` below.
-                    grounding_citations.append(part)
-                    continue
-                # A client ``tool_result`` belongs to a separate tool turn,
-                # which the message path normalizes to a ``role: "tool"``
-                # message; a response is a single model turn, so it is dropped
-                # here as it was before the intrinsic writer was reused.  An
-                # intrinsic (server) result does belong inline next to its
-                # call, so only the client shape is skipped.  (#986)
-                if is_tool_result_part(part) and not is_intrinsic_part(part):
-                    continue
-                # Route through the intrinsic-aware part writer: an intrinsic
-                # call becomes ``executableCode`` and a server result
-                # ``codeExecutionResult`` (or is dropped when Google cannot
-                # render it), never a client ``functionCall``.  This is the
-                # same writer the message path uses, and it is handed the same
-                # warnings sink, so a drop is reported on the conversion rather
-                # than only warned about.  (#986)
-                converted = self.message_ops._ir_content_part_to_p(
-                    part, warnings_list=context.warnings
-                )
-                if converted:
-                    parts.append(converted)
+            parts, grounding_citations = self._response_parts_to_p(message, context)
 
             if google_role == "model":
                 inject_google_function_call_signature(parts)
