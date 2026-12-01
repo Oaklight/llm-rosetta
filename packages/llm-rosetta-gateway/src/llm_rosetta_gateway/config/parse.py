@@ -22,9 +22,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
-#: Capabilities a model entry gets when it declares none.
-DEFAULT_CAPABILITIES: list[str] = ["text"]
-
 #: The capabilities a provider entry may declare.  These are the only names a
 #: request can require, so an unknown one reserves nothing: a typo would
 #: silently narrow the entry to no traffic at all, which is why it is refused.
@@ -99,7 +96,8 @@ def parse_models(
             continue
         models[name] = route
         caps, upstream = extract_model_metadata(value)
-        model_capabilities[name] = caps
+        if caps is not None:
+            model_capabilities[name] = caps
         if upstream:
             model_upstream_names[name] = upstream
     return models, model_capabilities, model_upstream_names
@@ -141,9 +139,11 @@ def apply_shim_default_capabilities(
         The model names this filled from a shim's ``default_capabilities``.
         Together with the models carrying an explicit ``capabilities`` list,
         these are the models whose capabilities someone actually *declared* —
-        the only ones routing and the load-time warning treat as declared
-        (#1908).  ``parse_models`` puts the generic ``["text"]`` default on
-        every other model, so key presence alone cannot tell the two apart.
+        the only ones routing and the proxy's enforcement treat as declared
+        (#1908).  A model absent from both is undeclared and carries no key
+        in ``model_capabilities`` at all; ``config/resolve.py`` resolves it
+        through ``resolve_capabilities()`` instead of reading a hardcoded
+        guess.
     """
     from llm_rosetta.api import resolve_shim
 
@@ -165,10 +165,10 @@ def declared_capability_models(
 ) -> frozenset[str]:
     """The models whose capabilities someone declared, explicitly or via a shim.
 
-    A model absent from this set is *undeclared*: ``parse_models`` still gave
-    it ``["text"]`` for the proxy's fallback, but nobody said so, so routing
-    must not narrow on it and the proxy must not treat it as a model-level
-    claim (#1908).
+    A model absent from this set is *undeclared*: nobody said anything, so
+    routing must not narrow on it, and the proxy resolves it through the
+    shim's own declaration or the wire format's baseline
+    (``resolve_capabilities()``) rather than a model-level claim (#1908).
     """
     explicit = {
         name
@@ -187,11 +187,14 @@ def warn_undeclared_capabilities(
 
     From #1908 on, a route narrows a request by capability only when the model
     (or the entry) declared one.  A model nobody declared anything for is left
-    permissive — the same ``["text"]`` fallback the proxy uses — so no deployed
-    config becomes ineligible overnight.  But that permissive default is also
-    why an operator who wants capability-aware routing must declare it.  This
-    logs one line at load time naming every provider in that position, so the
-    omission is visible rather than silent.
+    permissive — routing does not narrow it, and the proxy resolves its
+    capabilities through the target shim's own declaration or the wire
+    format's baseline (``resolve_capabilities()``), never the generic
+    ``["text"]`` this gateway used to hardcode — so no deployed config becomes
+    ineligible, or suddenly loses vision/tools/reasoning, overnight.  That
+    permissive default is also why an operator who wants capability-aware
+    routing must declare it.  This logs one line at load time naming every
+    provider in that position, so the omission is visible rather than silent.
 
     Args:
         models: The parsed routes, by model name.
@@ -413,12 +416,19 @@ def _lane_weight(value: Any) -> int:
     )
 
 
-def extract_model_metadata(value: Any) -> tuple[list[str], str | None]:
-    """Extract capabilities and upstream_model from a model entry."""
+def extract_model_metadata(value: Any) -> tuple[list[str] | None, str | None]:
+    """Extract capabilities and upstream_model from a model entry.
+
+    Returns ``None`` for capabilities when the entry declares none — #1908:
+    "undeclared" must stay undeclared here rather than becoming a hardcoded
+    guess, so the one place that resolves a missing declaration
+    (``resolve_capabilities()``, read through ``config/resolve.py``) is the
+    only place that decides what it defaults to.
+    """
     if isinstance(value, str):
-        return list(DEFAULT_CAPABILITIES), None
-    caps = value.get("capabilities", list(DEFAULT_CAPABILITIES))
-    return caps, value.get("upstream_model")
+        return None, None
+    caps = value.get("capabilities")
+    return (list(caps) if caps is not None else None), value.get("upstream_model")
 
 
 def parse_multi_provider(

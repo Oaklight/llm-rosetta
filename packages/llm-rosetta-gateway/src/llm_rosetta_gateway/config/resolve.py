@@ -289,8 +289,10 @@ def selection_context(
         provider_shim_names=config.provider_shim_names,
         provider_account_tokens=config.provider_account_tokens,
         # Only the models whose capabilities were *declared*: routing narrows a
-        # request on a declaration, never on the generic ``["text"]`` fallback
-        # ``parse_models`` writes for every model (#1908).
+        # request on a declaration, never on an undeclared model's resolved
+        # fallback (#1908) — an undeclared model has no key in
+        # ``config.model_capabilities`` at all, so this comprehension already
+        # excludes it.
         model_capabilities={
             name: config.model_capabilities[name]
             for name in config.declared_capability_models
@@ -345,12 +347,31 @@ def resolve(
     provider_type = config.provider_types[provider_name]
     shim_name = config.provider_shim_names.get(provider_name)
     upstream_model = entry.upstream_model or config.model_upstream_names.get(model)
-    caps = config.model_capabilities.get(model, list(config.DEFAULT_CAPABILITIES))
     reasoning = config.model_reasoning_overrides.get(model)
     flatten_system = config.model_flatten_system.get(model, False)
-    from llm_rosetta.api import resolve_shim
+    from llm_rosetta.api import resolve_capabilities, resolve_format, resolve_shim
 
     _shim = resolve_shim(shim_name) if shim_name else None
+    # One capability source (#1908): a model the operator (or a shim's
+    # ``default_capabilities``) actually declared for wins outright, empty
+    # included; an undeclared model resolves through the same function the
+    # library's own ``convert()`` uses — the target shim's own declaration,
+    # then the wire format's baseline — never the gateway's own hardcoded
+    # ``["text"]``.  ``config.model_capabilities`` always holds a value for a
+    # declared model (explicit or shim-filled, at parse time); it holds
+    # nothing for an undeclared one, so ``declared_capability_models`` is
+    # what actually tells the two apart here, the same set routing already
+    # reads for eligibility.
+    declared = (
+        config.model_capabilities.get(model)
+        if model in config.declared_capability_models
+        else None
+    )
+    caps = list(
+        resolve_capabilities(
+            declared=declared, shim=_shim, format=resolve_format(provider_type)
+        ).items
+    )
     custom_tools = config.provider_supports_custom_tools.get(
         provider_name, _shim.tools.custom_tools if _shim else False
     )

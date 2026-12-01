@@ -28,9 +28,6 @@ from ..transport.provider_readiness import ProviderNotReady
 from ..transport import ProviderInfo
 from .model_limits import resolve_model_limits
 from .parse import (
-    DEFAULT_CAPABILITIES as _DEFAULT_CAPABILITIES,
-)
-from .parse import (
     declared_model_lanes,
     distribute_typed_models,
     parse_model_failover,
@@ -77,9 +74,6 @@ if TYPE_CHECKING:
 
 class GatewayConfig:
     """Parsed and validated gateway configuration."""
-
-    # Default capabilities when not specified in config.
-    DEFAULT_CAPABILITIES: list[str] = _DEFAULT_CAPABILITIES
 
     # Typed (non-LLM) endpoint pools.  The registry-driven loop in __init__
     # fills one set per registered type; the built-in three are declared here
