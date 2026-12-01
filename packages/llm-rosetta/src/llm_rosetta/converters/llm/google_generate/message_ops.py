@@ -32,10 +32,11 @@ from llm_rosetta.ir.model import (
     is_tool_result_part,
 )
 from ...base import BaseMessageOps
-from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
 from ...base.helpers.opaque import inject_google_function_call_signature
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids, merge_tool_messages
 from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of, is_intrinsic_part
+from llm_rosetta.ir.tools.result_pairing import pair_results
 from . import mcp_parts
 from .content_ops import GoogleGenerateContentOps
 from .tool_ops import GoogleGenerateToolOps
@@ -65,6 +66,38 @@ def _match_tool_name(result_id: str, known_names: dict[str, list[str]]) -> str:
         if result_id == name or result_id.startswith(name + "_"):
             return name
     return result_id
+
+
+def _call_parts(ir_messages: Sequence[IRInputItem]) -> list[tuple[str, str]]:
+    """``(call_id, tool_name)`` of every call, in the order it appears."""
+    calls: list[tuple[str, str]] = []
+    for msg in ir_messages:
+        if not is_message(msg) or msg.get("role") != "assistant":
+            continue
+        for part in msg.get("content", []):
+            if is_tool_call_part(part):
+                calls.append(
+                    (
+                        str(part.get("tool_call_id") or ""),
+                        str(part.get("tool_name") or ""),
+                    )
+                )
+    return calls
+
+
+def _result_keys(
+    ir_messages: Sequence[IRInputItem], by_name: dict[str, list[str]]
+) -> list[tuple[str, str]]:
+    """``(key, resolved name)`` of every result, in the order it appears."""
+    results: list[tuple[str, str]] = []
+    for msg in ir_messages:
+        if not is_message(msg) or msg.get("role") != "tool":
+            continue
+        for part in msg.get("content", []):
+            if is_tool_result_part(part):
+                key = str(part.get("tool_call_id") or "")
+                results.append((key, _match_tool_name(key, by_name)))
+    return results
 
 
 def _pair_intrinsic_ids(parts: list[Any]) -> None:
@@ -349,62 +382,53 @@ class GoogleGenerateMessageOps(BaseMessageOps):
         return ir_messages
 
     @staticmethod
-    def _reconcile_tool_call_ids(
-        ir_messages: Sequence[IRInputItem],
-    ) -> None:
-        """Match tool_result tool_call_ids to tool_call tool_call_ids by name.
+    def _reconcile_tool_call_ids(ir_messages: Sequence[IRInputItem]) -> None:
+        """Give each ``functionResponse`` the id of the ``functionCall`` it answers.
 
-        Google ``functionCall`` parts do not carry an ID.  During P→IR
-        conversion, unique IDs are generated for tool_call parts.  When the
-        client sends ``functionResponse`` parts back, it uses its *own* IDs
-        (or the function name).  This method patches tool_result
-        ``tool_call_id`` values in-place so that they reference the IDs
-        generated for the corresponding tool_call parts.
-
-        Matching strategy: for each tool_result, find the *first*
-        unmatched tool_call with the same ``tool_name`` and adopt its
-        ``tool_call_id``.  This handles parallel calls to the same
-        function correctly (FIFO pairing).
+        Google names a result's function and not its call, and an id-less
+        ``functionCall`` is given an id when it is read.  A result that carries
+        an id — a client SDK echoing one, or the id this library generated —
+        pairs with that call by id; one that carries only a name pairs with the
+        first still-unanswered call of that name, in order.  When the order
+        alone decided between two parallel calls of one name, the pairing is
+        reported (``DOWNGRADED``): it is an inference, and an approval is keyed
+        by the call it releases (#1862).
 
         Args:
             ir_messages: IR messages list (modified in-place).
         """
-        # Build ordered list of (tool_call_id, tool_name) from tool_call parts.
-        call_queue: dict[str, list[str]] = {}  # tool_name → [tool_call_ids]
-        for msg in ir_messages:
-            if not is_message(msg) or msg.get("role") != "assistant":
-                continue
-            for part in msg.get("content", []):
-                if is_tool_call_part(part):
-                    name = part.get("tool_name", "")
-                    call_queue.setdefault(name, []).append(part.get("tool_call_id", ""))
-
-        if not call_queue:
+        calls = _call_parts(ir_messages)
+        if not calls:
+            return
+        by_name: dict[str, list[str]] = {}
+        for call_id, name in calls:
+            by_name.setdefault(name, []).append(call_id)
+        results = _result_keys(ir_messages, by_name)
+        if not results:
             return
 
-        # Track which tool_call_ids have already been consumed.
-        consumed: dict[str, int] = {}  # tool_name → next index in call_queue
+        pairing = pair_results(calls, results)
+        for name in pairing.inferred:
+            report_loss(
+                f"Paired the results of the tool {name!r} by the order they "
+                "appear: they carry no id and more than one call of that name "
+                "was unanswered, so which call each answers is an inference",
+                code=DOWNGRADED,
+                subject=name,
+                leg="request",
+            )
 
+        index = 0
         for msg in ir_messages:
             if not is_message(msg) or msg.get("role") != "tool":
                 continue
             for part in msg.get("content", []):
                 if not is_tool_result_part(part):
                     continue
-                # Determine the function name for this result.
-                # The tool_call_id in the result may actually be the
-                # function name (Google convention) or a client-generated
-                # ID.  We need to find the matching tool_call by name.
-                result_id = part.get("tool_call_id", "")
-                tool_name = _match_tool_name(result_id, call_queue)
-
-                ids = call_queue.get(tool_name)
-                if not ids:
-                    continue
-                idx = consumed.get(tool_name, 0)
-                if idx < len(ids):
-                    part["tool_call_id"] = ids[idx]
-                    consumed[tool_name] = idx + 1
+                call_id = pairing.call_ids[index]
+                index += 1
+                if call_id:
+                    part["tool_call_id"] = call_id
 
     def _p_message_to_ir(self, provider_message: Any, *, leg: str) -> Any | list[Any]:
         """Convert a single Google Content to IR format.
