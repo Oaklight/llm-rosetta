@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from llm_rosetta.api import retired_names
 
 from llm_rosetta_gateway.config.migrate import migrate_0140 as mig
@@ -131,3 +133,26 @@ def test_a_removed_forwarder_import_names_the_home_its_warning_named(
     ]
     assert mig.main(["--scan", str(tmp_path)]) == 1
     assert "3 removed import(s)" in capsys.readouterr().out
+
+
+#: Every 0.13.0 path removed in 0.14.0 and the home its warning named.
+FORWARDER_IMPORTS = [
+    ("llm_rosetta.auto_detect", "llm_rosetta"),
+    ("llm_rosetta.capabilities", None),
+    ("llm_rosetta.converters.base.context", "llm_rosetta.ir.context"),
+    ("llm_rosetta.gateway", "llm_rosetta_gateway"),
+    (
+        "llm_rosetta.observability",
+        "llm_rosetta_gateway.observability",
+    ),
+    ("llm_rosetta.routing", "llm_rosetta.contracts.routing"),
+    ("llm_rosetta.shims.providers", "llm_rosetta.api"),
+    ("llm_rosetta.types.ir", "llm_rosetta.ir.model"),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), FORWARDER_IMPORTS)
+def test_every_removed_forwarder_import_is_reported(tmp_path, old, new) -> None:
+    found = _imports(tmp_path, f"import {old}\n")
+
+    assert found == [(1, old, new)], old
