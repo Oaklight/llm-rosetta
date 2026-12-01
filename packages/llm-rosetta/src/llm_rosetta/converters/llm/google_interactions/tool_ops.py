@@ -12,6 +12,7 @@ from llm_rosetta.ir.model import ToolCallPart, ToolResultPart
 from llm_rosetta.ir.model.tools import ToolChoice, ToolDefinition
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
+from ...base.tools.intrinsic_catalogue import CATALOGUE
 from ...base.tools import (
     allowed_tool_names,
     allowed_tool_refs,
@@ -27,40 +28,35 @@ from llm_rosetta.ir.tools.intrinsic import (
 )
 
 
+# The kind x format table is the one home of these facts (#1862); the maps
+# below are its projections for this format.
+_GI_ROWS = CATALOGUE.rows("google_interactions")
+
+#: Wire server-call step type -> canonical intrinsic kind.
 SERVER_CALL_TYPES: dict[str, str] = {
-    "google_search_call": "google_search",
-    "code_execution_call": "code_execution",
-    "google_maps_call": "google_maps",
-    "file_search_call": "file_search",
-    "retrieval_call": "retrieval",
-    "url_context_call": "url_context",
+    row.call_type: kind for kind, row in _GI_ROWS.items() if row.call_type
 }
 
+#: Wire server-result step type -> canonical intrinsic kind.
 SERVER_RESULT_TYPES: dict[str, str] = {
-    "google_search_result": "google_search",
-    "code_execution_result": "code_execution",
-    "google_maps_result": "google_maps",
-    "file_search_result": "file_search",
-    "retrieval_result": "retrieval",
-    "url_context_result": "url_context",
+    row.result_type: kind for kind, row in _GI_ROWS.items() if row.result_type
 }
 
 INTRINSIC_KIND_TO_CALL_TYPE = {v: k for k, v in SERVER_CALL_TYPES.items()}
 INTRINSIC_KIND_TO_RESULT_TYPE = {v: k for k, v in SERVER_RESULT_TYPES.items()}
 
-# Native Interactions server tools for client-declared intrinsic kinds.
+#: Native Interactions server tools for client-declared intrinsic kinds.
 _GI_INTRINSIC_TOOLS: dict[str, dict[str, Any]] = {
-    "google_search": {"type": "google_search"},
-    "code_execution": {"type": "code_execution"},
-    "url_context": {"type": "url_context"},
-    "google_maps": {"type": "google_maps"},
-    "file_search": {"type": "file_search"},
-    "retrieval": {"type": "retrieval"},
+    kind: dict(row.declaration)
+    for kind, row in _GI_ROWS.items()
+    if row.declaration is not None
 }
 
-# Native Interactions server-tool type → canonical intrinsic kind.
+#: Native Interactions server-tool type -> canonical intrinsic kind.
 _GI_NATIVE_TYPE_TO_KIND: dict[str, str] = {
-    v["type"]: k for k, v in _GI_INTRINSIC_TOOLS.items()
+    str(row.declaration["type"]): kind
+    for kind, row in _GI_ROWS.items()
+    if row.declaration is not None
 }
 
 
@@ -87,6 +83,8 @@ def _native_arguments(kind: str, fields: Any) -> Any:
 
 
 class GoogleInteractionsToolOps(BaseToolOps):
+    INTRINSIC_FORMAT = "google_interactions"
+
     """Google Interactions API tool conversion operations."""
 
     # ── Tool definitions ───────────────────────────────────────────
@@ -185,25 +183,6 @@ class GoogleInteractionsToolOps(BaseToolOps):
         if preserve_metadata and sig:
             step["signature"] = sig
         return step
-
-    @classmethod
-    def intrinsic_renderable(cls, kind: str, fields: Any, *, leg: IntrinsicLeg) -> bool:
-        """Whether this dialect defines a server step for *kind*.
-
-        The step types are the API's own vocabulary; a kind from a sibling
-        dialect (``web_search``) has none, and fabricating ``{kind}_call``
-        would emit a step type the API does not define.
-
-        Args:
-            kind: Canonical intrinsic kind.
-            fields: The IR ``tool_input`` (unused: a step's shape does not
-                depend on the payload).
-            leg: Which leg the part is written on; both are the same here.
-
-        Returns:
-            True when a native server-call step exists for the kind.
-        """
-        return kind in INTRINSIC_KIND_TO_CALL_TYPE
 
     @classmethod
     def ir_intrinsic_call_to_p(
