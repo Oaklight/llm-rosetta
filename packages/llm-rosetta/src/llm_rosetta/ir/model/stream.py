@@ -15,6 +15,7 @@ IR stream event type definitions for supporting SSE chunk-level real-time conver
 - ToolCallStartEvent: 工具调用开始事件
 - ToolCallDeltaEvent: 工具调用增量事件
 - ToolResultEvent: 工具结果事件（服务端工具结果，整块到达）
+- ApprovalRequestEvent: 审批请求事件（整块到达）
 - FinishEvent: 完成事件
 - UsageEvent: 使用统计事件
 
@@ -29,6 +30,7 @@ Contains the following event types:
 - ToolCallStartEvent: Tool call start event
 - ToolCallDeltaEvent: Tool call delta event
 - ToolResultEvent: Tool result event (server-tool result, delivered whole)
+- ApprovalRequestEvent: Approval request event (delivered whole)
 - FinishEvent: Finish event
 - UsageEvent: Usage statistics event
 """
@@ -274,6 +276,32 @@ class ToolResultEvent(TypedDict):
     provider_metadata: NotRequired[dict[str, Any]]
 
 
+class ApprovalRequestEvent(TypedDict):
+    """Approval request event.
+
+    The model wants to run one tool and the user is asked first (OpenAI's
+    ``mcp_approval_request`` item).  Like :class:`ToolResultEvent` it arrives
+    whole, with no deltas to follow.
+
+    Fields mirror :class:`~llm_rosetta.ir.model.parts.ApprovalRequestPart`, so
+    the streaming and non-streaming halves describe the same thing; a fold
+    turns the event into that part and :func:`expand_response` turns the part
+    back into the event.  ``block_index`` is the provider's position for the
+    item, where the format numbers its output items.
+    """
+
+    type: Required[Literal["approval_request"]]
+    approval_id: Required[str]
+    tool_name: Required[str]
+    tool_input: Required[dict[str, Any]]
+    tool_group: NotRequired[str]  # The MCP server (group) the tool belongs to
+    raw_arguments: NotRequired[str]  # Arguments text that did not parse as an object
+    reason: NotRequired[str]
+    block_index: NotRequired[int]
+    choice_index: NotRequired[int]
+    provider_metadata: NotRequired[dict[str, Any]]
+
+
 class FinishEvent(TypedDict):
     """Finish event.
 
@@ -334,6 +362,7 @@ IRStreamEvent = Union[
     ToolCallStartEvent,
     ToolCallDeltaEvent,
     ToolResultEvent,
+    ApprovalRequestEvent,
     FinishEvent,
     UsageEvent,
     ProviderPassthroughEvent,
@@ -355,6 +384,7 @@ __all__ = [
     "ToolCallStartEvent",
     "ToolCallDeltaEvent",
     "ToolResultEvent",
+    "ApprovalRequestEvent",
     "FinishEvent",
     "UsageEvent",
     "ProviderPassthroughEvent",

@@ -49,6 +49,7 @@ from llm_rosetta.ir.model import (
     IRResponse,
     IRStreamEvent,
     UsageInfo,
+    is_approval_request_part,
     is_citation_part,
     is_refusal_part,
     is_reasoning_part,
@@ -187,6 +188,9 @@ def _expand_choice(
         elif is_tool_result_part(part):
             events.append(_tool_result_event(part, choice_index, multi))
             block_index += 1
+        elif is_approval_request_part(part):
+            events.append(_approval_request_event(part, choice_index, multi))
+            block_index += 1
 
     return events, block_index
 
@@ -295,6 +299,22 @@ def _tool_result_event(part: Any, choice_index: int, multi: bool) -> IRStreamEve
         "result": part.get("result"),
     }
     for key in ("tool_type", "is_error", "intrinsic_kind", "cache_hint"):
+        if part.get(key) is not None:
+            event[key] = part[key]
+    if part.get("provider_metadata"):
+        event["provider_metadata"] = dict(part["provider_metadata"])
+    return cast(IRStreamEvent, _tagged(event, choice_index, multi))
+
+
+def _approval_request_event(part: Any, choice_index: int, multi: bool) -> IRStreamEvent:
+    """One approval request, delivered whole."""
+    event: dict[str, Any] = {
+        "type": "approval_request",
+        "approval_id": part["approval_id"],
+        "tool_name": part["tool_name"],
+        "tool_input": dict(part["tool_input"]),
+    }
+    for key in ("tool_group", "raw_arguments", "reason"):
         if part.get(key) is not None:
             event[key] = part[key]
     if part.get("provider_metadata"):

@@ -1,10 +1,11 @@
 """Provider-to-IR streaming for the Open Responses converter."""
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta.ir.model.passthrough import ProviderPassthroughEvent
 from llm_rosetta.ir.model.stream import (
+    ApprovalRequestEvent,
     CitationDeltaEvent,
     ContentBlockEndEvent,
     ContentBlockStartEvent,
@@ -27,6 +28,7 @@ from ...base.helpers.opaque import (
 )
 from .stream_context import OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
+from . import mcp_items
 from ._constants import (
     ResponsesEventType,
 )
@@ -271,6 +273,25 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             elif self._is_opaque_item(item):
                 events.append(self._opaque_item_event(chunk, item))
 
+    @staticmethod
+    def _emit_approval_request_ir(
+        item: dict[str, Any],
+        chunk: dict[str, Any],
+        events: list[IRStreamEvent],
+    ) -> None:
+        """Emit the IR ``approval_request`` for an ``mcp_approval_request`` item.
+
+        The item arrives whole in ``output_item.added`` and again in ``.done``.
+        The event is made from ``done`` alone, so the question is one event
+        whatever context the caller keeps.
+        """
+        part = mcp_items.approval_request_to_ir(item)
+        event = cast(ApprovalRequestEvent, dict(part))
+        output_index = chunk.get("output_index")
+        if isinstance(output_index, int):
+            event["block_index"] = output_index
+        events.append(event)
+
     def _opaque_item_event(
         self, chunk: dict[str, Any], item: dict[str, Any]
     ) -> ProviderPassthroughEvent:
@@ -309,6 +330,7 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         return (
             isinstance(item_type, str)
             and bool(item_type)
+            and item_type != mcp_items.APPROVAL_REQUEST_ITEM
             and (
                 item_type == "mcp_call"
                 or not self.message_ops.is_portable_response_output_item(item)
@@ -477,6 +499,21 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             )
 
     def _handle_p_output_item_done_to_ir(
+        self,
+        chunk: dict[str, Any],
+        context: StreamContext | None,
+        events: list[IRStreamEvent],
+    ) -> None:
+        item = chunk.get("item")
+        if (
+            isinstance(item, dict)
+            and item.get("type") == mcp_items.APPROVAL_REQUEST_ITEM
+        ):
+            self._emit_approval_request_ir(item, chunk, events)
+            return
+        self._finish_output_item_ir(chunk, context, events)
+
+    def _finish_output_item_ir(
         self,
         chunk: dict[str, Any],
         context: StreamContext | None,

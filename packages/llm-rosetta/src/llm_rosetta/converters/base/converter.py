@@ -17,6 +17,7 @@ from llm_rosetta.ir.model.response import IRResponse, UsageInfo
 from llm_rosetta.ir.model.stream import (
     CitationDeltaEvent,
     IRStreamEvent,
+    ApprovalRequestEvent,
     RefusalDeltaEvent,
 )
 from llm_rosetta.ir.model.validation import (
@@ -141,6 +142,7 @@ class BaseConverter(ABC):
         "tool_call_delta": "_handle_ir_tool_call_delta_to_p",
         "finish": "_handle_ir_finish_to_p",
         "usage": "_handle_ir_usage_to_p",
+        "approval_request": "_handle_ir_approval_request_to_p",
         "provider_passthrough": "_handle_ir_passthrough_to_p",
     }
 
@@ -759,6 +761,23 @@ class BaseConverter(ABC):
         """
         report_dropped_citation(
             event.get("citation") or {}, warnings=getattr(context, "warnings", None)
+        )
+        return {}
+
+    def _handle_ir_approval_request_to_p(
+        self, event: ApprovalRequestEvent, context: StreamContext | None
+    ) -> dict[str, Any] | list[dict[str, Any]]:
+        """Drop an approval request a dialect has no item for — and report it.
+
+        A dialect with a place for the question (Responses'
+        ``mcp_approval_request``) overrides this.  Elsewhere the model's wish to
+        run the tool would otherwise vanish from the stream without a word.
+        """
+        report_loss(
+            "An approval request on the stream has no form in this target; dropped.",
+            code=DROPPED,
+            subject="approval_request",
+            warnings=getattr(context, "warnings", None),
         )
         return {}
 

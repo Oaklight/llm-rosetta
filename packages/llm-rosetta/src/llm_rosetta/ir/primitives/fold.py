@@ -71,6 +71,7 @@ _DELTA_BLOCKS: dict[str, str] = {
 #: Optional fields a call or a result part copies from its event verbatim.
 _CALL_FIELDS = ("tool_type", "tool_group", "intrinsic_kind", "cache_hint")
 _RESULT_FIELDS = ("tool_type", "is_error", "intrinsic_kind", "cache_hint")
+_APPROVAL_FIELDS = ("tool_group", "raw_arguments", "reason")
 
 #: Response-level fields a caller may hand in, because their own stream's
 #: chunks repeat them even though no IR event does.  The IR response spells
@@ -366,6 +367,22 @@ class _Folder:
             part["provider_metadata"] = metadata
         self.choice_for(event).parts.append(part)
 
+    def approval_request(self, event: dict[str, Any]) -> None:
+        """An approval request arrives whole, so it is one part."""
+        part: dict[str, Any] = {
+            "type": "approval_request",
+            "approval_id": str(event.get("approval_id") or ""),
+            "tool_name": str(event.get("tool_name") or ""),
+            "tool_input": dict(event.get("tool_input") or {}),
+        }
+        for key in _APPROVAL_FIELDS:
+            if event.get(key) is not None:
+                part[key] = event[key]
+        metadata = _metadata(event)
+        if metadata:
+            part["provider_metadata"] = metadata
+        self.choice_for(event).parts.append(part)
+
     # -- turn -----------------------------------------------------------
 
     def finish_turn(self, event: dict[str, Any]) -> None:
@@ -506,6 +523,7 @@ _HANDLERS: dict[str, Callable[[_Folder, dict[str, Any]], None]] = {
     "tool_call_start": _Folder.call_start,
     "tool_call_delta": _Folder.call_delta,
     "tool_result": _Folder.tool_result,
+    "approval_request": _Folder.approval_request,
     "finish": _Folder.finish_turn,
     "usage": _Folder.usage_event,
     "provider_passthrough": _Folder.passthrough_event,

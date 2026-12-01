@@ -185,8 +185,8 @@ class TestStreamContextBufferMethods:
 class TestBaseConverterDispatch:
     """Test BaseConverter._IR_TO_P_DISPATCH and dispatch skeleton."""
 
-    def test_dispatch_table_has_13_entries(self):
-        assert len(BaseConverter._IR_TO_P_DISPATCH) == 13
+    def test_dispatch_table_has_14_entries(self):
+        assert len(BaseConverter._IR_TO_P_DISPATCH) == 14
 
     def test_dispatch_table_keys(self):
         expected = {
@@ -200,6 +200,7 @@ class TestBaseConverterDispatch:
             "refusal_delta",
             "tool_call_start",
             "tool_call_delta",
+            "approval_request",
             "finish",
             "usage",
             "provider_passthrough",

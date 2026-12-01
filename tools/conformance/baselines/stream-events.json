@@ -73,7 +73,7 @@
       ]
     },
     "open_responses": {
-      "chunks": 21,
+      "chunks": 23,
       "recovered": [
         "stream_start",
         "reasoning_delta",
@@ -84,6 +84,7 @@
         "content_block_end",
         "tool_call_start",
         "tool_call_delta",
+        "approval_request",
         "usage",
         "finish",
         "stream_end"
