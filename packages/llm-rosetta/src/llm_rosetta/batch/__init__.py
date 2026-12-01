@@ -41,7 +41,7 @@ from typing import Any
 
 from llm_rosetta.converters.registry import get_converter_for_provider
 from llm_rosetta.formats.batch import BatchSpec, batch_spec_for
-from llm_rosetta.ir.model import BatchItem, BatchResultItem
+from llm_rosetta.ir.model import BatchItem, BatchJob, BatchResultItem
 
 from ._read_error import BatchReadError
 from .codecs import CODECS
@@ -57,6 +57,7 @@ __all__ = [
     "batch_to_ir",
     "ir_to_batch",
     "ir_to_batch_results",
+    "job_from_provider",
     "render_job_counts",
     "render_job_state",
 ]
@@ -211,6 +212,40 @@ def ir_to_batch_results(
     converter = get_converter_for_provider(format)
     resolved_endpoint = endpoint or spec.supported_endpoints[0]
     return codec.write_results(results, converter=converter, endpoint=resolved_endpoint)
+
+
+def job_from_provider(
+    format: str,
+    body: Any,
+    *,
+    dialect: str | None = None,
+) -> BatchJob:
+    """An upstream batch job object of *format*, read as the IR envelope.
+
+    The mirror of :func:`render_job_state` / :func:`render_job_counts` for a
+    cross-dialect proxy: it turns the dialect's own job body into the
+    normalized one, so the proxy renders the client's dialect from it rather
+    than forwarding a vocabulary the client never speaks.
+
+    Args:
+        format: The upstream dialect's wire format.
+        body: The parsed job object, shaped as the dialect's own codec
+            module documents.
+        dialect: See :func:`batch_spec_and_codec`.
+
+    Returns:
+        The normalized job: identity, state, counts (where the dialect
+        reports them) and timestamps.  Results are never on the envelope —
+        every dialect serves them separately, through a file, a results URL
+        or the job's own ``dest``.
+
+    Raises:
+        UnsupportedBatchFormat: *format* has no batch surface at all.
+        ValueError: the object is missing a field the envelope needs, or
+            carries a state word its dialect does not publish.
+    """
+    spec, codec = batch_spec_and_codec(format, dialect=dialect)
+    return codec.read_job(body, spec=spec)
 
 
 def render_job_state(format: str, state: str, *, dialect: str | None = None) -> str:

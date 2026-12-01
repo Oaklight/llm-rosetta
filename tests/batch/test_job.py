@@ -17,6 +17,7 @@ import pytest
 
 from llm_rosetta.batch import (
     UnsupportedBatchFormat,
+    job_from_provider,
     render_job_counts,
     render_job_state,
 )
@@ -196,3 +197,118 @@ class TestEntryPoints:
         assert render_job_counts(
             "chat_completions", {"succeeded": 1, "errored": 1}
         ) == {"total": 2, "completed": 1, "failed": 1}
+
+
+class TestJobFromProvider:
+    """The upstream reader: each dialect's job object → the IR envelope."""
+
+    def test_an_openai_batch_object(self) -> None:
+        job = job_from_provider(
+            "chat_completions",
+            {
+                "id": "batch_abc",
+                "status": "completed",
+                "created_at": 1764000000,
+                "expires_at": 1764086400,
+                "request_counts": {"total": 10, "completed": 7, "failed": 3},
+            },
+        )
+
+        assert job == {
+            "id": "batch_abc",
+            "state": "completed",
+            "mode": "native",
+            "counts": {"total": 10, "succeeded": 7, "errored": 3},
+            "created_at": 1764000000,
+            "expires_at": 1764086400,
+        }
+
+    def test_an_openai_object_without_counts_keeps_the_key_absent(self) -> None:
+        job = job_from_provider(
+            "open_responses", {"id": "batch_abc", "status": "validating"}
+        )
+
+        assert "counts" not in job
+        assert job["state"] == "validating"
+
+    def test_an_unknown_openai_status_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="paused"):
+            job_from_provider(
+                "chat_completions", {"id": "batch_abc", "status": "paused"}
+            )
+
+    def test_an_anthropic_message_batch(self) -> None:
+        job = job_from_provider(
+            "messages",
+            {
+                "id": "msgbatch_01",
+                "processing_status": "ended",
+                "created_at": "2026-12-01T09:00:00.123Z",
+                "expires_at": "2026-12-02T09:00:00Z",
+                "request_counts": {
+                    "processing": 0,
+                    "succeeded": 4,
+                    "errored": 1,
+                    "canceled": 2,
+                    "expired": 0,
+                },
+            },
+        )
+
+        assert job["id"] == "msgbatch_01"
+        assert job["state"] == "completed"
+        assert job["counts"] == {
+            "processing": 0,
+            "succeeded": 4,
+            "errored": 1,
+            "cancelled": 2,
+            "expired": 0,
+        }
+        assert job["created_at"] == 1796115600
+        assert job["expires_at"] == 1796202000
+
+    def test_an_anthropic_batch_still_running(self) -> None:
+        job = job_from_provider(
+            "messages", {"id": "msgbatch_01", "processing_status": "in_progress"}
+        )
+
+        assert job["state"] == "running"
+        assert "counts" not in job
+
+    @pytest.mark.parametrize("dialect", [None, "gemini_file"])
+    def test_a_gemini_batch_job(self, dialect: str | None) -> None:
+        job = job_from_provider(
+            "google_generate",
+            {
+                "name": "batches/12345",
+                "state": "JOB_STATE_SUCCEEDED",
+                "createTime": "2026-12-01T09:00:00Z",
+            },
+            dialect=dialect,
+        )
+
+        assert job == {
+            "id": "12345",
+            "state": "completed",
+            "mode": "native",
+            "created_at": 1796115600,
+        }
+
+    def test_a_gemini_state_gemini_does_not_publish_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="JOB_STATE_PAUSED"):
+            job_from_provider(
+                "google_generate",
+                {"name": "batches/1", "state": "JOB_STATE_PAUSED"},
+            )
+
+    def test_a_format_without_a_batch_surface_is_refused(self) -> None:
+        with pytest.raises(UnsupportedBatchFormat):
+            job_from_provider("google_interactions", {"id": "x", "status": "y"})
+
+    def test_a_missing_id_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="no id"):
+            job_from_provider("chat_completions", {"status": "completed"})
+        with pytest.raises(ValueError, match="no id"):
+            job_from_provider("messages", {"processing_status": "ended"})
+        with pytest.raises(ValueError, match="no name"):
+            job_from_provider("google_generate", {"state": "JOB_STATE_RUNNING"})

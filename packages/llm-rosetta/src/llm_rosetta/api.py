@@ -102,6 +102,15 @@ from llm_rosetta.formats import (
     FormatSpec,
     spec_for,
 )
+from llm_rosetta.batch import (
+    batch_results_to_ir,
+    batch_to_ir,
+    ir_to_batch,
+    ir_to_batch_results,
+    job_from_provider,
+    render_job_counts,
+    render_job_state,
+)
 from llm_rosetta.formats.batch import (
     BatchSpec,
     batch_spec_for,
@@ -149,6 +158,12 @@ from llm_rosetta.shims._loader import (
 
 from llm_rosetta.contracts.transform import flatten_system_content
 from llm_rosetta.ir.model import (
+    BatchItem,
+    BatchItemCounts,
+    BatchItemError,
+    BatchJob,
+    BatchJobState,
+    BatchResultItem,
     ResolvedCapabilities,
     is_image_part,
     is_tool_result_part,
@@ -187,6 +202,20 @@ __all__ = [
     # Batch surfaces (the per-format record a batch relay reads)
     "BatchSpec",
     "batch_spec_for",
+    # Batch codecs (a cross-dialect batch converts through these, offline)
+    "BatchItem",
+    "BatchItemCounts",
+    "BatchItemError",
+    "BatchJob",
+    "BatchJobState",
+    "BatchResultItem",
+    "batch_results_to_ir",
+    "batch_to_ir",
+    "ir_to_batch",
+    "ir_to_batch_results",
+    "job_from_provider",
+    "render_job_counts",
+    "render_job_state",
     # Provider and shim names
     "ProviderType",
     "retired_names",

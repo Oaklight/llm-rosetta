@@ -14,10 +14,18 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
-from llm_rosetta.ir.model import BatchItem, BatchItemError, BatchResultItem
+from llm_rosetta.formats.batch import BatchSpec
+from llm_rosetta.ir.model import (
+    BatchItem,
+    BatchItemCounts,
+    BatchItemError,
+    BatchJob,
+    BatchResultItem,
+)
 
 from .._lines import MALFORMED, dump_line, iter_entries
 from .._read_error import BatchReadError
+from ..job import read_state
 
 #: OpenAI's own field, repeated on every line.
 _METHOD = "POST"
@@ -162,4 +170,53 @@ def write_results(
         )
 
 
-__all__ = ["read_requests", "read_results", "write_requests", "write_results"]
+__all__ = [
+    "read_job",
+    "read_requests",
+    "read_results",
+    "write_requests",
+    "write_results",
+]
+
+
+def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
+    """Read an OpenAI batch object as the IR job envelope.
+
+    The envelope only: OpenAI publishes results as two files named on the
+    object (``output_file_id`` / ``error_file_id``), never on the object
+    itself, so ``results`` is not set here.
+
+    Args:
+        body: The parsed batch object.
+        spec: The ``openai_file`` record, for the state vocabulary.
+
+    Returns:
+        The normalized job.
+
+    Raises:
+        ValueError: the object has no ``id`` or ``status``, or its ``status``
+            is not one OpenAI publishes.
+    """
+    job_id = body.get("id")
+    if not isinstance(job_id, str) or not job_id:
+        raise ValueError("the batch object has no id")
+    status = body.get("status")
+    if not isinstance(status, str) or not status:
+        raise ValueError(f"batch {job_id!r} has no status")
+    job: BatchJob = {"id": job_id, "state": read_state(spec, status), "mode": "native"}
+    raw_counts = body.get("request_counts")
+    if isinstance(raw_counts, Mapping):
+        counts: BatchItemCounts = {}
+        if isinstance(value := raw_counts.get("total"), int):
+            counts["total"] = value
+        if isinstance(value := raw_counts.get("completed"), int):
+            counts["succeeded"] = value
+        if isinstance(value := raw_counts.get("failed"), int):
+            counts["errored"] = value
+        if counts:
+            job["counts"] = counts
+    if isinstance(value := body.get("created_at"), int):
+        job["created_at"] = value
+    if isinstance(value := body.get("expires_at"), int):
+        job["expires_at"] = value
+    return job

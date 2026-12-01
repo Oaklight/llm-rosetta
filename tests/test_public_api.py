@@ -196,6 +196,22 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Fidelity and profiling
             "DeepProfiler",
             "FidelityChecker",
+            # Batch surfaces and codecs
+            "BatchItem",
+            "BatchItemCounts",
+            "BatchItemError",
+            "BatchJob",
+            "BatchJobState",
+            "BatchResultItem",
+            "BatchSpec",
+            "batch_results_to_ir",
+            "batch_spec_for",
+            "batch_to_ir",
+            "ir_to_batch",
+            "ir_to_batch_results",
+            "job_from_provider",
+            "render_job_counts",
+            "render_job_state",
             # IR the host inspects
             "ResolvedCapabilities",
             "ToolDeclaration",
@@ -211,7 +227,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 100,
+        "max_count": 114,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
@@ -471,10 +487,11 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "batch_to_ir",
             "ir_to_batch",
             "ir_to_batch_results",
+            "job_from_provider",
             "render_job_counts",
             "render_job_state",
         ],
-        "max_count": 9,
+        "max_count": 10,
     },
 }
 
