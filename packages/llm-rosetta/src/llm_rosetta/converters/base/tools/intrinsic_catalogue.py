@@ -82,6 +82,11 @@ class IntrinsicRow:
         history_requires_complete_results: The history replay needs a
             ``results`` list whose every entry has a ``filename`` (file
             search).
+        keeps_call_name: The wire call's ``name`` is not the canonical kind and
+            must survive the round trip (Anthropic's tool search ships a
+            separate regex and BM25 tool, both of one kind).  The readers keep
+            the wire name and the writers restore it; other kinds write their
+            canonical kind.
         extras: Provider-only fields this row keeps verbatim, by name.
         opaque: Provider-only fields whose structure this library does not
             model, kept verbatim by name (a signature, an id).
@@ -105,6 +110,7 @@ class IntrinsicRow:
     history_replay: bool = True
     history_requires: tuple[str, ...] = ()
     history_requires_complete_results: bool = False
+    keeps_call_name: bool = False
     extras: tuple[str, ...] = ()
     opaque: tuple[str, ...] = ()
 
@@ -248,6 +254,36 @@ _MESSAGES_ROWS: tuple[IntrinsicRow, ...] = (
         # 200 on api.anthropic.com.
         cross_call=True,
         cross_result=True,
+    ),
+    # Tool search is model-driven, not a provider-hosted search: the client
+    # declares the tool and the model decides to call it.  The measured shapes
+    # (2026-12-01) are a ``server_tool_use`` call named after the declared
+    # tool (``tool_search_tool_regex`` / ``tool_search_tool_bm25``) and a
+    # ``tool_search_tool_result`` whose content is a
+    # ``tool_search_tool_search_result`` with ``tool_reference`` entries.
+    #
+    # No declaration body: a kind here with ``declaration`` set would turn the
+    # client's tool entry into an intrinsic definition, changing the off path
+    # of the gateway's bridge.  The declaration is read as the ordinary
+    # function tool it has always been; only the call/result are recognised.
+    IntrinsicRow(
+        kind="tool_search",
+        fmt="messages",
+        declared_types=(
+            "tool_search_tool",
+            "tool_search_tool_regex",
+            "tool_search_tool_bm25",
+            "tool_search_tool_regex_20251119",
+            "tool_search_tool_bm25_20251119",
+        ),
+        call_type="server_tool_use",
+        call_types=("server_tool_use",),
+        result_type="tool_search_tool_result",
+        result_types=("tool_search_tool_result",),
+        requires_result=True,
+        cross_call=False,
+        cross_result=False,
+        keeps_call_name=True,
     ),
     IntrinsicRow(
         kind="text_editor_code_execution",

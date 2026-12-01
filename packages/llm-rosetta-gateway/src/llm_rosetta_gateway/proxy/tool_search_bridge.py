@@ -414,12 +414,6 @@ def bridge_for(
     adapter = adapter_for(route.source_provider)
     if adapter is not None and adapter.declares_mcp(body):
         return None
-    if body.get("stream") is True and route.source_provider == "messages":
-        # A streaming Messages client is replayed through its converter, and
-        # that converter drops a server-tool kind it does not know.  Until
-        # ``tool_search`` is a catalogue kind, such a request keeps today's
-        # path rather than losing the answer's search blocks.
-        return None
     shim = get_shim(route.shim_name) if route.shim_name else None
     return ToolSearchBridge.for_request(
         source=route.source_provider,

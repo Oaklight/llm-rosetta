@@ -539,7 +539,7 @@ class MessagesStreamWriter:
                     dropped.add(event["tool_call_id"])
                 return {}
             block_type = "server_tool_use"
-            tool_name = kind
+            tool_name = self.tool_ops.server_call_name(kind, tool_name)
         result: dict[str, Any] = {
             "type": AnthropicEventType.CONTENT_BLOCK_START,
             "content_block": {
