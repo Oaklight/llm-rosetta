@@ -126,6 +126,7 @@ from .routing import get_model_routing, list_routable_models, put_model_routing
 from .testing import (
     cancel_test,
     get_test_result,
+    relay_test_stream,
     start_test,
 )
 from .updates import apply_update, get_changelog, get_updates
@@ -257,6 +258,7 @@ def register_admin_routes(app: Any) -> None:
     app.route("/admin/api/internal-token", methods=["GET"])(get_internal_token)
     # Async model test
     app.route("/admin/api/test", methods=["POST"])(start_test)
+    app.route("/admin/api/test/stream", methods=["POST"])(relay_test_stream)
     app.route("/admin/api/test/<task_id>", methods=["GET"])(get_test_result)
     app.route("/admin/api/test/<task_id>/poll", methods=["POST"])(get_test_result)
     app.route("/admin/api/test/<task_id>", methods=["DELETE"])(cancel_test)

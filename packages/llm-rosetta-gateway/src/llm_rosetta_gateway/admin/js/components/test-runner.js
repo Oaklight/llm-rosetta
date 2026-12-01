@@ -1,7 +1,7 @@
 // Side-effect-only module: exposes functions via window.* for inline HTML handlers.
 import { S, _TEST_TIMEOUT_MS } from '../core/state.js';
 import { t } from '../core/i18n.js';
-import { api, showToast, esc, openMenu, closeMenus } from '../core/utils.js';
+import { api, showToast, esc, openMenu, closeMenus, _adminHeaders } from '../core/utils.js';
 import { safeUrl } from '../core/html.js';
 
 // ===================== Test Type Registry =====================
@@ -307,17 +307,19 @@ async function runTest(model, type, extraParam, provider) {
     return;
   }
 
-  // --- Stream test: direct browser fetch (SSE needs live connection) ---
-  // type === 'stream' is the only path that reaches here (others return above)
+  // --- Stream test: relayed by the admin API (SSE needs a live connection) ---
+  // type === 'stream' is the only path that reaches here (others return above).
+  // The relay holds the internal token server-side; a copy kept in the page
+  // goes stale when the gateway rotates it (#1927).
   const signal = _newTestSignal();
-  const streamHeaders = {'Content-Type':'application/json', 'Connection':'close'};
-  if (S.internalToken) streamHeaders['Authorization'] = `Bearer ${S.internalToken}`;
+  const streamHeaders = _adminHeaders({'Content-Type':'application/json'});
 
   output.classList.add('streaming');
   output.innerHTML = `<span class="test-spinner"></span>${t('test.connecting')}`;
   try {
-    const res = await fetch('/v1/chat/completions', {
-      method:'POST', headers:streamHeaders, body:JSON.stringify(payload), signal
+    const res = await fetch('/admin/api/test/stream', {
+      method:'POST', headers:streamHeaders, signal,
+      body:JSON.stringify({endpoint:'/v1/chat/completions', payload, ...(provider ? {provider} : {})}),
     });
     if (!res.ok) {
       const errText = await res.text();

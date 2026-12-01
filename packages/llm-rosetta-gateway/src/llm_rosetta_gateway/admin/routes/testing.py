@@ -7,7 +7,11 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
+from llm_rosetta_gateway._vendor.httpserver import (
+    JSONResponse,
+    Response,
+    StreamingResponse,
+)
 
 if TYPE_CHECKING:
     from llm_rosetta_gateway.admin_api import GatewayConfig
@@ -283,3 +287,97 @@ async def cancel_test(request: Any, task_id: str = "") -> Response:
         task["status"] = "cancelled"
 
     return JSONResponse({"ok": True})
+
+
+async def relay_test_stream(request: Any) -> Response | StreamingResponse:
+    """Relay a streaming test for the panel, keeping the token server-side.
+
+    The panel's stream test posts here instead of calling the gateway's own
+    ``/v1`` route.  The browser never holds the internal proxy token: this
+    handler reads it at request time -- it is rotated on a timer, so a copy
+    kept in the page goes stale -- and opens the call itself, relaying the
+    bytes as they arrive.  ``/admin/api/test`` cannot carry a stream because
+    it stores one terminal body.
+
+    POST /admin/api/test/stream
+    Body: {endpoint: "/v1/...", payload: {...}, provider?: "name"}
+    """
+    body, err = parse_json_body(request)
+    if err is not None:
+        return err
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "The body must be an object"}, status_code=400)
+
+    endpoint = body.get("endpoint", "/v1/chat/completions")
+    if not isinstance(endpoint, str) or not endpoint.startswith("/"):
+        return JSONResponse({"error": "'endpoint' must be a path"}, status_code=400)
+    payload = body.get("payload")
+    if not isinstance(payload, dict):
+        return JSONResponse({"error": "Missing or invalid payload"}, status_code=400)
+    provider = body.get("provider")
+
+    internal_token = admin_context(request).internal_token()
+    if not internal_token:
+        return JSONResponse({"error": "No internal token available"}, status_code=500)
+
+    host, port = admin_context(request).bind_address()
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    url = f"http://{host}:{port}{endpoint}"
+
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {internal_token}",
+    }
+    # The panel's stream test names one provider's lane when the row carries it.
+    if isinstance(provider, str) and provider:
+        headers["X-Rosetta-Provider-Pin"] = provider
+    # A tool-bearing request needs a declared conversation, the same rule the
+    # task path follows; the stream test sends no tools, but a future one may.
+    if payload.get("tools"):
+        headers["x-claude-code-session-id"] = f"admin-stream-{uuid.uuid4().hex[:12]}"
+
+    client = catalogue().http_client(timeout=float(_TASK_TIMEOUT))
+    try:
+        upstream = await asyncio.wait_for(
+            client.post(url, json=payload, headers=headers, stream=True),
+            timeout=_TASK_TIMEOUT,
+        )
+    except asyncio.TimeoutError:
+        await client.aclose()
+        return JSONResponse(
+            {"error": f"Test timed out after {_TASK_TIMEOUT}s"}, status_code=504
+        )
+    except Exception as exc:  # noqa: BLE001 - the panel shows the cause
+        await client.aclose()
+        return JSONResponse({"error": f"The test call failed: {exc}"}, status_code=502)
+
+    # A refusal is one JSON body, not a stream; hand it back with its status.
+    if upstream.status_code >= 400:
+        try:
+            raw = await upstream.aread()
+            content_type = upstream.headers.get("content-type", "application/json")
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+        return Response(
+            body=raw, status_code=upstream.status_code, content_type=content_type
+        )
+
+    content_type = upstream.headers.get("content-type", "text/event-stream")
+
+    async def relay() -> Any:
+        try:
+            async for chunk in upstream.aiter_bytes():
+                yield chunk
+        finally:
+            # Runs on completion and on client disconnect alike; the upstream
+            # connection must not outlive the relay.
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        relay(),
+        headers={"Cache-Control": "no-cache"},
+        content_type=content_type,
+    )
