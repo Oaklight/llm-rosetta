@@ -13,12 +13,10 @@ from llm_rosetta.ir.passes import (
     qualify_tool_names,
     degrade_intrinsic_history,
     rebuild_mcp_history,
-    restore_mcp_calls,
     relocate_oversized_tool_descriptions,
     ToolNameMap,
     apply_upstream_tool_names,
     build_tool_name_map,
-    restore_client_tool_names,
     sanitize_tool_names,
 )
 from llm_rosetta.pipeline.enforcement import (
@@ -29,7 +27,7 @@ from llm_rosetta.pipeline.enforcement import (
     enforce_reasoning,
     enforce_vision,
     get_custom_tool_names,
-    restore_custom_tool_calls,
+    CustomToolRestorer,
     strip_reasoning_for_non_reasoning,
 )
 from llm_rosetta.ir.context import ConversionContext, ImageFetcher
@@ -47,6 +45,7 @@ from llm_rosetta.contracts.resolver import (
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 from .errors import ConversionError
 from .introspection import PipelineIntrospection
+from .response_order import ResponseState, apply_body_stages
 from .ir_transforms import apply_ir_transforms
 from .streaming import (
     BaselineStreamProcessor,
@@ -1012,22 +1011,23 @@ class ConversionPipeline(PipelineIntrospection):
             ConversionError: If the source writer refuses the turn.
         """
         t_total = time.perf_counter() if started_at is None else started_at
-        # Restore custom tool types downgraded by enforce_custom_tools
-        if self._ir_request is not None:
-            custom_names = get_custom_tool_names(self._ir_request)
-            if custom_names:
-                restore_custom_tool_calls(ir_response, custom_tool_names=custom_names)
-
-        # Undo any request-leg tool renaming (namespace flattening,
-        # collision qualification) before handing calls to the client.
-        # Unguarded, like the streaming leg: the function early-returns on an
-        # empty map, and a guard here would be a second place deciding when
-        # the restore runs — which is how the tool_choice check ended up
-        # unreachable.
-        restore_client_tool_names(ir_response, name_map=self._name_map)
-        # What the upstream called as a function is, for an expanded MCP
-        # server, the MCP call the client declared.
-        restore_mcp_calls(ir_response, self._mcp_expanded)
+        # Step 4 of RESPONSE_LEG_ORDER (see pipeline/chat/response_order.py):
+        # undo the marks the request leg left, in the one declared order.
+        # Unguarded by construction — every stage early-returns on its own
+        # empty state, and a guard here would be a second place deciding
+        # when a stage runs.
+        apply_body_stages(
+            ir_response,
+            ResponseState(
+                custom_tools=CustomToolRestorer(
+                    get_custom_tool_names(self._ir_request)
+                    if self._ir_request is not None
+                    else frozenset()
+                ),
+                name_map=self._name_map,
+                mcp_expanded=frozenset(self._mcp_expanded),
+            ),
+        )
 
         # Phase 4c: IR → Source response
         t0 = time.perf_counter()
