@@ -64,7 +64,9 @@ def _bare_config(providers: list[str]) -> GatewayConfig:
 
 
 def _context(
-    entries: list[ProviderEntry], required: frozenset[str] = frozenset()
+    entries: list[ProviderEntry],
+    required: frozenset[str] = frozenset(),
+    model_capabilities: dict[str, list[str]] | None = None,
 ) -> SelectionContext:
     ctx = SelectionContext("m", "chat_completions")
     ctx.install_route(
@@ -73,6 +75,7 @@ def _context(
         provider_types={},
         provider_shim_names={},
         provider_account_tokens={},
+        model_capabilities=model_capabilities,
     )
     ctx.with_required_capabilities(required)
     return ctx
@@ -194,6 +197,63 @@ class TestTheEligibilityStage:
         answer = ctx.eligibility[("a", None)]
         assert isinstance(answer, Eligibility)
         assert answer.headroom is None
+
+
+class TestTheModelCapabilityFallback:
+    """An entry with no declaration falls back to what the model declares.
+
+    Model-level declarations cannot by themselves pick between providers (the
+    set is per model, so every lane sees the same one).  What they do is feed
+    the same comparison the entry declarations use, so a model declared
+    text-only is treated as such rather than permissively (#1908).
+    """
+
+    def test_a_vision_model_keeps_an_undeclared_entry(self):
+        ctx = _context(
+            [ProviderEntry(name="a")],
+            required=frozenset({"vision"}),
+            model_capabilities={"m": ["text", "vision"]},
+        )
+
+        EligibilityStage().run(ctx)
+
+        assert ctx.eligibility[("a", None)].eligible is True
+
+    def test_an_entrys_own_declaration_wins_over_the_model(self):
+        ctx = _context(
+            [ProviderEntry(name="a", capabilities=("text", "vision"))],
+            required=frozenset({"vision"}),
+            model_capabilities={"m": ["text"]},
+        )
+
+        EligibilityStage().run(ctx)
+
+        assert ctx.eligibility[("a", None)].eligible is True
+
+    def test_a_model_with_no_declaration_is_never_filtered(self):
+        """The ``["text"]`` proxy default is not applied here on purpose."""
+        ctx = _context(
+            [ProviderEntry(name="a")],
+            required=frozenset({"vision"}),
+            model_capabilities={},
+        )
+
+        EligibilityStage().run(ctx)
+
+        assert ctx.eligibility[("a", None)].eligible is True
+
+    def test_a_text_only_model_filters_an_entry_that_declares_nothing(self):
+        """The model-level set is a real filter, not a fallback to permissive."""
+        ctx = _context(
+            [ProviderEntry(name="a")],
+            required=frozenset({"vision"}),
+            model_capabilities={"m": ["text"]},
+        )
+
+        EligibilityStage().run(ctx)
+
+        assert ctx.eligibility[("a", None)].eligible is False
+        assert ctx.eligibility[("a", None)].reason == CAPABILITY
 
 
 class TestTheDeclaredCapabilities:

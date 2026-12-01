@@ -288,6 +288,13 @@ def selection_context(
         provider_types=config.provider_types,
         provider_shim_names=config.provider_shim_names,
         provider_account_tokens=config.provider_account_tokens,
+        # Only the models whose capabilities were *declared*: routing narrows a
+        # request on a declaration, never on the generic ``["text"]`` fallback
+        # ``parse_models`` writes for every model (#1908).
+        model_capabilities={
+            name: config.model_capabilities[name]
+            for name in config.declared_capability_models
+        },
     )
     ctx.with_pinned_provider(pinned_provider)
     return ctx

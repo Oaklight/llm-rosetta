@@ -131,14 +131,23 @@ def apply_shim_default_capabilities(
     models: dict[str, ModelRoute],
     model_capabilities: dict[str, list[str]],
     shim_names: dict[str, str | None],
-) -> None:
+) -> set[str]:
     """Give a model with no ``capabilities`` its first provider's shim default.
 
     An explicit per-model ``capabilities`` list is never touched.  The shim of
     the route's first provider decides, the same provider ``/v1/models`` names.
+
+    Returns:
+        The model names this filled from a shim's ``default_capabilities``.
+        Together with the models carrying an explicit ``capabilities`` list,
+        these are the models whose capabilities someone actually *declared* —
+        the only ones routing and the load-time warning treat as declared
+        (#1908).  ``parse_models`` puts the generic ``["text"]`` default on
+        every other model, so key presence alone cannot tell the two apart.
     """
     from llm_rosetta.api import resolve_shim
 
+    filled: set[str] = set()
     for name, route in models.items():
         value = raw_models.get(name)
         if isinstance(value, dict) and "capabilities" in value:
@@ -147,6 +156,79 @@ def apply_shim_default_capabilities(
         shim = resolve_shim(shim_name) if shim_name else None
         if shim is not None and shim.default_capabilities:
             model_capabilities[name] = list(shim.default_capabilities)
+            filled.add(name)
+    return filled
+
+
+def declared_capability_models(
+    raw_models: dict[str, Any], shim_filled: set[str]
+) -> frozenset[str]:
+    """The models whose capabilities someone declared, explicitly or via a shim.
+
+    A model absent from this set is *undeclared*: ``parse_models`` still gave
+    it ``["text"]`` for the proxy's fallback, but nobody said so, so routing
+    must not narrow on it and the proxy must not treat it as a model-level
+    claim (#1908).
+    """
+    explicit = {
+        name
+        for name, value in raw_models.items()
+        if isinstance(value, dict) and "capabilities" in value
+    }
+    return frozenset(explicit | shim_filled)
+
+
+def warn_undeclared_capabilities(
+    models: dict[str, ModelRoute],
+    declared_models: frozenset[str],
+    shim_names: dict[str, str | None],
+) -> tuple[str, ...]:
+    """Name the providers serving a model that declares no capabilities.
+
+    From #1908 on, a route narrows a request by capability only when the model
+    (or the entry) declared one.  A model nobody declared anything for is left
+    permissive — the same ``["text"]`` fallback the proxy uses — so no deployed
+    config becomes ineligible overnight.  But that permissive default is also
+    why an operator who wants capability-aware routing must declare it.  This
+    logs one line at load time naming every provider in that position, so the
+    omission is visible rather than silent.
+
+    Args:
+        models: The parsed routes, by model name.
+        declared_models: The models whose capabilities were declared; see
+            :func:`declared_capability_models`.
+        shim_names: Provider name → its shim name, to name the lever per
+            provider.
+
+    Returns:
+        The provider names that had at least one undeclared model, sorted.
+        Empty when every served model declared its capabilities.
+    """
+    undeclared: dict[str, set[str]] = {}
+    for name, route in models.items():
+        if name in declared_models:
+            continue
+        for entry in route.providers:
+            undeclared.setdefault(entry.name, set()).add(name)
+
+    if not undeclared:
+        return ()
+
+    names = sorted(undeclared)
+    details = "; ".join(
+        f"{provider} (models: {', '.join(sorted(undeclared[provider]))}; "
+        f"shim: {shim_names.get(provider) or 'none'})"
+        for provider in names
+    )
+    logger.warning(
+        "Capability routing is not active for these providers because none of "
+        "their models declares capabilities: %s.  A request is not narrowed by "
+        "vision/tools/reasoning for them.  Declare `capabilities:` on a model "
+        "entry, or `default_capabilities` on the provider's shim, to enable it. "
+        "See #1908.",
+        details,
+    )
+    return tuple(names)
 
 
 def parse_model_route(

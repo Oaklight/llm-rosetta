@@ -75,6 +75,7 @@ class SelectionContext:
         "provider_types",
         "provider_shim_names",
         "provider_account_tokens",
+        "model_capabilities",
         # Filled by the stages.
         "identity",
         "eligibility",
@@ -109,6 +110,14 @@ class SelectionContext:
         self.provider_types: Mapping[str, str] = {}
         self.provider_shim_names: Mapping[str, str | None] = {}
         self.provider_account_tokens: Mapping[str, str] = {}
+        # The config's declared capabilities, keyed by model, with no default
+        # applied: a key that is absent means nobody declared capabilities for
+        # that model (the operator wrote none, and its shim declares no
+        # ``default_capabilities``).  Absent is "no information", which is
+        # deliberately *not* the same as the generic ``["text"]`` fallback the
+        # proxy's route resolution applies — routing must not narrow a request
+        # on a default nobody asked for (#1908).
+        self.model_capabilities: Mapping[str, list[str]] = {}
 
         self.identity = Identity()
         # The one eligibility predicate's answer for every candidate, keyed by
@@ -167,6 +176,7 @@ class SelectionContext:
         provider_types: Mapping[str, str],
         provider_shim_names: Mapping[str, str | None],
         provider_account_tokens: Mapping[str, str],
+        model_capabilities: Mapping[str, list[str]] | None = None,
     ) -> None:
         """Hand the context the router's own tables.
 
@@ -179,6 +189,7 @@ class SelectionContext:
         self.provider_types = provider_types
         self.provider_shim_names = provider_shim_names
         self.provider_account_tokens = provider_account_tokens
+        self.model_capabilities = model_capabilities or {}
 
     # -- what the stages record -------------------------------------------
 
