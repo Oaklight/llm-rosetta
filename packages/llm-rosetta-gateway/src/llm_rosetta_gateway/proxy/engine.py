@@ -706,7 +706,15 @@ async def _start_mcp(
     )
     state = found[0] if found else None
     bridge = options.get("tool_search_bridge")
-    if state is None and bridge is not None and bridge.synthetic_name:
+    if state is not None and bridge is not None:
+        # The same loop runs both kinds of call: an expanded MCP server puts
+        # the state here, and the bridge rides it.  Its pseudo server must be
+        # in the state's server map or the executor refuses its calls.
+        state.bridge = bridge
+        state.servers[BRIDGE_SERVER] = McpServer(
+            url="", tools=frozenset({bridge.synthetic_name})
+        )
+    elif state is None and bridge is not None and bridge.synthetic_name:
         # The search is a pseudo server with one tool, so the same loop runs
         # it; no MCP server is expanded (the bridge is off for such requests).
         state = McpRequestState(

@@ -266,9 +266,13 @@ async def prepare_request(
             body, on_ir_ready=metadata_store.inject_into_request
         )
         if tool_search_bridge is not None:
-            tool_search_bridge.apply(ir_request)
+            tool_search_bridge.apply_request(ir_request)
         listings = await _resolve_mcp(ir_request, route, config)
         target_body = pipeline.write_request(ir_request, mcp_listings=listings)
+        if tool_search_bridge is not None:
+            # The corpus is the post-plan tool list: the client's tools plus
+            # the members plan_mcp_groups expanded (plus intrinsic kinds).
+            tool_search_bridge.augment_after_write(pipeline)
     except ConversionError as exc:
         await dump_error(
             persistence,
