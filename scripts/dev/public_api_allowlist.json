@@ -184,6 +184,26 @@
     {
       "key": "llm_rosetta.shims.providers::yaml_load::removed",
       "reason": "Not forwarded (#1660 M1): in 0.13.0 the loader imported the vendored YAML parser (llm_rosetta._vendor.yaml.load) for its own use, and the inferred surface counts that import as a re-export. The compat module forwards the loader names 0.13.0 defined or re-exported from the shim layer; a YAML parser was never part of it."
+    },
+    {
+      "key": "llm_rosetta.capabilities::enforce_vision::removed-parameter::model_capabilities",
+      "reason": "#1908: the capability is now a required ResolvedCapabilities, so 'unknown' can no longer mean 'allow everything' (#990/#1862). Reachable only through this deprecated forwarder, removed in 0.15.0; the replacement parameter is capabilities=ResolvedCapabilities(...)."
+    },
+    {
+      "key": "llm_rosetta.capabilities::enforce_vision::added-required-parameter::capabilities",
+      "reason": "#1908: enforce_vision now requires capabilities: ResolvedCapabilities instead of an optional list, so there is no None-means-permissive state. Same change as the removed-parameter entry above."
+    },
+    {
+      "key": "llm_rosetta.capabilities::strip_reasoning_for_non_reasoning::removed-parameter::model_capabilities",
+      "reason": "#1908: same as enforce_vision — a required ResolvedCapabilities replaces the optional list; the deprecated forwarder goes in 0.15.0."
+    },
+    {
+      "key": "llm_rosetta.capabilities::strip_reasoning_for_non_reasoning::added-required-parameter::capabilities",
+      "reason": "#1908: same as enforce_vision — capabilities is required now, so no caller can pass an unknown value."
+    },
+    {
+      "key": "llm_rosetta.shims::TransformContext::removed-parameter::model_capabilities",
+      "reason": "#1908: nothing in this repository read TransformContext.model_capabilities, and a capability decision belongs to pipeline/enforcement.py, not a transform. A third-party transform that read it must move the decision to the policy layer."
     }
   ]
 }
