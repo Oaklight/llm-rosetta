@@ -14,7 +14,7 @@ import statistics
 import time
 from pathlib import Path
 
-from llm_rosetta.auto_detect import get_converter_for_provider
+from llm_rosetta import get_converter_for_provider
 from llm_rosetta.ir.context import ConversionContext
 
 # ---------------------------------------------------------------------------

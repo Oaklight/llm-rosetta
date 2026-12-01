@@ -848,7 +848,7 @@ class TestRetiredPresets:
         "key", ["presets", "include", "exclude", "remotes", "paths"]
     )
     def test_a_retired_key_is_refused_with_the_advice(self, key):
-        match = f"'shims.{key}' was removed in 0.15.0: .*{self.ADVICE[key]}"
+        match = f"'shims.{key}' was removed in 0.14.0: .*{self.ADVICE[key]}"
         with pytest.raises(ValueError, match=match):
             parse_shims_section({key: ["free"] if key == "presets" else {"x": ["y"]}})
 

@@ -167,7 +167,7 @@ def test_no_converter_imports_the_pipeline():
 
 
 def test_the_pipeline_takes_conversion_context_from_the_ir():
-    """``ConversionContext`` lives in ``ir.context``; the old converters path only forwards it."""
+    """``ConversionContext`` lives in ``ir.context``; the old path was removed."""
     offenders = [
         f"{path.relative_to(_CORE)}:{line} imports {name}"
         for path in _files("pipeline")
@@ -275,9 +275,7 @@ def test_every_converter_pair_converts_without_the_shim_layer():
 #: * optional layers: ``shims``, ``extensions``, ``routing``, ``authoring``,
 #:   ``testing``;
 #: * entry: ``cli``, ``api``, ``tool_ops`` (the convenience entry point for
-#:   toolregistry, imported by ``<root>`` only), ``auto_detect`` and
-#:   ``capabilities`` (the 0.13.0 forwarders: they hold no logic and nothing
-#:   imports them), ``<root>``, ``__main__``.
+#:   toolregistry, imported by ``<root>`` only), ``<root>``, ``__main__``.
 #:
 #: The table only records the edges that exist.  A new edge fails the first test
 #: below until its author adds it here, where a reviewer sees it; an edge that
@@ -309,21 +307,10 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "retired_names",
         "shims",
     ),
-    "auto_detect": (
-        "contracts",
-        "converters",
-        "pipeline",
-    ),
     "batch": (
         "converters",
         "formats",
         "ir",
-    ),
-    "capabilities": (
-        "contracts",
-        "converters",
-        "ir",
-        "pipeline",
     ),
     "cli": (
         "contracts",
@@ -365,7 +352,6 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "model_vocabulary",
         "retired_names",
     ),
-    "routing": ("contracts",),
     "shims": (
         "contracts",
         "converters",
@@ -506,13 +492,11 @@ def test_the_lazy_only_table_lists_no_edge_that_is_eager_or_gone():
     assert stale == [], f"delete these rows from LAZY_ONLY_EDGES: {stale}"
 
 
-#: Entry-level units and who may import them.  The 0.13.0 forwarders hold no
-#: logic and no unit imports them: only a caller of the deprecated path does.
-#: ``tool_ops`` is the convenience entry point for toolregistry: the package
-#: root re-exports it and nothing below does.
+#: Entry-level units and who may import them.  ``tool_ops`` is the convenience
+#: entry point for toolregistry: the package root re-exports it and nothing
+#: below does.  The 0.13.0 forwarders were removed in 0.14.0 and their rows
+#: were deleted from this table with the files.
 ENTRY_IMPORTED_BY: dict[str, frozenset[str]] = {
-    "auto_detect": frozenset(),
-    "capabilities": frozenset(),
     "tool_ops": frozenset({"<root>"}),
 }
 
@@ -524,8 +508,7 @@ def test_an_entry_level_unit_is_imported_only_by_those_that_may():
         if dst in ENTRY_IMPORTED_BY and src not in ENTRY_IMPORTED_BY[dst]
     ]
     assert offenders == [], (
-        "an entry-level unit is not imported from below it: a deprecated "
-        "forwarder is for outside callers (import the new home instead), and "
+        "an entry-level unit is not imported from below it: "
         f"tool_ops is imported by the package root only: {offenders}"
     )
 

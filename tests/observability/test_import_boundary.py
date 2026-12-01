@@ -1,8 +1,9 @@
-"""The core's observability half must not import the gateway, at any depth.
+"""The core's usage meter must not import the gateway, at any depth.
 
-The telemetry stack moved to ``llm_rosetta_gateway.observability`` (#1161);
-what remains here is the usage meter, and it has to stand alone so a library
-user can total tokens without the gateway installed.
+The telemetry stack moved to ``llm_rosetta_gateway.observability``; the core
+kept ``llm_rosetta.contracts.usage``, which has to stand alone so a library
+user can total tokens without the gateway installed.  The 0.13.0 alias
+package was removed in 0.14.0.
 """
 
 from __future__ import annotations
@@ -12,12 +13,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-_OBSERVABILITY = (
-    Path(__file__).parents[2] / "packages/llm-rosetta/src/llm_rosetta/observability"
+_USAGE = Path(__file__).parents[2] / (
+    "packages/llm-rosetta/src/llm_rosetta/contracts/usage"
 )
 _GATEWAY = "llm_rosetta_gateway"
-#: The deprecation shim in the core tree resolves to the same package.
-_GATEWAY_ALIAS = "llm_rosetta.gateway"
 
 
 def _absolute_module(path: Path, node: ast.ImportFrom) -> str:
@@ -31,8 +30,9 @@ def _absolute_module(path: Path, node: ast.ImportFrom) -> str:
         return node.module or ""
     package = [
         "llm_rosetta",
-        "observability",
-        *path.relative_to(_OBSERVABILITY).parent.parts,
+        "contracts",
+        "usage",
+        *path.relative_to(_USAGE).parent.parts,
     ]
     base = package[: len(package) - (node.level - 1)]
     if node.module:
@@ -41,9 +41,7 @@ def _absolute_module(path: Path, node: ast.ImportFrom) -> str:
 
 
 def _is_gateway(name: str) -> bool:
-    return name in (_GATEWAY, _GATEWAY_ALIAS) or name.startswith(
-        (_GATEWAY + ".", _GATEWAY_ALIAS + ".")
-    )
+    return name == _GATEWAY or name.startswith(_GATEWAY + ".")
 
 
 def _from_hit(path: Path, node: ast.ImportFrom) -> str | None:
@@ -109,27 +107,25 @@ def test_observability_sources_never_import_the_gateway():
     reintroduced gateway import — module scope or inside a function — fails.
     """
     offenders: list[str] = []
-    for path in _OBSERVABILITY.rglob("*.py"):
+    for path in _USAGE.rglob("*.py"):
         offenders.extend(_gateway_imports(path, path.read_text()))
     assert offenders == []
 
 
 def test_guard_catches_absolute_relative_and_from_import():
     """The guard has teeth for the shapes a reviewer would actually write."""
-    top = _OBSERVABILITY / "__init__.py"
-    nested = _OBSERVABILITY / "usage" / "normalize.py"
+    top = _USAGE / "__init__.py"
+    nested = _USAGE / "normalize.py"
 
     assert _gateway_imports(top, "from llm_rosetta_gateway import x")
-    assert _gateway_imports(top, "from ..gateway.middleware import sanitize")
-    assert _gateway_imports(top, "from .. import gateway")
-    assert _gateway_imports(top, "from llm_rosetta import gateway as _gw")
+    assert _gateway_imports(top, "from llm_rosetta_gateway import config as _gw")
     assert _gateway_imports(
         top, 'import importlib\nimportlib.import_module("llm_rosetta_gateway.x")'
     )
     assert _gateway_imports(top, '__import__("llm_rosetta_gateway.x")')
-    # From observability.usage one more dot is needed to leave observability.
+    # A relative import cannot reach the separate gateway distribution.
     assert not _gateway_imports(nested, "from ..gateway import x")
-    assert _gateway_imports(nested, "from ...gateway import x")
+    assert _gateway_imports(nested, "from llm_rosetta_gateway.shims import x")
 
     clean = "from .sanitize import scrub_credential_patterns\nimport re\n"
     assert _gateway_imports(top, clean) == []
@@ -138,8 +134,8 @@ def test_guard_catches_absolute_relative_and_from_import():
 def test_importing_the_core_half_does_not_load_the_gateway():
     """Metering tokens must work with no gateway installed, even transitively."""
     code = (
-        "import sys; import llm_rosetta.observability as o; "
-        "o.token_total({'prompt_tokens': 1}); "
+        "import sys; import llm_rosetta.contracts.usage as u; "
+        "u.token_total({'prompt_tokens': 1}); "
         "print(int(any(m.startswith('llm_rosetta_gateway') for m in sys.modules)))"
     )
     out = subprocess.check_output([sys.executable, "-c", code], text=True).strip()

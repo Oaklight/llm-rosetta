@@ -26,7 +26,11 @@ def test_a_listed_module_imports(module_name: str):
 
 @pytest.mark.parametrize("module_name", _tiers.REMOVED)
 def test_a_removed_module_stays_removed(module_name: str):
-    assert importlib.util.find_spec(module_name) is None
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except ModuleNotFoundError:
+        spec = None  # a removed parent package cannot have a submodule spec
+    assert spec is None
 
 
 def test_a_module_has_one_tier():

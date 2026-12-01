@@ -60,6 +60,50 @@ def test_the_import_paths_919_removed_do_not_resolve() -> None:
         assert importlib.util.find_spec(path) is None, path
 
 
+#: The 0.13.0 forwarders removed in 0.14.0, with the home each warning named.
+FORWARDER_HOMES = {
+    "llm_rosetta.auto_detect": "llm_rosetta",
+    "llm_rosetta.converters.base.context": "llm_rosetta.ir.context",
+    "llm_rosetta.gateway": "llm_rosetta_gateway",
+    "llm_rosetta.observability": "llm_rosetta_gateway.observability",
+    "llm_rosetta.routing": "llm_rosetta.contracts.routing",
+    "llm_rosetta.shims.providers": "llm_rosetta.api",
+    "llm_rosetta.types.ir": "llm_rosetta.ir.model",
+}
+
+
+@pytest.mark.parametrize(("path", "home"), sorted(FORWARDER_HOMES.items()))
+def test_a_removed_forwarder_names_its_home_and_does_not_resolve(
+    path: str, home: str
+) -> None:
+    from llm_rosetta import _tiers
+
+    try:
+        spec = importlib.util.find_spec(path)
+    except ModuleNotFoundError:
+        spec = None  # a removed parent package cannot have a submodule spec
+    assert spec is None, path
+    assert path in _tiers.REMOVED, path
+    row = retired_module(path)
+    assert row is not None and row.replacement == home, path
+    message = retired_module_message(path)
+    assert message is not None and f"'{home}' instead" in message, path
+
+
+def test_a_types_ir_submodule_is_covered_by_the_package_row() -> None:
+    row = retired_module("llm_rosetta.types.ir.extensions")
+    assert row is not None and row.path == "llm_rosetta.types.ir"
+    assert retired_module_message("llm_rosetta.types.ir.extensions") is not None
+
+
+def test_every_removed_forwarder_path_is_in_the_retired_table() -> None:
+    """The tier table and the migration scanner must agree on every path."""
+    from llm_rosetta import _tiers
+
+    for path in _tiers.REMOVED:
+        assert retired_module(path) is not None, path
+
+
 def test_a_submodule_is_covered_by_its_package_row() -> None:
     row = retired_module("llm_rosetta.converters.openai_chat.converter")
     assert row is not None

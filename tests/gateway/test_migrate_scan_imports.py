@@ -2,8 +2,8 @@
 
 The scan reads the import statements of ``.py`` files against
 ``retired_names.RETIRED_MODULES``.  A listed path is reported only when it does
-not resolve in the installed core: until the #1657 move lands, its old paths
-(``llm_rosetta.routing`` and the rest) still exist and must not be reported.
+not resolve in the installed core.  The 0.13.0 forwarders removed in 0.14.0
+are rows now, so an import of one names the home its warning used to give.
 """
 
 from __future__ import annotations
@@ -108,3 +108,26 @@ def test_relative_imports_and_unparsable_files_are_skipped(tmp_path) -> None:
     )
 
     assert [i for i in mig.scan_path(tmp_path) if i.action == "import"] == []
+
+
+def test_a_removed_forwarder_import_names_the_home_its_warning_named(
+    tmp_path, capsys
+) -> None:
+    found = _imports(
+        tmp_path,
+        "import llm_rosetta.types.ir\n"
+        "from llm_rosetta.converters.base.context import ConversionContext\n"
+        "import llm_rosetta.auto_detect\n",
+    )
+
+    assert found == [
+        (1, "llm_rosetta.types.ir", "llm_rosetta.ir.model"),
+        (
+            2,
+            "llm_rosetta.converters.base.context",
+            "llm_rosetta.ir.context",
+        ),
+        (3, "llm_rosetta.auto_detect", "llm_rosetta"),
+    ]
+    assert mig.main(["--scan", str(tmp_path)]) == 1
+    assert "3 removed import(s)" in capsys.readouterr().out
