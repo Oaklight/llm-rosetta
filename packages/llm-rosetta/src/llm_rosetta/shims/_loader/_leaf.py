@@ -23,6 +23,7 @@ from ..provider_shim import register_shim
 from ._fields import _declared_fields, _merged_fields
 from ._manifest import _leaf_connection, _leaf_exchange, _leaf_quota, _merged_connection
 from ._model_list import _model_list_transforms
+from ._limits import merge_model_limits, parse_model_limits
 from ._parse import (
     _parse_batch,
     _parse_connection_argv,
@@ -222,6 +223,14 @@ def _load_single_provider(
                 overrides, base=reasoning_cap
             )
 
+    # Per-model token limits: the vendor's table, with the leaf's own entries
+    # merged over it field by field.  A limit is a fact about the model, not
+    # about a wire format, so a vendor states it once.
+    model_limits = merge_model_limits(
+        manifest.model_limits if manifest is not None else None,
+        parse_model_limits(cfg.get("model_limits"), str(yaml_path)),
+    )
+
     # Parse connection config: the vendor manifest's defaults first, then the
     # leaf's own values, which win per field.  A field the leaf omits is the
     # shared one — that is how a vendor keeps one credential declaration for
@@ -352,6 +361,7 @@ def _load_single_provider(
         response_body_transforms=resp_t,
         reasoning=reasoning_cap,
         model_reasoning=model_reasoning,
+        model_limits=model_limits,
         response_id_prefix=cfg.get("response_id_prefix", ""),
         preserve_fields=tuple(cfg.get("preserve_fields") or ()),
         request_fields=tuple(cfg.get("request_fields") or ()),

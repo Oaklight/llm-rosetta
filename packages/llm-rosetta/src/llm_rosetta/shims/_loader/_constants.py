@@ -67,6 +67,7 @@ _IDENTITY_KEYS: tuple[str, ...] = ("name", "format", "base")
 #: three fields that describe the vendor itself rather than one lane.
 _MANIFEST_KEYS: tuple[str, ...] = (
     "connection",
+    "model_limits",
     "logo",
     "group",
     "group_label",

@@ -1379,6 +1379,177 @@ def _exchange_source(kind: str = "oauth") -> str:
     )
 
 
+class TestModelLimits:
+    """A shim states the token limits of its vendor's models.
+
+    The listing a vendor serves often carries no context window (OpenAI's
+    answers an id and little else), so a shim declares the figure itself and a
+    host may advertise it.  The table is a fact about the vendor's models, so a
+    vendor manifest states it once and a leaf merges over it.
+    """
+
+    def _vendor(
+        self, tmp_path: Path, manifest: str | None, leaves: dict[str, str]
+    ) -> Path:
+        vendor = tmp_path / "acme"
+        for name, body in leaves.items():
+            leaf = vendor / name
+            leaf.mkdir(parents=True, exist_ok=True)
+            (leaf / "provider.yaml").write_text(textwrap.dedent(body))
+        if manifest is not None:
+            (vendor / "provider.yaml").write_text(textwrap.dedent(manifest))
+        return vendor
+
+    @staticmethod
+    def _leaf(name: str, extra: str = "") -> str:
+        return (
+            "name: acme_"
+            + name
+            + "\nmodel_type: llm\nformat: chat_completions\n"
+            + textwrap.dedent(extra)
+        )
+
+    def test_a_leaf_declares_the_limits_of_its_models(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            None,
+            {
+                "a": self._leaf(
+                    "a",
+                    "model_limits:\n"
+                    "  model-one:\n    context_window: 200000\n"
+                    "    max_output_tokens: 64000\n",
+                )
+            },
+        )
+
+        (shim,) = load_providers_from_dir(tmp_path)
+
+        assert shim.model_limits is not None
+        limits = shim.model_limits["model-one"]
+        assert limits.context_window == 200000
+        assert limits.max_output_tokens == 64000
+
+    def test_a_model_may_declare_one_limit(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            None,
+            {"a": self._leaf("a", "model_limits:\n  m:\n    max_output_tokens: 8\n")},
+        )
+
+        (shim,) = load_providers_from_dir(tmp_path)
+
+        assert shim.model_limits is not None
+        assert shim.model_limits["m"].context_window is None
+        assert shim.model_limits["m"].max_output_tokens == 8
+
+    def test_a_string_of_digits_is_accepted(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            None,
+            {
+                "a": self._leaf(
+                    "a", 'model_limits:\n  m:\n    context_window: "128000"\n'
+                )
+            },
+        )
+
+        (shim,) = load_providers_from_dir(tmp_path)
+
+        assert shim.model_limits is not None
+        assert shim.model_limits["m"].context_window == 128000
+
+    def test_no_block_declares_nothing(self, tmp_path):
+        self._vendor(tmp_path, None, {"a": self._leaf("a")})
+
+        (shim,) = load_providers_from_dir(tmp_path)
+
+        assert shim.model_limits is None
+
+    def test_the_vendor_manifest_supplies_every_leaf(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            "model_limits:\n  shared-model:\n    context_window: 1000\n",
+            {"a": self._leaf("a"), "b": self._leaf("b")},
+        )
+
+        shims = load_providers_from_dir(tmp_path)
+
+        windows = []
+        for shim in shims:
+            assert shim.model_limits is not None
+            windows.append(shim.model_limits["shared-model"].context_window)
+        assert windows == [1000, 1000]
+
+    def test_a_leaf_merges_over_the_vendor_field_by_field(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            "model_limits:\n"
+            "  shared-model:\n"
+            "    context_window: 1000\n"
+            "    max_output_tokens: 100\n",
+            {
+                "a": self._leaf("a"),
+                "b": self._leaf(
+                    "b", "model_limits:\n  shared-model:\n    context_window: 2000\n"
+                ),
+            },
+        )
+
+        shims = {s.name: s for s in load_providers_from_dir(tmp_path)}
+
+        a_limits = shims["acme_a"].model_limits
+        b_limits = shims["acme_b"].model_limits
+        assert a_limits is not None and b_limits is not None
+        assert a_limits["shared-model"].context_window == 1000
+        merged = b_limits["shared-model"]
+        assert merged.context_window == 2000
+        assert merged.max_output_tokens == 100
+
+    def test_a_leaf_adds_a_model_the_vendor_does_not_have(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            "model_limits:\n  vendor-model:\n    context_window: 10\n",
+            {
+                "a": self._leaf(
+                    "a", "model_limits:\n  lane-model:\n    context_window: 20\n"
+                )
+            },
+        )
+
+        (shim,) = load_providers_from_dir(tmp_path)
+
+        assert shim.model_limits is not None
+        assert set(shim.model_limits.keys()) == {"vendor-model", "lane-model"}
+
+    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "many"])
+    def test_an_invalid_value_is_refused_with_its_path(self, tmp_path, bad):
+        self._vendor(
+            tmp_path,
+            None,
+            {"a": self._leaf("a", f"model_limits:\n  m:\n    context_window: {bad}\n")},
+        )
+
+        with pytest.raises(ValueError, match=r"model_limits\.m\.context_window"):
+            load_providers_from_dir(tmp_path)
+
+    def test_an_unknown_key_inside_a_model_is_refused(self, tmp_path):
+        self._vendor(
+            tmp_path,
+            None,
+            {"a": self._leaf("a", "model_limits:\n  m:\n    context: 5\n")},
+        )
+
+        with pytest.raises(ValueError, match="model_limits.m may declare"):
+            load_providers_from_dir(tmp_path)
+
+    def test_a_non_mapping_block_is_refused(self, tmp_path):
+        self._vendor(tmp_path, None, {"a": self._leaf("a", "model_limits: 5\n")})
+
+        with pytest.raises(ValueError, match="model_limits must be a mapping"):
+            load_providers_from_dir(tmp_path)
+
+
 class TestVendorManifest:
     """A vendor declares its shared connection defaults once, beside its leaves.
 
