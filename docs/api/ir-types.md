@@ -47,7 +47,7 @@ Provider mappings are configured per-shim via `visibility_modes`.
 
 The IR reasoning configuration TypedDict, used in `ir_request["reasoning"]`.
 
-::: llm_rosetta.types.ir.reasoning.ReasoningConfig
+::: llm_rosetta.ir.model.reasoning.ReasoningConfig
     options:
       show_source: false
       heading_level: 3
