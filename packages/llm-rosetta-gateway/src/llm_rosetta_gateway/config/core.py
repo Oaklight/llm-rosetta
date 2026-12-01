@@ -50,6 +50,7 @@ from .settings import (
     apply_auth_settings,
     apply_circuit_breaker_settings,
     apply_debug_settings,
+    apply_extensions_settings,
     apply_rate_limit_settings,
     apply_mcp_settings,
     apply_routing_settings,
@@ -169,6 +170,7 @@ class GatewayConfig:
     routing_rate_limit: RateLimitPolicy
     mcp_fetch_policy: FetchPolicy
     mcp_exec_policy: ExecPolicy
+    disabled_extensions: tuple[str, ...]
     self_update: bool
     shims: ShimSources
     socket: str | None
@@ -354,6 +356,7 @@ class GatewayConfig:
         # same values the router will apply.
         apply_routing_settings(self, raw.get("routing"))
         apply_mcp_settings(self, raw.get("mcp"))
+        apply_extensions_settings(self, raw.get("extensions"))
 
         validate(self, raw.get("models", {}))
 

@@ -113,8 +113,21 @@ def _loaded() -> dict[str, tuple[ExtensionManifest, tuple[str, ...]]]:
     return {
         item.id: (item.manifest, item.shims)
         for item in list_extensions()
-        if item.state == "loaded" and item.manifest is not None
+        if item.state == "loaded"
+        and item.manifest is not None
+        and item.id not in _DISABLED_EXTENSIONS
     }
+
+
+#: Extension ids the config switches off.  A disabled extension's transports
+#: resolve nowhere, on the same reload that drops its shims (#1923).
+_DISABLED_EXTENSIONS: frozenset[str] = frozenset()
+
+
+def set_disabled_extensions(ids: Iterable[str]) -> None:
+    """Set the extension ids whose transports may not resolve."""
+    global _DISABLED_EXTENSIONS
+    _DISABLED_EXTENSIONS = frozenset(ids)
 
 
 def loaded_manifests() -> dict[str, ExtensionManifest]:

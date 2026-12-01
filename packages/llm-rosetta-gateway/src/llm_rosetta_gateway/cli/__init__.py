@@ -713,6 +713,12 @@ def _load_startup_config(
         raw_config.setdefault("server", {})["tls_key"] = args.tls_key
 
     shim_source_report = _apply_shim_sources_or_exit(raw_config, config_path)
+    # A disabled extension's shims go before provider recovery reads them, so
+    # a provider that names one is disabled with the reason, not half-loaded.
+    from ..app.extension_state import apply_extension_disable
+    from ..config.settings import parse_disabled_extensions
+
+    apply_extension_disable(parse_disabled_extensions(raw_config.get("extensions")))
     # Recover only providers whose standalone shim failed to load.  This runs
     # before identity resolution so healthy providers can still serve repairs.
     from ..ops import OpsContext, OpsProviderValidation
