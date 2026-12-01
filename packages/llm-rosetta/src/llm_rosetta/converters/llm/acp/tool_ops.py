@@ -28,6 +28,42 @@ def _drop(warnings: Any, subject: str, reason: str) -> None:
     report_loss(reason, code=DROPPED, subject=subject, warnings=warnings)
 
 
+#: The MCP server the transport serves a request's tools from (the gateway's
+#: ``transport/acp/mcp.py`` ``MCP_SERVER_NAME``; a test keeps the two equal).
+#: Its name holds underscores, so a call on it is told apart by name, not by
+#: where the first or last underscore is.
+BRIDGE_SERVER_NAME = "llm_rosetta_tools"
+
+
+def strip_mcp_prefix(name: str) -> str:
+    """The declared tool name of an agent's ``mcp_<server>_<tool>`` call name.
+
+    Agents prefix an MCP tool with its server.  The prefix is dropped, and the
+    rest is the whole tool name, whatever underscores it holds: it used to be
+    cut at the last underscore, so ``mcp_srv_get_weather`` became ``weather``,
+    a different tool.
+
+    * ``mcp__<server>__<tool>``: the tool is what follows the second ``__``.
+    * ``mcp_llm_rosetta_tools_<tool>``: the bridge's own server, known by name.
+    * ``mcp_<server>_<tool>``: the server is the one word before the next
+      underscore (a server name with an underscore of its own cannot be told
+      apart this way, and is left to the first rule or to the bridge name).
+
+    A name that is not one of these forms is returned unchanged.
+    """
+    if name.startswith("mcp__"):
+        parts = name.split("__", 2)
+        return parts[2] if len(parts) == 3 and parts[2] else name
+    if not name.startswith("mcp_"):
+        return name
+    rest = name[len("mcp_") :]
+    bridge = f"{BRIDGE_SERVER_NAME}_"
+    if rest.startswith(bridge) and len(rest) > len(bridge):
+        return rest[len(bridge) :]
+    _, separator, tool = rest.partition("_")
+    return tool if separator and tool else name
+
+
 class AcpToolOps(BaseToolOps):
     """Tool vocabulary of the ACP lane: MCP declarations, and no choice field."""
 
@@ -91,13 +127,8 @@ class AcpToolOps(BaseToolOps):
         # have a title.  The transport supplies the authoritative name for a
         # call it captured over MCP, so this reader is for the agent-side shape.
         name = call.get("name") or call.get("tool_name") or call.get("title") or ""
-        if isinstance(name, str) and name.startswith("mcp"):
-            # ACP clients commonly prefix MCP tools with ``mcp_<server>_``;
-            # the suffix is the declared name, not a second tool.
-            for separator in ("__", "_"):
-                if separator in name:
-                    name = name.rsplit(separator, 1)[-1]
-                    break
+        if isinstance(name, str):
+            name = strip_mcp_prefix(name)
         return ToolCallPart(
             type="tool_call",
             tool_call_id=str(call.get("toolCallId") or call.get("tool_call_id") or ""),
