@@ -41,7 +41,7 @@ def convert(
     source_provider: ProviderType | str | None = None,
     *,
     model: str | None = None,
-    baseline: bool = True,
+    baseline: bool = False,
     allow_permission_widening: bool = False,
 ) -> dict[str, Any]:
     """Auto-detect source provider and convert to target provider format.
@@ -58,9 +58,12 @@ def convert(
             Auto-detected from *source_body* when not provided.
         model: Optional model name passed as ``upstream_model`` to the
             pipeline (used for per-model shim overrides).
-        baseline: When ``True`` (default for library helpers), skip the
-            IR round-trip when source and target providers are the same.
-            Set to ``False`` to force a full IR conversion regardless.
+        baseline: When ``True``, skip the IR round-trip when source and
+            target providers are the same and return the body unchanged
+            (the fidelity shadow tests use this).  The default ``False``
+            runs every request through the IR, same format included, so a
+            body the reader rejects raises and a body the IR cannot carry
+            comes back normalised, as in the gateway.
         allow_permission_widening: A conversion that has to drop a restriction
             the request stated (an ``allowed_tools`` list the target cannot
             carry) raises :class:`ConversionError` unless this is ``True``,
@@ -85,9 +88,12 @@ def convert(
         >>> # With shim transforms
         >>> body = convert(req, "messages", source_provider="deepseek", model="deepseek-r1")
 
-        >>> # Force IR round-trip even for same-provider
+        >>> # Same format goes through the IR too (normalised output)
         >>> body = {"messages": [...], "max_tokens": 256}
-        >>> normalised = convert(body, "chat_completions", baseline=False)
+        >>> normalised = convert(body, "chat_completions")
+
+        >>> # Hand a same-format body back untouched
+        >>> same = convert(body, "chat_completions", baseline=True)
     """
     # A retired name (``openai_chat``, ``volcengine--openai_chat``) is not
     # resolved here: the pipeline below raises a ValueError that names its
@@ -121,7 +127,7 @@ def convert_response(
     target_provider: ProviderType | str,
     *,
     model: str | None = None,
-    baseline: bool = True,
+    baseline: bool = False,
 ) -> dict[str, Any]:
     """Convert a response body from target provider format back to source.
 
@@ -136,9 +142,9 @@ def convert_response(
         source_provider: The client/source provider type or shim name.
         target_provider: The upstream/target provider type or shim name.
         model: Optional model name for per-model shim overrides.
-        baseline: When ``True`` (default), skip the IR round-trip for
-            same-provider requests.  Set to ``False`` to force full
-            IR conversion.
+        baseline: When ``True``, skip the IR round-trip for same-provider
+            requests and return the response unchanged.  The default
+            ``False`` converts through the IR, same format included.
 
     Returns:
         Source-format response body.

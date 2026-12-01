@@ -130,7 +130,7 @@ ir_response = MessagesConverter().response_from_provider(response)
 
 ### 管线
 
-`convert()` 会解析来源与目标的 shim，一次调用走完 source → IR → target 的完整路径。
+`convert()` 会解析来源与目标的 shim，一次调用走完 source → IR → target 的完整路径，来源与目标同格式时也一样（传 `baseline=True` 则原样返回同格式请求体）。
 需要保留管线对象、传入 shim 或读取 `pipeline.warnings` 时，用 `ConversionPipeline`
 的 `convert_request()` 和 `convert_response()`。
 

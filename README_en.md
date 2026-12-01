@@ -150,7 +150,8 @@ chunks. See [Streaming](https://llm-rosetta.readthedocs.io/en/latest/guide/strea
 ### Pipeline
 
 `convert()` resolves the shims for the source and target and runs the full
-source → IR → target path in one call. `ConversionPipeline` exposes the same
+source → IR → target path in one call, same format included (pass
+`baseline=True` to hand a same-format body back untouched). `ConversionPipeline` exposes the same
 path through `convert_request()` and `convert_response()` when you need to keep
 the pipeline object, pass a shim, or read `pipeline.warnings`.
 
