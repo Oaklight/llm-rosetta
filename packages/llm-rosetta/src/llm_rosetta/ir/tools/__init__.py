@@ -50,10 +50,13 @@ from .orphan_fix import (  # noqa: F401
     normalize_tool_pairing,
     strip_orphaned_tool_config,
 )
+from .result_pairing import Pairing, pair_results  # noqa: F401
 from .spec import CUSTOM_TOOL_SYNTH_PARAMS, tool_spec_of  # noqa: F401
 from .strict_mode import ir_strict, write_ir_strict  # noqa: F401
 
 __all__ = [
+    "Pairing",
+    "pair_results",
     "is_read_only",
     "listed_tool",
     "normalize_annotations",
