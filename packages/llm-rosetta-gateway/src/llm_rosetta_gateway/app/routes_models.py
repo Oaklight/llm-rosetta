@@ -53,6 +53,28 @@ def _visible(names: list[str]) -> list[str]:
     return visible_models(api_key_context_var.get(), names)
 
 
+def _advertise_limits(entry: dict[str, Any], config: Any, name: str) -> None:
+    """Add the token limits a model declares to its listing entry.
+
+    One listing serves the OpenAI, Anthropic and generic SDKs, so each limit
+    is written under every spelling the clients read: the context window as
+    ``contextWindow``, ``context_length`` and ``max_input_tokens``; the output
+    cap as ``maxTokens``, ``max_output_tokens`` and ``max_tokens``.  A limit the
+    config does not declare is left out (an undeclared limit is not a limit),
+    so an entry without one is the entry the gateway always wrote.
+    """
+    window = config.model_context_windows.get(name)
+    if window is not None:
+        entry["contextWindow"] = window
+        entry["context_length"] = window
+        entry["max_input_tokens"] = window
+    output = config.model_max_output_tokens.get(name)
+    if output is not None:
+        entry["maxTokens"] = output
+        entry["max_output_tokens"] = output
+        entry["max_tokens"] = output
+
+
 async def handle_list_models(request: Any) -> Response:
     """List configured models in a format compatible with OpenAI and Anthropic SDKs.
 
@@ -92,14 +114,7 @@ async def handle_list_models(request: Any) -> Response:
                 "display_name": name,
                 "created_at": "1970-01-01T00:00:00Z",
             }
-            _cw = getattr(config, "model_context_windows", {}).get(name)
-            if _cw is not None:
-                entry["contextWindow"] = _cw
-                entry["context_length"] = _cw
-            _mt = getattr(config, "model_max_tokens", {}).get(name)
-            if _mt is not None:
-                entry["maxTokens"] = _mt
-                entry["max_output_tokens"] = _mt
+            _advertise_limits(entry, config, name)
             if model_route.is_multi:
                 entry["providers"] = [
                     {"name": p.name, "weight": p.weight} for p in model_route.providers
@@ -174,16 +189,21 @@ async def handle_list_models_google(request: Any) -> Response:
 
     if type_filter is None or type_filter == "llm":
         for name in _visible(sorted(config.models.keys())):
-            models_list.append(
-                {
-                    "name": f"models/{name}",
-                    "displayName": name,
-                    "supportedGenerationMethods": [
-                        "generateContent",
-                        "streamGenerateContent",
-                    ],
-                }
-            )
+            google_entry: dict[str, Any] = {
+                "name": f"models/{name}",
+                "displayName": name,
+                "supportedGenerationMethods": [
+                    "generateContent",
+                    "streamGenerateContent",
+                ],
+            }
+            window = config.model_context_windows.get(name)
+            if window is not None:
+                google_entry["inputTokenLimit"] = window
+            output = config.model_max_output_tokens.get(name)
+            if output is not None:
+                google_entry["outputTokenLimit"] = output
+            models_list.append(google_entry)
 
     if type_filter is None or type_filter == "embeddings":
         for name in _visible(sorted(config.embeddings_models.keys())):

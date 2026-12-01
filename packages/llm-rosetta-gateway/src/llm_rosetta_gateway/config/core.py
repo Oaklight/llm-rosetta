@@ -26,6 +26,7 @@ from ..routing import (
 )
 from ..transport.provider_readiness import ProviderNotReady
 from ..transport import ProviderInfo
+from .model_limits import resolve_model_limits
 from .parse import (
     DEFAULT_CAPABILITIES as _DEFAULT_CAPABILITIES,
 )
@@ -71,25 +72,6 @@ if TYPE_CHECKING:
     from ..shims.shim_sources import ShimSources
     from ..transport.mcp_exec import ExecPolicy
     from ..transport.mcp_fetch import FetchPolicy
-
-
-def _apply_model_defaults(
-    defaults: Any,
-    models: Any,
-    context_windows: dict[str, int],
-    max_tokens: dict[str, int],
-) -> None:
-    """Apply the top-level ``model_defaults`` block to models that declare nothing."""
-    if not isinstance(defaults, dict):
-        return
-    cw = defaults.get("context_window", defaults.get("contextWindow"))
-    mt = defaults.get("max_tokens", defaults.get("maxTokens"))
-    if cw is not None:
-        for name in models:
-            context_windows.setdefault(name, int(cw))
-    if mt is not None:
-        for name in models:
-            max_tokens.setdefault(name, int(mt))
 
 
 class GatewayConfig:
@@ -148,7 +130,7 @@ class GatewayConfig:
     model_failover: Any
     model_flatten_system: Any
     model_max_tool_description_length: Any
-    model_max_tokens: Any
+    model_max_output_tokens: Any
     model_context_windows: Any
     model_reasoning_overrides: Any
     model_stream_url_templates: Any
@@ -352,14 +334,9 @@ class GatewayConfig:
             self.model_flatten_system,
             self.model_timeouts,
             self.model_max_tool_description_length,
-            self.model_context_windows,
-            self.model_max_tokens,
         ) = parse_model_overrides(raw_models)
-        _apply_model_defaults(
-            raw.get("model_defaults"),
-            self.models,
-            self.model_context_windows,
-            self.model_max_tokens,
+        self.model_context_windows, self.model_max_output_tokens = resolve_model_limits(
+            raw_models, raw.get("model_defaults"), self.models
         )
         self.model_failover = parse_model_failover(raw_models)
 
