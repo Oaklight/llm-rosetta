@@ -530,8 +530,14 @@ class ClientAdapter(Protocol):
         *,
         status: str | None = None,
         reason: str | None = None,
+        original: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """The one response the client gets: every step's output, in order."""
+        """The one response the client gets: every step's output, in order.
+
+        ``original`` is the client's own request body: a format whose answer
+        depends on what the client asked for (Google's
+        ``includeServerSideToolInvocations``) reads it there.
+        """
         ...
 
     @staticmethod
@@ -681,6 +687,7 @@ class ResponsesAdapter:
         *,
         status: str | None = None,
         reason: str | None = None,
+        original: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The one response the client gets: every step's output, in order."""
         merged = dict(last)
@@ -786,7 +793,9 @@ async def run_loop(
     closing = False
     while True:
         if response.status_code != 200:
-            return _after_failure(adapter, earlier, usage, response, profile, stats)
+            return _after_failure(
+                adapter, earlier, usage, response, profile, stats, original=body
+            )
         data = json.loads(bytes(response.body).decode("utf-8"))
         add_usage(usage, adapter.usage_of(data))
         calls = adapter.pending(data)
@@ -795,6 +804,7 @@ async def run_loop(
                 earlier,
                 data,
                 usage,
+                original=body,
                 **({"status": "incomplete", "reason": "mcp_budget"} if calls else {}),
             )
             return _finish(merged, profile, stats, response)
@@ -818,7 +828,10 @@ async def run_loop(
             earlier.extend(adapter.ask(done, outcome.held))
             tail = adapter.without_items(data)
             return _finish(
-                adapter.merge(earlier, tail, usage), profile, stats, response
+                adapter.merge(earlier, tail, usage, original=body),
+                profile,
+                stats,
+                response,
             )
         earlier.extend(done)
         if adapter.has_client_calls(data):
@@ -827,12 +840,20 @@ async def run_loop(
             # sends everything back, and that is the next request.
             tail = adapter.without_items(data)
             return _finish(
-                adapter.merge(earlier, tail, usage), profile, stats, response
+                adapter.merge(earlier, tail, usage, original=body),
+                profile,
+                stats,
+                response,
             )
         if budget.remaining_s() <= 0:
             tail = adapter.without_items(data)
             merged = adapter.merge(
-                earlier, tail, usage, status="incomplete", reason="max_time"
+                earlier,
+                tail,
+                usage,
+                status="incomplete",
+                reason="max_time",
+                original=body,
             )
             return _finish(merged, profile, stats, response)
         next_body = adapter.next_body(body, earlier, state.listings)
@@ -853,7 +874,12 @@ async def run_loop(
         except Exception:  # noqa: BLE001 - what ran must still reach the client
             tail = adapter.without_items(data)
             merged = adapter.merge(
-                earlier, tail, usage, status="incomplete", reason="upstream_error"
+                earlier,
+                tail,
+                usage,
+                status="incomplete",
+                reason="upstream_error",
+                original=body,
             )
             return _finish(merged, profile, stats, response)
         stats["steps"] += 1
@@ -875,6 +901,8 @@ def _after_failure(
     response: Any,
     profile: dict[str, Any],
     stats: dict[str, int],
+    *,
+    original: Mapping[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """A step failed: nothing ran in it, but earlier steps' calls did."""
     profile = {**profile, "mcp_steps": stats["steps"], "mcp_calls": stats["calls"]}
@@ -886,6 +914,7 @@ def _after_failure(
         usage,
         status="incomplete",
         reason="upstream_error",
+        original=original,
     )
     return _json_response(merged, response), profile
 

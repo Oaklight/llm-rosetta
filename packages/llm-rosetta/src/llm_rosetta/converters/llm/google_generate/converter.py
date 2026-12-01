@@ -686,7 +686,10 @@ class GoogleGenerateConverter(
                 # is text, as the API answers it.
                 exposed = mcp_parts.response_part(
                     part,
-                    expose=bool(context.options.get(mcp_parts.CONTEXT_KEY)),
+                    expose=bool(
+                        context.options.get(mcp_parts.CONTEXT_KEY)
+                        or context.options.get("mcp_loop")
+                    ),
                 )
                 if exposed:
                     parts.append(exposed)

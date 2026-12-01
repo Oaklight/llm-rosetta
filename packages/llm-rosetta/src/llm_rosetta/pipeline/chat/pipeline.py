@@ -563,6 +563,13 @@ class ConversionPipeline(PipelineIntrospection):
         ctx.options["mcp_gated"] = mcp_plan.gated
         ctx.options["mcp_plan"] = mcp_plan
         self._mcp_expanded = set(mcp_plan.expanded)
+        if self._mcp_expanded and self._mcp_executor:
+            # The gateway runs the calls of an expanded server, so the response
+            # must show them for the loop to find them.  A target that shows
+            # provider-run calls only to a client that asked (Google) is told
+            # here; the adapter trims the client's final answer to what the
+            # client asked for.
+            ctx.options["mcp_loop"] = True
 
         # A call an MCP server already ran, in the history, goes to a target that
         # cannot replay it as the function call pair it amounts to.  Three formats

@@ -72,7 +72,13 @@ class _Toy:
 
     @staticmethod
     def merge(
-        earlier: Any, last: Any, usage: Any, *, status: Any = None, reason: Any = None
+        earlier: Any,
+        last: Any,
+        usage: Any,
+        *,
+        status: Any = None,
+        reason: Any = None,
+        original: Any = None,
     ) -> dict[str, Any]:
         merged = {**last, "blocks": [*earlier, *last["blocks"]], "tokens": dict(usage)}
         if status:
@@ -199,10 +205,17 @@ class TestTheRegistry:
         assert adapter_for("open_responses") is ResponsesAdapter
         assert has_mcp_adapter("open_responses")
 
-    @pytest.mark.parametrize("fmt", ["chat_completions", "acp", "google_generate"])
+    @pytest.mark.parametrize("fmt", ["chat_completions", "acp"])
     def test_a_format_without_an_adapter_is_not_served(self, fmt: str) -> None:
         assert adapter_for(fmt) is None
         assert not declares_mcp(fmt, {"tools": [{"type": "mcp"}]})
+
+    @pytest.mark.parametrize(
+        "fmt",
+        ["messages", "google_interactions", "google_generate"],
+    )
+    def test_every_format_with_a_writer_has_its_adapter(self, fmt: str) -> None:
+        assert adapter_for(fmt) is not None
 
     def test_responses_declares_through_its_adapter(self) -> None:
         assert declares_mcp("open_responses", {"tools": [{"type": "mcp"}]})

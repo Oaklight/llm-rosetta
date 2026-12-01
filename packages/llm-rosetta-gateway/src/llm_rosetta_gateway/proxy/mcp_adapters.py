@@ -133,6 +133,7 @@ class MessagesAdapter:
         *,
         status: str | None = None,
         reason: str | None = None,
+        original: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The one message the client gets: every step's blocks, in order."""
         merged = dict(last)
@@ -317,6 +318,7 @@ class InteractionsAdapter:
         *,
         status: str | None = None,
         reason: str | None = None,
+        original: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The one interaction the client gets: every step's steps, in order."""
         merged = dict(last)
@@ -352,8 +354,226 @@ class InteractionsAdapter:
         raise AssertionError("a Gemini client has no approval concept")
 
 
+#: The request flag that makes generateContent show the calls Google ran.
+_INVOCATION_KEYS = (
+    "includeServerSideToolInvocations",
+    "include_server_side_tool_invocations",
+)
+
+
+def _asked_for_invocations(original: Mapping[str, Any] | None) -> bool:
+    """Whether the client asked to see the provider-run calls it gets back."""
+    config = (original or {}).get("toolConfig") or (original or {}).get("tool_config")
+    if not isinstance(config, dict):
+        return False
+    return any(bool(config.get(key)) for key in _INVOCATION_KEYS)
+
+
+def _candidate(body: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The first candidate of a generateContent body, or an empty one."""
+    candidates = (body or {}).get("candidates") or []
+    first = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
+    return first
+
+
+def _parts(body: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    content = _candidate(body).get("content") or {}
+    return [p for p in content.get("parts") or [] if isinstance(p, dict)]
+
+
+def _mcp_part(part: Mapping[str, Any]) -> Any:
+    """The ``toolCall`` / ``toolResponse`` payload of a part, if it has one."""
+    return (
+        part.get("toolCall")
+        or part.get("tool_call")
+        or part.get("toolResponse")
+        or part.get("tool_response")
+    )
+
+
+def _google_name(server: str, tool: str) -> str:
+    """``server:tool`` as generateContent names an MCP call (measured)."""
+    return f"{server}:{tool}" if server else tool
+
+
+class GenerateContentAdapter:
+    """The generateContent client's shape of an executed MCP call.
+
+    Google shows the calls it runs only to a client that set
+    ``toolConfig.includeServerSideToolInvocations`` (measured 2026-12-01: with
+    the flag a ``toolCall`` part and its ``toolResponse`` part; without it,
+    text only).  So the loop reads and writes the parts while it runs, and the
+    final answer keeps them only when the client asked: ``merge`` drops them
+    otherwise, which is what the API would have answered.
+
+    The history leg cannot carry the parts back (replayed they are a 400), so
+    the next step carries the earlier calls and results as the parts they are
+    in the client's body and lets the converter write them as the function
+    pair history takes.
+    """
+
+    approvals: ClassVar[bool] = False
+    #: The converter writes the stream parts of a finished MCP turn.
+    streams: ClassVar[bool] = True
+
+    @staticmethod
+    def declares_mcp(body: Mapping[str, Any]) -> bool:
+        """Whether the client's body declares an MCP server (a cheap pre-check)."""
+        return any(
+            isinstance(tool, dict) and tool.get("mcpServers")
+            for tool in body.get("tools") or ()
+        )
+
+    @classmethod
+    def pending(cls, body: Mapping[str, Any]) -> list[McpCall]:
+        parts = _parts(body)
+        answered = {
+            str(_mcp_part(p).get("id") or "")
+            for p in parts
+            if isinstance(_mcp_part(p), dict)
+            and ("toolResponse" in p or "tool_response" in p)
+        }
+        calls: list[McpCall] = []
+        for part in parts:
+            call = part.get("toolCall") or part.get("tool_call")
+            if not isinstance(call, dict) or str(call.get("id") or "") in answered:
+                continue
+            name = str(call.get("toolName") or call.get("tool_name") or "")
+            server, _, tool = name.partition(":")
+            arguments = call.get("args")
+            calls.append(
+                McpCall(
+                    str(call.get("id") or ""),
+                    server if tool else "",
+                    tool if tool else name,
+                    arguments if isinstance(arguments, dict) else {},
+                )
+            )
+        return calls
+
+    @classmethod
+    def has_client_calls(cls, body: Mapping[str, Any]) -> bool:
+        """A call to a tool the client declared itself (a mixed turn)."""
+        return any("functionCall" in p or "function_call" in p for p in _parts(body))
+
+    @classmethod
+    def complete(
+        cls, body: Mapping[str, Any], results: Mapping[str, McpResult]
+    ) -> list[dict[str, Any]]:
+        """The candidate's parts, each run call followed by its result part."""
+        out: list[dict[str, Any]] = []
+        for part in _parts(body):
+            out.append(part)
+            call = part.get("toolCall") or part.get("tool_call")
+            if not isinstance(call, dict):
+                continue
+            result = results.get(str(call.get("id") or ""))
+            if result is None:
+                continue
+            payload: dict[str, Any] = {
+                "content": _text_blocks(result.text),
+            }
+            if result.is_error:
+                payload["isError"] = True
+            out.append(
+                {
+                    "toolResponse": {
+                        "id": call.get("id"),
+                        "name": call.get("toolName") or call.get("tool_name"),
+                        "response": {"call_tool_result_json": json.dumps(payload)},
+                    }
+                }
+            )
+        return out
+
+    @staticmethod
+    def next_body(
+        original: Mapping[str, Any],
+        earlier: list[dict[str, Any]],
+        listings: Mapping[str, list[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """The client's body plus what the earlier steps did, as a model turn.
+
+        The converter reads the parts as the MCP calls they are and writes them
+        to the upstream as the function pair history takes.
+        """
+        body = dict(original)
+        contents = list(body.get("contents") or [])
+        if earlier:
+            contents.append({"role": "model", "parts": list(earlier)})
+        body["contents"] = contents
+        config = body.get("toolConfig") or body.get("tool_config")
+        if isinstance(config, dict):
+            choice = config.get("functionCallingConfig") or config.get(
+                "function_calling_config"
+            )
+            if isinstance(choice, dict) and choice.get("mode") == "ANY":
+                # A forcing choice is answered by the step that ran the call.
+                relaxed = {**choice, "mode": "AUTO"}
+                key = (
+                    "functionCallingConfig"
+                    if "functionCallingConfig" in config
+                    else "function_calling_config"
+                )
+                body["toolConfig" if "toolConfig" in body else "tool_config"] = {
+                    **config,
+                    key: relaxed,
+                }
+        return body
+
+    @staticmethod
+    def merge(
+        earlier: list[dict[str, Any]],
+        last: Mapping[str, Any],
+        usage: Mapping[str, Any],
+        *,
+        status: str | None = None,
+        reason: str | None = None,
+        original: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """The one response the client gets, trimmed to what it asked to see."""
+        merged = dict(last)
+        parts = [*earlier, *_parts(last)]
+        if not _asked_for_invocations(original):
+            # The API answers text only to a client that did not ask for the
+            # provider-run calls, so the gateway's own calls are not shown.
+            parts = [p for p in parts if _mcp_part(p) is None]
+        candidates = list(merged.get("candidates") or [])
+        first = (
+            dict(candidates[0])
+            if candidates and isinstance(candidates[0], dict)
+            else {}
+        )
+        # The last step's own finish reason stays: only the parts are the
+        # whole turn's.
+        first["content"] = {"role": "model", "parts": parts}
+        merged["candidates"] = [first, *candidates[1:]]
+        if usage:
+            merged["usageMetadata"] = dict(usage)
+        return merged
+
+    @staticmethod
+    def usage_of(body: Mapping[str, Any]) -> Any:
+        return body.get("usageMetadata") or body.get("usage_metadata")
+
+    @staticmethod
+    def without_items(body: Mapping[str, Any]) -> dict[str, Any]:
+        return {**body, "candidates": []}
+
+    @staticmethod
+    def empty_body() -> dict[str, Any]:
+        return {"candidates": []}
+
+    @classmethod
+    def ask(
+        cls, output: list[dict[str, Any]], held: list[McpCall]
+    ) -> list[dict[str, Any]]:
+        raise AssertionError("a Gemini client has no approval concept")
+
+
 #: The adapter of each client format beyond Responses (by wire format).
 ADAPTERS: dict[str, type] = {
     "messages": MessagesAdapter,
     "google_interactions": InteractionsAdapter,
+    "google_generate": GenerateContentAdapter,
 }
