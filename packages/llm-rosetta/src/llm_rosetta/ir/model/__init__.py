@@ -218,6 +218,9 @@ from .tools import (
 # 密钥 Secret
 from .secret import REDACTED, Secret, redact_secrets
 
+# 能力 Resolved capabilities
+from .capabilities import ResolvedCapabilities
+
 # 版本 IR data model version
 from .version import IR_VERSION
 
@@ -320,6 +323,8 @@ __all__ = [
     "Secret",
     "REDACTED",
     "redact_secrets",
+    # ========== 能力 Resolved capabilities ==========
+    "ResolvedCapabilities",
     # ========== 生成配置类型 Generation configuration types ==========
     "GenerationConfig",
     "ResponseFormatConfig",

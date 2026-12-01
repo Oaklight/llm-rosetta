@@ -130,6 +130,7 @@ from llm_rosetta.shims import (
 )
 from llm_rosetta.contracts.shim import SoftErrorPattern
 from llm_rosetta.shims.provider_shim import staging_registry
+from llm_rosetta.contracts.capabilities import resolve_capabilities
 from llm_rosetta.contracts.resolver import match_model_reasoning
 from llm_rosetta.shims._loader import (
     builtin_providers_dir,
@@ -143,7 +144,11 @@ from llm_rosetta.shims._loader import (
 )
 
 from llm_rosetta.contracts.transform import flatten_system_content
-from llm_rosetta.ir.model import is_image_part, is_tool_result_part
+from llm_rosetta.ir.model import (
+    ResolvedCapabilities,
+    is_image_part,
+    is_tool_result_part,
+)
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
 
 
@@ -174,12 +179,14 @@ __all__ = [
     "ProviderType",
     "retired_names",
     # Shim registry, read side
+    "ResolvedCapabilities",
     "SoftErrorPattern",
     "get_model_list_transform",
     "get_shim",
     "list_shims",
     "match_model_reasoning",
     "reasoning_capability",
+    "resolve_capabilities",
     "resolve_format",
     "resolve_model_type",
     "resolve_shim",
