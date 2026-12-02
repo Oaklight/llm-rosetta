@@ -126,12 +126,21 @@ async def _init_persistence(
 
     # Detect counter drift (ungraceful shutdown) but defer the rebuild to
     # a background task so the server starts accepting connections immediately.
-    # Compare lifetime counter (monotonic) against the physical log size.
-    # lifetime < log means counters were never persisted for some requests.
-    # The reverse (lifetime > log) is normal after pruning.  Hidden rows count
-    # here: a cleared prefix is still on disk until its job runs, and leaving
-    # it out would mask exactly the drift this check exists to catch.
+    #
+    # The comparison is against the persisted watermark — how many rows on disk
+    # the saved counters account for — rather than the lifetime counter.  The
+    # two answer the same question on a store that has not drifted, and only
+    # the watermark can be *repaired* by the rebuild: lifetime is monotonic and
+    # is not rewritten from the log, so a single unflushed request would leave
+    # ``lifetime < log`` forever and rebuild on every start.  Hidden rows count:
+    # a cleared prefix is still on disk until its job runs, and leaving it out
+    # would mask exactly the drift this check exists to catch.
     log_entries = await persistence.count_log_entries(include_hidden=True)
+    counted_through = await persistence.load_counter_watermark()
+    if counted_through is None:
+        # A store written before the watermark existed: derive it from the
+        # quantity this check used then, so the upgrade answers as before.
+        counted_through = min(metrics.lifetime_total_requests, log_entries)
     _counter_rebuild_needed = False
     if await persistence.check_and_clear_rebuild_flag():
         logger.info(
@@ -139,10 +148,11 @@ async def _init_persistence(
             "rebuild will run in the background after startup"
         )
         _counter_rebuild_needed = True
-    elif metrics.lifetime_total_requests < log_entries:
+    elif counted_through < log_entries:
         logger.warning(
-            "Counter drift detected (lifetime=%d, log=%d) — "
+            "Counter drift detected (counted_through=%d, lifetime=%d, log=%d) — "
             "rebuild will run in the background after startup",
+            counted_through,
             metrics.lifetime_total_requests,
             log_entries,
         )

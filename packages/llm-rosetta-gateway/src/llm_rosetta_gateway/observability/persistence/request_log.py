@@ -240,6 +240,8 @@ class _RequestLogMixin(_StoreState):
         self,
         window_seconds: float = 0.1,
         model_aliases: dict[str, str] | None = None,
+        *,
+        since_rowid: int | None = None,
     ) -> int:
         """Match error dumps with NULL request_log_id to request_log entries.
 
@@ -249,7 +251,16 @@ class _RequestLogMixin(_StoreState):
         dump model names (which use upstream names) can be matched against
         request log entries (which use request names).
 
-        Returns the number of rows updated.
+        Args:
+            window_seconds: How close in time a candidate log row must be.
+            model_aliases: Request model to upstream model, from the config.
+            since_rowid: Consider only dumps above this ``error_dumps`` rowid —
+                the watermark a completed pass recorded.  A dump written by the
+                current build already carries its request log id, so a dump
+                below the watermark has nothing left to link.
+
+        Returns:
+            The number of rows updated.
         """
         reverse_aliases: dict[str, list[str]] = {}
         for req_name, up_name in (model_aliases or {}).items():
@@ -260,11 +271,20 @@ class _RequestLogMixin(_StoreState):
         # inside a cleared range, only produces a link that 404s.
         dump_sql, dump_params = self._visible("error_dumps")
         log_sql, log_params = self._visible("request_log")
+        dump_bound = ""
+        params: tuple[Any, ...] = tuple(dump_params)
+        if since_rowid is not None:
+            if not await self.rows_beyond_rowid("error_dumps", since_rowid):
+                return 0
+            dump_bound = " AND rowid > ?"
+            params += (int(since_rowid),)
         unmatched = await self._conn.execute_fetchall(
             "SELECT id, timestamp, model, status_code, source_provider, target_provider "
             "FROM error_dumps "
-            "WHERE (request_log_id IS NULL OR request_log_id = '')" + _and(dump_sql),
-            dump_params,
+            "WHERE (request_log_id IS NULL OR request_log_id = '')"
+            + _and(dump_sql)
+            + dump_bound,
+            params,
         )
         if not unmatched:
             return 0

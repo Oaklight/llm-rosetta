@@ -61,6 +61,11 @@ def _config_with_model() -> _Config:
 def _stores(*, keystore: bool = True) -> tuple[Any, Any]:
     persistence = MagicMock()
     persistence.db_path = "/tmp/gateway.db"
+    persistence.load_backfill_watermarks = AsyncMock(return_value=None)
+    persistence.save_backfill_watermarks = AsyncMock()
+    persistence.table_max_rowids = AsyncMock(
+        return_value={"request_log": 0, "error_dumps": 0}
+    )
     persistence.backfill_provider_names = AsyncMock(return_value=3)
     persistence.backfill_total_tokens = AsyncMock(return_value=7)
     persistence.backfill_usage_buckets = AsyncMock(return_value=4)

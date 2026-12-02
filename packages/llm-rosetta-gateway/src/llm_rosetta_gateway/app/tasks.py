@@ -155,6 +155,27 @@ async def _periodic_cleanup(app: App) -> None:
         await asyncio.sleep(_CLEANUP_INTERVAL)
 
 
+async def _save_progress(app: App) -> None:
+    """Save the counters, then move the watermarks they belong beside.
+
+    The counter watermark is written by ``save_progress`` in the same unit as
+    the counters, so a completed save says "the counters account for every row
+    on disk at this moment" and the next start does not rescan them.  The
+    backfill watermark moves only when a pass in this process completed
+    (:meth:`DeferredStartup.backfill_mark_is_current`): rows written while
+    serving are already correct in the columns the repairs fill, so moving
+    past them costs nothing, but a cancelled or failed pass must not be skipped.
+    """
+    persistence = getattr(app, "persistence", None)
+    metrics = getattr(app, "metrics", None)
+    if persistence is None or metrics is None:
+        return
+    await persistence.save_progress(metrics)
+    deferred = getattr(app, "deferred_startup", None)
+    if deferred is not None and deferred.backfill_mark_is_current():
+        await persistence.advance_backfill_watermarks()
+
+
 async def _periodic_flush(app: App) -> None:
     """Periodically flush metrics counters to disk."""
     last_queued_rebuild: str | None = None
@@ -203,7 +224,7 @@ async def _periodic_flush(app: App) -> None:
                 jobs = getattr(app, "jobs", None)
                 if jobs is not None:
                     await jobs.maybe_prune()
-                await persistence.save_metrics(metrics.export_counters())
+                await _save_progress(app)
             except Exception as exc:
                 logger.warning("Failed to flush metrics: %s", exc)
 
@@ -217,7 +238,7 @@ async def _flush_now(app: App) -> None:
     metrics = getattr(app, "metrics", None)
     if metrics is not None:
         try:
-            await persistence.save_metrics(metrics.export_counters())
+            await _save_progress(app)
         except Exception as exc:
             logger.warning("Shutdown: failed to flush metrics: %s", exc)
 
