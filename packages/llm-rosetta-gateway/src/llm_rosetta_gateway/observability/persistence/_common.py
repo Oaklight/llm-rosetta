@@ -33,6 +33,30 @@ _VACUUM_THRESHOLD = 1000
 _BACKUP_DIR = "backups"
 _BACKUP_MAX_KEEP = 3
 
+# --- Progress watermarks ---------------------------------------------------
+#
+# Two ``metrics`` rows record how far work that costs O(rows) has got.  They
+# are deliberately *not* part of the exported counters: an operator's numbers
+# keep the meaning they had, and a watermark can be repaired without touching
+# them.
+#
+# ``_COUNTER_WATERMARK_KEY`` — how many physical ``request_log`` rows existed
+# when the saved counters were computed.  It is written beside them, from the
+# same flush, so the pair agrees; a crash between two flushes leaves it behind
+# the log, which is exactly the drift the startup check looks for.
+_COUNTER_WATERMARK_KEY = "log_counted_through"
+#
+# ``_BACKFILL_WATERMARK_KEY`` — a JSON object of the highest rowid each
+# deferred repair has processed, keyed by table.  Rows above it were written
+# by a build that fills its own columns, so a pass with nothing above it has
+# nothing to repair.
+_BACKFILL_WATERMARK_KEY = "backfills_through"
+
+#: Tables a rowid watermark may be asked about.  A closed set, because the
+#: name is interpolated into SQL.
+_ROWID_TABLES = frozenset({"request_log", "error_dumps"})
+
+
 # WAL checkpoint defaults
 DEFAULT_WAL_MAX_BYTES = 64 * 1024 * 1024  # 64 MB
 _WAL_CHECKPOINT_INTERVAL = 300  # 5 minutes

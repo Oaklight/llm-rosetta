@@ -29,12 +29,14 @@ from .request_log import _RequestLogMixin
 from .retention import _RetentionMixin
 from .schema import _SchemaMixin
 from .usage import _UsageMixin
+from .watermarks import _WatermarkMixin
 
 
 class PersistenceManager(
     _SchemaMixin,
     _ConnectionMixin,
     _MetricsMixin,
+    _WatermarkMixin,
     _RequestLogMixin,
     _OpsLogMixin,
     _DumpsMixin,

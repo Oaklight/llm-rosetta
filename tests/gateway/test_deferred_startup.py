@@ -582,7 +582,7 @@ class TestDeferredCounterRebuild:
             }
         ] * 50
         persistence.iter_log_rows_for_rebuild = lambda: _async_iter(_rebuild_rows)
-        persistence.save_metrics = AsyncMock()
+        persistence.save_progress = AsyncMock()
 
         config = _FakeConfig({})
         app = _FakeApp()
@@ -595,7 +595,7 @@ class TestDeferredCounterRebuild:
 
         assert metrics.total_requests == 50
         assert "counter_rebuild" not in ds._pending_tasks
-        persistence.save_metrics.assert_called_once()
+        persistence.save_progress.assert_called_once()
 
     def test_rebuild_failure_clears_pending(self):
         """Exception in executor still clears pending_tasks."""
@@ -635,6 +635,11 @@ class TestDeferredBackfills:
         persistence.backfill_total_tokens = AsyncMock(return_value=0)
         persistence.backfill_usage_buckets = AsyncMock(return_value=4)
         persistence.db_path = "/tmp/test.db"
+        persistence.load_backfill_watermarks = AsyncMock(return_value=None)
+        persistence.save_backfill_watermarks = AsyncMock()
+        persistence.table_max_rowids = AsyncMock(
+            return_value={"request_log": 0, "error_dumps": 0}
+        )
 
         keystore = MagicMock()
         keystore.backfill_last_used = AsyncMock(return_value=2)
@@ -678,6 +683,11 @@ class TestDeferredBackfills:
         persistence.backfill_total_tokens = AsyncMock(return_value=0)
         persistence.backfill_error_dump_log_ids = AsyncMock(return_value=0)
         persistence.db_path = "/tmp/test.db"
+        persistence.load_backfill_watermarks = AsyncMock(return_value=None)
+        persistence.save_backfill_watermarks = AsyncMock()
+        persistence.table_max_rowids = AsyncMock(
+            return_value={"request_log": 0, "error_dumps": 0}
+        )
 
         config = _FakeConfig({})
         config.models = {}
@@ -886,6 +896,10 @@ class TestDeferredStartupLifecycle:
         )
         app = _FakeApp()
         app.persistence = MagicMock()
+        app.persistence.load_backfill_watermarks = AsyncMock(return_value=None)
+        app.persistence.save_backfill_watermarks = AsyncMock()
+        app.persistence.table_max_rowids = AsyncMock(return_value={})
+        app.persistence.save_progress = AsyncMock()
         app._counter_rebuild_needed = True
 
         ds = DeferredStartup(config, app)

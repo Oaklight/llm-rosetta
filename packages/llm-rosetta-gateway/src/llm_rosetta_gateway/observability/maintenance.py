@@ -90,6 +90,13 @@ class StepContext:
     persistence: Any = None
     keystore: Any = None
     app: Any = None
+    #: Highest ``request_log`` rowid a completed deferred pass processed.
+    #: ``None`` means "scan the whole table": the first run under this build,
+    #: and every operator-triggered re-run, are unbounded on purpose — a manual
+    #: repair that honoured the watermark would find nothing to repair.
+    since_request_log_rowid: int | None = None
+    #: The same watermark for ``error_dumps``.
+    since_error_dump_rowid: int | None = None
 
 
 @dataclass(frozen=True)

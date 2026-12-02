@@ -66,7 +66,7 @@ class _DataMutationMixin:
             await p.set_rebuild_flag()
             return
         await m.rebuild_from_stream(p.iter_log_rows_for_rebuild())
-        await p.save_metrics(m.export_counters())
+        await p.save_progress(m)
 
     def _deleted_request_rows(self: Any, result: Any) -> int:
         """Request-log rows removed, including a job's partial count on error.
@@ -392,7 +392,7 @@ class OpsRebuildMetrics(_DataMutationMixin, OpsBase):
         self._before = m.export_counters()
         self._count = await m.rebuild_from_stream(p.iter_log_rows_for_rebuild())
         self._after = m.export_counters()
-        await p.save_metrics(self._after)
+        await p.save_progress(m)
         if token is not None:
             await p.clear_rebuild_flag(token)
         if self._job is not None:

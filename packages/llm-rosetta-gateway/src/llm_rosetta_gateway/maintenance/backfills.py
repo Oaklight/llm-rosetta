@@ -42,6 +42,18 @@ logger = logging.getLogger(__name__)
 NAME = "deferred"
 
 
+def _bounded(fn: Any, *args: Any, since_rowid: int | None, **kwargs: Any) -> Any:
+    """Call a store's repair, adding the watermark only when there is one.
+
+    An unbounded call is the shape every caller had before watermarks existed,
+    and it is what an operator's re-run still uses: passing ``since_rowid=None``
+    to a store that does not take it, or to a stand-in in a test, buys nothing.
+    """
+    if since_rowid is not None:
+        kwargs["since_rowid"] = since_rowid
+    return fn(*args, **kwargs)
+
+
 async def _backfill_provider_names(context: StepContext) -> int:
     """Name the provider on rows written before the column existed."""
     config = context.config
@@ -50,7 +62,14 @@ async def _backfill_provider_names(context: StepContext) -> int:
     model_to_provider = {
         model: route.provider_names[0] for model, route in config.models.items()
     }
-    return await context.persistence.backfill_provider_names(model_to_provider) or 0
+    return (
+        await _bounded(
+            context.persistence.backfill_provider_names,
+            model_to_provider,
+            since_rowid=context.since_request_log_rowid,
+        )
+        or 0
+    )
 
 
 async def _backfill_key_last_used(context: StepContext) -> int:
@@ -63,7 +82,13 @@ async def _backfill_key_last_used(context: StepContext) -> int:
 
 async def _backfill_total_tokens(context: StepContext) -> int:
     """Repair totals written while cache tokens were excluded from them."""
-    return await context.persistence.backfill_total_tokens() or 0
+    return (
+        await _bounded(
+            context.persistence.backfill_total_tokens,
+            since_rowid=context.since_request_log_rowid,
+        )
+        or 0
+    )
 
 
 async def _backfill_usage_buckets(context: StepContext) -> int:
@@ -72,8 +97,10 @@ async def _backfill_usage_buckets(context: StepContext) -> int:
     if keystore is None:
         return 0
     return (
-        await context.persistence.backfill_usage_buckets(
-            await keystore.label_bucket_map()
+        await _bounded(
+            context.persistence.backfill_usage_buckets,
+            await keystore.label_bucket_map(),
+            since_rowid=context.since_request_log_rowid,
         )
         or 0
     )
@@ -84,7 +111,11 @@ async def _backfill_error_dump_log_ids(context: StepContext) -> int:
     config = context.config
     aliases = config.model_upstream_names if config is not None else {}
     return (
-        await context.persistence.backfill_error_dump_log_ids(model_aliases=aliases)
+        await _bounded(
+            context.persistence.backfill_error_dump_log_ids,
+            model_aliases=aliases,
+            since_rowid=context.since_error_dump_rowid,
+        )
         or 0
     )
 

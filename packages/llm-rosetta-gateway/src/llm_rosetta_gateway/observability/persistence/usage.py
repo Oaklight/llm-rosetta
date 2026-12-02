@@ -24,7 +24,10 @@ class _UsageMixin(_StoreState):
     """Usage aggregates, backfills and usage-column updates."""
 
     async def backfill_provider_names(
-        self, model_to_provider: Mapping[str, str]
+        self,
+        model_to_provider: Mapping[str, str],
+        *,
+        since_rowid: int | None = None,
     ) -> int:
         """Backfill target_provider_name for old entries using the model->provider mapping.
 
@@ -34,25 +37,37 @@ class _UsageMixin(_StoreState):
         Args:
             model_to_provider: Mapping from model name to provider name
                 (e.g. ``{"argo:claude-opus-4.6": "Argo Claude"}``).
+            since_rowid: Skip rows at or below this ``request_log`` rowid — the
+                watermark a completed deferred pass recorded.  ``None`` scans
+                the whole table, which is what a first run and an operator's
+                re-run both want.
 
         Returns:
             Number of rows updated.
         """
         if not model_to_provider:
             return 0
+        if since_rowid is not None and not await self.rows_beyond_rowid(
+            "request_log", since_rowid
+        ):
+            return 0
+        bound = " AND rowid > ?" if since_rowid is not None else ""
         total = 0
         for model_name, provider_name in model_to_provider.items():
+            params: tuple[Any, ...] = (provider_name, model_name)
+            if since_rowid is not None:
+                params += (int(since_rowid),)
             cursor = await self._conn.execute(
                 "UPDATE request_log SET target_provider_name = ? "
-                "WHERE model = ? AND target_provider_name IS NULL",
-                (provider_name, model_name),
+                "WHERE model = ? AND target_provider_name IS NULL" + bound,
+                params,
             )
             total += cursor.rowcount
         if total:
             await self._conn.commit()
         return total
 
-    async def backfill_total_tokens(self) -> int:
+    async def backfill_total_tokens(self, *, since_rowid: int | None = None) -> int:
         """Fill totals the writer could not, and repair derived Anthropic ones.
 
         The writer stores :func:`~llm_rosetta.contracts.usage.token_total`
@@ -73,12 +88,25 @@ class _UsageMixin(_StoreState):
         another for the rest; the rule now matches the writer's, so a row's
         total survives any number of restarts unchanged.
 
+        Args:
+            since_rowid: Skip rows at or below this ``request_log`` rowid — the
+                watermark a completed deferred pass recorded.  ``None`` scans
+                the whole table.
+
         Returns:
             Number of rows updated.
         """
         additive = (
             "COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) "
             "+ COALESCE(cache_read_tokens, 0) + COALESCE(cache_creation_tokens, 0)"
+        )
+        if since_rowid is not None and not await self.rows_beyond_rowid(
+            "request_log", since_rowid
+        ):
+            return 0
+        bound = " AND rowid > ?" if since_rowid is not None else ""
+        bound_params: tuple[Any, ...] = (
+            (int(since_rowid),) if since_rowid is not None else ()
         )
         updated = 0
 
@@ -87,7 +115,8 @@ class _UsageMixin(_StoreState):
         cursor = await self._conn.execute(
             f"UPDATE request_log SET total_tokens = {additive} "
             "WHERE total_tokens IS NULL "
-            f"  AND ({additive}) > 0"
+            f"  AND ({additive}) > 0{bound}",
+            bound_params,
         )
         updated += cursor.rowcount or 0
 
@@ -99,18 +128,18 @@ class _UsageMixin(_StoreState):
             f"UPDATE request_log SET total_tokens = {additive} "
             f"WHERE total_tokens < {additive} "
             "  AND (cache_read_tokens > 0 OR cache_creation_tokens > 0) "
-            f"  AND target_provider IN ({placeholders})",
-            _CACHE_ADDITIVE_TARGETS,
+            f"  AND target_provider IN ({placeholders}){bound}",
+            (*_CACHE_ADDITIVE_TARGETS, *bound_params),
         )
         updated += cursor.rowcount or 0
 
-        await self._warn_about_retired_tags()
+        await self._warn_about_retired_tags(since_rowid=since_rowid)
         if updated:
             await self._conn.commit()
             logger.info("Backfilled total_tokens for %d rows", updated)
         return updated
 
-    async def _warn_about_retired_tags(self) -> int:
+    async def _warn_about_retired_tags(self, *, since_rowid: int | None = None) -> int:
         """Warn when rows still carry a retired provider tag the repair cannot read.
 
         The repair above recognises a Messages upstream by its current tag
@@ -119,6 +148,11 @@ class _UsageMixin(_StoreState):
         stored it, and reports group it apart from the current tag.  The
         gateway still serves; the warning names the command that rewrites the
         rows.
+
+        Args:
+            since_rowid: Count only rows above this watermark.  A row written
+                by the current build never carries a retired tag, so a bounded
+                pass has nothing to add to a warning an earlier pass issued.
 
         Returns:
             The number of rows carrying a retired tag.
@@ -133,10 +167,15 @@ class _UsageMixin(_StoreState):
             if row.kind in (retired_names.PROVIDER_TYPE, retired_names.MODEL_TYPE)
         )
         marks = ", ".join("?" * len(retired))
+        bound = " AND rowid > ?" if since_rowid is not None else ""
+        params: tuple[Any, ...] = retired + retired
+        if since_rowid is not None:
+            params += (int(since_rowid),)
         cursor = await self._conn.execute(
             "SELECT COUNT(*) FROM request_log "
-            f"WHERE target_provider IN ({marks}) OR source_provider IN ({marks})",
-            retired + retired,
+            f"WHERE (target_provider IN ({marks}) OR source_provider IN ({marks}))"
+            + bound,
+            params,
         )
         row = await cursor.fetchone()
         count = int(row[0]) if row else 0
@@ -494,7 +533,12 @@ class _UsageMixin(_StoreState):
             group["model_type"] = group["model_type"] or DEFAULT_MODEL_TYPE
         return {"windows": [name for name, _hours in USAGE_WINDOWS], "groups": groups}
 
-    async def backfill_usage_buckets(self, label_to_bucket: Mapping[str, str]) -> int:
+    async def backfill_usage_buckets(
+        self,
+        label_to_bucket: Mapping[str, str],
+        *,
+        since_rowid: int | None = None,
+    ) -> int:
         """Attribute logged requests that carry no credential bucket.
 
         Runs at startup.  A request logged before the bucket column existed —
@@ -505,16 +549,29 @@ class _UsageMixin(_StoreState):
 
         Args:
             label_to_bucket: Label to bucket, already disambiguated.
+            since_rowid: Skip rows at or below this ``request_log`` rowid — the
+                watermark a completed deferred pass recorded.  ``None`` scans
+                the whole table.
 
         Returns:
             Number of rows updated.
         """
+        if not label_to_bucket:
+            return 0
+        if since_rowid is not None and not await self.rows_beyond_rowid(
+            "request_log", since_rowid
+        ):
+            return 0
+        bound = " AND rowid > ?" if since_rowid is not None else ""
         updated = 0
         for label, bucket in label_to_bucket.items():
+            params: tuple[Any, ...] = (bucket, label)
+            if since_rowid is not None:
+                params += (int(since_rowid),)
             cursor = await self._conn.execute(
                 "UPDATE request_log SET api_key_bucket = ? "
-                "WHERE api_key_bucket IS NULL AND api_key_label = ?",
-                (bucket, label),
+                "WHERE api_key_bucket IS NULL AND api_key_label = ?" + bound,
+                params,
             )
             updated += cursor.rowcount or 0
         if updated:

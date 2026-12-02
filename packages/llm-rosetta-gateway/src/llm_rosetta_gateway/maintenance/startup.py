@@ -26,7 +26,7 @@ from llm_rosetta_gateway.observability.maintenance import Registry, StepContext
 
 from llm_rosetta_gateway.transport.provider_readiness import ProviderInitState
 
-from .backfills import build_registry
+from .backfills import GATEWAY_DB, build_registry
 
 logger = logging.getLogger(__name__)
 
@@ -498,7 +498,11 @@ class DeferredStartup:
 
             # Merge back
             metrics.merge_rebuild(baseline, pre_snapshot)
-            await persistence.save_metrics(metrics.export_counters())
+            # One save writes the counters and the watermark they account for,
+            # so the completed rebuild satisfies the check that triggered it:
+            # counting before the export means a row that lands in between sits
+            # above the mark and costs one more rebuild — never a missed one.
+            await persistence.save_progress(metrics)
             logger.info("Counter rebuild complete, metrics merged")
         except Exception:
             logger.exception("Background counter rebuild failed")
@@ -531,14 +535,22 @@ class DeferredStartup:
             registry = build_registry(self._app)
             self.maintenance = registry
             logger.info("Starting deferred maintenance: %s", registry.name)
+            # The rows the last completed pass processed.  ``None`` (first run
+            # under this build) means every step scans its whole table once;
+            # afterwards a step only looks above the mark, which is the rows
+            # written since — bounded by serving traffic, not by the database.
+            marks = await persistence.load_backfill_watermarks()
             results = await registry.run(
                 StepContext(
                     config=self._config,
                     persistence=persistence,
                     keystore=getattr(self._app, "keystore", None),
                     app=self._app,
+                    since_request_log_rowid=(marks or {}).get("request_log"),
+                    since_error_dump_rowid=(marks or {}).get("error_dumps"),
                 )
             )
+            await self._record_backfill_watermark(persistence, results)
             failed = [result.name for result in results if not result.ok]
             # One line an alerting rule can key on: a run that repaired
             # everything is INFO, a run that did not is ERROR naming the steps,
@@ -554,6 +566,44 @@ class DeferredStartup:
             )
         finally:
             self._pending_tasks.discard("backfills")
+
+    async def _record_backfill_watermark(
+        self, persistence: Any, results: list[Any]
+    ) -> None:
+        """Remember how far a pass that repaired this store got.
+
+        Advanced only when every ``gateway.db`` step succeeded: a failed step
+        may have left rows behind it unrepaired, and moving the mark past them
+        would skip that repair on every later start.  A failure to record the
+        mark is logged, not raised — the next start simply scans again.
+        """
+        failed = [r.name for r in results if not r.ok and r.store == GATEWAY_DB]
+        if failed:
+            logger.warning(
+                "Backfill watermark not advanced: %s did not complete",
+                ", ".join(failed),
+            )
+            return
+        try:
+            marks = await persistence.table_max_rowids()
+            await persistence.save_backfill_watermarks(marks)
+            logger.info("Deferred maintenance watermark advanced to %s", marks)
+        except Exception:  # noqa: BLE001 — a lost mark costs one rescan
+            logger.warning("Failed to record the backfill watermark", exc_info=True)
+
+    def backfill_mark_is_current(self) -> bool:
+        """Whether a pass in *this* process completed and none is running.
+
+        The runtime flush may move the backfill watermark to the table heads
+        only under this condition.  Rows written while serving are correct in
+        the columns the repairs fill, so moving past them is safe — but only
+        once a pass has actually completed here: a cancelled or partly failed
+        pass may not have reached rows the old mark still covers, and moving
+        past them would skip that repair for good.
+        """
+        if "backfills" in self._pending_tasks:
+            return False
+        return self.maintenance_summary().get("state") == "done"
 
     def maintenance_summary(self) -> dict[str, Any]:
         """What the deferred steps did, for a probe or an operator.

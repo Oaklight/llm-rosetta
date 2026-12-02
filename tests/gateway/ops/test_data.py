@@ -62,6 +62,7 @@ def _mock_persistence() -> MagicMock:
     p.count_log_entries = AsyncMock(return_value=100)
     p.iter_log_rows_for_rebuild = _mock_iter_rows
     p.save_metrics = AsyncMock()
+    p.save_progress = AsyncMock()
     p.rebuild_flag_token = AsyncMock(return_value=None)
     p.clear_rebuild_flag = AsyncMock(return_value=True)
     return p
@@ -89,7 +90,7 @@ class TestOpsClearData:
         rl.clear.assert_awaited_once()
         # Counter rebuild triggered
         m.rebuild_from_stream.assert_awaited_once()
-        p.save_metrics.assert_awaited_once()
+        p.save_progress.assert_awaited_once()
         # ops_log entry written
         entry = ctx.ops_log.add.call_args[0][0]
         assert entry.event_type == EVENT_DATA_CLEARED
