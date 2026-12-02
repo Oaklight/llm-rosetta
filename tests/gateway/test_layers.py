@@ -2,9 +2,10 @@
 
 The layers are read off the import graph as it stands, bottom to top:
 
-* ``foundation`` — telemetry and logging (``observability``), the upstream
-  transport, the shim sources, the model-type registry, and the leaf modules
-  the root keeps.  None of them imports another gateway layer at module level.
+* ``foundation`` — telemetry and logging (``observability``), the error-code
+  classes and envelopes, the upstream transport, the shim sources, the
+  model-type registry, and the leaf modules the root keeps.  None of them
+  imports another gateway layer at module level.
 * ``state`` — what the gateway remembers and decides from: quota, routing,
   the maintenance steps, the API key store and the job queue.
 * ``policy`` — config resolution (with the provider registry) and the request
@@ -65,6 +66,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "foundation",
         (
+            "error_codes",
             "model_types",
             "observability",
             "shims",
@@ -321,6 +323,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "shims",
         "transport",
     ),
+    "error_codes": (),
     "jobs": (
         "observability",
         "ops",
