@@ -421,6 +421,14 @@ class AdminMaintenance(Protocol):
         """
         ...
 
+    def step_is_load_time(self, name: str) -> bool | None:
+        """Whether *name* may only run under a config load.
+
+        Returns ``None`` when no registry owns *name*.  The answer is needed
+        before a step is queued, so this never runs one.
+        """
+        ...
+
 
 @runtime_checkable
 class AdminJobs(Protocol):
@@ -448,6 +456,10 @@ class AdminJobs(Protocol):
 
     async def enqueue_trim(self, manager: Any) -> Any:
         """Queue a trim of the logs to their retention caps."""
+        ...
+
+    async def enqueue_backfill(self, manager: Any, step: str) -> Any:
+        """Queue one maintenance step as a manual, reported repair."""
         ...
 
 

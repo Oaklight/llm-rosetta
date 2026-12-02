@@ -118,6 +118,21 @@ def _find(app: Any, name: str) -> tuple[Registry, Any] | None:
     return None
 
 
+def step_is_load_time(app: Any, name: str) -> bool | None:
+    """Whether *name* is a step only a config load may run.
+
+    Returns:
+        ``None`` when no registry owns *name*, else whether that registry is
+        the load-time set.  The route needs the answer *without* running the
+        step: a step that may not run must still be refused before it is
+        queued, not after a worker picks it up.
+    """
+    found = _find(app, name)
+    if found is None:
+        return None
+    return found[0].policy is Policy.LOAD_TIME
+
+
 async def run_step(app: Any, name: str) -> StepResult | None:
     """Run one step, returning its result, or ``None`` when it is not here.
 

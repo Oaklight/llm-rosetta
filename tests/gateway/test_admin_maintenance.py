@@ -11,19 +11,37 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+
 from _admin_app import attach_admin
 from unittest.mock import AsyncMock, MagicMock
 
 from llm_rosetta_gateway.admin.routes import maintenance as routes
 from llm_rosetta_gateway.app import admin_maintenance
+from llm_rosetta_gateway.jobs import JobManager
+from llm_rosetta_gateway.jobs.handlers.data import data_handlers
 from llm_rosetta_gateway.maintenance.backfills import build_registry
+from llm_rosetta_gateway.observability.metrics import MetricsCollector
+from llm_rosetta_gateway.observability.ops_log import OpsLog
+from llm_rosetta_gateway.observability.persistence import PersistenceManager
+from llm_rosetta_gateway.observability.request_log import RequestLog
+from llm_rosetta_gateway.ops.base import OpsContext
 
 
 class _App:
-    def __init__(self, *, persistence: Any = None, keystore: Any = None) -> None:
+    def __init__(
+        self,
+        *,
+        persistence: Any = None,
+        keystore: Any = None,
+        jobs: Any = None,
+    ) -> None:
         self.persistence = persistence
         self.keystore = keystore
         self.gateway_config = None
+        # A route that queues needs a worker; a route answered from the
+        # registries alone does not.
+        self.jobs = jobs
         # Attached by the test that checks a started run's registry wins.
         self.deferred_startup: Any = None
         attach_admin(self)
@@ -52,6 +70,39 @@ def _stores(*, keystore: bool = True) -> tuple[Any, Any]:
 
 def _body(response) -> dict:
     return json.loads(response.body)
+
+
+@pytest.fixture
+async def pm(tmp_path):
+    """A real job store: the routes queue, and a test drains what they queue."""
+    manager = await PersistenceManager.create(str(tmp_path), success_max=1000)
+    yield manager
+    await manager.close()
+
+
+def _job_manager(pm: PersistenceManager, app: _App) -> JobManager:
+    """A manager whose backfill runner resolves steps through *app*."""
+    ops = OpsContext(
+        ops_log=OpsLog(persistence=pm),
+        request_log=RequestLog(persistence=pm),
+        metrics=MetricsCollector(),
+        persistence=pm,
+    )
+
+    async def runner(name: str) -> Any:
+        return await admin_maintenance.run_step(app, name)
+
+    return JobManager(pm, handlers=data_handlers(ops, backfill_runner=runner))
+
+
+def _app_with_jobs(
+    pm: PersistenceManager, *, keystore: bool = True
+) -> tuple[_App, Any, Any]:
+    """The mocked stores an operator's app reads, plus a real worker."""
+    persistence, key_store = _stores(keystore=keystore)
+    app = _App(persistence=persistence, keystore=key_store)
+    app.jobs = _job_manager(pm, app)
+    return app, persistence, key_store
 
 
 class TestTheSurface:
@@ -107,64 +158,65 @@ class TestTheSurface:
 
 
 class TestReRunningOneStep:
-    async def test_re_running_a_step_returns_its_result(self):
-        persistence, key_store = _stores()
-        app = _App(persistence=persistence, keystore=key_store)
+    async def test_re_running_a_step_queues_it_and_answers_202(self, pm):
+        app, persistence, _ = _app_with_jobs(pm)
 
         response = await routes.post_maintenance_run(
             _Request(app, name="request_log.backfill_usage_buckets")
         )
 
-        assert response.status_code == 200
-        assert _body(response) == {
-            "name": "request_log.backfill_usage_buckets",
-            "store": "gateway.db",
-            "ok": True,
-            "changed": 4,
-            "seconds": 0.0,
-            "error": None,
-        }
+        assert response.status_code == 202
+        body = _body(response)
+        assert body["accepted"] is True
+        assert body["job"]["kind"] == "data.backfill"
+        assert body["job"]["payload"]["step"] == "request_log.backfill_usage_buckets"
+        assert body["job"]["status"] == "queued"
+        # Queued, not run: the request returned before the step did.
+        persistence.backfill_usage_buckets.assert_not_awaited()
 
-    async def test_re_running_runs_only_that_step(self):
-        persistence, key_store = _stores()
-        app = _App(persistence=persistence, keystore=key_store)
+        await app.jobs.drain()
+
+        persistence.backfill_usage_buckets.assert_awaited_once()
+
+    async def test_re_running_runs_only_that_step(self, pm):
+        app, persistence, _ = _app_with_jobs(pm)
 
         await routes.post_maintenance_run(
             _Request(app, name="request_log.backfill_total_tokens")
         )
+        await app.jobs.drain()
 
         persistence.backfill_total_tokens.assert_awaited_once()
         persistence.backfill_provider_names.assert_not_awaited()
         persistence.backfill_error_dump_log_ids.assert_not_awaited()
 
-    async def test_a_step_that_fails_answers_with_its_failure_not_a_500(self):
-        """The operator asked a question; the answer is that the step failed."""
-        persistence, key_store = _stores()
+    async def test_a_step_that_fails_fails_the_job_not_the_request(self, pm):
+        """The operator asked a question; the answer is the queued job."""
+        app, persistence, _ = _app_with_jobs(pm)
         persistence.backfill_total_tokens = AsyncMock(
             side_effect=RuntimeError("database is locked")
         )
-        app = _App(persistence=persistence, keystore=key_store)
 
         response = await routes.post_maintenance_run(
             _Request(app, name="request_log.backfill_total_tokens")
         )
+        await app.jobs.drain()
 
-        assert response.status_code == 200
-        body = _body(response)
-        assert body["ok"] is False
-        assert body["changed"] == 0
-        assert body["error"] == "RuntimeError: database is locked"
+        assert response.status_code == 202
+        job = await app.jobs.store.get(_body(response)["job_id"])
+        assert job.status == "failed"
+        assert "database is locked" in (job.error or "")
 
-    async def test_the_failure_is_there_for_the_next_reader(self):
-        persistence, key_store = _stores()
+    async def test_the_failure_is_there_for_the_next_reader(self, pm):
+        app, persistence, _ = _app_with_jobs(pm)
         persistence.backfill_total_tokens = AsyncMock(
             side_effect=RuntimeError("database is locked")
         )
-        app = _App(persistence=persistence, keystore=key_store)
 
         await routes.post_maintenance_run(
             _Request(app, name="request_log.backfill_total_tokens")
         )
+        await app.jobs.drain()
         body = _body(await routes.get_maintenance(_Request(app)))
 
         steps = {step["name"]: step for step in body["registries"][0]["steps"]}
@@ -173,9 +225,8 @@ class TestReRunningOneStep:
             "database is locked" in steps["request_log.backfill_total_tokens"]["error"]
         )
 
-    async def test_an_unknown_step_is_not_found(self):
-        persistence, key_store = _stores()
-        app = _App(persistence=persistence, keystore=key_store)
+    async def test_an_unknown_step_is_not_found(self, pm):
+        app, _, _ = _app_with_jobs(pm)
 
         response = await routes.post_maintenance_run(
             _Request(app, name="request_log.no_such_step")
@@ -184,26 +235,53 @@ class TestReRunningOneStep:
         assert response.status_code == 404
         assert "no_such_step" in _body(response)["error"]
 
+    async def test_a_known_step_without_a_worker_is_a_400(self, pm):
+        """A step that exists but cannot be queued is refused, not run inline."""
+        persistence, key_store = _stores()
+
+        response = await routes.post_maintenance_run(
+            _Request(
+                _App(persistence=persistence, keystore=key_store),
+                name="request_log.backfill_total_tokens",
+            )
+        )
+
+        assert response.status_code == 400
+        assert _body(response)["error"] == "No persistence configured"
+
 
 class TestTheTwoOlderRoutes:
-    """The admin panel's buttons read ``updated``; they now read the step's."""
+    """The buttons queue a job; the row count arrives on the board."""
 
-    async def test_the_keys_button_runs_the_key_step(self):
-        persistence, key_store = _stores()
-        request = _Request(_App(persistence=persistence, keystore=key_store))
+    async def test_the_keys_button_queues_the_key_step(self, pm):
+        app, _, key_store = _app_with_jobs(pm)
 
-        response = await routes.backfill_keys_last_used(request)
+        response = await routes.backfill_keys_last_used(_Request(app))
 
-        assert _body(response) == {"updated": 2}
+        assert response.status_code == 202
+        assert (
+            _body(response)["job"]["payload"]["step"] == "api_keys.backfill_last_used"
+        )
+        key_store.backfill_last_used.assert_not_awaited()
+
+        await app.jobs.drain()
+
         key_store.backfill_last_used.assert_awaited_once_with("/tmp/gateway.db")
 
-    async def test_the_dumps_button_runs_the_dump_step(self):
-        persistence, key_store = _stores()
-        request = _Request(_App(persistence=persistence, keystore=key_store))
+    async def test_the_dumps_button_queues_the_dump_step(self, pm):
+        app, persistence, _ = _app_with_jobs(pm)
 
-        response = await routes.backfill_dump_log_ids(request)
+        response = await routes.backfill_dump_log_ids(_Request(app))
 
-        assert _body(response) == {"updated": 1}
+        assert response.status_code == 202
+        assert (
+            _body(response)["job"]["payload"]["step"] == "error_dumps.backfill_log_ids"
+        )
+        persistence.backfill_error_dump_log_ids.assert_not_awaited()
+
+        await app.jobs.drain()
+
+        persistence.backfill_error_dump_log_ids.assert_awaited_once()
 
     async def test_a_button_without_a_store_says_so(self):
         request = _Request(_App())
@@ -216,7 +294,7 @@ class TestTheTwoOlderRoutes:
         assert response.status_code == 400
 
     async def test_the_keys_button_without_a_key_store_answers_rather_than_raises(
-        self,
+        self, pm
     ):
         """A gateway with a request log and no key store: the shape this covers.
 
@@ -225,23 +303,22 @@ class TestTheTwoOlderRoutes:
         application``) and reached the client as a 500.  The step is simply not
         registered without a key store, so the answer is a 400 with a reason.
         """
-        persistence, _ = _stores(keystore=False)
-        request = _Request(_App(persistence=persistence))
+        app, _, _ = _app_with_jobs(pm, keystore=False)
 
-        response = await routes.backfill_keys_last_used(request)
+        response = await routes.backfill_keys_last_used(_Request(app))
 
         assert response.status_code == 400
         assert _body(response)["error"] == "No key store configured"
 
-    async def test_the_dumps_button_still_works_without_a_key_store(self):
+    async def test_the_dumps_button_still_works_without_a_key_store(self, pm):
         """Its step belongs to the request log, so a key store is no business of it."""
-        persistence, _ = _stores(keystore=False)
-        request = _Request(_App(persistence=persistence))
+        app, persistence, _ = _app_with_jobs(pm, keystore=False)
 
-        response = await routes.backfill_dump_log_ids(request)
+        response = await routes.backfill_dump_log_ids(_Request(app))
 
-        assert response.status_code == 200
-        assert _body(response) == {"updated": 1}
+        assert response.status_code == 202
+        await app.jobs.drain()
+        persistence.backfill_error_dump_log_ids.assert_awaited_once()
 
 
 class TestTheLoadTimeSteps:
@@ -362,15 +439,19 @@ class TestTheLoadTimeSteps:
         assert response.status_code == 409
         assert "loaded" in _body(response)["error"]
 
-    async def test_a_stores_step_is_still_re_runnable_with_the_config_listed(self):
+    async def test_a_stores_step_is_still_queued_with_the_config_listed(self, pm):
         app = self._app_with_a_loaded_config()
+        app.jobs = _job_manager(pm, app)
 
         response = await routes.post_maintenance_run(
             _Request(app, name="api_keys.backfill_usage_bucket")
         )
 
-        assert response.status_code == 200
-        assert _body(response)["store"] == "keys.db"
+        assert response.status_code == 202
+        assert (
+            _body(response)["job"]["payload"]["step"]
+            == "api_keys.backfill_usage_bucket"
+        )
 
 
 class TestWhichRegistryIsUsed:
@@ -387,10 +468,11 @@ class TestWhichRegistryIsUsed:
         steps = {step["name"]: step for step in body["registries"][0]["steps"]}
         assert steps["request_log.backfill_provider_names"]["ran"] is True
 
-    async def test_a_fresh_registry_is_built_once_and_kept(self):
+    async def test_a_fresh_registry_is_built_once_and_kept(self, pm):
         """Otherwise a re-run's result would go with the object that made it."""
         persistence, key_store = _stores()
         app = _App(persistence=persistence, keystore=key_store)
+        app.jobs = _job_manager(pm, app)
 
         first = admin_maintenance.registry_for(app)
         second = admin_maintenance.registry_for(app)
@@ -399,6 +481,7 @@ class TestWhichRegistryIsUsed:
         await routes.post_maintenance_run(
             _Request(app, name="request_log.backfill_total_tokens")
         )
+        await app.jobs.drain()
         listed = _body(await routes.get_maintenance(_Request(app)))
         steps = {step["name"]: step for step in listed["registries"][0]["steps"]}
         assert steps["request_log.backfill_total_tokens"]["ran"] is True

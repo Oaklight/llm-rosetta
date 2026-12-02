@@ -12,9 +12,11 @@ command line and the tests.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 
 from llm_rosetta_gateway.observability.ops_log import (
+    EVENT_DATA_BACKFILLED,
     EVENT_DATA_CLEARED,
     EVENT_DATA_CLEANUP,
     EVENT_DATA_REBUILT,
@@ -608,3 +610,66 @@ class OpsPeriodicCleanup(_DataMutationMixin, OpsBase):
             "error_dumps_deleted": self._ed_result.get("error_dumps_deleted", 0),
             "ops_log_deleted": self._ol_result.get("deleted", 0),
         }
+
+
+class OpsBackfillStep(OpsBase):
+    """Run one maintenance step for a manual re-run, and audit it once.
+
+    The startup pass reports through its registry, and the admin surface's
+    former inline handlers reported the result to the caller; neither wrote
+    an ops record.  A manual re-run is an operator action, so it gets one —
+    the step, its store, and how much it changed — on success and on failure.
+
+    The step's own progress is one number produced at the end
+    (``StepResult.changed``): the step API has no inner batches, so the job
+    reports a single unit rather than inventing a percentage.
+    """
+
+    event_type: ClassVar[str] = EVENT_DATA_BACKFILLED
+    severity: ClassVar[str] = SEVERITY_INFO
+
+    __slots__ = ("_step", "_runner", "_result")
+
+    def __init__(
+        self,
+        ctx: OpsContext,
+        *,
+        step: str,
+        runner: Callable[[str], Awaitable[Any]],
+    ) -> None:
+        super().__init__(ctx)
+        self._step = step
+        self._runner = runner
+        self._result: Any = None
+
+    async def _run(self) -> Any:
+        result = await self._runner(self._step)
+        self._result = result
+        if result is None:
+            raise LookupError(f"no maintenance step named {self._step!r}")
+        if not result.ok:
+            # The registry recorded why; the job fails with the same words,
+            # and the base class writes the audit row as a warning.
+            raise RuntimeError(
+                result.error or f"maintenance step {self._step!r} failed"
+            )
+        return result
+
+    def _message(self, result: Any) -> str:
+        if result is None:
+            return f"Backfill step {self._step!r} failed"
+        return f"Backfill step {self._step!r}: {result.changed} changed"
+
+    def _details(self, result: Any) -> dict[str, Any]:
+        source = result if result is not None else self._result
+        details: dict[str, Any] = {"step": self._step}
+        if source is not None:
+            details.update(
+                store=source.store,
+                changed=source.changed,
+                seconds=round(source.seconds, 3),
+                ok=source.ok,
+            )
+            if source.error:
+                details["step_error"] = source.error
+        return details
