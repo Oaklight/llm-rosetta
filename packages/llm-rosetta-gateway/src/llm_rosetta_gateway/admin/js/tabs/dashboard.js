@@ -1517,9 +1517,31 @@ async function backfillDumpLogIds() {
   try {
     const res = await api.post('/admin/api/error-dumps/backfill-log-ids');
     if (res && res.error) { showToast(res.error, 'error'); return; }
-    showToast(t('toast.dumpsMatched', {n: res.updated || 0}));
-    if (res.updated > 0) { invalidateDumpCache(); renderDumps(); }
+    // Queued on the job envelope: the match count arrives on the board, so
+    // the button reports the job and refreshes the table when it ends.
+    if (res && res.accepted) {
+      showToast(t('toast.backfillQueued'));
+      window.loadJobs?.();
+      _watchDumpBackfill(res.job_id);
+    }
   } catch(e) { showToast(t('toast.backfillFailed'), 'error'); }
+}
+
+/** Refresh the dump table when a queued log-id backfill ends. */
+async function _watchDumpBackfill(jobId) {
+  const finished = new Set(['succeeded', 'failed', 'cancelled']);
+  for (let i = 0; jobId && i < 120; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    let job = null;
+    try { job = await api.get('/admin/api/jobs/' + encodeURIComponent(jobId)); } catch (e) { break; }
+    if (!job || finished.has(job.status)) {
+      if (job && job.status === 'failed') showToast(job.error || t('toast.backfillFailed'), 'error');
+      break;
+    }
+  }
+  invalidateDumpCache();
+  renderDumps();
+  window.loadJobs?.();
 }
 
 
