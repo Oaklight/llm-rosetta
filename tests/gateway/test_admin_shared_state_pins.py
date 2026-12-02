@@ -17,6 +17,8 @@ import pytest
 from _admin_app import fake_app
 
 from llm_rosetta_gateway.admin.routes import _shared, logos, updates
+from llm_rosetta_gateway.observability.ops_log import EVENT_CONFIG_CHANGE, OpsLog
+from llm_rosetta_gateway.ops import OpsContext
 
 
 def _request(app: Any, **query: str) -> Any:
@@ -244,3 +246,100 @@ class TestTheUpdateSwitch:
         response = await updates.get_updates(_request(app))
 
         assert json.loads(response.body) == {"checked": False, "reason": "disabled"}
+
+
+class _EditableIo:
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.data = data
+        self.saved: list[Any] = []
+
+    def load_raw(self, path: str) -> dict[str, Any]:
+        import copy
+
+        return copy.deepcopy(self.data)
+
+    def save(self, path: str, data: dict[str, Any]) -> None:
+        self.saved.append(data)
+
+
+class TestTheAuditOfAConfigSave:
+    @pytest.mark.asyncio
+    async def test_an_edit_records_the_field_path_and_never_the_secret(
+        self, monkeypatch, tmp_path
+    ):
+        async def reload(request: Any, config_path: str, **kw: Any) -> str:
+            return "config"
+
+        monkeypatch.setattr(_shared, "_reload_gateway_config", reload)
+        secret = "rsk-never-log-me"
+        io = _EditableIo(
+            {
+                "providers": {
+                    "a": {
+                        "base_url": "https://old.test",
+                        "credential": {"api_key": secret},
+                    }
+                }
+            }
+        )
+        log = OpsLog()
+        app = fake_app(
+            config_path=str(tmp_path / "c.json"),
+            config_io=io,
+            ops_ctx=OpsContext(ops_log=log),
+        )
+
+        async with _shared.config_mutate(_request(app)) as ctx:
+            ctx.data["providers"]["a"]["base_url"] = "https://new.test"
+            ctx.commit()
+
+        entries, _ = await log.get_entries()
+        assert [entry["event_type"] for entry in entries] == [EVENT_CONFIG_CHANGE]
+        assert entries[0]["details"] == {
+            "entity": "provider",
+            "action": "updated",
+            "changed_fields": ["providers.a.base_url"],
+        }
+        row = json.dumps(entries)
+        assert secret not in row
+        assert "https://new.test" not in row
+        assert "base_url" in row
+
+    @pytest.mark.asyncio
+    async def test_a_no_op_save_records_an_empty_change(self, monkeypatch, tmp_path):
+        async def reload(request: Any, config_path: str, **kw: Any) -> str:
+            return "config"
+
+        monkeypatch.setattr(_shared, "_reload_gateway_config", reload)
+        log = OpsLog()
+        app = fake_app(
+            config_path=str(tmp_path / "c.json"),
+            config_io=_EditableIo({"server": {"port": 1}}),
+            ops_ctx=OpsContext(ops_log=log),
+        )
+
+        async with _shared.config_mutate(_request(app)) as ctx:
+            ctx.commit()
+
+        entries, _ = await log.get_entries()
+        assert entries[0]["details"]["changed_fields"] == []
+        assert entries[0]["details"]["action"] == "saved"
+
+    @pytest.mark.asyncio
+    async def test_an_uncommitted_edit_records_nothing(self, monkeypatch, tmp_path):
+        async def reload(request: Any, config_path: str, **kw: Any) -> str:
+            return "config"
+
+        monkeypatch.setattr(_shared, "_reload_gateway_config", reload)
+        log = OpsLog()
+        app = fake_app(
+            config_path=str(tmp_path / "c.json"),
+            config_io=_EditableIo({"providers": {}}),
+            ops_ctx=OpsContext(ops_log=log),
+        )
+
+        async with _shared.config_mutate(_request(app)) as ctx:
+            ctx.data["providers"]["a"] = {}
+
+        entries, _ = await log.get_entries()
+        assert entries == []

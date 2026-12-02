@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import logging
 import os
@@ -257,6 +258,11 @@ async def config_mutate(
             yield ctx
             return
 
+        # The raw document is the only faithful before-image: a GatewayConfig
+        # has already dropped fields the panel can edit.  Keep the copy only
+        # for the diff; no value from it is ever put in an audit row.
+        before = copy.deepcopy(ctx.data)
+
         yield ctx
 
         if not ctx._committed:
@@ -269,6 +275,8 @@ async def config_mutate(
                 {"error": f"Failed to write config: {exc}"}, status_code=500
             )
             return
+
+        await admin_context(request).record_config_change(before=before, after=ctx.data)
 
     # Reload happens outside the lock
     try:

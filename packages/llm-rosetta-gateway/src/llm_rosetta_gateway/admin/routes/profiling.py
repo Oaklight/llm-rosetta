@@ -42,13 +42,20 @@ async def enable_profiling(request: Any) -> Response:
     requests = int(body.get("requests", 5))
     requests = max(1, min(requests, 100))  # clamp to [1, 100]
     tracing = bool(body.get("tracing", False))
-    return JSONResponse(state.enable(requests, tracing=tracing))
+    response = JSONResponse(state.enable(requests, tracing=tracing))
+    await admin_context(request).record_profiling_change(
+        "enabled", requests=requests, tracing=tracing
+    )
+    return response
 
 
 async def disable_profiling(request: Any) -> Response:
     """Disable profiling."""
-    state: Any = admin_context(request).profiler_state()
-    return JSONResponse(state.disable())
+    context = admin_context(request)
+    state: Any = context.profiler_state()
+    response = JSONResponse(state.disable())
+    await context.record_profiling_change("disabled")
+    return response
 
 
 async def get_profiling_results(request: Any) -> Response:
@@ -115,6 +122,9 @@ async def download_profiling_results(request: Any) -> Response:
 
 async def clear_profiling_results(request: Any) -> Response:
     """Clear all profiling results."""
-    state: Any = admin_context(request).profiler_state()
+    context = admin_context(request)
+    state: Any = context.profiler_state()
+    cleared = len(state.results)
     state.clear_results()
+    await context.record_profiling_change("results_cleared", cleared=cleared)
     return JSONResponse({"ok": True})

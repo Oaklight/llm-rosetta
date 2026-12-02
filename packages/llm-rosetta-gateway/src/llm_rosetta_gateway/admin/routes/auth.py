@@ -228,6 +228,11 @@ def _set_session_cookie(
     )
 
 
+async def _audit_login_failure(request: Any, reason: str) -> None:
+    """Record why a sign-in failed; never record the password or client IP."""
+    await admin_context(request).record_admin_login_failed(reason)
+
+
 async def admin_login(request: Any) -> Response:
     """Validate admin password and return a session token."""
     auth_state = admin_context(request).auth_state()
@@ -237,6 +242,8 @@ async def admin_login(request: Any) -> Response:
     ip = auth_state.login_limiter.client_of()
     blocked, retry_after = auth_state.login_limiter.check(ip)
     if blocked:
+        # The failures that earned the block already have rows.  A blocked
+        # request would add one row per attempt from an unauthenticated caller.
         return JSONResponse(
             {
                 "error": f"Too many failed attempts. Try again in {int(retry_after) + 1}s."
@@ -247,10 +254,12 @@ async def admin_login(request: Any) -> Response:
     try:
         body = request.json()
     except Exception:
+        await _audit_login_failure(request, "invalid_body")
         return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
 
     password = body.get("password", "")
     if not hmac.compare_digest(password, auth_state.admin_password):
+        await _audit_login_failure(request, "bad_password")
         auth_state.login_limiter.record_failure(ip)
         blocked, retry_after = auth_state.login_limiter.check(ip)
         resp: dict[str, Any] = {"error": "Invalid password"}

@@ -23,6 +23,7 @@ from llm_rosetta_gateway.ops import (
     OpsAdminLoginFailed,
     OpsCaptureChange,
     OpsCredentialChange,
+    OpsCredentialFailure,
     OpsJobAction,
     OpsProfilingChange,
     OpsContext,
@@ -45,6 +46,14 @@ def _ctx() -> OpsContext:
             SEVERITY_INFO,
             {"provider": "a", "action": "installed"},
             {"provider": "a", "action": "installed"},
+        ),
+        (
+            OpsCredentialFailure,
+            EVENT_CREDENTIAL_CHANGE,
+            SOURCE_AUTH,
+            SEVERITY_WARNING,
+            {"provider": "a", "action": "refresh_failed"},
+            {"provider": "a", "action": "refresh_failed"},
         ),
         (
             OpsCaptureChange,

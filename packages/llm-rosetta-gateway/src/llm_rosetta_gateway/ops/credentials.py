@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 from llm_rosetta_gateway.observability.ops_log import (
     EVENT_CREDENTIAL_CHANGE,
     SEVERITY_INFO,
+    SEVERITY_WARNING,
     SOURCE_AUTH,
 )
 
@@ -40,3 +41,14 @@ class OpsCredentialChange(OpsBase):
 
     def _details(self, result: Any) -> dict[str, Any]:
         return {"provider": self._provider, "action": self._action}
+
+
+class OpsCredentialFailure(OpsCredentialChange):
+    """The exchange finished but the credential is not in use.
+
+    Same event and fields as a successful action; warning severity carries
+    the difference, so a filter on ``credential_change`` still sees the whole
+    lifecycle.
+    """
+
+    severity: ClassVar[str] = SEVERITY_WARNING

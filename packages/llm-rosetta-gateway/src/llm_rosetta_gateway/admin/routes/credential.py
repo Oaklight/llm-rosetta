@@ -338,6 +338,10 @@ async def complete_provider_login(request: Any, name: str) -> Response:
         )
     error = await _reseed(pinfo)
     await _activate_after_reseed(request, name, pinfo, error)
+    # The exchange completed the sign-in, but a reseed error leaves the
+    # credential unusable: record that outcome, not a successful login.
+    action = "login_failed" if error is not None else "login_completed"
+    await admin_context(request).record_credential_change(name, action)
     payload: dict[str, Any] = {
         "provider": name,
         "connected": error is None,
@@ -367,6 +371,8 @@ async def refresh_provider_credential(request: Any, name: str) -> Response:
         )
 
     refreshed = await catalogue().refresh_credential(pinfo, debounce=False)
+    action = "refreshed" if refreshed else "refresh_failed"
+    await admin_context(request).record_credential_change(name, action)
     status = _public_status(pinfo)
     payload: dict[str, Any] = {
         "provider": name,
@@ -566,6 +572,7 @@ async def put_provider_credential(request: Any, name: str) -> Response:
     payload = {"provider": name, "installed": True, "summary": summary}
     error = await _reseed(pinfo)
     await _activate_after_reseed(request, name, pinfo, error)
+    await admin_context(request).record_credential_change(name, "installed")
     if error is not None:
         payload["error"] = f"the record is installed but not in use: {error}"
     return JSONResponse(payload)
@@ -597,6 +604,7 @@ async def delete_provider_credential(request: Any, name: str) -> Response:
     await _reseed(pinfo)
     removed = bool(exchange.needs_interactive_setup(pinfo.auth_context))
     if removed:
+        await admin_context(request).record_credential_change(name, "removed")
         deferred = admin_context(request).deferred_startup()
         deactivate = getattr(deferred, "provider_credential_removed", None)
         if deactivate is not None:

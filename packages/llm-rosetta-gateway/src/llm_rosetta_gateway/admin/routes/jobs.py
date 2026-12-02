@@ -74,9 +74,11 @@ async def cancel_job(request: Any, **kwargs: Any) -> Response:
     manager = _manager(request)
     if manager is None:
         return _unavailable()
-    found, status = await manager.cancel(_job_id(request, kwargs))
+    job_id = _job_id(request, kwargs)
+    found, status = await manager.cancel(job_id)
     if not found:
         return JSONResponse({"error": "Job not found"}, status_code=404)
+    await admin_context(request).record_job_action(job_id, "cancelled")
     return JSONResponse({"ok": True, "status": status})
 
 
@@ -85,8 +87,9 @@ async def retry_job(request: Any, **kwargs: Any) -> Response:
     manager = _manager(request)
     if manager is None:
         return _unavailable()
+    job_id = _job_id(request, kwargs)
     try:
-        ok = await manager.store.retry(_job_id(request, kwargs))
+        ok = await manager.store.retry(job_id)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
     if not ok:
@@ -94,4 +97,5 @@ async def retry_job(request: Any, **kwargs: Any) -> Response:
             {"error": "Only a failed job can be retried"}, status_code=409
         )
     manager.wake()
+    await admin_context(request).record_job_action(job_id, "retried")
     return JSONResponse({"ok": True, "status": "queued"})

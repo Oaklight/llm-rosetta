@@ -12,13 +12,16 @@ import pytest
 from llm_rosetta_gateway.admin.routes import jobs as routes
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
 from llm_rosetta_gateway.jobs import JOB_CANCELLED, JobManager
+from llm_rosetta_gateway.observability.ops_log import EVENT_JOB_ACTION, OpsLog
 from llm_rosetta_gateway.observability.persistence import PersistenceManager
+from llm_rosetta_gateway.ops import OpsContext
 from llm_rosetta_gateway.observability.visibility import MAX_TS, MIN_TS
 
 
 class _App:
-    def __init__(self, jobs: Any = None) -> None:
+    def __init__(self, jobs: Any = None, *, ops_ctx: Any = None) -> None:
         self.jobs = jobs
+        self.ops_ctx = ops_ctx
         self.admin = GatewayAdminContext(self)
 
 
@@ -226,3 +229,36 @@ async def test_cancel_after_a_job_was_cleared_reports_its_state(manager):
 
     assert _body(response) == {"ok": True, "status": JOB_CANCELLED}
     assert (await manager.store.get(job.id)).status == JOB_CANCELLED
+
+
+async def test_cancel_and_retry_record_the_action_and_job(manager, monkeypatch):
+    monkeypatch.setattr(manager, "wake", lambda: None)
+    log = OpsLog()
+    app = _App(manager, ops_ctx=OpsContext(ops_log=log))
+    retried = await manager.enqueue("data.trim")
+    claimed = await manager.store.claim("sqlite", "owner")
+    assert claimed is not None and claimed.id == retried.id
+    await manager.store.finish(claimed.id, "owner", "failed", error="boom")
+    cancelled = await manager.enqueue("data.clear")
+
+    await routes.cancel_job(_Request(app, job_id=cancelled.id))
+    await routes.retry_job(_Request(app, job_id=retried.id))
+
+    rows = list(reversed((await log.get_entries())[0]))
+    assert [row["event_type"] for row in rows] == [EVENT_JOB_ACTION] * 2
+    assert [row["details"] for row in rows] == [
+        {"job_id": cancelled.id, "action": "cancelled"},
+        {"job_id": retried.id, "action": "retried"},
+    ]
+    assert all(row["source"] == "admin" for row in rows)
+    assert all(row["severity"] == "info" for row in rows)
+
+
+async def test_a_refused_job_action_records_nothing(manager):
+    log = OpsLog()
+    app = _App(manager, ops_ctx=OpsContext(ops_log=log))
+
+    response = await routes.cancel_job(_Request(app, job_id="missing"))
+
+    assert response.status_code == 404
+    assert (await log.get_entries())[0] == []
