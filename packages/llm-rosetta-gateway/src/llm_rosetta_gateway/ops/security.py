@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from llm_rosetta_gateway.observability.ops_log import (
+    EVENT_ADMIN_LOGIN_FAILED,
     EVENT_PASSWORD_CHANGED,
     EVENT_SELF_UPDATE,
     EVENT_SESSION_LOGOUT_ALL,
     EVENT_TOKEN_ROTATED,
+    SEVERITY_WARNING,
     SOURCE_ADMIN,
     SOURCE_AUTH,
 )
@@ -90,3 +92,26 @@ class OpsSelfUpdate(OpsBase):
 
     def _details(self, result: Any) -> dict[str, Any]:
         return {"version": self._version}
+
+
+class OpsAdminLoginFailed(OpsBase):
+    """Record a failed admin sign-in, without its password or client address."""
+
+    event_type: ClassVar[str] = EVENT_ADMIN_LOGIN_FAILED
+    severity: ClassVar[str] = SEVERITY_WARNING
+    source: ClassVar[str] = SOURCE_AUTH
+
+    __slots__ = ("_reason",)
+
+    def __init__(self, ctx: OpsContext, *, reason: str) -> None:
+        super().__init__(ctx)
+        self._reason = reason
+
+    async def _run(self) -> None:
+        return None
+
+    def _message(self, result: Any) -> str:
+        return f"Admin sign-in failed ({self._reason})"
+
+    def _details(self, result: Any) -> dict[str, Any]:
+        return {"reason": self._reason}

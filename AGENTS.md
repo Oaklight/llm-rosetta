@@ -701,8 +701,8 @@ When adding a new operation to the gateway ops layer, **every** item
 below must be completed.
 
 1. **Subclass `OpsBase`** in the appropriate module under
-   `ops/` (`data.py`, `security.py`, `keys.py`, or a new
-   file).
+   `ops/` (`data.py`, `security.py`, `keys.py`, `config.py`,
+   `credentials.py`, `diagnostics.py`, `jobs.py`, or a new file).
 2. **Set class variables**: `event_type`, `severity`, `source`.
 3. **Implement abstract methods**: `_run()`, `_message(result)`,
    `_details(result)`.  Override `_record()` only if the op should

@@ -284,6 +284,49 @@ class GatewayAdminContext(_AppStateMembers):
         if ctx is not None:
             await build(ctx).execute()
 
+    async def record_job_action(self, job_id: str, action: str) -> None:
+        """An operator cancelled or retried a background job."""
+        from ..ops.jobs import OpsJobAction
+
+        await self._audit(lambda ctx: OpsJobAction(ctx, job_id=job_id, action=action))
+
+    async def record_admin_login_failed(self, reason: str) -> None:
+        """An admin sign-in failed; no password or client address is kept."""
+        from ..ops.security import OpsAdminLoginFailed
+
+        await self._audit(lambda ctx: OpsAdminLoginFailed(ctx, reason=reason))
+
+    async def record_capture_change(self, action: str, **details: Any) -> None:
+        """Capture was toggled or its results were cleared."""
+        from ..ops.diagnostics import OpsCaptureChange
+
+        await self._audit(lambda ctx: OpsCaptureChange(ctx, action=action, **details))
+
+    async def record_profiling_change(self, action: str, **details: Any) -> None:
+        """Profiling was toggled or its results were cleared."""
+        from ..ops.diagnostics import OpsProfilingChange
+
+        await self._audit(lambda ctx: OpsProfilingChange(ctx, action=action, **details))
+
+    async def record_credential_change(self, provider: str, action: str) -> None:
+        """A credential lifecycle action; the record itself is never logged."""
+        from ..ops.credentials import OpsCredentialChange
+
+        await self._audit(
+            lambda ctx: OpsCredentialChange(ctx, provider=provider, action=action)
+        )
+
+    async def record_config_change(self, *, before: Any, after: Any) -> None:
+        """A saved config edit: derive its entity, action and field paths."""
+        from ..ops.config import OpsConfigChange, describe_config_change
+
+        entity, action, changed_fields = describe_config_change(before, after)
+        await self._audit(
+            lambda ctx: OpsConfigChange(
+                ctx, entity=entity, action=action, changed_fields=changed_fields
+            )
+        )
+
     async def record_password_change(self) -> None:
         """The admin password was changed."""
         from ..ops.security import OpsPasswordChange

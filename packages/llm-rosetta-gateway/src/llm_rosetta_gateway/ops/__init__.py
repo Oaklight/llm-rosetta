@@ -10,6 +10,10 @@ audit recording.  Route handlers construct an Ops object and call
 """
 
 from .base import OpsBase, OpsContext
+from .config import OpsConfigChange
+from .credentials import OpsCredentialChange
+from .diagnostics import OpsCaptureChange, OpsProfilingChange
+from .jobs import OpsJobAction
 from .proxy import OpsProxyRequest
 from .rejected import OpsRejectedRequest
 from .lifecycle import (
@@ -30,6 +34,7 @@ from .extensions import (
 )
 from .keys import OpsKeyCreate, OpsKeyDelete, OpsKeyRotate, OpsKeyUpdate
 from .security import (
+    OpsAdminLoginFailed,
     OpsPasswordChange,
     OpsSelfUpdate,
     OpsSessionLogoutAll,
@@ -53,6 +58,9 @@ __all__ = [
     "OpsBackfillStep",
     "OpsBase",
     "OpsCleanupData",
+    "OpsConfigChange",
+    "OpsCredentialChange",
+    "OpsCaptureChange",
     "OpsConfigReload",
     "OpsClearData",
     "OpsClearOpsLog",
@@ -62,14 +70,17 @@ __all__ = [
     "OpsExtensionRemove",
     "OpsExtensionUpdate",
     "OpsGatewayShutdown",
+    "OpsAdminLoginFailed",
     "OpsGatewayStartup",
     "OpsKeyCreate",
     "OpsKeyDelete",
     "OpsKeyRotate",
+    "OpsJobAction",
     "OpsKeyUpdate",
     "OpsPasswordChange",
     "OpsPeriodicCleanup",
     "OpsPrune",
+    "OpsProfilingChange",
     "OpsProxyRequest",
     "OpsProviderValidation",
     "startup_validation_entry",
