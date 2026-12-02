@@ -8,7 +8,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 from llm_rosetta_gateway.config import GatewayConfig
-from llm_rosetta_gateway.middleware.error_format import detect_api_format
+from llm_rosetta_gateway.error_codes.envelopes import detect_api_format
 from llm_rosetta_gateway.middleware.ratelimit import (
     RateLimitState,
     _extract_model,

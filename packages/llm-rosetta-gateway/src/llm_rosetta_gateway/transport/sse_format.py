@@ -8,12 +8,11 @@ lines that are written to the client response stream.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import Any
 
 from llm_rosetta.api import FORMAT_SPECS
 
-from .error_class import classify_status
+from ..error_codes.envelopes import classify_status
 
 
 # ---------------------------------------------------------------------------
@@ -196,92 +195,3 @@ def build_stream_error_events(
         ]
 
     return []
-
-
-# ---------------------------------------------------------------------------
-# In-band upstream error detection
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class UpstreamStreamError:
-    """An error an upstream reported *inside* a 200 SSE stream.
-
-    ``code`` is the provider's machine-readable code when it named one; two
-    failures with the same HTTP status can need opposite recovery (a plan
-    usage limit must not be retried, a transient 503 should be), so the code
-    is carried to the client rather than flattened into a generic message.
-    """
-
-    message: str
-    code: str | None = None
-    request_id: str | None = None
-    status: int | None = None
-
-
-def classify_upstream_error(chunk: Any) -> UpstreamStreamError | None:
-    """Return the error *chunk* carries, or ``None`` when it is content.
-
-    Recognised shapes:
-
-    * ``{"type": "response.failed", "response": {"error": {...}}}`` — the
-      Responses terminal failure, which carries the code the client needs;
-    * ``{"type": "error", "code": ..., "message": ...}`` — the Responses
-      in-stream error event;
-    * a top-level ``error`` envelope with no payload of its own, which is how
-      most Chat-compatible upstreams report a rejected request.
-
-    A chunk that carries content *and* an ``error`` field is left alone: that
-    is a provider echoing something, not a failure.
-    """
-    if not isinstance(chunk, dict):
-        return None
-
-    chunk_type = chunk.get("type")
-
-    if chunk_type == "response.failed":
-        response = chunk.get("response")
-        response = response if isinstance(response, dict) else {}
-        err = response.get("error")
-        err = err if isinstance(err, dict) else {}
-        message = str(err.get("message") or err or "response failed")
-        code = err.get("code")
-        return UpstreamStreamError(
-            message=message,
-            code=str(code) if code else None,
-            request_id=str(response.get("id") or chunk.get("response_id") or "")
-            or None,
-        )
-
-    if chunk_type == "error":
-        code = chunk.get("code")
-        message = str(chunk.get("message") or code or "stream error")
-        return UpstreamStreamError(
-            message=message,
-            code=str(code) if code else None,
-            request_id=str(chunk.get("request_id") or "") or None,
-        )
-
-    err = chunk.get("error")
-    if not err:
-        return None
-    if any(k in chunk for k in ("choices", "delta", "candidates", "type")):
-        return None
-    if isinstance(err, dict):
-        code = err.get("code")
-        return UpstreamStreamError(
-            message=str(err.get("message") or err),
-            code=str(code) if code else None,
-        )
-    return UpstreamStreamError(message=str(err))
-
-
-def is_upstream_error_chunk(chunk: Any) -> bool:
-    """True if *chunk* is an in-band upstream error rather than content."""
-    return classify_upstream_error(chunk) is not None
-
-
-def extract_upstream_error_message(chunk: dict[str, Any]) -> str:
-    """Pull a human-readable message out of an upstream error envelope."""
-    classified = classify_upstream_error(chunk)
-    return classified.message if classified is not None else ""

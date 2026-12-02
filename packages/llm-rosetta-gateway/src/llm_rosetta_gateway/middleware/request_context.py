@@ -5,8 +5,8 @@ admin path detection, request ID) into a single ``before_request`` hook
 that populates a :data:`request_context_var` contextvar.  Downstream
 hooks and handlers read from the contextvar instead of re-extracting.
 
-This module depends on :mod:`error_format` for ``detect_api_format``
-and ``is_admin_path``, and on :mod:`headers` for ``get_request_id``.
+This module depends on :mod:`error_codes.envelopes` for
+``detect_api_format``, and on :mod:`headers` for ``get_request_id``.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from ipaddress import (
 )
 from typing import Any
 
-from .error_format import detect_api_format, is_admin_path
+from ..error_codes.envelopes import detect_api_format
 from .headers import get_request_id
 
 
@@ -248,6 +248,16 @@ class ProxyPolicy:
             return False
         proto = request.headers.get("x-forwarded-proto") or ""
         return proto.split(",")[0].strip().lower() == "https"
+
+
+# ---------------------------------------------------------------------------
+# Admin path
+# ---------------------------------------------------------------------------
+
+
+def is_admin_path(path: str) -> bool:
+    """Return *True* if *path* is an admin panel path."""
+    return path.startswith("/admin/") or path == "/admin"
 
 
 # ---------------------------------------------------------------------------

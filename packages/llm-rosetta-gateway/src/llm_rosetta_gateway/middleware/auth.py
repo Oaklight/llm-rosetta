@@ -27,13 +27,9 @@ from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 
-from .error_format import (
-    detect_api_format,
-    format_error_response,
-    is_admin_path as _is_admin_path,
-)
+from ..error_codes.envelopes import detect_api_format, format_error_response
 from ..keystore import INTERNAL_LABEL, INTERNAL_USAGE_BUCKET, KeyContext, KeyStore
-from .request_context import request_context_var
+from .request_context import is_admin_path as _is_admin_path, request_context_var
 
 ADMIN_COOKIE_NAME = "rosetta_admin_session"
 

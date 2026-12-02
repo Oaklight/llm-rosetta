@@ -13,11 +13,11 @@ import asyncio
 import pytest
 
 from llm_rosetta_gateway.proxy import _stream_event_generator
-from llm_rosetta_gateway.transport.sse_format import (
-    build_stream_error_events,
+from llm_rosetta_gateway.error_codes.matching import (
     classify_upstream_error,
     is_upstream_error_chunk,
 )
+from llm_rosetta_gateway.transport.sse_format import build_stream_error_events
 
 ERROR_CHUNK = {
     "error": {

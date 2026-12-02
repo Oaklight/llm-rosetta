@@ -7,13 +7,13 @@ from typing import Any, cast
 
 import pytest
 
-from llm_rosetta_gateway.middleware.error_format import (
+from llm_rosetta_gateway.error_codes.envelopes import (
     apply_cors_headers,
     detect_api_format,
     detect_api_format_from_provider,
     format_error_response,
-    is_admin_path,
 )
+from llm_rosetta_gateway.middleware.request_context import is_admin_path
 from llm_rosetta_gateway.proxy.errors import error_response_for_source
 from llm_rosetta_gateway.transport.sse_format import build_stream_error_events
 

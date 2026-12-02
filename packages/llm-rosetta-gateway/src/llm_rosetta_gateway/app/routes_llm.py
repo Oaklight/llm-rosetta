@@ -27,7 +27,7 @@ from .google_versions import google_route_paths
 from ..routing import SelectionContext
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
 from ..transport import ProviderInfo
-from ..middleware.error_format import (
+from ..error_codes.envelopes import (
     detect_api_format_from_provider,
     format_error_response,
 )

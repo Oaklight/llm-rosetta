@@ -13,7 +13,7 @@ from llm_rosetta_gateway.middleware.auth import (
     api_key_context_var,
     create_auth_hook,
 )
-from llm_rosetta_gateway.middleware.error_format import detect_api_format, is_admin_path
+from llm_rosetta_gateway.error_codes.envelopes import detect_api_format
 from llm_rosetta_gateway.keystore import (
     INTERNAL_USAGE_BUCKET,
     KeyContext,
@@ -21,6 +21,7 @@ from llm_rosetta_gateway.keystore import (
 )
 from llm_rosetta_gateway.middleware.request_context import (
     RequestContext,
+    is_admin_path,
     request_context_var,
 )
 

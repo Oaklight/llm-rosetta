@@ -22,10 +22,25 @@ from llm_rosetta.contracts.routing import ResolvedRoute
 from llm_rosetta_gateway.observability.capture import CapturedRequest, CaptureState
 from llm_rosetta_gateway.observability.error_dump import dump_error
 
-from ..middleware.error_annotate import ToolSchemaLocator, annotate_tool_errors
-from ..middleware.error_format import (
+from ..error_codes.classes import (
+    BODY_REJECTION_STATUSES,
+    ErrorClass,
+    status_rule,
+)
+from ..error_codes.envelopes import (
+    classify_status,
     detect_api_format_from_provider,
     format_error_response,
+)
+from ..error_codes.matching import (
+    AuthErrorKind,
+    ToolSchemaLocator,
+    UpstreamStreamError,
+    annotate_tool_errors,
+    classify_auth_error,
+    classify_upstream_error,
+    match_soft_error as _check_soft_errors,
+    rewrite_session_policy_error,
 )
 from ..observability.logging import (
     get_logger,
@@ -33,29 +48,13 @@ from ..observability.logging import (
 )
 from llm_rosetta_gateway.observability.sanitize import sanitize_upstream_error
 from ..transport.error_catalogue import match_error_class
-from ..transport.error_class import classify_status
 from ..transport import (
     ProviderInfo,
     UpstreamConnectionError,
 )
-from ..transport.auth_errors import (
-    AuthErrorKind,
-    classify_auth_error,
-    rewrite_session_policy_error,
-)
 from ..transport.token_refresh import force_refresh
-from ..transport.sse_format import (
-    classify_upstream_error,
-    UpstreamStreamError,
-)
 
 logger = get_logger()
-
-#: Statuses that reject the request body rather than the request's right to
-#: make it.  Both tool hints describe a defect in the client's own tool list,
-#: which is what such a status may be about — not an auth, not-found or
-#: rate-limit status, where the tool list is incidental.
-_BODY_REJECTION_STATUSES = frozenset({400, 422})
 
 
 async def _upstream_error_passthrough(
@@ -84,7 +83,7 @@ async def _upstream_error_passthrough(
             the client's own tool list is a plausible cause of the rejection.
             Recorded in the error dump, and appended to the client's error
             message on a request-body rejection (see
-            :data:`_BODY_REJECTION_STATUSES`) — not on an auth, not-found or
+            :data:`BODY_REJECTION_STATUSES`) — not on an auth, not-found or
             rate-limit status, where the collision is incidental.
         tool_name_map: The request leg's client↔upstream tool-name pairing.
             When the upstream's rejection names a tool — by an index into the
@@ -133,7 +132,7 @@ async def _upstream_error_passthrough(
     return Response(
         body=annotate_tool_errors(
             sanitize_upstream_error(resp_raw_content),
-            tool_name_collisions if resp_status in _BODY_REJECTION_STATUSES else None,
+            tool_name_collisions if resp_status in BODY_REJECTION_STATUSES else None,
             hint_for=_tool_schema_hint(
                 route,
                 body,
@@ -178,7 +177,7 @@ def _tool_schema_hint(
         A callable returning the hint for a message, or ``None`` when the
         attribution cannot apply.
     """
-    if tool_name_map is None or status not in _BODY_REJECTION_STATUSES:
+    if tool_name_map is None or status not in BODY_REJECTION_STATUSES:
         return None
     # A passthrough route wrote the very body the upstream read, so the
     # sentence would only restate the client's own path back to it.  The hint
@@ -362,37 +361,10 @@ class QuotaRefusal(str, Enum):
     EXHAUSTED = "exhausted"
 
 
-#: Upstream statuses that mean "not now" rather than "not this request".
-#:
-#: They are capacity or transport failures: the same body may succeed on
-#: another provider, and none of them says the credential is invalid, so no
-#: key is demoted.  ``408`` is a timeout the upstream reported instead of
-#: dropping the connection, ``529`` is Anthropic's "overloaded", and
-#: ``520``-``524`` are the Cloudflare origin errors a proxied vendor surfaces
-#: unchanged.
-#:
-#: ``501``, ``505``-``507``, ``510`` and ``511`` are deliberately absent: they
-#: describe an endpoint that is missing, unimplemented or misconfigured, not a
-#: provider that is out of capacity, and treating them as a health signal
-#: would route around a provider whose configuration is the actual problem.
-TRANSIENT_UPSTREAM_STATUSES = frozenset(
-    {408, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529}
-)
-
-#: The transient statuses that mean the provider is down, not the request.
-#:
-#: These count toward the cross-request ladder that blocks a persistently
-#: failing provider.  ``500``/``502``/``504`` may be request-specific and stay
-#: out of it: they still fail over for this request, but one of them must not
-#: take a provider out of rotation on its own.
-CAPACITY_UPSTREAM_STATUSES = frozenset({503, 529, 520, 521, 522, 523, 524})
-
-#: Statuses that mean the serving account cannot pay for this request.
-#:
-#: A quota probe may explain a ``429`` and demote the credential.  Without a
-#: probe neither status names the key at fault, but another provider may still
-#: serve.
-REFUSAL_STATUSES = frozenset({402, 429})
+# The status-to-class table is ``error_codes.classes``.  What a class means
+# for *this* request — whether a retry has budget, whether the key is worth
+# demoting, which route may still serve — is decided below, because it reads
+# quota, routing and the request, which the foundation cannot import.
 
 
 @dataclass(frozen=True)
@@ -657,8 +629,9 @@ async def decide_on_refusal(
         return RefusalDecision(RefusalAction.RETURN, response=err)
     if retry:
         return RefusalDecision(RefusalAction.RETRY)
-    if status_code in TRANSIENT_UPSTREAM_STATUSES:
-        if status_code in CAPACITY_UPSTREAM_STATUSES:
+    rule = status_rule(status_code)
+    if rule.error_class is ErrorClass.TRANSIENT:
+        if rule.capacity:
             _count_lane_refusal(provider_info, status_code, rate_limit, lane)
         return RefusalDecision(
             RefusalAction.FAILOVER,
@@ -681,7 +654,7 @@ async def decide_on_refusal(
         return RefusalDecision(
             RefusalAction.FAILOVER, signal=signal, scope=RefusalScope.CREDENTIAL
         )
-    if status_code in REFUSAL_STATUSES:
+    if rule.error_class is ErrorClass.CREDENTIAL:
         # No probe explained it, but the status alone is a refusal: count it
         # toward the same ladder, so a provider that keeps answering 429 or
         # 402 is taken out of rotation after a few attempts.
@@ -692,7 +665,7 @@ async def decide_on_refusal(
             scope=RefusalScope.CREDENTIAL,
         )
     matched = match_error_class(status_code, error_text, error_class_rules)
-    if matched is not None and matched.error_class == "credential":
+    if matched is not None and matched.error_class == ErrorClass.CREDENTIAL:
         # The body says the serving account cannot answer, whatever the
         # request was: the same demote-and-reselect walk as 402/429.
         _count_capacity_refusal(provider_info, status_code, rate_limit)
@@ -708,23 +681,6 @@ async def decide_on_refusal(
     # A request-class rule and an unknown body both keep the upstream's
     # answer byte for byte: another account would hit the same refusal.
     return RefusalDecision(RefusalAction.BREAK)
-
-
-def _check_soft_errors(
-    patterns: tuple[SoftErrorPattern, ...],
-    body: Any,
-) -> SoftErrorPattern | None:
-    """Check a response body against soft-error patterns.
-
-    Returns the first matching pattern, or ``None``.
-    """
-    if not patterns:
-        return None
-    text = json.dumps(body) if not isinstance(body, str) else body
-    for p in patterns:
-        if p.compiled.search(text):
-            return p
-    return None
 
 
 async def _soft_error_response(

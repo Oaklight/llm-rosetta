@@ -35,7 +35,7 @@ from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
 from ..observability.logging import get_logger
 from ..maintenance.dumps import DeferredDumpStore
 from ..middleware.circuit_breaker import CircuitBreaker
-from ..middleware.error_format import detect_api_format, format_error_response
+from ..error_codes.envelopes import detect_api_format, format_error_response
 from ..middleware.headers import get_request_id
 from ..middleware.request_context import request_context_var
 from ..ops.proxy import record_proxy_request
