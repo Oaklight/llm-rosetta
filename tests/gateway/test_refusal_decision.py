@@ -16,9 +16,11 @@ import pytest
 
 from llm_rosetta_gateway.proxy import errors
 from llm_rosetta_gateway.quota.state import QUOTA_STATE
+from llm_rosetta.api import ErrorClassRule
 from llm_rosetta_gateway.proxy.errors import (
     QuotaRefusal,
     RefusalAction,
+    RefusalScope,
     decide_on_refusal,
 )
 
@@ -42,6 +44,8 @@ def _decide(
     auth: tuple[bool, Any] = (False, None),
     quota: tuple[QuotaRefusal | None, Any] = (None, None),
     lane: str = "lane",
+    body: str = "upstream said no",
+    rules: tuple[ErrorClassRule, ...] = (),
 ) -> tuple[Any, list[bool]]:
     """Run the decision with both underlying helpers replaced.
 
@@ -67,9 +71,10 @@ def _decide(
         decide_on_refusal(
             cast(Any, provider),
             status,
-            "upstream said no",
+            body,
             "chat_completions",
             lane=lane,
+            error_class_rules=rules,
         )
     )
     return decision, consulted
@@ -236,6 +241,113 @@ def test_a_client_error_breaks(monkeypatch, status):
 
     assert decision.action is RefusalAction.BREAK
     assert consulted == [True]
+
+
+OPENCODE_403 = (
+    '{"error": {"type": "permission_error", "message": "An active OpenCode Go '
+    'subscription is required to use OpenCode Go models."}}'
+)
+OPENAI_ADMIN_403 = (
+    '{"error": "You have insufficient permissions for this operation. Missing '
+    'scopes: api.management.read."}'
+)
+GOOGLE_USER_PROJECT_403 = (
+    '{"error": {"code": 403, "message": "Caller does not have required '
+    'permission to use project x.", "status": "PERMISSION_DENIED", "details": '
+    '[{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": '
+    '"USER_PROJECT_DENIED"}]}}'
+)
+GOOGLE_CONSUMER_403 = (
+    '{"error": {"code": 403, "message": "Permission denied on resource '
+    'project p.", "status": "PERMISSION_DENIED", "details": [{"@type": '
+    '"type.googleapis.com/google.rpc.ErrorInfo", "reason": "CONSUMER_INVALID"}]}}'
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [OPENCODE_403, OPENAI_ADMIN_403, GOOGLE_USER_PROJECT_403, GOOGLE_CONSUMER_403],
+)
+def test_a_measured_403_body_is_the_credentials_state(monkeypatch, body):
+    """The built-in fallback covers the spellings already captured."""
+    calls = _record_ladder(monkeypatch)
+
+    decision, _ = _decide(monkeypatch, status=403, body=body)
+
+    assert decision.action is RefusalAction.FAILOVER
+    assert decision.scope is RefusalScope.CREDENTIAL
+    assert decision.signal.status_code == 403
+    assert calls == [("credential", 403, None)]
+
+
+def test_every_catalogue_row_carries_the_body_it_was_captured_from():
+    """A row without its evidence would be a guess; the sample must match."""
+    from llm_rosetta_gateway.transport.error_catalogue import CATALOGUE
+
+    assert CATALOGUE
+    for row in CATALOGUE:
+        assert row.captured, row.rule.pattern
+        assert row.rule.compiled.search(row.sample), row.rule.pattern
+
+
+def test_a_shim_credential_rule_uses_the_same_walk(monkeypatch):
+    """A shim spelling joins the existing 402/429 walk, not a second one."""
+    calls = _record_ladder(monkeypatch)
+    rule = ErrorClassRule(pattern="plan does not include", error_class="credential")
+
+    decision, _ = _decide(
+        monkeypatch,
+        status=403,
+        body='{"error": {"message": "plan does not include this vendor"}}',
+        rules=(rule,),
+    )
+
+    assert decision.action is RefusalAction.FAILOVER
+    assert decision.scope is RefusalScope.CREDENTIAL
+    assert calls == [("credential", 403, None)]
+
+
+def test_a_request_class_rule_keeps_the_passthrough(monkeypatch):
+    """The class, not the match, decides: a request fault is not demoted."""
+    calls = _record_ladder(monkeypatch)
+    rule = ErrorClassRule(pattern="model_not_allowed", error_class="request")
+
+    decision, _ = _decide(
+        monkeypatch,
+        status=403,
+        body='{"error": {"type": "invalid_request_error", "code": '
+        '"model_not_allowed"}}',
+        rules=(rule,),
+    )
+
+    assert decision.action is RefusalAction.BREAK
+    assert calls == []
+
+
+def test_an_unknown_403_keeps_the_passthrough(monkeypatch):
+    """Never guess: a body no rule matches is answered as today."""
+    calls = _record_ladder(monkeypatch)
+
+    decision, _ = _decide(
+        monkeypatch,
+        status=403,
+        body='{"error": {"type": "permission_error", "message": "forbidden"}}',
+    )
+
+    assert decision.action is RefusalAction.BREAK
+    assert calls == []
+
+
+def test_a_shim_rule_is_tried_before_the_builtin_fallback(monkeypatch):
+    """A shim can reclassify a spelling the fallback would call credential."""
+    rule = ErrorClassRule(
+        pattern="An active OpenCode Go subscription is required",
+        error_class="request",
+    )
+
+    decision, _ = _decide(monkeypatch, status=403, body=OPENCODE_403, rules=(rule,))
+
+    assert decision.action is RefusalAction.BREAK
 
 
 def test_an_unlisted_status_breaks(monkeypatch):

@@ -16,6 +16,9 @@ from typing import Any, cast
 
 import pytest
 
+from llm_rosetta.api import ErrorClassRule
+from llm_rosetta.contracts.shim import ProviderShim
+from llm_rosetta.shims import register_shim, unregister_shim
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse
 from llm_rosetta_gateway.config import GatewayConfig
 from llm_rosetta_gateway.proxy import (
@@ -129,6 +132,18 @@ def _payment_required() -> UpstreamResponse:
         b', "code": "invalid_request_error"}}'
     )
     return UpstreamResponse(status_code=402, body=None, raw_content=raw)
+
+
+_OPENCODE_403 = (
+    b'{"error": {"type": "permission_error", "message": "An active OpenCode Go '
+    b'subscription is required to use OpenCode Go models."}}'
+)
+_UNKNOWN_403 = b'{"error": {"type": "permission_error", "message": "forbidden"}}'
+
+
+def _forbidden(raw: bytes) -> UpstreamResponse:
+    """A 403 whose body decides whether the account or the request is at fault."""
+    return UpstreamResponse(status_code=403, body=None, raw_content=raw)
 
 
 def _server_error() -> UpstreamResponse:
@@ -282,6 +297,69 @@ class TestTheFailover:
         # provider's other lanes share that key.
         assert profile["failover"]["scope"] == "credential"
         assert not [r for r in gateway_warnings if "No other lane" in r.getMessage()]
+
+    def test_a_credential_403_is_served_by_the_other_provider(self):
+        """The body says the account cannot serve: demote it and re-resolve."""
+        config = _config()
+        transport = _Transport(_forbidden(_OPENCODE_403), _ok())
+
+        response, profile = _run(config, transport)
+
+        assert response.status_code == 200
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        assert profile["failover"]["scope"] == "credential"
+        assert "credential rule" in profile["failover"]["reason"]
+
+    def test_a_shim_declared_request_rule_is_returned_unchanged(self):
+        """The class decides: a request fault is not demoted, even when declared."""
+        shim = ProviderShim(
+            name="acme--chat_completions",
+            format="chat_completions",
+            error_class_rules=(
+                ErrorClassRule(pattern="forbidden", error_class="request"),
+            ),
+        )
+        register_shim(shim)
+        try:
+            config = GatewayConfig(
+                {
+                    "providers": {
+                        "a": {
+                            "type": "acme--chat_completions",
+                            "api_key": "sk-a",
+                            "base_url": "https://a.test",
+                        },
+                        "b": {
+                            "type": "chat_completions",
+                            "api_key": "sk-b",
+                            "base_url": "https://b.test",
+                        },
+                    },
+                    "models": {"m": {"providers": ["a", "b"]}},
+                }
+            )
+            config.model_failover = {"m": True}
+            transport = _Transport(_forbidden(_UNKNOWN_403), _ok())
+
+            response, profile = _run(config, transport)
+
+            assert response.status_code == 403
+            assert transport.calls == ["https://a.test"]
+            assert "failover" not in profile
+        finally:
+            unregister_shim("acme--chat_completions")
+
+    def test_an_unknown_403_is_returned_byte_for_byte(self):
+        """Never guess: an unmeasured body keeps today's passthrough."""
+        config = _config()
+        transport = _Transport(_forbidden(_UNKNOWN_403), _ok())
+
+        response, profile = _run(config, transport)
+
+        assert response.status_code == 403
+        assert transport.calls == ["https://a.test"]
+        assert "failover" not in profile
+        assert b"forbidden" in (response.body or b"")
 
     def test_a_402_with_no_other_lane_says_why_it_was_returned(self, gateway_warnings):
         """The client gets the upstream's 402 verbatim; the log says why.
