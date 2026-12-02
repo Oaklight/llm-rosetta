@@ -667,7 +667,7 @@ async function renderDumps() {
     // Pagination is over the server's total.
     const totalPages = pageCount(total, DUMP_PAGE_SIZE);
     if (S._dumpPage >= totalPages) S._dumpPage = Math.max(0, totalPages - 1);
-    const pageEntries = entries;
+    const pageEntries = entries.filter(e => !S._pendingDumpDeleteIds.has(e.dump_id || e.id || ''));
     S._dumpTotalPages = totalPages;
     document.getElementById('dumpPageInfo').textContent = t('page.info', {current: S._dumpPage + 1, total: totalPages, count: total});
     document.getElementById('dumpPrevPage').disabled = S._dumpPage === 0;
@@ -1553,6 +1553,10 @@ function jumpToRequestLog(requestLogId) {
 // ===================== Bulk Select =====================
 
 if (!S._selectedDumpIds) S._selectedDumpIds = new Set();
+//: Rows the operator deleted whose job is still running.  The list is served
+//: by the server, so nothing hides them until the worker commits; the panel
+//: drops them from its own view and forgets them when the job ends.
+if (!S._pendingDumpDeleteIds) S._pendingDumpDeleteIds = new Set();
 
 function _updateBulk(tbodyId, barId, countId) {
   const checked = document.querySelectorAll('#' + tbodyId + ' .row-check:checked');
@@ -1698,18 +1702,36 @@ async function bulkDownloadDumps() {
 }
 async function bulkDeleteDumps() {
   if (!S._selectedDumpIds.size) return;
-  if (!confirm(t('confirm.deleteDumps', {count: String(S._selectedDumpIds.size)}))) return;
-  let ok = 0;
-  for (const id of S._selectedDumpIds) {
-    const res = await api.del('/admin/api/error-dumps/' + encodeURIComponent(id));
-    if (res.ok) ok++;
-  }
+  const ids = [...S._selectedDumpIds];
+  if (!confirm(t('confirm.deleteDumps', {count: String(ids.length)}))) return;
+  // One job, one request: a selection is arbitrary rows, and deleting them
+  // inline was one round-trip (and one body sweep) per dump.
+  const res = await api.post('/admin/api/error-dumps/delete', { ids });
+  if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
+  for (const id of ids) S._pendingDumpDeleteIds.add(id);
   S._selectedDumpIds.clear();
   _updateDumpBulkBar();
-  showToast(t('toast.deleted', {count: String(ok)}));
+  showToast(t('toast.dumpsQueued', {count: String(ids.length)}));
+  window.loadJobs?.();
+  invalidateDumpCache();
+  renderDumps();
+  _watchDumpDeleteJob(res.job_id);
+}
+
+/** Refresh the list when the delete job ends, then forget the local hide. */
+async function _watchDumpDeleteJob(jobId) {
+  const finished = new Set(['succeeded', 'failed', 'cancelled']);
+  for (let i = 0; jobId && i < 120; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    let job = null;
+    try { job = await api.get('/admin/api/jobs/' + encodeURIComponent(jobId)); } catch (e) { break; }
+    if (!job || finished.has(job.status)) break;
+  }
+  S._pendingDumpDeleteIds.clear();
   invalidateDumpCache();
   renderDumps();
   loadMetrics();
+  window.loadJobs?.();
 }
 
 // ===================== Window globals =====================

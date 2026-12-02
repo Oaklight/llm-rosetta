@@ -20,6 +20,7 @@ const KIND_KEYS = {
   'data.trim': 'jobs.kind.trim',
   'data.vacuum': 'jobs.kind.vacuum',
   'data.rebuild': 'jobs.kind.rebuild',
+  'data.delete_dumps': 'jobs.kind.deleteDumps',
 };
 
 const ACTIVE = new Set(['queued', 'running']);
