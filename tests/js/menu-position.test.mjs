@@ -70,3 +70,32 @@ test('the pin clears right before it sets left', () => {
   assert.ok(clear !== -1, 'the guard clears the opposite margin');
   assert.ok(set !== -1 && clear < set, 'and it clears before it sets');
 });
+
+
+test('a dimmed row does not dim the cell that holds its menu', () => {
+  // The more-menu is a DOM child of the actions cell.  Opacity is inherited
+  // by the floating panel (position: fixed does not escape an ancestor's
+  // opacity group), so dimming that cell made the dropdown see-through in
+  // list view while the grid card — which dims only its logo and badges —
+  // looked normal.
+  assert.match(
+    COMPONENTS,
+    /#providerTable tr\.provider-row\.disabled td:not\(\.pc-col-actions\)\s*\{\s*opacity:\s*\.55;?\s*\}/,
+    'the provider row dims every cell except the actions cell',
+  );
+  assert.match(
+    COMPONENTS,
+    /\.model-disabled td:not\(\.model-actions-cell\)\s*\{\s*opacity:\s*0\.4;?\s*\}/,
+    'the model row dims every cell except the actions cell',
+  );
+  assert.doesNotMatch(
+    COMPONENTS,
+    /#providerTable tr\.provider-row\.disabled td\s*\{/,
+    'no rule dims the provider actions cell',
+  );
+  assert.doesNotMatch(
+    COMPONENTS,
+    /\.model-disabled td\s*\{/,
+    'no rule dims the model actions cell',
+  );
+});
