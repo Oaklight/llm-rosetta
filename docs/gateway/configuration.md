@@ -823,6 +823,28 @@ keystore（`keys.db`）中。
 
 每个网关递增 `X-Rosetta-Hops` header。当计数超过 `max_hops` 时，请求被拒绝并返回 508（Loop Detected）响应。
 
+## 工具搜索 { #tool-search }
+
+使用 Open Responses 或 Anthropic Messages 方言的客户端可以要求工具搜索：一个搜索工具，
+加上标记为延迟加载、按需取用的工具。网关把该构造原样转发给原生支持它的上游，也可以
+代替不支持的上游执行搜索：
+
+```jsonc
+{
+  "tool_search": {
+    "bridge": true,            // 默认值：false
+    "top_k": 10,               // 默认值：10
+    "min_relative_score": 0.3  // 默认值：0.3，取值 0 到 1
+  }
+}
+```
+
+`bridge: false`（默认）时行为不变：声明走丢弃/报告路径，shim 也可以声明
+`tools.search_mode: native` 自己承载这个构造。`bridge: true` 时，声明了工具搜索的请求
+会用一个人造搜索工具代替被延迟的工具；网关在请求自己的工具（加上展开后的 MCP 成员与
+intrinsic 种类）上做 BM25F 搜索，启用命中项，并用客户端的方言回答。声明了 `native`
+的 shim 永远不会被桥接。见[工具搜索](../guide/tool-search.md)。
+
 ## 软错误检测
 
 某些上游 Provider 返回 HTTP 200 但 body 包含错误内容（如限流 HTML 页面、JSON 错误对象）。网关可通过 shim 配置的正则模式检测并重新包装为正确的错误响应：
