@@ -6,7 +6,7 @@ different tables — ``error_response_for_source`` for the body,
 ``build_stream_error_events`` for the stream — and they had drifted: at 502 a
 Responses stream said ``server_error`` where its JSON leg said ``api_error``.
 
-The table in ``transport/error_class.py`` owns the words now; this test asks
+The table in ``error_codes/envelopes.py`` owns the words now; this test asks
 both envelopes for every cell a caller can reach and compares what each
 dialect is told.
 """
@@ -19,7 +19,7 @@ from typing import Any, cast
 import pytest
 
 from llm_rosetta_gateway.proxy.errors import error_response_for_source
-from llm_rosetta_gateway.transport.error_class import (
+from llm_rosetta_gateway.error_codes.envelopes import (
     CLIENT,
     GATEWAY,
     UPSTREAM,

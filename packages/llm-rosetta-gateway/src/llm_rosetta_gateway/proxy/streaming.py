@@ -28,9 +28,9 @@ from ..transport import (
     UpstreamConnectionError,
     UpstreamTransport,
 )
+from ..error_codes.matching import UpstreamStreamError
 from ..transport.sse_format import (
     SSE_FORMATTERS,
-    UpstreamStreamError,
     build_stream_error_events,
     format_sse_done,
 )

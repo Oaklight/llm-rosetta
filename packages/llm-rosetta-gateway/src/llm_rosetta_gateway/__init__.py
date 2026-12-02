@@ -18,8 +18,10 @@ Module map::
 
     Core proxy          app, proxy, config, routing/
     Middleware           middleware/ subpackage:
-                           auth, ratelimit, request_context, error_format,
+                           auth, ratelimit, request_context,
                            circuit_breaker, headers, sanitize, affinity
+    Error codes          error_codes/ package (classes, catalogue, envelopes,
+                           matching — one home for every error's class)
     Pipelines            pipelines/ subpackage:
                            embeddings, rerank, decision
     Model types          model_types/ package (registry + source detectors)

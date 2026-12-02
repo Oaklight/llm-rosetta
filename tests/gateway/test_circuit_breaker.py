@@ -590,7 +590,7 @@ class TestCircuitBreaker503Integration:
 
     def test_503_response_format_openai(self):
         """When circuit is open, the handler returns a 503 with a clear message."""
-        from llm_rosetta_gateway.middleware.error_format import (
+        from llm_rosetta_gateway.error_codes.envelopes import (
             detect_api_format,
             format_error_response,
         )
@@ -616,7 +616,7 @@ class TestCircuitBreaker503Integration:
         assert "test-provider" in body["error"]["message"]
 
     def test_503_response_format_anthropic(self):
-        from llm_rosetta_gateway.middleware.error_format import (
+        from llm_rosetta_gateway.error_codes.envelopes import (
             detect_api_format,
             format_error_response,
         )
@@ -640,7 +640,7 @@ class TestCircuitBreaker503Integration:
         assert "circuit breaker open" in body["error"]["message"]
 
     def test_503_response_format_google(self):
-        from llm_rosetta_gateway.middleware.error_format import (
+        from llm_rosetta_gateway.error_codes.envelopes import (
             detect_api_format,
             format_error_response,
         )

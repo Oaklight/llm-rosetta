@@ -168,7 +168,7 @@ assert "fake_wire" in sse_format.SSE_FORMATTERS, "SSE formatter"
 
 import json
 
-import llm_rosetta_gateway.middleware.error_format as error_format
+import llm_rosetta_gateway.error_codes.envelopes as error_format
 
 importlib.reload(error_format)
 assert error_format._PROVIDER_FORMAT_MAP["fake_wire"] == "anthropic", "error family"

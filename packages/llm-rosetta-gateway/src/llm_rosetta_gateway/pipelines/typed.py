@@ -170,7 +170,7 @@ async def _credential_retry(
     ):
         return False
 
-    from ..transport.auth_errors import AuthErrorKind, classify_auth_error
+    from ..error_codes.matching import AuthErrorKind, classify_auth_error
     from ..transport.token_refresh import force_refresh
 
     if (

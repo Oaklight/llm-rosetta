@@ -291,6 +291,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "admin_api",
         "batch",
         "config",
+        "error_codes",
         "jobs",
         "keystore",
         "maintenance",
@@ -336,6 +337,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "transport",
     ),
     "middleware": (
+        "error_codes",
         "keystore",
         "observability",
     ),
@@ -350,6 +352,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "pipelines": (
         "config",
+        "error_codes",
         "middleware",
         "model_types",
         "observability",
@@ -359,6 +362,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "proxy": (
         "batch",
+        "error_codes",
         "jobs",
         "maintenance",
         "middleware",
@@ -376,7 +380,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "quota",
         "transport",
     ),
-    "transport": (),
+    "transport": ("error_codes",),
 }
 
 

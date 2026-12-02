@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from llm_rosetta.api import ToolNameMap
-from llm_rosetta_gateway.middleware.error_annotate import (
+from llm_rosetta_gateway.error_codes.matching import (
     ToolSchemaLocator,
     annotate_tool_collisions,
     annotate_tool_errors,

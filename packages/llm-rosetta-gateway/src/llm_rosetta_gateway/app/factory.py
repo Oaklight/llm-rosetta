@@ -27,14 +27,12 @@ from ..middleware.auth import (
     create_auth_hook,
 )
 from ..config import GatewayConfig
-from ..middleware.error_format import (
-    apply_cors_headers,
-    is_admin_path as _is_admin_path,
-)
+from ..error_codes.envelopes import apply_cors_headers
 from ..keystore import KeyStore
 from ..quota.lane_allowance import LaneAllowanceStore, bind_lane_allowance
 from ..middleware.request_context import (
     ProxyPolicy,
+    is_admin_path as _is_admin_path,
     request_context_var,
     setup_request_context,
 )
