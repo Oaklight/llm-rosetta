@@ -26,6 +26,7 @@ from ..observability import (
 )
 from ..ops import OpsContext
 from ..ops.data import OpsPrune
+from .admin_maintenance import run_step
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -252,7 +253,14 @@ async def start_admin_services(
     # The data handlers need the ops context, which is built above; binding
     # them here keeps `jobs` free of an import back into `admin`.
     if job_manager is not None:
-        for kind, handler in data_handlers(_ops_ctx).items():
+
+        async def _run_backfill_step(name: str) -> Any:
+            """Resolve a re-run through the registries the startup pass uses."""
+            return await run_step(app, name)
+
+        for kind, handler in data_handlers(
+            _ops_ctx, backfill_runner=_run_backfill_step
+        ).items():
             job_manager.registry.register(kind, handler)
         # The emulated-batch handler runs ordinary requests through the app's
         # own pipeline, so it is bound to the app rather than to a service.

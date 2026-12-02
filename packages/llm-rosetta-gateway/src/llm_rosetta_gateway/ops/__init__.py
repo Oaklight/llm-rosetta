@@ -36,6 +36,7 @@ from .security import (
     OpsTokenRotate,
 )
 from .data import (
+    OpsBackfillStep,
     OpsClearData,
     OpsClearOpsLog,
     OpsCleanupData,
@@ -49,6 +50,7 @@ from .data import (
 
 __all__ = [
     "OpsAdminSetup",
+    "OpsBackfillStep",
     "OpsBase",
     "OpsCleanupData",
     "OpsConfigReload",

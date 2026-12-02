@@ -34,6 +34,7 @@ TRIM_KIND = "data.trim"
 VACUUM_KIND = "data.vacuum"
 REBUILD_KIND = "data.rebuild"
 DELETE_DUMPS_KIND = "data.delete_dumps"
+BACKFILL_KIND = "data.backfill"
 
 
 def _now() -> str:
@@ -176,4 +177,23 @@ async def enqueue_delete_dumps(manager: Any, ids: Any, *, source: str = "admin")
         {"ids": ordered, "source": source},
         priority=PRIORITY_INTERACTIVE,
         dedupe_key=f"delete_dumps:{digest}",
+    )
+
+
+async def enqueue_backfill(manager: Any, step: str, *, source: str = "admin") -> Job:
+    """Queue one maintenance step as a manual repair.
+
+    The steps are idempotent — each one's own ``WHERE`` stops it matching once
+    it has run — which is what makes a re-run safe to queue at any time.  The
+    payload carries the step name, and the worker resolves it through the same
+    registry the startup pass runs, so the two paths cannot drift.
+
+    One active job per step: a second click while the first is queued or
+    running returns that job instead of stacking another full scan behind it.
+    """
+    return await manager.enqueue(
+        BACKFILL_KIND,
+        {"step": step, "source": source},
+        priority=PRIORITY_INTERACTIVE,
+        dedupe_key=f"backfill:{step}",
     )

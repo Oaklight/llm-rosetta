@@ -379,6 +379,12 @@ class GatewayAdminContext(_AppStateMembers):
 
         return await enqueue_trim(manager)
 
+    async def enqueue_backfill(self, manager: Any, step: str) -> Any:
+        """Queue one maintenance step as a manual, reported repair."""
+        from ..jobs.enqueue import enqueue_backfill
+
+        return await enqueue_backfill(manager, step)
+
     def maintenance_registries(self) -> list[Any]:
         """Every registry this app reports on, in the order an operator reads it."""
         from .admin_maintenance import registries_for
@@ -390,6 +396,12 @@ class GatewayAdminContext(_AppStateMembers):
         from .admin_maintenance import run_step
 
         return await run_step(self._app, name)
+
+    def step_is_load_time(self, name: str) -> bool | None:
+        """Whether *name* may only run under a config load; ``None`` if unknown."""
+        from .admin_maintenance import step_is_load_time
+
+        return step_is_load_time(self._app, name)
 
     async def start_services(
         self,
