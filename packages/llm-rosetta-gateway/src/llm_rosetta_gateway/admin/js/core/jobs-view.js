@@ -21,6 +21,7 @@ const KIND_KEYS = {
   'data.vacuum': 'jobs.kind.vacuum',
   'data.rebuild': 'jobs.kind.rebuild',
   'data.delete_dumps': 'jobs.kind.deleteDumps',
+  'data.backfill': 'jobs.kind.backfill',
 };
 
 const ACTIVE = new Set(['queued', 'running']);
@@ -109,6 +110,12 @@ export function jobResultText(job, translate) {
   if (typeof result.deleted === 'number') {
     const count = result.deleted.toLocaleString();
     return _text(translate, 'jobs.result.deleted', {count}, `${count} deleted`);
+  }
+  // A backfill can touch rows without deleting them (a column filled in, an
+  // id matched), so its result says how many changed.
+  if (typeof result.changed === 'number') {
+    const count = result.changed.toLocaleString();
+    return _text(translate, 'jobs.result.changed', {count}, `${count} changed`);
   }
   if (typeof result.rebuilt_from === 'number') {
     const count = result.rebuilt_from.toLocaleString();

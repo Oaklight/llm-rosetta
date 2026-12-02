@@ -58,6 +58,7 @@ test('each state has its badge, and an unknown state falls back', () => {
 test('a known kind is translated, an unknown one shows its raw name', () => {
   const translate = key => `T:${key}`;
   assert.equal(jobKindLabel('data.trim', translate), 'T:jobs.kind.trim');
+  assert.equal(jobKindLabel('data.backfill', translate), 'T:jobs.kind.backfill');
   assert.equal(jobKindLabel('batch.submit', translate), 'batch.submit');
   assert.equal(jobKindLabel('data.trim', null), 'data.trim');
 });
@@ -79,8 +80,9 @@ test('a total is printed as done / total unit; a bare count prints alone', () =>
   assert.equal(jobProgressText(job({})), '');
 });
 
-test('the result names the deletion or the rebuild, and an error wins', () => {
+test('the result names the deletion, the repair or the rebuild, and an error wins', () => {
   assert.equal(jobResultText(job({ result: { deleted: 1200 } })), '1,200 deleted');
+  assert.equal(jobResultText(job({ result: { changed: 12 } })), '12 changed');
   assert.equal(jobResultText(job({ result: { rebuilt_from: 40 } })), 'rebuilt from 40');
   assert.equal(jobResultText(job({ error: 'disk full', result: { deleted: 3 } })), 'disk full');
   assert.equal(jobResultText(job({})), '');
@@ -91,7 +93,9 @@ test('the unit and the result follow the dictionary when a t() is passed', () =>
   // "0 deleted" under a Chinese page title.
   const dict = {
     'jobs.unit.rows': '\u884c',
+    'jobs.unit.step': '\u6b65',
     'jobs.result.deleted': '\u5df2\u5220\u9664 {count} \u6761',
+    'jobs.result.changed': '\u5df2\u53d8\u66f4 {count} \u5904',
     'jobs.result.rebuilt': '\u4ece {count} \u91cd\u5efa',
   };
   const zh = (key, params) => {
@@ -107,6 +111,11 @@ test('the unit and the result follow the dictionary when a t() is passed', () =>
   );
   assert.equal(jobResultText(job({ result: { deleted: 1200 } }), zh), '\u5df2\u5220\u9664 1,200 \u6761');
   assert.equal(jobResultText(job({ result: { rebuilt_from: 40 } }), zh), '\u4ece 40 \u91cd\u5efa');
+  assert.equal(jobResultText(job({ result: { changed: 12 } }), zh), '\u5df2\u53d8\u66f4 12 \u5904');
+  assert.equal(
+    jobProgressText(job({ progress_done: 1, progress_total: 1, progress_unit: 'step' }), zh),
+    '1 / 1 \u6b65',
+  );
 });
 
 test('an unknown unit keeps the worker spelling instead of a raw key', () => {
