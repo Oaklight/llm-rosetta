@@ -170,6 +170,7 @@ nav:
   - Gateway:
       - gateway/index.md
       - Configuration: gateway/configuration.md
+      - Tool Search: guide/tool-search.md
       - Upgrading: gateway/upgrading.md
       - CLI:
           - CLI Reference: gateway/cli.md

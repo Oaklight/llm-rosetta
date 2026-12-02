@@ -997,6 +997,32 @@ When multiple gateway instances are chained (e.g. a campus gateway forwarding to
 
 Each gateway increments the `X-Rosetta-Hops` header. When the count exceeds `max_hops`, the request is rejected with a 508 (Loop Detected) response.
 
+## Tool Search { #tool-search }
+
+Clients that speak Open Responses or Anthropic Messages can ask for tool
+search: one search tool plus tools marked as deferred, loaded on demand. The
+gateway relays the construct to an upstream that supports it natively, and can
+run the search itself for an upstream that does not:
+
+```jsonc
+{
+  "tool_search": {
+    "bridge": true,            // Default: false
+    "top_k": 10,               // Default: 10
+    "min_relative_score": 0.3  // Default: 0.3, between 0 and 1
+  }
+}
+```
+
+With `bridge: false` (the default) nothing changes: a declaration keeps the
+drop/report path, and a shim may declare `tools.search_mode: native` to carry
+the construct itself. With `bridge: true`, a request that declared tool search
+gets one synthetic search tool in place of the deferred ones; the gateway runs
+a BM25F search over the request's own tools (plus expanded MCP members and
+intrinsic kinds), enables the hits, and answers in the client's dialect. A
+shim that declares `native` is never bridged. See
+[Tool Search](../guide/tool-search.md).
+
 ## Soft Error Detection
 
 Some upstream providers return HTTP 200 with an error body (e.g. rate limit HTML pages, JSON error objects). The gateway can detect these via shim-configured regex patterns and re-wrap them as proper error responses:
