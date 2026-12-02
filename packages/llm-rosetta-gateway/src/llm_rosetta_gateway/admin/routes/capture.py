@@ -27,13 +27,18 @@ async def enable_capture(request: Any) -> Response:
         body = {}
     requests = int(body.get("requests", 5))
     requests = max(1, min(requests, 100))  # clamp to [1, 100]
-    return JSONResponse(state.enable(requests))
+    response = JSONResponse(state.enable(requests))
+    await admin_context(request).record_capture_change("enabled", requests=requests)
+    return response
 
 
 async def disable_capture(request: Any) -> Response:
     """Disable content capture."""
-    state: Any = admin_context(request).capture_state()
-    return JSONResponse(state.disable())
+    context = admin_context(request)
+    state: Any = context.capture_state()
+    response = JSONResponse(state.disable())
+    await context.record_capture_change("disabled")
+    return response
 
 
 async def get_capture_results(request: Any) -> Response:
@@ -59,6 +64,9 @@ async def get_capture_result(request: Any, **kwargs: Any) -> Response:
 
 async def clear_capture_results(request: Any) -> Response:
     """Clear all capture results."""
-    state: Any = admin_context(request).capture_state()
+    context = admin_context(request)
+    state: Any = context.capture_state()
+    cleared = len(state.results)
     state.clear_results()
+    await context.record_capture_change("results_cleared", cleared=cleared)
     return JSONResponse({"ok": True})

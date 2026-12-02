@@ -309,12 +309,16 @@ class GatewayAdminContext(_AppStateMembers):
         await self._audit(lambda ctx: OpsProfilingChange(ctx, action=action, **details))
 
     async def record_credential_change(self, provider: str, action: str) -> None:
-        """A credential lifecycle action; the record itself is never logged."""
-        from ..ops.credentials import OpsCredentialChange
+        """A credential lifecycle action; the record itself is never logged.
 
-        await self._audit(
-            lambda ctx: OpsCredentialChange(ctx, provider=provider, action=action)
-        )
+        Actions ending in ``_failed`` use the warning-severity subclass, so a
+        failed mint or a sign-in that could not be reseeded never reads as a
+        success in the ops log.
+        """
+        from ..ops.credentials import OpsCredentialChange, OpsCredentialFailure
+
+        op = OpsCredentialFailure if action.endswith("_failed") else OpsCredentialChange
+        await self._audit(lambda ctx: op(ctx, provider=provider, action=action))
 
     async def record_config_change(self, *, before: Any, after: Any) -> None:
         """A saved config edit: derive its entity, action and field paths."""

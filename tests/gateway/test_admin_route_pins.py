@@ -38,6 +38,9 @@ from llm_rosetta_gateway.observability.ops_log import (
     ALL_EVENT_TYPES,
     ALL_SOURCES,
     EVENT_ADMIN_SETUP,
+    EVENT_ADMIN_LOGIN_FAILED,
+    EVENT_CAPTURE_CHANGE,
+    EVENT_PROFILING_CHANGE,
     EVENT_KEY_CREATE,
     EVENT_KEY_DELETE,
     EVENT_KEY_ROTATE,
@@ -1353,3 +1356,101 @@ async def test_setup_admin_records_the_admin_setup_row(tmp_path) -> None:
         assert EVENT_ADMIN_SETUP in [e["event_type"] for e in entries]
     finally:
         await app.persistence.close()
+
+
+def _diagnostics_app() -> tuple[Any, OpsLog]:
+    log = OpsLog()
+    app = fake_app(
+        capture_state=CaptureState(),
+        profiler_state=ProfilerState(),
+        ops_ctx=OpsContext(ops_log=log),
+    )
+    return app, log
+
+
+async def _rows(log: OpsLog) -> list[dict[str, Any]]:
+    entries, _ = await log.get_entries()
+    return entries
+
+
+@pytest.mark.asyncio
+async def test_capture_toggles_and_clear_write_audit_rows():
+    app, log = _diagnostics_app()
+
+    await capture.enable_capture(_request(app, body={"requests": 3}))
+    app.capture_state.record(
+        CapturedRequest(request_id="r1", model="m", original_request={"a": 1})
+    )
+    await capture.disable_capture(_request(app))
+    await capture.clear_capture_results(_request(app))
+
+    rows = list(reversed(await _rows(log)))
+    assert [row["event_type"] for row in rows] == [EVENT_CAPTURE_CHANGE] * 3
+    assert [row["details"] for row in rows] == [
+        {"action": "enabled", "requests": 3},
+        {"action": "disabled"},
+        {"action": "results_cleared", "cleared": 1},
+    ]
+    assert all(row["source"] == "admin" for row in rows)
+    assert all(row["severity"] == "info" for row in rows)
+    assert "original_request" not in json.dumps(rows)
+
+
+@pytest.mark.asyncio
+async def test_profiling_toggles_and_clear_write_audit_rows():
+    app, log = _diagnostics_app()
+    app.profiler_state.results.append({"request_id": "r1", "html": "SECRET BODY"})
+
+    await profiling.enable_profiling(
+        _request(app, body={"requests": 2, "tracing": True})
+    )
+    await profiling.disable_profiling(_request(app))
+    await profiling.clear_profiling_results(_request(app))
+
+    rows = list(reversed(await _rows(log)))
+    assert [row["event_type"] for row in rows] == [EVENT_PROFILING_CHANGE] * 3
+    assert [row["details"] for row in rows] == [
+        {"action": "enabled", "requests": 2, "tracing": True},
+        {"action": "disabled"},
+        {"action": "results_cleared", "cleared": 1},
+    ]
+    assert "SECRET BODY" not in json.dumps(rows)
+
+
+@pytest.mark.asyncio
+async def test_a_bad_admin_password_writes_a_failure_row(tmp_path):
+    app = _auth_app(tmp_path, ops=True)
+    request = _request(app, body={"password": "not-the-password"})
+
+    response = await auth.admin_login(request)
+
+    assert response.status_code == 401
+    rows = list(reversed((await app.test_ops_log.get_entries())[0]))
+    assert [row["event_type"] for row in rows] == [EVENT_ADMIN_LOGIN_FAILED]
+    assert rows[0]["details"] == {"reason": "bad_password"}
+    assert rows[0]["severity"] == "warning"
+    assert rows[0]["source"] == "auth"
+    assert "not-the-password" not in json.dumps(rows)
+
+
+@pytest.mark.asyncio
+async def test_a_successful_admin_sign_in_writes_no_row(tmp_path):
+    app = _auth_app(tmp_path, ops=True)
+
+    response = await auth.admin_login(_request(app, body={"password": PASSWORD}))
+
+    assert response.status_code == 200
+    assert await _event_types(app.test_ops_log) == []
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_sign_in_writes_no_row(tmp_path, monkeypatch):
+    app = _auth_app(tmp_path, ops=True)
+    monkeypatch.setattr(app.auth_state.login_limiter, "check", lambda ip: (True, 5.0))
+
+    response = await auth.admin_login(_request(app, body={"password": PASSWORD}))
+
+    assert response.status_code == 429
+    # The failures that earned the block are already recorded; a blocked
+    # request from an unauthenticated caller must not add another row.
+    assert await _event_types(app.test_ops_log) == []

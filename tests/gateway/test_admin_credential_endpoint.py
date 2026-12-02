@@ -16,6 +16,13 @@ from typing import Any
 import pytest
 
 
+from llm_rosetta_gateway.observability.ops_log import (
+    EVENT_CREDENTIAL_CHANGE,
+    OpsLog,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+)
+from llm_rosetta_gateway.ops import OpsContext
 from llm_rosetta_gateway.routing.eligibility import provider_eligibility
 from llm_rosetta_gateway.admin.routes.credential import (
     begin_provider_login,
@@ -199,8 +206,17 @@ class _Deferred:
 class _Request:
     """The slice of the request object these handlers read."""
 
-    def __init__(self, config: Any, body: dict[str, Any] | None = None) -> None:
-        self.app = fake_app(gateway_config=config)
+    def __init__(
+        self,
+        config: Any,
+        body: dict[str, Any] | None = None,
+        *,
+        ops_log: OpsLog | None = None,
+    ) -> None:
+        self.app = fake_app(
+            gateway_config=config,
+            ops_ctx=OpsContext(ops_log=ops_log) if ops_log is not None else None,
+        )
         self._body = body or {}
 
     def json(self) -> dict[str, Any]:
@@ -1109,3 +1125,114 @@ class TestVendorManagedLogin:
         assert payload["removed"] is True
         assert startup.provider_state("chatgpt") is not ProviderInitState.FAILED
         assert "interactive_setup_required" not in (pinfo.token_status or {})
+
+
+class TestCredentialAudit:
+    @pytest.mark.parametrize(
+        ("action", "run", "severity"),
+        [
+            (
+                "installed",
+                lambda request: _call(put_provider_credential, request),
+                SEVERITY_INFO,
+            ),
+            (
+                "login_completed",
+                lambda request: _call(complete_provider_login, request),
+                SEVERITY_INFO,
+            ),
+            (
+                "login_failed",
+                lambda request: _call(complete_provider_login, request),
+                SEVERITY_WARNING,
+            ),
+            (
+                "refreshed",
+                lambda request: asyncio.run(
+                    refresh_provider_credential(request, "chatgpt")
+                ),
+                SEVERITY_INFO,
+            ),
+            (
+                "refresh_failed",
+                lambda request: asyncio.run(
+                    refresh_provider_credential(request, "chatgpt")
+                ),
+                SEVERITY_WARNING,
+            ),
+        ],
+    )
+    def test_each_lifecycle_action_writes_one_row_without_the_record(
+        self, action, run, severity
+    ):
+        exchange = _BrowserExchange(credential_fails=action == "login_failed")
+        log = OpsLog()
+        if action in {"refreshed", "refresh_failed"}:
+            command = (
+                ["python3", "-c", "import sys; sys.exit(3)"]
+                if action == "refresh_failed"
+                else ["python3", "-c", "print('fresh-token')"]
+            )
+            config = SimpleNamespace(
+                providers={"chatgpt": _command_pinfo(command=command, key="old-token")}
+            )
+        else:
+            config = _config(exchange=exchange)
+        body = (
+            {"callback_url": "http://127.0.0.1:1455/auth/callback?code=c&state=s"}
+            if action in {"login_completed", "login_failed"}
+            else (
+                {
+                    "access_token": "SECRET-ACCESS-VALUE",
+                    "refresh_token": "SECRET-REFRESH-VALUE",
+                }
+                if action == "installed"
+                else None
+            )
+        )
+        request = _Request(config, body, ops_log=log)
+
+        run(request)
+
+        entries, _ = asyncio.run(log.get_entries())
+        assert [e["event_type"] for e in entries] == [EVENT_CREDENTIAL_CHANGE]
+        assert entries[0]["details"] == {"provider": "chatgpt", "action": action}
+        assert entries[0]["severity"] == severity
+        row = json.dumps(entries)
+        for secret in (
+            "SECRET-ACCESS-VALUE",
+            "SECRET-REFRESH-VALUE",
+            "callback_url",
+            "minted-token",
+        ):
+            assert secret not in row
+        assert "chatgpt" in row
+
+    def test_sign_out_records_a_removal(self):
+        exchange = _Exchange()
+        exchange.install(AuthContext(provider="chatgpt"), dict(RECORD))
+        log = OpsLog()
+        pinfo = _pinfo(exchange)
+        request = _Request(SimpleNamespace(providers={"chatgpt": pinfo}), ops_log=log)
+
+        _call(delete_provider_credential, request)
+
+        entries, _ = asyncio.run(log.get_entries())
+        assert entries[0]["details"] == {
+            "provider": "chatgpt",
+            "action": "removed",
+        }
+        assert "access_token" not in json.dumps(entries)
+
+    def test_a_refused_record_writes_no_row(self):
+        log = OpsLog()
+        exchange = _Exchange(fail_with="the record carries no refresh token")
+
+        response = _call(
+            put_provider_credential,
+            _Request(_config(exchange=exchange), dict(RECORD), ops_log=log),
+        )
+
+        assert response.status_code == 400
+        entries, _ = asyncio.run(log.get_entries())
+        assert entries == []
