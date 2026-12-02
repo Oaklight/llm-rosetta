@@ -11,6 +11,7 @@ from llm_rosetta._vendor.yaml import load as yaml_load
 from ...contracts import MODEL_LIST_TRANSFORM, QUOTA_MODULE
 from llm_rosetta.contracts.shim import (
     ConnectionConfig,
+    ErrorClassRule,
     McpSupport,
     ProviderShim,
     QuotaDeclaration,
@@ -117,6 +118,32 @@ def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
     ):
         raise ValueError(f"{path}: needs must be a list of distinct program names")
     return tuple(raw)
+
+
+def _error_class_rules(raw: Any, yaml_path: Path) -> tuple[ErrorClassRule, ...]:
+    """Parse the shim's ``error_class_rules``: the 403 spellings and their class.
+
+    Args:
+        raw: The declared list; an absent key is ``[]``.
+        yaml_path: The file, for a warning about a malformed entry.
+
+    Returns:
+        The rules, with each regex compiled once at load time.
+
+    Raises:
+        KeyError: An entry lacks ``pattern`` or ``class``.
+        ValueError: The class is neither ``credential`` nor ``request``, or the
+            regex does not compile.
+    """
+    rules: list[ErrorClassRule] = []
+    for rule in raw:
+        if not isinstance(rule, dict):
+            logger.warning("Skipping non-dict error_class_rule in %s", yaml_path)
+            continue
+        parsed = ErrorClassRule(pattern=rule["pattern"], error_class=rule["class"])
+        parsed.compiled  # eagerly validate regex at load time
+        rules.append(parsed)
+    return tuple(rules)
 
 
 def _load_single_provider(
@@ -327,6 +354,8 @@ def _load_single_provider(
         _soft_list.append(sep)
     soft_errors = tuple(_soft_list)
 
+    error_classes = _error_class_rules(cfg.get("error_class_rules", []), yaml_path)
+
     shim = ProviderShim(
         name=cfg["name"],
         format=fmt,
@@ -370,6 +399,7 @@ def _load_single_provider(
         store_default=cfg.get("store_default"),
         hoist_system_messages=cfg.get("hoist_system_messages", True),
         soft_error_patterns=soft_errors,
+        error_class_rules=error_classes,
         params=params,
         request=request_constraints,
     )

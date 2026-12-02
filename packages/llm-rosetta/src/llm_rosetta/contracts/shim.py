@@ -621,6 +621,47 @@ class SoftErrorPattern:
         return re.compile(self.pattern, re.IGNORECASE)
 
 
+#: The two answers an ``error_class_rules`` row may give: whose state a
+#: ``403`` body describes.
+CREDENTIAL = "credential"
+REQUEST = "request"
+ERROR_CLASSES: tuple[str, ...] = (CREDENTIAL, REQUEST)
+
+
+@dataclass(frozen=True)
+class ErrorClassRule:
+    """A rule that says whether a ``403`` is the account's fault or the request's.
+
+    A ``403`` is not enough on its own: the same status carries a stopped
+    subscription (the account cannot serve) and a model the key may not use
+    (another account would refuse it too).  A shim declares the vendor's
+    spellings next to :attr:`ProviderShim.soft_error_patterns`; the gateway
+    matches them against the JSON-serialized error body and only a
+    ``credential`` rule enters the refusal walk.
+
+    Attributes:
+        pattern: Regex source string matched against the serialized error
+            body (case-insensitive).
+        error_class: ``"credential"`` or ``"request"``.  A ``credential``
+            match demotes the account and re-resolves the route; a
+            ``request`` match passes the upstream answer through.
+    """
+
+    pattern: str
+    error_class: str
+
+    def __post_init__(self) -> None:
+        """Refuse a class the gateway would have to guess about."""
+        if self.error_class not in ERROR_CLASSES:
+            raise ValueError(
+                f"error_class must be one of {ERROR_CLASSES}, got {self.error_class!r}"
+            )
+
+    @functools.cached_property  # works on frozen dataclasses (writes to __dict__ directly)
+    def compiled(self) -> re.Pattern[str]:
+        return re.compile(self.pattern, re.IGNORECASE)
+
+
 # ---------------------------------------------------------------------------
 # Data classes
 # ---------------------------------------------------------------------------
@@ -827,6 +868,7 @@ class ProviderShim:
     store_default: bool | None = None
     hoist_system_messages: bool = True
     soft_error_patterns: tuple[SoftErrorPattern, ...] = ()
+    error_class_rules: tuple[ErrorClassRule, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
     request: RequestConstraints = field(default_factory=RequestConstraints)
 
@@ -885,6 +927,7 @@ class ProviderShim:
             "store_default": None,
             "hoist_system_messages": True,
             "soft_error_patterns": (),
+            "error_class_rules": (),
             "params": {},
             "request": RequestConstraints(),
             "fields": (),
@@ -968,6 +1011,7 @@ __all__ = [
     "TYPE_PARAM_KEYS",
     "BatchDeclaration",
     "ConnectionConfig",
+    "ErrorClassRule",
     "ProviderShim",
     "QuotaDeclaration",
     "ReasoningCapability",

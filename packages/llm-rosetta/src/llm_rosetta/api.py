@@ -148,7 +148,7 @@ from llm_rosetta.shims import (
     resolve_shim,
     unregister_shim,
 )
-from llm_rosetta.contracts.shim import SoftErrorPattern
+from llm_rosetta.contracts.shim import ErrorClassRule, SoftErrorPattern
 from llm_rosetta.shims.provider_shim import staging_registry
 from llm_rosetta.contracts.capabilities import resolve_capabilities
 from llm_rosetta.contracts.resolver import match_model_reasoning
@@ -245,6 +245,7 @@ __all__ = [
     "ProviderType",
     "retired_names",
     # Shim registry, read side
+    "ErrorClassRule",
     "ResolvedCapabilities",
     "SoftErrorPattern",
     "get_model_list_transform",

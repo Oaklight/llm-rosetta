@@ -83,3 +83,24 @@ def test_the_schema_names_every_batch_key_the_loader_reads():
         "cancel_path",
         "results_path",
     }
+
+
+def test_the_schema_carries_the_403_class_rules_the_loader_reads():
+    """A shim's ``error_class_rules`` is part of the published contract.
+
+    The loader parses the key, and the schema closes every object with
+    ``additionalProperties: false``.  Without this block ``ext check`` would
+    reject the very shim the loader accepts, so the key's shape is pinned
+    here rather than only where a built-in shim happens to use it.
+    """
+    base = {"name": "vendor--messages", "format": "messages", "model_type": "llm"}
+    good = dict(
+        base,
+        error_class_rules=[
+            {"pattern": "subscription is required", "class": "credential"}
+        ],
+    )
+    assert not list(_validator().iter_errors(good))
+
+    bad = dict(base, error_class_rules=[{"pattern": "x", "class": "typo"}])
+    assert list(_validator().iter_errors(bad))

@@ -122,6 +122,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "ProviderType",
             "retired_names",
             # Shim registry, read side
+            "ErrorClassRule",
             "SoftErrorPattern",
             "get_model_list_transform",
             "get_shim",
@@ -345,6 +346,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "TYPE_PARAM_KEYS",
             "BatchDeclaration",
             "ConnectionConfig",
+            "ErrorClassRule",
             "McpSupport",
             "ProviderShim",
             "QuotaDeclaration",
@@ -357,7 +359,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "VendorManifest",
             "load_providers_from_dir",
         ],
-        "max_count": 14,
+        "max_count": 15,
     },
     "llm_rosetta.contracts.extension": {
         "items": [

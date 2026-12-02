@@ -253,3 +253,52 @@ class TestShimSoftErrorPatternsLoading:
             assert p.status_code == 403
         finally:
             unregister_shim("acme--messages")
+
+
+class TestShimErrorClassRulesLoading:
+    def test_error_class_rules_load_from_yaml(self, tmp_path):
+        from llm_rosetta.shims import get_shim, unregister_shim
+
+        leaf = tmp_path / "acme"
+        leaf.mkdir()
+        (leaf / "provider.yaml").write_text(
+            "name: acme--messages\n"
+            "model_type: llm\n"
+            "format: messages\n"
+            "connection:\n"
+            "  base_url: https://example.invalid\n"
+            "error_class_rules:\n"
+            "  - pattern: 'subscription is required'\n"
+            "    class: credential\n"
+            "  - pattern: 'model_not_allowed'\n"
+            "    class: request\n"
+        )
+        try:
+            load_providers_from_dir(tmp_path)
+            shim = get_shim("acme--messages")
+            assert shim is not None
+            assert [r.error_class for r in shim.error_class_rules] == [
+                "credential",
+                "request",
+            ]
+            assert shim.error_class_rules[0].compiled.search(
+                "AN ACTIVE SUBSCRIPTION IS REQUIRED"
+            )
+        finally:
+            unregister_shim("acme--messages")
+
+    def test_an_unknown_class_is_refused_at_load(self, tmp_path):
+        leaf = tmp_path / "acme"
+        leaf.mkdir()
+        (leaf / "provider.yaml").write_text(
+            "name: acme--messages\n"
+            "model_type: llm\n"
+            "format: messages\n"
+            "connection:\n"
+            "  base_url: https://example.invalid\n"
+            "error_class_rules:\n"
+            "  - pattern: 'x'\n"
+            "    class: maybe\n"
+        )
+        with pytest.raises(ValueError, match="credential"):
+            load_providers_from_dir(tmp_path)
