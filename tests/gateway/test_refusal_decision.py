@@ -282,10 +282,10 @@ def test_a_measured_403_body_is_the_credentials_state(monkeypatch, body):
 
 def test_every_catalogue_row_carries_the_body_it_was_captured_from():
     """A row without its evidence would be a guess; the sample must match."""
-    from llm_rosetta_gateway.transport.error_catalogue import CATALOGUE
+    from llm_rosetta_gateway.error_codes.catalogue import BODY_RULES
 
-    assert CATALOGUE
-    for row in CATALOGUE:
+    assert BODY_RULES
+    for row in BODY_RULES:
         assert row.captured, row.rule.pattern
         assert row.rule.compiled.search(row.sample), row.rule.pattern
 

@@ -28,11 +28,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from llm_rosetta.api import (
+    ErrorClassRule,
     SoftErrorPattern,
     ToolDeclaration,
     ToolNameMap,
     read_tool_declarations,
 )
+
+from .catalogue import BODY_RULES
+from .classes import BODY_DECIDED_STATUSES
 
 # ---------------------------------------------------------------------------
 # Soft errors: a rejection inside a 200 body
@@ -106,6 +110,54 @@ def extract_error_code(body: Any) -> str | None:
             value = value.get(key)
         if isinstance(value, str) and value and not value.isdigit():
             return value
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The class a body assigns to a 403: the account's state or the request's
+# ---------------------------------------------------------------------------
+
+
+def serialized_error_body(error_text: str) -> str:
+    """The body in the form the rules match: JSON when it parses, else text."""
+    try:
+        return json.dumps(json.loads(error_text))
+    except (TypeError, ValueError):
+        return error_text
+
+
+def match_error_class(
+    status_code: int,
+    error_text: str,
+    declared: tuple[ErrorClassRule, ...] = (),
+) -> ErrorClassRule | None:
+    """Return the first rule that speaks for the body, or ``None``.
+
+    The shim's own rules are tried first, so a vendor-specific spelling wins
+    over the built-in fallback; the fallback then covers vendors whose shim
+    has not declared the rule yet.
+
+    Args:
+        status_code: The upstream's HTTP status.  A status outside
+            :data:`error_codes.classes.BODY_DECIDED_STATUSES` never reaches
+            the rules.
+        error_text: The upstream's error body, as text.
+        declared: Rules the shim declared next to its ``soft_error_patterns``.
+
+    Returns:
+        The matching rule, or ``None`` when the status is not body-decided
+        or the body is not a captured spelling — the caller must then keep
+        the upstream's answer.
+    """
+    if status_code not in BODY_DECIDED_STATUSES:
+        return None
+    rules = (*declared, *(entry.rule for entry in BODY_RULES))
+    if not rules:
+        return None
+    text = serialized_error_body(error_text)
+    for rule in rules:
+        if rule.compiled.search(text):
+            return rule
     return None
 
 
@@ -768,6 +820,8 @@ __all__ = [
     "extract_error_code",
     "extract_upstream_error_message",
     "is_upstream_error_chunk",
+    "match_error_class",
     "match_soft_error",
     "rewrite_session_policy_error",
+    "serialized_error_body",
 ]
