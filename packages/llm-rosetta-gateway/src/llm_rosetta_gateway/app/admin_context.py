@@ -361,6 +361,12 @@ class GatewayAdminContext(_AppStateMembers):
 
         return await enqueue_cleanup(manager, **options)
 
+    async def enqueue_delete_dumps(self, manager: Any, ids: Any) -> Any:
+        """Queue the deletion of a selected set of error dumps."""
+        from ..jobs.enqueue import enqueue_delete_dumps
+
+        return await enqueue_delete_dumps(manager, ids)
+
     async def enqueue_vacuum(self, manager: Any) -> Any:
         """Queue a database vacuum."""
         from ..jobs.enqueue import enqueue_vacuum

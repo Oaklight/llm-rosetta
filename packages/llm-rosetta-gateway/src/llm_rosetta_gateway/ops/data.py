@@ -177,6 +177,72 @@ class OpsDeleteErrorDump(OpsBase):
         return {"table": "error_dumps", "dump_id": self._dump_id, "found": bool(result)}
 
 
+class OpsDeleteErrorDumps(_DataMutationMixin, OpsBase):
+    """Delete a selected set of error dumps, batched and cancellable.
+
+    The selection is an arbitrary id set, which the range store cannot express,
+    so this operation hides nothing at enqueue: the panel drops the rows it
+    selected from its own view and the worker removes them within seconds.  One
+    audit record covers the whole operation; the orphaned-body sweep runs once,
+    after the last batch, not once per batch.
+    """
+
+    event_type: ClassVar[str] = EVENT_DATA_CLEARED
+    severity: ClassVar[str] = SEVERITY_WARNING
+
+    __slots__ = ("_ids", "_job", "_batch_size")
+
+    def __init__(
+        self,
+        ctx: OpsContext,
+        *,
+        ids: Any,
+        job: Any = None,
+        batch_size: int = 500,
+    ) -> None:
+        super().__init__(ctx)
+        self._ids = tuple(str(dump_id) for dump_id in ids)
+        self._job = job
+        self._batch_size = max(1, int(batch_size))
+
+    async def _run(self) -> dict[str, Any]:
+        p = self._ctx.persistence
+        if p is None:
+            return {}
+        total = 0
+        for start in range(0, len(self._ids), self._batch_size):
+            if self._job is not None:
+                await self._job.checkpoint()
+            chunk = self._ids[start : start + self._batch_size]
+            deleted = await p.delete_error_dumps(chunk)
+            total += deleted
+            if self._job is not None:
+                self._job.note_deleted(deleted)
+                await self._job.progress(
+                    min(start + self._batch_size, len(self._ids)),
+                    total=len(self._ids),
+                    unit="rows",
+                )
+        bodies = await p.sweep_orphan_bodies()
+        await p.settle_deletions(total)
+        return {"error_dumps_deleted": total, "dump_bodies_deleted": bodies}
+
+    def _message(self, result: Any) -> str:
+        deleted = (result or {}).get("error_dumps_deleted", len(self._ids))
+        return f"{deleted} error dumps deleted"
+
+    def _details(self, result: Any) -> dict[str, Any]:
+        details = {
+            "table": "error_dumps",
+            "requested": len(self._ids),
+        }
+        if isinstance(result, dict):
+            details.update(result)
+        elif self._job is not None:
+            details["error_dumps_deleted"] = int(getattr(self._job, "deleted", 0))
+        return details
+
+
 class OpsCleanupData(_DataMutationMixin, OpsBase):
     """Cleanup data by age, before a date, or within a date range."""
 

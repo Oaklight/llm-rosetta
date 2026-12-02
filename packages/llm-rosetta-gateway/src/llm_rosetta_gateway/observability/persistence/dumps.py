@@ -347,6 +347,23 @@ class _DumpsMixin(_StoreState):
         await self._conn.commit()
         return True
 
+    async def delete_error_dumps(self, ids: Sequence[str]) -> int:
+        """Delete the named error dumps in one statement; return how many.
+
+        The orphaned-body sweep is the caller's step: a job deletes in batches
+        between checkpoints and owes the store one sweep at the end, while
+        sweeping after every batch would re-scan the table once per batch.
+        """
+        if not ids:
+            return 0
+        placeholders = ",".join("?" for _ in ids)
+        cur = await self._conn.execute(
+            f"DELETE FROM error_dumps WHERE id IN ({placeholders})",  # noqa: S608
+            list(ids),
+        )
+        await self._conn.commit()
+        return cur.rowcount or 0
+
     async def clear_error_dumps(self) -> None:
         """Delete all error dumps and orphaned bodies."""
         await self._conn.execute("DELETE FROM error_dumps")

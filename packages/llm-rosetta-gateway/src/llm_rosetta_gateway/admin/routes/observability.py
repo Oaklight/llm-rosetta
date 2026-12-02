@@ -675,6 +675,42 @@ async def delete_error_dump(request: Any, **kwargs: Any) -> Response:
     return JSONResponse({"error": "Not found"}, status_code=404)
 
 
+#: A selection larger than this is an operator filtering, not picking rows;
+#: above it the request is refused and the (bounded) filter paths are named.
+MAX_DUMP_DELETE_IDS = 5000
+
+
+async def delete_error_dumps(request: Any) -> Response:
+    """Queue the deletion of the selected error dumps as one job.
+
+    One row is cheap enough to delete inline (:func:`delete_error_dump`); a
+    selection is not, and it is the kind of work the job envelope exists for:
+    batched, cancellable, and visible on the Jobs board with row progress.
+    """
+    body, err = parse_json_body(request)
+    if err:
+        return err
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids:
+        return JSONResponse({"error": "ids must be a non-empty list"}, status_code=400)
+    if len(ids) > MAX_DUMP_DELETE_IDS:
+        return JSONResponse(
+            {
+                "error": f"ids accepts at most {MAX_DUMP_DELETE_IDS} entries, "
+                f"got {len(ids)}; clear by filter instead"
+            },
+            status_code=400,
+        )
+    if not all(isinstance(dump_id, str) and dump_id for dump_id in ids):
+        return JSONResponse(
+            {"error": "every id must be a non-empty string"}, status_code=400
+        )
+    manager = _jobs(request)
+    if manager is None:
+        return JSONResponse({"error": "No persistence configured"}, status_code=400)
+    return _accepted(await admin_context(request).enqueue_delete_dumps(manager, ids))
+
+
 async def db_cleanup(request: Any) -> Response:
     """Hide records older than max_age_days and queue their deletion."""
     manager = _jobs(request)

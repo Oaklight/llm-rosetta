@@ -16,6 +16,7 @@ the running job instead of stacking another one.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -32,6 +33,7 @@ CLEANUP_KIND = "data.cleanup"
 TRIM_KIND = "data.trim"
 VACUUM_KIND = "data.vacuum"
 REBUILD_KIND = "data.rebuild"
+DELETE_DUMPS_KIND = "data.delete_dumps"
 
 
 def _now() -> str:
@@ -154,4 +156,24 @@ async def enqueue_rebuild(manager: Any, *, source: str = "admin") -> Job:
         {"source": source},
         priority=PRIORITY_MAINTENANCE,
         dedupe_key="rebuild",
+    )
+
+
+async def enqueue_delete_dumps(manager: Any, ids: Any, *, source: str = "admin") -> Job:
+    """Queue the deletion of the selected error dumps.
+
+    The selection is an arbitrary id set, which the time-range store cannot
+    express, so this job hides no range: the panel removes the rows from its
+    own view and the worker deletes them within seconds.  The dedupe key is the
+    id set itself, so clicking the same selection twice while the first job is
+    active returns that job instead of queueing a duplicate; a different
+    selection is a new job.
+    """
+    ordered = sorted({str(dump_id) for dump_id in ids})
+    digest = hashlib.sha1(",".join(ordered).encode("utf-8")).hexdigest()
+    return await manager.enqueue(
+        DELETE_DUMPS_KIND,
+        {"ids": ordered, "source": source},
+        priority=PRIORITY_INTERACTIVE,
+        dedupe_key=f"delete_dumps:{digest}",
     )
