@@ -39,6 +39,7 @@ from ..error_codes.matching import (
     annotate_tool_errors,
     classify_auth_error,
     classify_upstream_error,
+    match_error_class,
     match_soft_error as _check_soft_errors,
     rewrite_session_policy_error,
 )
@@ -47,7 +48,6 @@ from ..observability.logging import (
     log_upstream_error,
 )
 from llm_rosetta_gateway.observability.sanitize import sanitize_upstream_error
-from ..transport.error_catalogue import match_error_class
 from ..transport import (
     ProviderInfo,
     UpstreamConnectionError,

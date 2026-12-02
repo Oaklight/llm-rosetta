@@ -251,7 +251,15 @@ BODY_REJECTION_STATUSES = frozenset(
     rule.status for rule in STATUS_RULES if rule.error_class is ErrorClass.REQUEST
 )
 
+#: Statuses whose meaning the body decides.  The status says "refused"; only
+#: the vendor's own word in the body says whether the account or the request
+#: caused it, so a body rule (:mod:`error_codes.catalogue`) may reassign the
+#: class.  Until one matches, the row's own class stands.
+BODY_DECIDED_STATUSES = frozenset({403})
+
+
 __all__ = [
+    "BODY_DECIDED_STATUSES",
     "BODY_REJECTION_STATUSES",
     "CAPACITY_STATUSES",
     "ErrorClass",

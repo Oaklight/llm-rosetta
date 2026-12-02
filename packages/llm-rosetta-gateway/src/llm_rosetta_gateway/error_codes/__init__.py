@@ -8,8 +8,9 @@ This package owns the answer for all of them:
 
 * :mod:`error_codes.classes` — the action class of an HTTP status: what the
   route should do about it, with every deliberate exclusion and its reason.
-* :mod:`error_codes.catalogue` — measured data: a vendor's error code mapped
-  to a class, with the capture date and raw body it was measured from.
+* :mod:`error_codes.catalogue` — measured data: a body spelling or a vendor's
+  error code mapped to a class, with the capture date and raw body it was
+  measured from.
 * :mod:`error_codes.envelopes` — the client-facing JSON envelope per dialect
   and the terminal wording the stream and the JSON leg must agree on.
 * :mod:`error_codes.matching` — every rule that reads an error *body*:

@@ -14,6 +14,8 @@ import re
 
 import pytest
 
+from llm_rosetta.api import ErrorClassRule
+
 from llm_rosetta_gateway.error_codes import catalogue, classes, matching
 
 
@@ -130,3 +132,47 @@ class TestExtractErrorCode:
 
     def test_an_integer_code_alone_is_skipped(self):
         assert matching.extract_error_code({"error": {"code": 429}}) is None
+
+
+class TestBodyRules:
+    def test_the_status_that_lets_a_body_decide_is_pinned(self):
+        assert classes.BODY_DECIDED_STATUSES == frozenset({403})
+        assert classes.status_rule(403).status in classes.BODY_DECIDED_STATUSES
+
+    def test_every_body_rule_carries_its_capture(self):
+        """A pattern without the measured body beside it would be a guess."""
+        assert catalogue.BODY_RULES, "the 403 captures from #1951 are data"
+        for entry in catalogue.BODY_RULES:
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry.captured), entry
+            assert entry.rule.compiled.search(entry.sample), entry.rule.pattern
+            assert entry.rule.error_class in ("credential", "request"), entry
+
+    def test_a_matching_body_decides_a_403(self):
+        sample = catalogue.BODY_RULES[0]
+        matched = matching.match_error_class(403, sample.sample)
+        assert matched is not None
+        assert matched.error_class == sample.rule.error_class
+
+    def test_a_body_decides_nothing_outside_the_body_decided_statuses(self):
+        sample = catalogue.BODY_RULES[0]
+        assert matching.match_error_class(400, sample.sample) is None
+        assert matching.match_error_class(429, sample.sample) is None
+
+    def test_a_shim_rule_is_tried_before_the_builtin_fallback(self):
+        declared = ErrorClassRule(pattern=r"subscription", error_class="request")
+        sample = catalogue.BODY_RULES[0].sample
+        matched = matching.match_error_class(403, sample, (declared,))
+        assert matched is declared
+
+    def test_an_unlisted_body_is_undecided(self):
+        assert matching.match_error_class(403, '{"error": {"message": "no"}}') is None
+
+    def test_the_body_is_matched_in_its_serialized_form(self):
+        """Regexes with escaped quotes must match a compact body too."""
+        rule = next(
+            entry
+            for entry in catalogue.BODY_RULES
+            if "USER_PROJECT_DENIED" in entry.rule.pattern
+        )
+        compact = json.dumps(json.loads(rule.sample), separators=(",", ":"))
+        assert matching.match_error_class(403, compact) is rule.rule
