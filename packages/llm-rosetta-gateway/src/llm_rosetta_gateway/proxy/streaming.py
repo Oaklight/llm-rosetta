@@ -1042,6 +1042,7 @@ async def handle_streaming(  # noqa: C901
             route.source_provider,
             rate_limit=attempt.rate_limit,
             lane=attempt.lane,
+            error_class_rules=route.error_class_rules,
         )
         if decision.action is RefusalAction.RETURN:
             assert decision.response is not None

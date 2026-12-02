@@ -424,6 +424,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
             route.source_provider,
             rate_limit=attempt.rate_limit,
             lane=attempt.lane,
+            error_class_rules=route.error_class_rules,
         )
         if decision.action is RefusalAction.RETURN:
             assert decision.response is not None
@@ -978,6 +979,7 @@ async def _non_streaming_step(  # noqa: C901
             route.source_provider,
             rate_limit=attempt.rate_limit,
             lane=attempt.lane,
+            error_class_rules=route.error_class_rules,
         )
         if decision.action is RefusalAction.RETURN:
             assert decision.response is not None

@@ -10,7 +10,13 @@ from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import Response
 
-from llm_rosetta.api import ProviderType, SoftErrorPattern, ToolNameMap, resolve_format
+from llm_rosetta.api import (
+    ErrorClassRule,
+    ProviderType,
+    SoftErrorPattern,
+    ToolNameMap,
+    resolve_format,
+)
 from llm_rosetta.contracts.routing import ResolvedRoute
 
 from llm_rosetta_gateway.observability.capture import CapturedRequest, CaptureState
@@ -26,6 +32,7 @@ from ..observability.logging import (
     log_upstream_error,
 )
 from llm_rosetta_gateway.observability.sanitize import sanitize_upstream_error
+from ..transport.error_catalogue import match_error_class
 from ..transport.error_class import classify_status
 from ..transport import (
     ProviderInfo,
@@ -603,6 +610,7 @@ async def decide_on_refusal(
     *,
     rate_limit: Any | None = None,
     lane: str,
+    error_class_rules: tuple[ErrorClassRule, ...] = (),
 ) -> RefusalDecision:
     """Classify a failed upstream attempt into one action.
 
@@ -629,6 +637,9 @@ async def decide_on_refusal(
             :func:`proxy.failover.attempted_lane` builds it.  A capacity
             refusal is counted against this lane, not the provider
             (``#1452``); the credential-level counting stays provider-wide.
+        error_class_rules: The shim's ``403`` rules.  A ``credential`` match
+            joins the refusal walk (demote, exclude, re-resolve); a
+            ``request`` match or an unknown body keeps the passthrough.
 
     Returns:
         The action to take, with the response for ``RETURN`` and the signal
@@ -680,6 +691,22 @@ async def decide_on_refusal(
             signal=UpstreamRefusal(status_code, f"upstream {status_code}"),
             scope=RefusalScope.CREDENTIAL,
         )
+    matched = match_error_class(status_code, error_text, error_class_rules)
+    if matched is not None and matched.error_class == "credential":
+        # The body says the serving account cannot answer, whatever the
+        # request was: the same demote-and-reselect walk as 402/429.
+        _count_capacity_refusal(provider_info, status_code, rate_limit)
+        return RefusalDecision(
+            RefusalAction.FAILOVER,
+            signal=UpstreamRefusal(
+                status_code,
+                f"upstream {status_code}: {matched.error_class} rule "
+                f"{matched.pattern!r}",
+            ),
+            scope=RefusalScope.CREDENTIAL,
+        )
+    # A request-class rule and an unknown body both keep the upstream's
+    # answer byte for byte: another account would hit the same refusal.
     return RefusalDecision(RefusalAction.BREAK)
 
 
