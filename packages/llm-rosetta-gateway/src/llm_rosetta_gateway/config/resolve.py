@@ -405,6 +405,7 @@ def resolve(
         preflight_token_count=preflight,
         max_tool_description_length=max_tool_desc,
         soft_error_patterns=_shim.soft_error_patterns if _shim else (),
+        error_class_rules=_shim.error_class_rules if _shim else (),
     )
 
     pinfo = config.providers[provider_name]

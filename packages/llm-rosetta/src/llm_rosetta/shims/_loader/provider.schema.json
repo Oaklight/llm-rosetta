@@ -134,6 +134,30 @@
           },
           "default": []
         },
+        "error_class_rules": {
+          "type": "array",
+          "description": "A 403 whose body matches 'pattern' is classified as 'class': a 'credential' refusal demotes the serving account and lets another serve; a 'request' refusal passes the upstream's answer through.",
+          "items": {
+            "type": "object",
+            "required": [
+              "pattern",
+              "class"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "pattern": {
+                "type": "string"
+              },
+              "class": {
+                "enum": [
+                  "credential",
+                  "request"
+                ]
+              }
+            }
+          },
+          "default": []
+        },
         "store_default": {
           "type": "boolean",
           "description": "Value for the 'store' field injected into a response resource when the upstream echo omits it. Omit to keep the base format's spec behavior (no forced store); true selects OpenAI's server-side-storage default."
