@@ -470,6 +470,34 @@ class AdminAudit(Protocol):
     Each does nothing when the app has no ops context.
     """
 
+    async def record_job_action(self, job_id: str, action: str) -> None:
+        """An operator cancelled or retried a background job."""
+        ...
+
+    async def record_admin_login_failed(self, reason: str) -> None:
+        """An admin sign-in failed; the reason names no password or address."""
+        ...
+
+    async def record_capture_change(self, action: str, **details: Any) -> None:
+        """Capture was toggled or its results were cleared."""
+        ...
+
+    async def record_profiling_change(self, action: str, **details: Any) -> None:
+        """Profiling was toggled or its results were cleared."""
+        ...
+
+    async def record_credential_change(self, provider: str, action: str) -> None:
+        """A provider's credential was installed, removed, signed in or refreshed."""
+        ...
+
+    async def record_config_change(self, *, before: Any, after: Any) -> None:
+        """Audit one config save from its raw before and after documents.
+
+        The implementation derives the entity, action and field paths; callers
+        in ``admin/`` pass the documents and never see the ops layer.
+        """
+        ...
+
     async def record_password_change(self) -> None:
         """The admin password was changed."""
         ...

@@ -28,6 +28,13 @@ Never store raw API keys, tokens, or secrets.
 - ``data_rebuilt``: ``{"rebuilt_from"}``
 - ``password_changed``: (no details)
 - ``token_rotated``: (no details)
+- ``config_change``: ``{"entity", "action", "changed_fields"}`` (paths only;
+  values, including secrets, are never recorded)
+- ``credential_change``: ``{"provider", "action"}`` (no record or secret)
+- ``capture_change`` / ``profiling_change``: ``{"action"}`` plus counts where
+  the state reports them
+- ``job_action``: ``{"job_id", "action"}``
+- ``admin_login_failed``: ``{"reason"}`` (no password or callback URL)
 """
 
 from __future__ import annotations
@@ -46,6 +53,17 @@ if TYPE_CHECKING:
 EVENT_STARTUP = "startup"
 EVENT_SHUTDOWN = "shutdown"
 EVENT_CONFIG_RELOAD = "config_reload"
+# -- Admin mutation events (#1964) -----------------------------------------
+# Kept together: every one of these closes an admin action that used to
+# change state without an ops row.  Each details dict names only fields and
+# actions; a credential, token or captured body never reaches this log.
+
+EVENT_CONFIG_CHANGE = "config_change"
+EVENT_CREDENTIAL_CHANGE = "credential_change"
+EVENT_CAPTURE_CHANGE = "capture_change"
+EVENT_PROFILING_CHANGE = "profiling_change"
+EVENT_JOB_ACTION = "job_action"
+EVENT_ADMIN_LOGIN_FAILED = "admin_login_failed"
 EVENT_PROVIDER_VALIDATION = "provider_validation"
 EVENT_KEY_CREATE = "key_create"
 EVENT_KEY_UPDATE = "key_update"
@@ -84,6 +102,13 @@ ALL_EVENT_TYPES = [
     EVENT_STARTUP,
     EVENT_SHUTDOWN,
     EVENT_CONFIG_RELOAD,
+    # -- Admin mutation events (#1964) ---
+    EVENT_CONFIG_CHANGE,
+    EVENT_CREDENTIAL_CHANGE,
+    EVENT_CAPTURE_CHANGE,
+    EVENT_PROFILING_CHANGE,
+    EVENT_JOB_ACTION,
+    EVENT_ADMIN_LOGIN_FAILED,
     EVENT_PROVIDER_VALIDATION,
     EVENT_KEY_CREATE,
     EVENT_KEY_UPDATE,
