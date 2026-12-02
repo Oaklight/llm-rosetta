@@ -18,6 +18,7 @@ from llm_rosetta_gateway.jobs import JobManager
 from llm_rosetta_gateway.jobs.enqueue import (
     enqueue_cleanup,
     enqueue_clear,
+    enqueue_delete_dumps,
     enqueue_rebuild,
     enqueue_trim,
     enqueue_vacuum,
@@ -424,3 +425,80 @@ async def test_a_failed_job_releases_its_range_and_a_retry_finishes_it(pm, ops):
     await healthy.drain()
     assert await pm.count_log_entries(include_hidden=True) == 0
     assert pm.visibility.ranges("request_log") == []
+
+
+async def _seed_dumps(pm: PersistenceManager, *dump_ids: str, body_hash=None) -> None:
+    for dump_id in dump_ids or ("d0", "d1", "d2"):
+        await pm.insert_error_dump(
+            dump_id=dump_id,
+            request_log_id=None,
+            timestamp=_ago(days=0.1),
+            model="m",
+            source_provider="chat_completions",
+            target_provider="messages",
+            provider_name=None,
+            status_code=500,
+            error_phase="upstream",
+            body_hash=body_hash,
+            response_text=None,
+            upstream_url=None,
+        )
+
+
+async def test_deleting_a_selection_is_one_job_that_removes_only_those_rows(
+    pm, ops, manager
+):
+    await _seed_dumps(pm, "d0", "d1", "d2")
+    job = await enqueue_delete_dumps(manager, ["d2", "d0"])
+
+    assert job.kind == "data.delete_dumps"
+    assert job.payload["ids"] == ["d0", "d2"], "the id set is sorted and deduped"
+    # An id set is not a time window, so no range is hidden: the rows stay
+    # visible until the worker deletes them.
+    assert pm.visibility.ranges("error_dumps") == []
+    assert (await pm.query_error_dumps())[1] == 3
+
+    await manager.drain()
+
+    entries, total = await pm.query_error_dumps()
+    assert total == 1 and entries[0]["id"] == "d1"
+    stored = await manager.store.get(job.id)
+    assert stored.status == "succeeded"
+    assert stored.progress_done == 2 and stored.progress_total == 2
+    audit, _ = await pm.query_ops_log_entries(limit=10)
+    cleared = [entry for entry in audit if entry["event_type"] == "data_cleared"]
+    assert len(cleared) == 1, "one record for the operation, not one per dump"
+    assert cleared[0]["details"]["requested"] == 2
+    assert cleared[0]["details"]["error_dumps_deleted"] == 2
+
+
+async def test_the_body_sweep_runs_once_after_the_selection_is_gone(pm, ops, manager):
+    await pm.insert_dump_body("h1", b"compressed", 10)
+    await _seed_dumps(pm, "d0", "d1", body_hash="h1")
+    await _seed_dumps(pm, "keep", body_hash=None)
+
+    await enqueue_delete_dumps(manager, ["d0", "d1"])
+    await manager.drain()
+
+    assert await pm.get_dump_body("h1") is None, "the shared body is orphaned"
+
+
+async def test_the_same_selection_is_one_job_while_it_is_active(pm, ops, manager):
+    await _seed_dumps(pm)
+    first = await enqueue_delete_dumps(manager, ["d0", "d1"])
+    second = await enqueue_delete_dumps(manager, ["d1", "d0"])
+    assert second.id == first.id
+
+    third = await enqueue_delete_dumps(manager, ["d2"])
+    assert third.id != first.id, "a different selection is a different job"
+
+
+async def test_cancelling_before_the_worker_runs_keeps_every_dump(pm, ops, manager):
+    await _seed_dumps(pm)
+    job = await enqueue_delete_dumps(manager, ["d0", "d1"])
+
+    await manager.cancel(job.id)
+    await manager.drain()
+
+    assert (await pm.query_error_dumps())[1] == 3
+    assert (await manager.store.get(job.id)).status == "cancelled"

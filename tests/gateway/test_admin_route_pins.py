@@ -742,6 +742,12 @@ _JOB_ROUTES = [
     ("clear_requests", None, "data.clear", {"table": "request_log"}),
     ("clear_error_dumps", None, "data.clear", {"table": "error_dumps"}),
     ("clear_ops_log", None, "data.clear", {"table": "ops_log"}),
+    (
+        "delete_error_dumps",
+        {"ids": ["d0", "d1"]},
+        "data.delete_dumps",
+        {"ids": ["d0", "d1"]},
+    ),
     ("db_vacuum", None, "data.vacuum", {}),
     ("db_trim", None, "data.trim", {}),
     (
@@ -841,6 +847,35 @@ async def test_rebuild_metrics_without_a_job_manager_is_400() -> None:
 
     assert response.status_code == 400
     assert _body(response) == {"error": "No persistence configured (in-memory mode)"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"ids": []},
+        {"ids": "d0"},
+        {"ids": [1, 2]},
+        {"ids": ["d0", ""]},
+    ],
+)
+async def test_delete_error_dumps_rejects_a_bad_selection(pm, body) -> None:
+    response = await observability.delete_error_dumps(
+        _obs_request(JobManager(pm), body=body, method="POST")
+    )
+
+    assert response.status_code == 400
+
+
+async def test_delete_error_dumps_refuses_more_ids_than_it_takes(pm) -> None:
+    ids = [f"d{i}" for i in range(observability.MAX_DUMP_DELETE_IDS + 1)]
+
+    response = await observability.delete_error_dumps(
+        _obs_request(JobManager(pm), body={"ids": ids}, method="POST")
+    )
+
+    assert response.status_code == 400
+    assert "at most" in _body(response)["error"]
 
 
 @pytest.mark.parametrize("value", [0, -1, "7", 1.5, None])

@@ -438,6 +438,10 @@ class AdminJobs(Protocol):
         """Hide the rows a cleanup selects and queue their deletion."""
         ...
 
+    async def enqueue_delete_dumps(self, manager: Any, ids: Any) -> Any:
+        """Queue the deletion of a selected set of error dumps."""
+        ...
+
     async def enqueue_vacuum(self, manager: Any) -> Any:
         """Queue a database vacuum."""
         ...

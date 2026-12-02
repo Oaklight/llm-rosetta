@@ -22,6 +22,7 @@ def data_handlers(ops_ctx: Any) -> dict[str, Handler]:
         OpsCleanupData,
         OpsClearData,
         OpsClearOpsLog,
+        OpsDeleteErrorDumps,
         OpsRebuildMetrics,
         OpsTrimData,
         OpsVacuum,
@@ -59,10 +60,16 @@ def data_handlers(ops_ctx: Any) -> dict[str, Handler]:
     async def rebuild(ctx: Any) -> dict[str, Any]:
         return await OpsRebuildMetrics(ops_ctx, job=ctx).execute()
 
+    async def delete_dumps(ctx: Any) -> dict[str, Any]:
+        return await OpsDeleteErrorDumps(
+            ops_ctx, ids=ctx.job.payload.get("ids") or (), job=ctx
+        ).execute()
+
     return {
         "data.clear": clear,
         "data.cleanup": cleanup,
         "data.trim": trim,
         "data.vacuum": vacuum,
         "data.rebuild": rebuild,
+        "data.delete_dumps": delete_dumps,
     }

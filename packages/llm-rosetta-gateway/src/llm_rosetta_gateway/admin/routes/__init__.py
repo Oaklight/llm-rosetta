@@ -62,6 +62,7 @@ from .observability import (
     clear_ops_log,
     clear_requests,
     delete_error_dump,
+    delete_error_dumps,
     db_cleanup,
     db_cleanup_before,
     db_cleanup_range,
@@ -213,6 +214,7 @@ def register_admin_routes(app: Any) -> None:
         get_error_dump_body
     )
     app.route("/admin/api/error-dumps", methods=["DELETE"])(clear_error_dumps)
+    app.route("/admin/api/error-dumps/delete", methods=["POST"])(delete_error_dumps)
     app.route("/admin/api/error-dumps/<dump_id>", methods=["DELETE"])(delete_error_dump)
     app.route("/admin/api/db/cleanup", methods=["POST"])(db_cleanup)
     app.route("/admin/api/db/cleanup-before", methods=["POST"])(db_cleanup_before)
