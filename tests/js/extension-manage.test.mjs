@@ -198,7 +198,14 @@ test('the removal summary lists what goes with sizes and what stays with the rea
   assert.deepEqual(s.del, [{ path: '/config/tools/claude', size: '2.0 KB' }]);
   assert.deepEqual(s.keep, [{ path: '/config/tools/node', note: 'still used by: codex' }]);
   assert.equal(s.total, 1);
-  assert.deepEqual(removalSummary({}), { del: [], keep: [], total: 0 });
+  assert.deepEqual(s.stillNeeded, []);
+  assert.deepEqual(removalSummary({}), { del: [], keep: [], total: 0, stillNeeded: [] });
+});
+
+test('the removal summary names every config path that still references the vendor', () => {
+  const s = removalSummary({ still_needed_by: ['providers.go.type', 'providers.legacy.shim'] });
+  assert.deepEqual(s.stillNeeded, ['providers.go.type', 'providers.legacy.shim']);
+  assert.deepEqual(removalSummary({ still_needed_by: 'not-an-array' }).stillNeeded, []);
 });
 
 test('a write is a success only when it says ok true', () => {

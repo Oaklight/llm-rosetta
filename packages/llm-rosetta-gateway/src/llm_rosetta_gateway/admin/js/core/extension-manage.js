@@ -150,7 +150,8 @@ export function humanSize(bytes) {
 export function removalSummary(plan) {
   const del = (plan.delete || []).map((e) => ({ path: e.path, size: humanSize(e.size) }));
   const keep = (plan.keep || []).map((e) => ({ path: e.path, note: e.note || '' }));
-  return { del, keep, total: del.length };
+  const stillNeeded = Array.isArray(plan.still_needed_by) ? plan.still_needed_by : [];
+  return { del, keep, total: del.length, stillNeeded };
 }
 
 /**
