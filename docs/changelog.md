@@ -445,6 +445,10 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **0.13.0 的名字**：转换器兼容包与类别名（`OpenAIChat*`、`AnthropicConverter`、`GoogleGenAIConverter`、`GoogleConverter`、`converters/openai_chat/` 及其他）、`OpenAIResponses*` ops 别名、提供方类型 / shim / 模型类型别名（`embedding`、`decision`、`embedding_*` 配置键）、用量账本中的退役标签，以及 0.13.0 的转发 shim 与六个 `tool_ops` 别名。
 - **在 0.14.0 移除**：九个 0.13.0 转发器（`llm_rosetta.auto_detect`、`capabilities`、`routing`、`converters.base.context`、`types.ir`（及 `.extensions`）、`shims.provider_shim`（数据类再导出）、`shims.providers`（按名称）、`gateway` 与 `observability`（按名称））不再解析；导入它们会抛 `ModuleNotFoundError`，数据类名字会抛 `AttributeError`。每个替代位置都列在[迁移指南](guide/migrating-to-0.14.md#removed-in-0140)。非空的 `shims.presets`、`include`、`exclude`、`remotes` 或 `paths` 会在加载时被拒绝，错误写明它已在 0.14.0 移除。
 
+### 基础设施
+
+- **更小的网关 wheel：changelog 截断与 CSS 压缩**：构建出的网关 wheel 里带着 `CHANGELOG.en.md`/`CHANGELOG.zh.md`，供 admin 面板的“更新内容”弹窗使用——该弹窗只读取与当前运行版本匹配的那一段，一遇到下一个 `## v` 标题就停止，因此 `scripts/dev/sync_changelog.py` 新增 `--keep N`（默认 10），在该标题之前只保留最近 N 个版本段落，`[Unreleased]` 段落始终完整保留；对真实的两份 docs 分支实测，两个文件从 546,091/528,190 字节降到 434,732/417,843 字节。`scripts/dev/minify_admin.py` 对 `admin/css/**/*.css` 原地去除注释与空白（实测 240 KB → 144 KB），并用一个针对每个文件自身去注释后源码的大括号配平检查守护，压缩器的 bug 不会悄悄产生坏文件。`admin/js` 则刻意不压缩：测过的两个轻量纯 Python 候选库（`rjsmin`、`jsmin`）都会把树里已经存在的一种写法——以带转义斜杠的正则字面量结尾、且没有分号的语句，后面紧跟下一行的另一个 `const` 声明——压缩时错误地合并两行，丢失正则字面量的结束位置，这是两个库本身的正确性 bug，用两行、不依赖项目其余代码的最小用例复现过，不是本项目特有的问题。`make build-wheel` 与两条发布工作流现在都改为调用这两个脚本，不再各自保留一份内联的 changelog 打包步骤；本地 `build-wheel` 事后会从临时备份还原 `admin/css`，和它一直对两个 `__init__.py` 文件做的一样。
+
 ## v0.13.0 — 2026-09-08
 
 ### 新增
