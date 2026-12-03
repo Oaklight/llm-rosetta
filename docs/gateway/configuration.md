@@ -845,6 +845,41 @@ keystore（`keys.db`）中。
 intrinsic 种类）上做 BM25F 搜索，启用命中项，并用客户端的方言回答。声明了 `native`
 的 shim 永远不会被桥接。见[工具搜索](../guide/tool-search.md)。
 
+
+## 批处理 { #batch }
+
+批处理能力属于提供方，而不属于 wire family：一个讲 OpenAI 形状聊天 API 的厂商并不自动
+是批处理厂商。shim 在 `provider.yaml` 中声明（`batch.dialect`：一个原生方言，或
+`emulated`）；什么都没声明的提供方回答 `unsupported`。见[批处理 API](../guide/batch.md)。
+
+`emulated_batch` 约束并调度网关为声明了 `batch: {dialect: emulated}` 的提供方自行运行
+的批处理：
+
+```jsonc
+{
+  "emulated_batch": {
+    "max_items": 500,
+    "max_bytes": 5000000,
+    "window_seconds": 86400,
+    "attempts": 3,
+    "concurrency": 4,
+    "workers": 2
+  }
+}
+```
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `max_items` | `500` | 一个模拟批处理最多携带的条目数 |
+| `max_bytes` | `5000000` | 一个模拟批处理最多携带的请求字节数 |
+| `window_seconds` | `86400` | 超过此时长，未完成条目标为过期 |
+| `attempts` | `3` | 每个条目在生成失败行之前的尝试次数 |
+| `concurrency` | `4` | 每个提供方的并发请求数 |
+| `workers` | `2` | 同时运行的模拟批处理数 |
+
+每个值都必须是正整数；出现未知键会阻止启动。模拟消耗交互池：没有批处理折扣，也没有
+独立的限流池。默认值刻意很低——50,000 个条目的批处理必须是一次配置变更，而不是意外。
+
 ## 软错误检测
 
 某些上游 Provider 返回 HTTP 200 但 body 包含错误内容（如限流 HTML 页面、JSON 错误对象）。网关可通过 shim 配置的正则模式检测并重新包装为正确的错误响应：

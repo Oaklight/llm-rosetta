@@ -125,6 +125,7 @@ nav:
       - 转换器:
           - 使用转换器: guide/converters.md
           - 流式处理: guide/streaming.md
+          - 批处理 API: guide/batch.md
           - 多轮状态桥接: guide/turn-bridge.md
           - 自动检测: guide/auto-detection.md
       - 提供方:
@@ -192,6 +193,7 @@ nav:
           - IR 推理类型: api/ir-types.md
           - 推理能力配置: api/reasoning.md
           - 转换器: api/converters.md
+          - 批处理: api/batch.md
           - Tool Ops: api/tool-ops.md
           - Shims: api/shims.md
           - 工具函数: api/utils.md

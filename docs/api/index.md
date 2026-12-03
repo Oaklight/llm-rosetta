@@ -7,6 +7,7 @@ title: API 参考
 ## 库 API
 
 - [转换器](converters.md) — 各提供方的转换器类
+- [批处理](batch.md) — 批处理编解码器、任务信封渲染器与批处理错误类型
 - [IR 类型](types.md) — 中间表示类型定义
 - [Tool Ops](tool-ops.md) — IR 与各提供方格式之间的工具定义转换
 - [Shims](shims.md) — 提供方和模型 shim 类与注册表

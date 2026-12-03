@@ -799,6 +799,32 @@ hoist_system_messages: true
 
 这些标志在转换时注入 `ConversionContext.options`，转换器无需知道当前使用的是哪个 shim 即可查询。
 
+
+### 声明批处理接口 { #batch-declaration }
+
+批处理能力是提供方的事实，从不从 wire family 推断。shim 在 `provider.yaml` 中声明：
+
+```yaml
+batch:
+  dialect: openai_file      # anthropic_inline、gemini_inline、gemini_file 或 emulated
+  supports_files: true      # 上游的 Files API 可用于上传
+  # create_path: ...        # 可选：覆盖方言的文档路径
+  # retrieve_path: ...
+  # cancel_path: ...
+  # results_path: ...
+```
+
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `dialect` | `str` | 该 shim 自己的 `(model_type, format)` 批处理记录所提供的编解码器 id，或 `emulated` |
+| `supports_files` | `bool` | 上游的 Files API 是否可用于上传（默认 `false`） |
+| `create_path` / `retrieve_path` / `cancel_path` / `results_path` | `str \| None` | 路径覆盖，用于厂商在其他位置提供该接口的情况 |
+
+加载器按该格式自己的批处理记录校验 `dialect`，因此通道不能误用其他格式的容器；
+`emulated` 是一项声明而不是编解码器，也是选择网关模拟的唯一方式。什么都没声明的
+shim 即为 **none**：它的批处理调用返回该 wire family 的 `400` 信封，绝不降级为模拟。
+没有按提供方的配置覆盖——声明就在 shim 上。见[批处理 API](batch.md)。
+
 ## 请求约束 { #request-constraints }
 
 一个请求字段与上游之间可能成立三种关系，而在 #1460 之前只有一种有归属：
