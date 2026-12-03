@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.9.0"
+# version = "0.9.1"
 # deps = []
 # tier = "subsystem"
 # category = "network"
@@ -1245,6 +1245,8 @@ async def _iter_exact_body(
     length: int,
     state: _ReadState | None,
     timeout: float | None = None,
+    *,
+    keep_partial: bool = True,
 ) -> AsyncGenerator[bytes, None]:
     """Yield *length* body bytes as they arrive, counting them in *state*.
 
@@ -1258,18 +1260,32 @@ async def _iter_exact_body(
     that time count against the budget, but a client that stalls mid-read
     still times out instead of parking the handler forever.
 
+    Args:
+        keep_partial: Whether the bytes read so far are retained, to report
+            them as ``IncompleteReadError.partial`` when the client stops
+            early.  :func:`_read_exact_body` (the buffered path) joins every
+            chunk anyway and keeps the default.  The ``stream_body=True``
+            path turns it off: retaining the body there would make the
+            iterator's memory follow the request's size, which is exactly
+            what a route asks to avoid by streaming it (zerodep#343).
+
     Raises:
-        asyncio.IncompleteReadError: If the stream ends first.
+        asyncio.IncompleteReadError: If the stream ends first.  With
+            ``keep_partial=False`` its ``partial`` is empty: the iterator
+            never held the body, so there is nothing to hand over;
+            ``state.bytes_received`` still records how much arrived.
         asyncio.TimeoutError: If a single read exceeds *timeout*.
     """
-    received: list[bytes] = []
+    received: list[bytes] | None = [] if keep_partial else None
     remaining = length
     while remaining:
         read = reader.read(min(remaining, 65536))
         chunk = await (asyncio.wait_for(read, timeout=timeout) if timeout else read)
         if not chunk:
-            raise asyncio.IncompleteReadError(b"".join(received), length)
-        received.append(chunk)
+            partial = b"".join(received) if received is not None else b""
+            raise asyncio.IncompleteReadError(partial, length)
+        if received is not None:
+            received.append(chunk)
         remaining -= len(chunk)
         if state is not None:
             state.bytes_received += len(chunk)
@@ -2284,7 +2300,11 @@ class App:
                         )
                         if length is not None:
                             gen = _iter_exact_body(
-                                reader, length, read_state, self.read_timeout
+                                reader,
+                                length,
+                                read_state,
+                                self.read_timeout,
+                                keep_partial=False,
                             )
                         elif headers.get("transfer-encoding", "").lower() == "chunked":
                             gen = _iter_chunked_body(

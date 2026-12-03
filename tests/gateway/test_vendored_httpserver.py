@@ -83,10 +83,10 @@ def test_vendored_httpserver_matches_the_lock():
     lock = json.loads((_VENDOR / "zerodep.lock.json").read_text("utf-8"))
 
     # The commit the bundle was last fetched from.  No tag exists after
-    # v2026.11.30, so the pin is the merge commit of zerodep PR #346; the
-    # hashes below are what actually moved.
-    assert lock["source"]["ref"] == "8cf163372ef167f21235eda752ea2f794f84c1f4"
-    assert lock["modules"]["httpserver"]["version"] == "0.9.0"
+    # v2026.11.30, so the pin is a merge commit — now zerodep PR #351's,
+    # which follows #346; the hashes below are what actually moved.
+    assert lock["source"]["ref"] == "79bea682c971c31c769ba5edc09a13620f787564"
+    assert lock["modules"]["httpserver"]["version"] == "0.9.1"
     for filename, expected in lock["modules"]["httpserver"]["files"].items():
         actual = hashlib.sha256((_VENDOR / filename).read_bytes()).hexdigest()
         assert actual == expected
