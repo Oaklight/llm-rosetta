@@ -137,6 +137,125 @@ def find_standalone(shim_name: str) -> StandaloneVendor | None:
     return None
 
 
+@dataclass(frozen=True)
+class ExternalVendorRef:
+    """One vendor whose shim code does not live in this process right now.
+
+    Returned by :func:`external_vendor`, which is the single lookup both a
+    vendor that moved out of core (:data:`llm_rosetta.retired_names.MOVED_VENDORS`)
+    and a vendor that was always external (:data:`STANDALONE_VENDORS`) answer
+    through — same shape, so a consumer applies one policy (never auto-install,
+    always warn) to either kind without caring which table it came from.
+
+    Attributes:
+        vendor: The vendor name (the shim-name prefix).
+        source: The catalogue source key that publishes it (``argonne``/``contrib``).
+        install_selector: The exact ``shims.install`` entry that installs it.
+        moved_in: The release that removed the vendor from core, or ``None``
+            when the vendor was never bundled in core.
+    """
+
+    vendor: str
+    source: str
+    install_selector: str
+    moved_in: str | None = None
+
+
+def _source_for_repo(repository: str) -> str | None:
+    """The catalogue source key that publishes *repository*, or ``None``."""
+    key = repo_key(repository)
+    for source in SHIM_SOURCES:
+        if repo_key(source.repo) == key:
+            return source.key
+    return None
+
+
+def _standalone_vendor_name(group: StandaloneVendor, shim_name: str) -> str:
+    """Which of *group*'s ``vendors`` actually provides *shim_name*.
+
+    Most groups name one vendor for several shims (``alcf``'s three
+    endpoints); the ``free`` tag-group names four vendors, one per shim, in
+    the same order as :attr:`StandaloneVendor.shims`.  A name this group's
+    ``shims`` does not have (should not happen: the caller already matched
+    *shim_name* against it) falls back to the first vendor rather than raise.
+    """
+    if len(group.vendors) == 1:
+        return group.vendors[0]
+    try:
+        index = group.shims.index(shim_name)
+    except ValueError:
+        return group.vendors[0]
+    return group.vendors[index] if index < len(group.vendors) else group.vendors[0]
+
+
+def external_vendor(shim_name: str | None) -> ExternalVendorRef | None:
+    """The externalized vendor that provides *shim_name*, or ``None``.
+
+    Checks the vendors that moved out of core first
+    (:data:`llm_rosetta.retired_names.MOVED_VENDORS`), then the vendors that
+    were always external (:data:`STANDALONE_VENDORS`).  Both tables keep their
+    own data and their own historical meaning (see their docstrings); this is
+    only the one place that reads both and answers in one shape, so every
+    externalized vendor gets the same runtime policy regardless of which
+    table lists it.
+
+    Args:
+        shim_name: A shim name (``"volcengine--chat_completions"``), a bare
+            vendor name (``"xai"``), or ``None``.
+
+    Returns:
+        The vendor's reference, or ``None`` when *shim_name* belongs to
+        neither table.
+    """
+    if not shim_name:
+        return None
+    from llm_rosetta.api import retired_names
+
+    moved = retired_names.moved_vendor(shim_name)
+    if moved is not None:
+        source = _source_for_repo(moved.repository)
+        if source is not None:
+            return ExternalVendorRef(
+                vendor=moved.vendor,
+                source=source,
+                install_selector=f"{source}:{moved.vendor}",
+                moved_in=moved.moved_in,
+            )
+    group = find_standalone(shim_name)
+    if group is not None:
+        return ExternalVendorRef(
+            vendor=_standalone_vendor_name(group, shim_name),
+            source=group.source,
+            install_selector=group.install,
+            moved_in=None,
+        )
+    return None
+
+
+def external_vendor_for_probe(probe_id: str | None) -> ExternalVendorRef | None:
+    """The externalized vendor whose ``quota.py`` provides *probe_id*, or ``None``.
+
+    Only a vendor that moved out of core carries a quota probe today; a
+    vendor that was always external has none to find.
+    """
+    if not probe_id:
+        return None
+    from llm_rosetta.api import retired_names
+
+    moved = retired_names.moved_probe_vendor(probe_id)
+    if moved is None:
+        return None
+    source = _source_for_repo(moved.repository)
+    if source is None:
+        return None
+    return ExternalVendorRef(
+        vendor=moved.vendor,
+        source=source,
+        install_selector=f"{source}:{moved.vendor}",
+        moved_in=moved.moved_in,
+    )
+
+
 def legacy_shim_migration_advice(shim_name: str | None) -> str:
     """The sentence to append when a config still spells a renamed shim.
 
