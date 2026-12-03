@@ -513,43 +513,38 @@ class GatewayAdminContext(_AppStateMembers):
         return getattr(self._app, "ops_ctx", None) or OpsContext()
 
     def extension_removal_plan(self, ext_id: str) -> dict[str, Any] | None:
-        """What removing the extension deletes and keeps, or ``None`` if unknown."""
+        """What removing the extension deletes and keeps, or ``None`` if unknown.
+
+        ``still_needed_by`` names the config paths that still reference
+        *ext_id*'s vendor (:func:`_still_needed_wheres`), if any: removing it
+        does not reinstall it on the next reload any more (nothing does, by
+        design — see :mod:`~llm_rosetta_gateway.shims.shim_sources`), so this
+        is read-only information for the operator, not a reason to refuse.
+        The admin panel shows it in the removal confirmation so the operator
+        decides, with the consequence named, rather than being told no.
+        """
         from ..shims.extension_view import removal_view
 
-        return removal_view(ext_id)
+        plan = removal_view(ext_id)
+        if plan is not None:
+            plan["still_needed_by"] = self._still_needed_wheres(ext_id)
+        return plan
 
-    def _refuse_if_still_needed(self, ext_id: str) -> None:
-        """Refuse a plain removal the next reload would undo by itself.
+    def _still_needed_wheres(self, ext_id: str) -> list[str]:
+        """The config paths that still name *ext_id*'s vendor, if any.
 
-        A moved vendor's shim is reinstalled on its own whenever a provider
-        entry still names it (#1660) — by design, so a provider the operator
-        disabled can come back without a manual install step.  That same
-        design turns a plain removal into a silent no-op: ``remove_extension``
-        deletes the files, and the forced shim reload right after it
-        (``AdminContext.reload_config(force_shims=True)``, called from
-        ``post_extension_remove``) reinstalls them before the operator ever
-        sees the panel without the row, because the config the reload reads
-        still names the vendor.  Refuse up front instead, naming the config
-        paths that still need it, so the operator edits those first.  A
-        ``replace`` (switching declared source) skips this: it is
-        reinstalling on purpose.
+        Used only to inform: the server no longer refuses a removal because
+        of what this returns (see :meth:`extension_removal_plan`'s
+        docstring) — a vendor's shim is never reinstalled behind the
+        operator's back any more.
         """
         config_io, config_path = self.config_io(), self.config_path()
         if config_io is None or config_path is None:
-            return
-        from ..admin_api import ExtensionInstallRefused
+            return []
         from ..shims.moved import moved_references
 
         raw = config_io.load(config_path)
-        wheres = [ref.where for ref in moved_references(raw) if ref.vendor == ext_id]
-        if wheres:
-            raise ExtensionInstallRefused(
-                409,
-                "still_needed",
-                f"{ext_id!r} is still named by the config ({', '.join(wheres)}); "
-                "remove or edit those entries first — removing the extension "
-                "alone reinstalls it on the next reload",
-            )
+        return [ref.where for ref in moved_references(raw) if ref.vendor == ext_id]
 
     async def remove_extension(
         self, ext_id: str, *, replace: bool = False
@@ -571,8 +566,6 @@ class GatewayAdminContext(_AppStateMembers):
             raise ExtensionInstallRefused(
                 409, "not_removable", plan.hint or f"{ext_id!r} cannot be removed here"
             )
-        if not replace:
-            self._refuse_if_still_needed(ext_id)
         with self._exclusive(ext_id):
             try:
                 done = await OpsExtensionRemove(

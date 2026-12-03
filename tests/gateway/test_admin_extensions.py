@@ -681,16 +681,17 @@ class TestRemovingAnExtension:
         assert (status, answer["reason"]) == (400, "bad_body")
         assert (ext_dir / "llm_rosetta_ext" / "acme").is_dir() and reloads == []
 
-    def test_a_removal_the_config_still_needs_is_refused(self, ext_dir, reloads):
-        """A plain removal must not be undone by the reload right after it.
+    def test_the_plan_names_what_the_config_still_needs_but_removal_proceeds(
+        self, ext_dir, reloads
+    ):
+        """Removing an extension the config still names is no longer refused.
 
-        "kilo" is a real moved vendor (#1660): the gateway reinstalls it on
-        its own whenever a provider entry still names its shim, so that a
-        disabled provider can come back without a manual install step.  A
-        plain "remove" would otherwise delete the files and have them put
-        right back by the forced shim reload ``post_extension_remove`` runs
-        next, because that reload reads the same config and finds the same
-        reference — a no-op the operator has no way to see through the panel.
+        "kilo" is a real moved vendor (#1660), but nothing reinstalls it on
+        the next reload any more (see ``shims/shim_sources.py``): the server
+        has nothing left to protect against, so it removes the extension and
+        leaves the "still referenced" fact to the removal-plan response — the
+        admin panel's own confirm dialog reads it before the operator clicks
+        through, not a 409 the server throws up after the fact.
         """
         _install(ext_dir, "kilo")
         app, log = _ops_app()
@@ -701,15 +702,31 @@ class TestRemovingAnExtension:
             }
         )
 
+        plan_status, plan = _call(
+            extensions_route.get_extension_removal_plan, app, "kilo"
+        )
+        assert plan_status == 200
+        assert plan["still_needed_by"] == ["providers.k.type"]
+
         status, body = _call(
             extensions_route.post_extension_remove, app, "kilo", body={}
         )
 
-        assert (status, body["reason"]) == (409, "still_needed")
-        assert "providers.k" in body["error"]
-        assert (ext_dir / "llm_rosetta_ext" / "kilo").is_dir()
-        assert reloads == []
-        log.add.assert_not_called()
+        assert status == 200 and body["extension"] == "kilo"
+        assert not (ext_dir / "llm_rosetta_ext" / "kilo").exists()
+        assert reloads == [1]
+        log.add.assert_called()
+
+    def test_a_removal_with_nothing_still_needed_reports_an_empty_list(self, ext_dir):
+        _install(ext_dir, "acme")
+        app, _ = _ops_app()
+        app.config_path = "gateway.jsonc"
+        app.config_io = SimpleNamespace(load=lambda path: {"providers": {}})
+
+        status, plan = _call(extensions_route.get_extension_removal_plan, app, "acme")
+
+        assert status == 200
+        assert plan["still_needed_by"] == []
 
     def test_a_replacement_is_not_blocked_by_the_same_reference(self, ext_dir, reloads):
         """``replace`` is reinstalling on purpose, so it skips the refusal."""

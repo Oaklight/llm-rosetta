@@ -415,7 +415,16 @@ function _removalBodyHtml(plan, replace) {
   const list = (rows, fmt) => `<ul class="ext-paths">${rows.map(fmt).join('')}</ul>`;
   const keep = sum.keep.length
     ? `<p><b>${esc(t('extMgr.willKeep'))}</b></p>${list(sum.keep, (k) => `<li><code>${esc(k.path)}</code> — ${esc(k.note)}</li>`)}` : '';
+  // Removing the extension no longer reinstalls it on the next reload, so
+  // this is a warning the operator decides on, not a refusal: name every
+  // config path that still references the vendor and what happens to them.
+  const stillNeeded = sum.stillNeeded.length
+    ? `<p class="ext-dlg-warn"><b>${esc(t('extMgr.stillNeededTitle'))}</b><br>`
+      + `${esc(t('extMgr.stillNeededBody'))}</p>`
+      + list(sum.stillNeeded, (w) => `<li><code>${esc(w)}</code></li>`)
+    : '';
   return `<p class="ext-dlg-note">${esc(t(replace ? 'extMgr.replaceNote' : 'extMgr.removeNote', {id: plan.id}))}</p>`
+    + stillNeeded
     + `<p><b>${esc(t('extMgr.willDelete'))}</b></p>`
     + list(sum.del, (d) => `<li><code>${esc(d.path)}</code> <span class="shim-vendor-meta">${esc(d.size)}</span></li>`)
     + keep;

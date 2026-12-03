@@ -698,10 +698,14 @@ class AdminExtensions(Protocol):
     def extension_removal_plan(self, ext_id: str) -> dict[str, Any] | None:
         """What removing the extension deletes and keeps, or ``None`` if unknown.
 
-        ``{"id", "version", "origin", "removable", "delete", "keep", "hint"}``;
-        *delete* and *keep* are lists of ``{path, size, note}``.  *origin* is
-        ``directory`` (removable) or ``image`` (provided by the image, e.g. a pip
-        package; *hint* says how to remove it).  Blocking: it measures sizes.
+        ``{"id", "version", "origin", "removable", "delete", "keep", "hint",
+        "still_needed_by"}``; *delete* and *keep* are lists of
+        ``{path, size, note}``.  *origin* is ``directory`` (removable) or
+        ``image`` (provided by the image, e.g. a pip package; *hint* says how
+        to remove it).  *still_needed_by* names the config paths that still
+        reference this vendor's shim or quota probe, if any — informational
+        only: removing the extension never fails because of it, and nothing
+        reinstalls it on the next reload either.  Blocking: it measures sizes.
         """
         ...
 
