@@ -518,6 +518,39 @@ class GatewayAdminContext(_AppStateMembers):
 
         return removal_view(ext_id)
 
+    def _refuse_if_still_needed(self, ext_id: str) -> None:
+        """Refuse a plain removal the next reload would undo by itself.
+
+        A moved vendor's shim is reinstalled on its own whenever a provider
+        entry still names it (#1660) — by design, so a provider the operator
+        disabled can come back without a manual install step.  That same
+        design turns a plain removal into a silent no-op: ``remove_extension``
+        deletes the files, and the forced shim reload right after it
+        (``AdminContext.reload_config(force_shims=True)``, called from
+        ``post_extension_remove``) reinstalls them before the operator ever
+        sees the panel without the row, because the config the reload reads
+        still names the vendor.  Refuse up front instead, naming the config
+        paths that still need it, so the operator edits those first.  A
+        ``replace`` (switching declared source) skips this: it is
+        reinstalling on purpose.
+        """
+        config_io, config_path = self.config_io(), self.config_path()
+        if config_io is None or config_path is None:
+            return
+        from ..admin_api import ExtensionInstallRefused
+        from ..shims.moved import moved_references
+
+        raw = config_io.load(config_path)
+        wheres = [ref.where for ref in moved_references(raw) if ref.vendor == ext_id]
+        if wheres:
+            raise ExtensionInstallRefused(
+                409,
+                "still_needed",
+                f"{ext_id!r} is still named by the config ({', '.join(wheres)}); "
+                "remove or edit those entries first — removing the extension "
+                "alone reinstalls it on the next reload",
+            )
+
     async def remove_extension(
         self, ext_id: str, *, replace: bool = False
     ) -> dict[str, Any]:
@@ -538,6 +571,8 @@ class GatewayAdminContext(_AppStateMembers):
             raise ExtensionInstallRefused(
                 409, "not_removable", plan.hint or f"{ext_id!r} cannot be removed here"
             )
+        if not replace:
+            self._refuse_if_still_needed(ext_id)
         with self._exclusive(ext_id):
             try:
                 done = await OpsExtensionRemove(

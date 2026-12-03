@@ -681,6 +681,58 @@ class TestRemovingAnExtension:
         assert (status, answer["reason"]) == (400, "bad_body")
         assert (ext_dir / "llm_rosetta_ext" / "acme").is_dir() and reloads == []
 
+    def test_a_removal_the_config_still_needs_is_refused(self, ext_dir, reloads):
+        """A plain removal must not be undone by the reload right after it.
+
+        "kilo" is a real moved vendor (#1660): the gateway reinstalls it on
+        its own whenever a provider entry still names its shim, so that a
+        disabled provider can come back without a manual install step.  A
+        plain "remove" would otherwise delete the files and have them put
+        right back by the forced shim reload ``post_extension_remove`` runs
+        next, because that reload reads the same config and finds the same
+        reference — a no-op the operator has no way to see through the panel.
+        """
+        _install(ext_dir, "kilo")
+        app, log = _ops_app()
+        app.config_path = "gateway.jsonc"
+        app.config_io = SimpleNamespace(
+            load=lambda path: {
+                "providers": {"k": {"type": "kilo--chat_completions", "enabled": False}}
+            }
+        )
+
+        status, body = _call(
+            extensions_route.post_extension_remove, app, "kilo", body={}
+        )
+
+        assert (status, body["reason"]) == (409, "still_needed")
+        assert "providers.k" in body["error"]
+        assert (ext_dir / "llm_rosetta_ext" / "kilo").is_dir()
+        assert reloads == []
+        log.add.assert_not_called()
+
+    def test_a_replacement_is_not_blocked_by_the_same_reference(self, ext_dir, reloads):
+        """``replace`` is reinstalling on purpose, so it skips the refusal."""
+        _install(ext_dir, "kilo")
+        app, log = _ops_app()
+        app.config_path = "gateway.jsonc"
+        app.config_io = SimpleNamespace(
+            load=lambda path: {
+                "providers": {"k": {"type": "kilo--chat_completions", "enabled": False}}
+            }
+        )
+
+        status, body = _call(
+            extensions_route.post_extension_remove,
+            app,
+            "kilo",
+            body={"replace": True},
+        )
+
+        assert status == 200 and body["extension"] == "kilo"
+        assert not (ext_dir / "llm_rosetta_ext" / "kilo").exists()
+        assert reloads == [1]
+
     def test_a_failed_reload_is_reported_not_swallowed(self, ext_dir, monkeypatch):
         _install(ext_dir, "acme")
 
