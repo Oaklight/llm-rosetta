@@ -312,8 +312,13 @@ Conventions the filesystem does not show:
   with a static API key — no `auth.py`, and a `quota.py` probe that its own
   shims select (`tests/test_shim_placement.py`).  Every other vendor lives in
   `Oaklight/llm-rosetta-ext-contrib`; `retired_names.MOVED_VENDORS` lists the
-  ones that left core, and the gateway installs a listed vendor by itself when
-  a config names its shim (`llm_rosetta_gateway/shims/moved.py`).
+  ones that left core.  A config that still names one of these shims, or one
+  of the gateway-only `catalog.STANDALONE_VENDORS` (vendors that were always
+  external — `alcf`/`argo`/`asksage`/`opendesign`/the free-tier group), is
+  **not** installed for automatically: `llm_rosetta_gateway/shims/moved.py`
+  and `ops/provider_validation.py` only warn, through the one lookup
+  `catalog.external_vendor()`.  Declare `shims.install` (or run
+  `llm-rosetta ext install <id>`) yourself.
   `tests/fixtures/moved_vendors/` holds frozen copies for core's own tests
   (load them with the `moved_vendors` fixture); nothing ships them.
 - `packages/*/src/*/_vendor/**` is vendored through `zerodep`; never edit it
