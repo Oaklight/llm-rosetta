@@ -86,13 +86,34 @@ jobs:
       - name: Bundle the changelog
         # The admin panel shows a release's notes from a file shipped inside
         # the wheel; the text lives on the docs branches, so the build takes
-        # it from there instead of a second copy in the tree.
+        # it from there instead of a second copy in the tree.  Mounted as
+        # worktrees so scripts/dev/sync_changelog.py's own
+        # `<worktree>/docs/changelog.md` convention needs no CI-only
+        # special case; `--keep` truncates to the recent history the admin
+        # panel's parser can ever read (it extracts one version's section
+        # and stops at the next, never older history).
         run: |
           for lang in en zh; do
             git fetch --depth=1 origin "docs_$lang"
-            git show "origin/docs_$lang:docs/changelog.md" > \
-              "packages/llm-rosetta-gateway/src/llm_rosetta_gateway/CHANGELOG.$lang.md"
+            git worktree add --detach "/tmp/docs_$lang" FETCH_HEAD
           done
+          python scripts/dev/sync_changelog.py \
+            --docs-en /tmp/docs_en --docs-zh /tmp/docs_zh --keep 10
+
+      - name: Minify admin CSS
+        # JS is left alone: see scripts/dev/minify_admin.py's docstring for
+        # the regex-literal construct it corrupts in two of the lightweight
+        # minifiers tried.  The script's own brace-balance check (what
+        # caught that corruption during development, turned into a hard
+        # assertion the script raises on) is the safety net for the CSS
+        # minification this step does run; JS's own tests/js/*.test.mjs is
+        # not: it is not exercised here because this step changes no JS,
+        # and most of it asserts on exact source text (architecture-decision
+        # comments, literal whitespace) that minification would change on
+        # purpose if it ever did touch JS.
+        run: |
+          pip install rcssmin
+          python scripts/dev/minify_admin.py
 
       - name: Build wheel + sdist
         run: |
