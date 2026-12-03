@@ -28,14 +28,13 @@ from pathlib import Path
 from typing import Any
 
 from . import ShimLoadReport, rebuild_shims
-from .catalog import DEFAULT_SOURCES, get_shim_source
+from .catalog import DEFAULT_SOURCES
 from .manifest_sources.plan import (
     InstallSelector,
     ManifestPlan,
     ManifestSourceSpec,
     parse_selector,
     parse_source_entry,
-    source_spec_from_catalogue,
 )
 from .moved import MovedReference, moved_references
 from ._types import DEFAULT_CACHE_DIRNAME, REMOTE_TTL_SECONDS, HttpGet
@@ -203,15 +202,17 @@ class ShimSources:
             section still resolves a cache root, which is not a declaration.
         sources: ``shims.sources`` as written.
         install: ``shims.install`` as written.
-        manifests: The manifest sources to read and the vendor selectors,
-            including the ones the moved vendors add.
-        moved: The places in the document that name a shim or a quota probe
-            of a vendor that moved out of core (#1660), when the document was
-            passed to the parser.
-        auto_install: The moved vendors the parser added a
-            ``<source>:<vendor>`` selector for, because no declared selector
-            named them.  Makes the object truthy: an apply must run even for
-            a document with no ``shims`` section.
+        manifests: The manifest sources to read and the vendor selectors —
+            only the ones the document (or its defaults) declares.  A vendor
+            a provider names but the document does not install is **not**
+            added here: see :attr:`moved`.
+        moved: Every place the document names a shim or a quota probe of an
+            externalized vendor — moved out of core, or always external
+            (:func:`~llm_rosetta_gateway.shims.catalog.external_vendor`) —
+            whether or not the document also installs it.  Read-only: it
+            feeds :func:`_report_moved`'s warning and the admin's
+            "still needed" question before an extension removal, and never
+            changes what gets installed.
     """
 
     disabled: tuple[str, ...] = ()
@@ -223,63 +224,28 @@ class ShimSources:
     install: tuple[str, ...] = ()
     manifests: ManifestPlan = ManifestPlan()
     moved: tuple[MovedReference, ...] = ()
-    auto_install: tuple[str, ...] = ()
 
     def __bool__(self) -> bool:
-        """Whether there is anything to apply: a declared section or a moved vendor."""
-        return self.declared or bool(self.auto_install)
+        """Whether there is anything to apply: a declared section or a reference to report."""
+        return self.declared or bool(self.moved)
 
 
 def _add_moved_installs(
-    sources: ShimSources, refs: list[MovedReference], *, explicit_sources: bool = False
+    sources: ShimSources, refs: list[MovedReference]
 ) -> ShimSources:
-    """Add a ``<source>:<vendor>`` selector for each moved vendor *refs* name.
+    """Record the externalized vendors *refs* names, without installing them.
 
-    A vendor that a declared ``<vendor>`` selector already names (with no
-    qualifier or the right one) is left to it; a tag or ``*`` selector that
-    happens to cover it is not known before the manifest is read, so the
-    added selector stays, and the install path does not report it as
-    unmatched when another selector installed the vendor.
-
-    The catalogue source (``contrib``) is added only when the document has no
-    ``shims.sources`` of its own.  An explicit list is the operator's choice
-    of where to fetch from — a mirror, or no egress at all — so only the
-    selector is added: a declared source that publishes the vendor (a mirror
-    whose manifest calls itself ``contrib``) still serves it, and when none
-    does, the apply's WARNING says the vendor lives in ``contrib``.
+    This used to add a ``<source>:<vendor>`` selector for every reference, so
+    a config that merely named a moved vendor's shim got it installed with no
+    ``shims.install`` entry of its own.  That silent install is gone: a
+    vendor comes in only through the document's own (or default) selection,
+    the same as any other.  *refs* is kept read-only on the result so
+    :func:`_report_moved`'s warning and the admin's removal confirmation can
+    still see every reference, installed or not.
     """
     if not refs:
         return sources
-    specs = list(sources.manifests.sources)
-    selectors = list(sources.manifests.selectors)
-    added: list[str] = []
-    for ref in refs:
-        if ref.vendor in added:
-            continue
-        if any(
-            s.kind == "vendor"
-            and not s.negate
-            and s.value == ref.vendor
-            and s.applies_to(ref.source)
-            for s in selectors
-        ):
-            continue
-        catalogue = get_shim_source(ref.source)
-        if catalogue is None:
-            continue
-        spec = source_spec_from_catalogue(catalogue)
-        if not explicit_sources and all(spec.url != other.url for other in specs):
-            specs.append(spec)
-        selectors.append(
-            parse_selector(f"{ref.source}:{ref.vendor}", origin=f"moved:{ref.vendor}")
-        )
-        added.append(ref.vendor)
-    return replace(
-        sources,
-        manifests=ManifestPlan(sources=tuple(specs), selectors=tuple(selectors)),
-        moved=tuple(refs),
-        auto_install=tuple(added),
-    )
+    return replace(sources, moved=tuple(refs))
 
 
 def parse_shims_section(
@@ -335,9 +301,7 @@ def parse_shims_section(
         strict=bool(section.get("strict", False)),
         declared=True,
     )
-    return _add_moved_installs(
-        parsed, refs, explicit_sources=section.get("sources") is not None
-    )
+    return _add_moved_installs(parsed, refs)
 
 
 def resolve_source_config(
@@ -530,39 +494,23 @@ def apply_shim_section(
     return report
 
 
-#: Moved vendors whose automatic install was already announced in this process.
-_ANNOUNCED_MOVED: set[str] = set()
-
-
 def _report_moved(sources: ShimSources, report: ShimLoadReport) -> None:
-    """Announce each automatic install once, and warn about what is missing.
+    """Warn, on every apply, about an externalized vendor the config still
+    names but that is not registered.
 
-    INFO, once per vendor per process: the config names a shim that moved out
-    of core and the gateway installs its vendor without a config edit.
-    WARNING, on every apply that leaves one missing: the moved vendors and the
-    shims or probes the config names that are not registered (a source that
-    could not be reached on a cold cache, or a manifest without the vendor),
-    so the operator sees why those providers are disabled.
+    Nothing here is installed on the config's behalf (see
+    :func:`_add_moved_installs`): a reference that is not also matched by a
+    ``shims.install`` selector of the document's own stays unregistered, and
+    this is the one WARNING that says so, naming the vendor, where it is
+    published, and the install command that would resolve it — the same
+    sentence :mod:`~llm_rosetta_gateway.ops.provider_validation` builds for the
+    admin panel's per-provider badge, logged once per apply for whoever reads
+    the gateway's own log instead.
     """
     if not sources.moved:
         return
     from llm_rosetta.api import get_shim, list_shims, retired_names
 
-    for vendor in sources.auto_install:
-        if vendor in _ANNOUNCED_MOVED:
-            continue
-        _ANNOUNCED_MOVED.add(vendor)
-        ref = next(r for r in sources.moved if r.vendor == vendor)
-        logger.info(
-            "Config names %r (%s), whose vendor %r moved from core to the %r "
-            "shim source; installing it from there (shims.install += %r is "
-            "implied, no config edit needed)",
-            ref.name,
-            ref.where,
-            vendor,
-            ref.source,
-            f"{ref.source}:{vendor}",
-        )
     probes = {p.id for shim in list_shims() for p in shim.quota_probes}
     missing: list[MovedReference] = []
     for ref in sources.moved:
@@ -577,25 +525,22 @@ def _report_moved(sources: ShimSources, report: ShimLoadReport) -> None:
         return
     vendors = sorted({ref.vendor for ref in missing})
     homes = sorted({ref.source for ref in missing})
-    declared = {spec.key for spec in sources.manifests.sources}
-    elsewhere = [home for home in homes if home not in declared]
+    installs = sorted({f"{ref.source}:{ref.vendor}" for ref in missing})
     failures = "; ".join(
         f"{status.location}: {status.error}" for status in report.failures()
     )
     logger.warning(
-        "Shim vendor(s) %s moved from core to the %s shim source and could not "
-        "be installed; unavailable: %s. Providers that use them are disabled "
-        "until the source answers%s%s",
+        "Shim vendor(s) %s are published from the %s shim source and not "
+        "installed; referenced but unregistered: %s. Install with `llm-rosetta "
+        "ext install %s` or add shims.install: %s to the config, or remove "
+        "these config entries if they are no longer wanted. Providers that "
+        "use them stay disabled until then%s",
         ", ".join(vendors),
         ", ".join(homes),
         ", ".join(f"{ref.name!r} ({ref.where})" for ref in missing),
+        " ".join(installs),
+        installs,
         f" (source failures: {failures})" if failures else "",
-        (
-            f". The declared shims.sources do not include {', '.join(map(repr, elsewhere))}, "
-            "where they are published; add it, or a mirror that publishes them"
-        )
-        if elsewhere
-        else "",
     )
 
 

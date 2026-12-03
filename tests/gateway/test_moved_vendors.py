@@ -23,7 +23,6 @@ from _ext_wheels import tree_wheel
 from _moved_vendors import MOVED_VENDORS_DIR
 from llm_rosetta.api import get_shim, retired_names
 from llm_rosetta.contracts import IR_VERSION, SURFACE_VERSION
-from llm_rosetta_gateway.shims import shim_sources
 from llm_rosetta_gateway.shims.shim_sources import (
     apply_shim_sources,
     parse_shims_section,
@@ -112,8 +111,6 @@ class _Capture(logging.Handler):
 
 @pytest.fixture
 def logs(monkeypatch):
-    # Each test announces its own installs.
-    monkeypatch.setattr(shim_sources, "_ANNOUNCED_MOVED", set())
     handler = _Capture()
     names = ["llm-rosetta-gateway", "llm_rosetta_gateway.shims.sources"]
     saved = {}
@@ -193,55 +190,51 @@ def test_the_references_cover_every_slot():
 
 
 # ---------------------------------------------------------------------------
-# Automatic install
+# No automatic install: a reference is scanned and warned about, never
+# installed on its own.  The only way a vendor is registered is a
+# ``shims.install`` selector the document declares itself.
 # ---------------------------------------------------------------------------
 
 
-class TestAutoInstall:
-    def test_a_config_with_no_shims_section_installs_the_vendor(self, tmp_path, logs):
+class TestNoAutomaticInstall:
+    def test_a_config_with_no_shims_section_does_not_install_the_vendor(
+        self, tmp_path, logs
+    ):
         assert get_shim("opencode--chat_completions") is None
         parsed = parse_shims_section(None, str(tmp_path / "c.jsonc"), document=OPENCODE)
         assert parsed and not parsed.declared
-        assert parsed.auto_install == ("opencode",)
-        assert [s.raw for s in parsed.manifests.selectors] == ["contrib:opencode"]
+        assert [s.raw for s in parsed.manifests.selectors] == []
+        assert [ref.vendor for ref in parsed.moved] == ["opencode"]
 
         report = _apply(tmp_path, OPENCODE, FakeContrib())
 
-        status = next(s for s in report.sources if s.vendor == "opencode")
-        assert status.ok and status.source == "contrib"
-        assert get_shim("opencode--chat_completions") is not None
+        assert get_shim("opencode--chat_completions") is None
+        assert not any(getattr(s, "vendor", None) == "opencode" for s in report.sources)
+        assert logs.at(logging.INFO) == []  # nothing is announced as auto-installed
+        warnings = logs.at(logging.WARNING)
         assert any(
-            "'opencode--chat_completions' (providers.go.type)" in m
-            and "installing it from there" in m
-            for m in logs.at(logging.INFO)
-        )
-        assert logs.at(logging.WARNING) == []
+            "Shim vendor(s) opencode are published from the contrib shim "
+            "source and not installed"
+            in m
+            and "'opencode--chat_completions' (providers.go.type)" in m
+            and "llm-rosetta ext install contrib:opencode" in m
+            for m in warnings
+        ), warnings
 
-    def test_the_announcement_is_made_once_per_vendor(self, tmp_path, logs):
-        http = FakeContrib()
-        _apply(tmp_path, OPENCODE, http)
-        _apply(tmp_path, OPENCODE, http)
-        announced = [
-            m for m in logs.at(logging.INFO) if "installing it from there" in m
-        ]
-        assert len(announced) == 1
-
-    def test_the_gateway_config_builds_the_provider(self, tmp_path, logs):
+    def test_an_explicit_install_still_builds_the_provider(self, tmp_path, logs):
         from llm_rosetta_gateway.config import GatewayConfig
 
-        raw = json.loads(json.dumps(OPENCODE))
+        raw = json.loads(json.dumps(dict(OPENCODE, shims={"install": ["opencode"]})))
         _apply(tmp_path, raw, FakeContrib())
         config = GatewayConfig(raw)
         assert config.providers["go"].base_url == "https://opencode.ai/zen/go/v1"
 
-    def test_a_bare_shim_name_installs_its_vendor(self, tmp_path, logs):
+    def test_a_bare_shim_name_is_not_installed_either(self, tmp_path, logs):
         raw = {"providers": {"grok": {"type": "xai", "api_key": "k"}}}
         _apply(tmp_path, raw, FakeContrib())
-        assert get_shim("xai") is not None
+        assert get_shim("xai") is None
 
-    def test_a_shim_slot_installs_its_vendor(self, tmp_path, logs):
-        from llm_rosetta_gateway.config import GatewayConfig
-
+    def test_a_shim_slot_is_not_installed_either(self, tmp_path, logs):
         raw = {
             "providers": {
                 "kilo": {
@@ -252,15 +245,33 @@ class TestAutoInstall:
             }
         }
         parsed = parse_shims_section(None, None, document=raw)
-        assert parsed.auto_install == ("kilo",)
+        assert [ref.vendor for ref in parsed.moved] == ["kilo"]
+        assert [s.raw for s in parsed.manifests.selectors] == []
 
+        _apply(tmp_path, raw, FakeContrib())
+
+        assert get_shim("kilo--chat_completions") is None
+
+    def test_declaring_the_slot_shim_installs_it(self, tmp_path, logs):
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        raw = {
+            "providers": {
+                "kilo": {
+                    "type": "chat_completions",
+                    "shim": "kilo--chat_completions",
+                    "api_key": "k",
+                }
+            },
+            "shims": {"install": ["kilo"]},
+        }
         _apply(tmp_path, raw, FakeContrib())
 
         assert get_shim("kilo--chat_completions") is not None
         config = GatewayConfig(json.loads(json.dumps(raw)))
         assert config.provider_shim_names["kilo"] == "kilo--chat_completions"
 
-    def test_a_typed_endpoint_shim_installs_its_vendor(self, tmp_path, logs):
+    def test_a_typed_endpoint_shim_is_not_installed_either(self, tmp_path, logs):
         raw = {
             "providers": {
                 "sf": {
@@ -271,49 +282,58 @@ class TestAutoInstall:
             }
         }
         _apply(tmp_path, raw, FakeContrib())
-        assert get_shim("siliconflow--embedding") is not None
+        assert get_shim("siliconflow--embedding") is None
 
-    def test_no_sources_section_adds_the_contrib_source(self, tmp_path, logs):
+    def test_no_sources_section_still_adds_the_contrib_source_for_a_declared_install(
+        self, tmp_path, logs
+    ):
+        """Unrelated to the reference scan: a bare ``install`` still defaults
+        its ``sources`` to the catalogue (#1660's older behaviour, untouched)."""
         raw = dict(OPENCODE, shims={"install": ["argonne:alcf"]})
         parsed = parse_shims_section(raw["shims"], None, document=raw)
         assert [s.key for s in parsed.manifests.sources] == ["contrib", "argonne"]
 
-    def test_explicit_sources_get_the_selector_but_not_the_source(self, tmp_path, logs):
-        """A declared source list is the operator's egress choice."""
+    def test_declared_sources_with_no_install_leaves_the_reference_unregistered(
+        self, tmp_path, logs
+    ):
+        """A declared source list used to earn the vendor an implied selector;
+        it no longer does — only an explicit ``install`` entry does."""
         raw = dict(OPENCODE, shims={"sources": ["argonne"], "install": []})
         parsed = parse_shims_section(raw["shims"], None, document=raw)
         assert [s.key for s in parsed.manifests.sources] == ["argonne"]
-        assert [s.raw for s in parsed.manifests.selectors] == ["contrib:opencode"]
-        assert parsed.auto_install == ("opencode",)
-
-        _apply(tmp_path, raw, FakeContrib())  # serves contrib only
-
-        assert get_shim("opencode--chat_completions") is None
-        assert any(
-            "The declared shims.sources do not include 'contrib'" in m
-            for m in logs.at(logging.WARNING)
-        )
-
-    def test_a_declared_mirror_that_publishes_the_vendor_serves_it(
-        self, tmp_path, logs
-    ):
-        # A URL source: its manifest calls itself "contrib", so the
-        # ``contrib:<vendor>`` selector applies to it.
-        raw = dict(OPENCODE, shims={"sources": [MANIFEST_URL]})
-        parsed = parse_shims_section(raw["shims"], None, document=raw)
-        assert [s.key for s in parsed.manifests.sources] == [None]
+        assert [s.raw for s in parsed.manifests.selectors] == []
+        assert [ref.vendor for ref in parsed.moved] == ["opencode"]
 
         _apply(tmp_path, raw, FakeContrib())
 
-        assert get_shim("opencode--chat_completions") is not None
+        assert get_shim("opencode--chat_completions") is None
+
+    def test_a_declared_mirror_with_no_install_still_leaves_it_unregistered(
+        self, tmp_path, logs
+    ):
+        # A URL source whose manifest calls itself "contrib" could serve the
+        # vendor, but with no ``install`` selector nothing asks it to.
+        raw = dict(OPENCODE, shims={"sources": [MANIFEST_URL]})
+        parsed = parse_shims_section(raw["shims"], None, document=raw)
+        assert [s.key for s in parsed.manifests.sources] == [None]
+        assert [s.raw for s in parsed.manifests.selectors] == []
+
+        _apply(tmp_path, raw, FakeContrib())
+
+        assert get_shim("opencode--chat_completions") is None
 
     def test_an_explicit_selector_is_not_doubled(self, tmp_path, logs):
         raw = dict(OPENCODE, shims={"install": ["opencode"]})
         parsed = parse_shims_section(raw["shims"], None, document=raw)
-        assert parsed.auto_install == ()
         assert [s.raw for s in parsed.manifests.selectors] == ["opencode"]
+        assert [ref.vendor for ref in parsed.moved] == ["opencode"]
 
-    def test_a_wider_selector_that_covers_it_leaves_no_unmatched_warning(
+        report = _apply(tmp_path, raw, FakeContrib())
+
+        assert get_shim("opencode--chat_completions") is not None
+        assert not any(s.skipped for s in report.sources)
+
+    def test_a_wider_selector_that_covers_it_installs_it_with_no_unmatched_warning(
         self, tmp_path, logs
     ):
         raw = dict(OPENCODE, shims={"install": ["contrib:*"]})
@@ -363,18 +383,22 @@ class TestTheProbeOnlyCase:
         }
     }
 
-    def test_a_config_that_only_names_the_probe_installs_its_vendor(
+    def test_a_config_that_only_names_the_probe_is_not_installed_either(
         self, tmp_path, logs
     ):
         parsed = parse_shims_section(None, None, document=self.RAW)
-        assert parsed.auto_install == ("openai_chatgpt",)
+        assert [ref.vendor for ref in parsed.moved] == ["openai_chatgpt"]
+        assert [s.raw for s in parsed.manifests.selectors] == []
         _apply(tmp_path, self.RAW, FakeContrib())
-        assert get_shim("openai_chatgpt--open_responses") is not None
+        assert get_shim("openai_chatgpt--open_responses") is None
 
-    def test_the_probe_resolves_on_the_provider_that_names_it(self, tmp_path, logs):
+    def test_declaring_the_probes_vendor_installs_it_and_resolves_the_probe(
+        self, tmp_path, logs
+    ):
         from llm_rosetta_gateway.config.providers import build_provider_info
 
-        _apply(tmp_path, self.RAW, FakeContrib())
+        raw = dict(self.RAW, shims={"install": ["openai_chatgpt"]})
+        _apply(tmp_path, raw, FakeContrib())
         cfg = self.RAW["providers"]["plan"]
         info = build_provider_info(
             "open_responses", dict(cfg), shim_name="openai--open_responses"
@@ -399,15 +423,22 @@ class TestAnUnreachableSourceOnAColdCache:
     def test_the_gateway_starts_and_names_what_is_missing(self, tmp_path, logs):
         http = FakeContrib()
         http.down = True
+        # An install must be declared for the gateway to attempt anything at
+        # all: a bare reference with no install is never fetched (and so
+        # cannot "fail"), only warned about as unregistered.
+        raw = dict(OPENCODE, shims={"install": ["opencode"]})
 
-        report = _apply(tmp_path, OPENCODE, http)
+        report = _apply(tmp_path, raw, http)
 
         assert get_shim("opencode--chat_completions") is None
         assert report.failures(), "the source failure is reported"
         warnings = logs.at(logging.WARNING)
         assert any(
-            "Shim vendor(s) opencode moved from core to the contrib shim source" in m
+            "Shim vendor(s) opencode are published from the contrib shim "
+            "source and not installed"
+            in m
             and "'opencode--chat_completions' (providers.go.type)" in m
+            and "source failures" in m
             for m in warnings
         ), warnings
 
@@ -416,7 +447,9 @@ class TestAnUnreachableSourceOnAColdCache:
 
         http = FakeContrib()
         http.down = True
-        raw = json.loads(json.dumps(OPENCODE))
+        raw = json.loads(
+            json.dumps(dict(OPENCODE, shims={"install": ["contrib:opencode"]}))
+        )
         raw["providers"]["ds"] = {"type": "deepseek--chat_completions", "api_key": "k"}
         report = _apply(tmp_path, raw, http)
 
@@ -427,8 +460,10 @@ class TestAnUnreachableSourceOnAColdCache:
         (item,) = result["disabled"]
         assert item["provider"] == "go"
         assert item["category"] == "missing_external_shim"
-        assert "moved from core to llm-rosetta-ext-contrib" in item["reason"]
+        assert "moved from core to the 'contrib' shim source" in item["reason"]
         assert "source failures" in item["reason"]
+        assert "llm-rosetta ext install contrib:opencode" in item["reason"]
+        assert "no longer wanted, remove it instead" in item["reason"]
         assert raw["providers"]["ds"].get("enabled", True) is True
 
     def test_a_shim_switched_off_is_blamed_on_the_switch(self, tmp_path, logs):
@@ -437,7 +472,7 @@ class TestAnUnreachableSourceOnAColdCache:
 
         raw = {
             "providers": {"grok": {"type": "xai", "api_key": "k"}},
-            "shims": {"disabled": ["xai"]},
+            "shims": {"disabled": ["xai"], "install": ["xai"]},
         }
         report = _apply(tmp_path, raw, FakeContrib())
         assert next(s for s in report.sources if s.vendor == "xai").ok
@@ -455,7 +490,9 @@ class TestAnUnreachableSourceOnAColdCache:
     def test_a_vendor_the_manifest_lacks_is_named_as_such(self, tmp_path, logs):
         from llm_rosetta_gateway.ops import OpsContext, OpsProviderValidation
 
-        raw = json.loads(json.dumps(OPENCODE))
+        raw = json.loads(
+            json.dumps(dict(OPENCODE, shims={"install": ["contrib:opencode"]}))
+        )
         report = _apply(tmp_path, raw, FakeContrib(vendors=("xai",)))
 
         result = asyncio.run(
@@ -463,10 +500,13 @@ class TestAnUnreachableSourceOnAColdCache:
         )
 
         (item,) = result["disabled"]
-        assert item["reason"].endswith(
-            "and the gateway did not install it: not in the manifest"
+        assert (
+            "and the declared install did not succeed: not in the manifest"
+            in (item["reason"])
         )
         assert "source answers" not in item["reason"]
+        assert "llm-rosetta ext install contrib:opencode" in item["reason"]
+        assert "no longer wanted, remove it instead" in item["reason"]
 
     def test_a_vendor_lost_through_a_face_gets_the_move_wording(self, tmp_path, logs):
         """The face's endpoint is disabled with a reason that names the move."""
@@ -510,7 +550,8 @@ class TestAnUnreachableSourceOnAColdCache:
         assert warning.count("'opencode--chat_completions'") == 1
 
     def test_a_manifest_without_the_vendor_warns_too(self, tmp_path, logs):
-        report = _apply(tmp_path, OPENCODE, FakeContrib(vendors=("xai",)))
+        raw = dict(OPENCODE, shims={"install": ["opencode"]})
+        report = _apply(tmp_path, raw, FakeContrib(vendors=("xai",)))
         assert get_shim("opencode--chat_completions") is None
         assert any(s.skipped == "not in the manifest" for s in report.sources)
         assert any("Shim vendor(s) opencode" in m for m in logs.at(logging.WARNING))
@@ -552,7 +593,10 @@ class TestMigrate:
             ("providers.plan.quota.probe", "openai_codex"),
             ("providers.grok.shim", "xai"),
         }
-        assert all("installs it automatically" in n["detail"] for n in out["notes"])
+        assert all(
+            "install it with `llm-rosetta ext install" in n["detail"]
+            for n in out["notes"]
+        )
 
     def test_a_scan_reports_moved_names_as_notes(self, tmp_path, capsys):
         from llm_rosetta_gateway.config.migrate import migrate_0140 as mig

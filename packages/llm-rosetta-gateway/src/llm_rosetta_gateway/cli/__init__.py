@@ -605,10 +605,12 @@ def _apply_shim_sources_or_exit(
     Must run before ``GatewayConfig``, whose provider-type resolution reads the
     shim registry.  With no ``shims`` section there is nothing to apply, and
     skipping entirely leaves shims registered in-process via ``register_shim``
-    untouched — unless a provider names a shim whose vendor moved out of core
-    (#1660): the gateway installs that vendor without a section.  A malformed
-    section raises ``ValueError``; a ``strict`` source failure raises
-    ``ShimSourceError`` — either way the process exits.
+    untouched — unless a provider names a shim of an externalized vendor: the
+    gateway still applies, with no section, just to warn that the reference is
+    unregistered (it no longer installs the vendor for a bare reference; see
+    ``shims/shim_sources.py``).  A malformed section raises ``ValueError``; a
+    ``strict`` source failure raises ``ShimSourceError`` — either way the
+    process exits.
     """
     from ..config.settings import configure_extensions_for
     from ..shims.moved import moved_references

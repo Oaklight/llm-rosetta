@@ -3,18 +3,26 @@
 A vendor that moved from core to a shim source repository keeps its shim
 names, so a config written for the built-in shim (``type:
 opencode--chat_completions``, ``quota.probe: openai_codex``) still names a
-valid shim — it is only no longer built in.  This module finds those names in
-a raw config document and turns them into ``<source>:<vendor>`` install
-selectors, which :mod:`llm_rosetta_gateway.shims.shim_sources` adds to the effective
-``shims.install`` selection.  The operator edits nothing, and a config with no
-``shims`` section at all is covered as well.
+valid shim — it is only no longer built in.  A vendor that was always
+external (``alcf``, ``asksage``, ...) is the same situation from the
+provider's point of view: the shim code is not in this process either way.
+This module finds every such reference in a raw config document, through the
+one lookup both kinds of externalized vendor answer
+(:func:`~llm_rosetta_gateway.shims.catalog.external_vendor`), so validation and
+the admin's "still needed" question see both kinds alike.  As of #1660's
+successor, a reference found here no longer mutates the effective
+``shims.install`` selection by itself — it is read-only, feeding validation
+warnings and the extension-removal confirmation, never an automatic install.
 
-Core owns the table of moved vendors
+Core owns the table of vendors that moved out of it
 (:data:`llm_rosetta.retired_names.MOVED_VENDORS`): the library's own lookup
 errors need it, and core must not import the gateway.  Core records the
-*repository* a vendor moved to; this module maps that repository to the
-catalogue source (:data:`~llm_rosetta_gateway.shims.catalog.SHIM_SOURCES`)
-that publishes it, so the table exists once.
+*repository* a vendor moved to; :func:`~llm_rosetta_gateway.shims.catalog.external_vendor`
+maps that repository to the catalogue source
+(:data:`~llm_rosetta_gateway.shims.catalog.SHIM_SOURCES`) that publishes it,
+and also answers for the gateway-only :data:`~llm_rosetta_gateway.shims.catalog.STANDALONE_VENDORS`
+table, so the table exists once for the *scan*, even though the two source
+tables stay separate and keep their own historical meaning.
 
 The scan is pure: it reads the document and nothing else, so the config
 loader, the apply path and the admin reload compute the same answer.
@@ -28,7 +36,7 @@ from typing import Any
 
 from llm_rosetta.api import FORMATS_BY_TYPE, retired_names
 
-from .catalog import SHIM_SOURCES, repo_key
+from .catalog import external_vendor, external_vendor_for_probe
 
 
 @dataclass(frozen=True)
@@ -49,19 +57,21 @@ class MovedReference:
 
 
 def moved_vendor_sources() -> dict[str, str]:
-    """Map each moved vendor to the catalogue source that publishes it.
+    """Map each vendor that moved out of core to the source that publishes it.
 
     A vendor whose repository no catalogue source names is left out; a test
-    keeps the two tables in step, so that does not happen in a release.
+    keeps the two tables in step, so that does not happen in a release.  This
+    covers only :data:`llm_rosetta.retired_names.MOVED_VENDORS` — the
+    always-external vendors have no "moved from core" fact to report, which
+    is why :func:`moved_references` below calls
+    :func:`~llm_rosetta_gateway.shims.catalog.external_vendor` directly
+    instead of this map, and so sees both kinds.
     """
-    by_repo: dict[str, str] = {}
-    for source in SHIM_SOURCES:
-        by_repo[repo_key(source.repo)] = source.key
     out: dict[str, str] = {}
     for row in retired_names.MOVED_VENDORS:
-        key = by_repo.get(repo_key(row.repository))
-        if key is not None:
-            out[row.vendor] = key
+        ref = external_vendor(row.vendor)
+        if ref is not None:
+            out[row.vendor] = ref.source
     return out
 
 
@@ -108,7 +118,14 @@ def _provider_sections(
 
 
 def moved_references(raw: Mapping[str, Any] | None) -> list[MovedReference]:
-    """Every place *raw* names a shim or a quota probe of a moved vendor.
+    """Every place *raw* names a shim or a quota probe of an externalized vendor.
+
+    Covers a vendor that moved out of core (``opencode``, ``volcengine``, ...)
+    and one that was always external (``alcf``, ``asksage``, ``opendesign``,
+    the free-tier group) alike, through
+    :func:`~llm_rosetta_gateway.shims.catalog.external_vendor` — the same scan
+    that used to find only the 15 core-history vendors now finds both kinds,
+    with the same :class:`MovedReference` shape.
 
     A disabled provider counts: the gateway disables a provider whose shim is
     missing by itself, and that provider must be able to come back once the
@@ -123,13 +140,11 @@ def moved_references(raw: Mapping[str, Any] | None) -> list[MovedReference]:
     """
     if not isinstance(raw, Mapping):
         return []
-    sources = moved_vendor_sources()
     found: list[MovedReference] = []
 
-    def add(row: Any, name: str, where: str) -> None:
-        source = sources.get(row.vendor) if row is not None else None
-        if source is not None:
-            found.append(MovedReference(row.vendor, source, name, where))
+    def add(ref: Any, name: str, where: str) -> None:
+        if ref is not None:
+            found.append(MovedReference(ref.vendor, ref.source, name, where))
 
     for section, entries in _provider_sections(raw):
         for name, cfg in entries.items():
@@ -137,12 +152,12 @@ def moved_references(raw: Mapping[str, Any] | None) -> list[MovedReference]:
                 continue
             where = f"{section}.{name}"
             for value, path in _shim_values(str(name), cfg, where):
-                add(retired_names.moved_vendor(value), value, path)
+                add(external_vendor(value), value, path)
             quota = cfg.get("quota")
             probe = quota.get("probe") if isinstance(quota, Mapping) else None
             if isinstance(probe, str):
                 add(
-                    retired_names.moved_probe_vendor(probe),
+                    external_vendor_for_probe(probe),
                     probe,
                     f"{where}.quota.probe",
                 )

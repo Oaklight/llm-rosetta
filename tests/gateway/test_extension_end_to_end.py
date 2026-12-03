@@ -234,16 +234,37 @@ async def test_a_declared_source_installs_two_extensions_and_serves_a_request(
     assert served.posts[0][1]["messages"][0]["content"] == "hi"
 
 
-async def test_a_moved_vendor_the_config_names_is_installed_from_the_declared_mirror(
+async def test_a_moved_vendor_the_config_names_is_not_installed_without_a_declared_install(
     tmp_path, served
 ):
-    """The mirror calls itself ``contrib``, so it serves the vendor the config names."""
+    """Naming a moved vendor's shim is no longer enough by itself (its own
+    successor to #1660): the mirror could serve it, but nothing asks it to."""
     url = served.publish("contrib", {"opencode": "opencode--chat_completions"})
     raw = _raw(
         tmp_path,
         served,
         "opencode--chat_completions",
         shims={"sources": [url]},
+    )
+    config_path = str(tmp_path / "config.jsonc")
+    assert get_shim("opencode--chat_completions") is None
+
+    report = await asyncio.to_thread(apply_shim_sources, raw, config_path)
+
+    assert get_shim("opencode--chat_completions") is None
+    assert report is not None
+
+
+async def test_a_moved_vendor_is_installed_from_the_declared_mirror_once_declared(
+    tmp_path, served
+):
+    """The mirror calls itself ``contrib``, so a declared install resolves to it."""
+    url = served.publish("contrib", {"opencode": "opencode--chat_completions"})
+    raw = _raw(
+        tmp_path,
+        served,
+        "opencode--chat_completions",
+        shims={"sources": [url], "install": ["opencode"]},
     )
     config_path = str(tmp_path / "config.jsonc")
     assert get_shim("opencode--chat_completions") is None
@@ -258,14 +279,33 @@ async def test_a_moved_vendor_the_config_names_is_installed_from_the_declared_mi
     assert payload["choices"][0]["message"]["content"] == "from the served upstream"
 
 
-async def test_a_moved_vendor_is_installed_with_no_shims_section_at_all(
+async def test_a_moved_vendor_is_not_installed_with_no_shims_section_at_all(
     tmp_path, served, monkeypatch
 ):
-    """The catalogue's own index URL, pointed at the local server."""
+    """With no ``shims`` section there is nothing declared to install either."""
     url = served.publish("contrib", {"opencode": "opencode--chat_completions"})
     monkeypatch.setattr(catalog.ShimSource, "manifest_url", property(lambda self: url))
     raw = _raw(tmp_path, served, "opencode--chat_completions")
     assert "shims" not in raw
+    config_path = str(tmp_path / "config.jsonc")
+    assert get_shim("opencode--chat_completions") is None
+
+    report = await asyncio.to_thread(apply_shim_sources, raw, config_path)
+
+    assert get_shim("opencode--chat_completions") is None
+    assert report is not None
+
+
+async def test_a_moved_vendor_is_installed_once_declared_with_the_catalogue_default(
+    tmp_path, served, monkeypatch
+):
+    """The catalogue's own index URL, pointed at the local server, once the
+    operator declares the install: no ``shims.sources`` is needed for that."""
+    url = served.publish("contrib", {"opencode": "opencode--chat_completions"})
+    monkeypatch.setattr(catalog.ShimSource, "manifest_url", property(lambda self: url))
+    raw = _raw(
+        tmp_path, served, "opencode--chat_completions", shims={"install": ["opencode"]}
+    )
     config_path = str(tmp_path / "config.jsonc")
     assert get_shim("opencode--chat_completions") is None
 

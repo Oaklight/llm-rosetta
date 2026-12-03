@@ -928,10 +928,15 @@ def _plain(node: Node) -> Any:
 
 
 def _moved_detail(row: Any) -> str:
-    """The note for a name whose vendor moved out of core."""
+    """The note for a name whose vendor moved out of core.
+
+    The gateway does not install it on its own any more: the note names the
+    command (or the ``shims.install`` entry) that does.
+    """
     return (
         f"now in {row.package} (vendor {row.vendor!r}, moved in {row.moved_in}); "
-        "the gateway installs it automatically, no edit needed"
+        f"install it with `llm-rosetta ext install {row.vendor}` or declare "
+        f"shims.install: [{row.vendor!r}]"
     )
 
 
