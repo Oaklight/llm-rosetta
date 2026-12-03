@@ -64,6 +64,11 @@ dev = [
     "ty==0.0.54",
     "build>=1.2.2.post1",
     "twine>=6.1.0",
+    # Minifies the gateway's bundled admin/css at build time
+    # (scripts/dev/minify_admin.py). JS is not minified: the lightweight
+    # pure-Python candidates tried corrupt a regex-literal construct that
+    # exists in admin/js today — see that script's docstring.
+    "rcssmin>=1.3.0",
 ]
 
 all = ["llm-rosetta[conformance,gateway,dev]"]
