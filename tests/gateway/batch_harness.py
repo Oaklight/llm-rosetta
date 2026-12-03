@@ -15,6 +15,7 @@ precedence between overlapping paths ("/v1/files/<id>" against
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import threading
 from collections.abc import AsyncIterator, Iterator
@@ -30,13 +31,30 @@ JSONL = b'{"custom_id": "a", "response": {"status_code": 200}}\n'
 
 
 class Recorded:
-    """One request the fake upstream saw."""
+    """One request the fake upstream saw.
 
-    def __init__(self, method: str, path: str, headers: dict[str, str], body: bytes):
+    ``body`` is the request's bytes when the upstream retains them.  A
+    ``retain_body=False`` upstream reads them in bounded chunks instead and
+    records only the length and digest, so an upload's memory acceptance
+    test measures the gateway rather than this fake.
+    """
+
+    def __init__(
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+        body: bytes,
+        *,
+        length: int | None = None,
+        sha256: str | None = None,
+    ):
         self.method = method
         self.path = path
         self.headers = headers
         self.body = body
+        self.body_length = len(body) if length is None else length
+        self.body_sha256 = sha256 or hashlib.sha256(body).hexdigest()
 
     @property
     def parsed_path(self) -> str:
@@ -168,9 +186,10 @@ class FakeUpstream:
     (a real result body, say) without changing what the other tests see.
     """
 
-    def __init__(self, override: Any = None) -> None:
+    def __init__(self, override: Any = None, *, retain_body: bool = True) -> None:
         self.requests: list[Recorded] = []
         self._override = override
+        self.retain_body = retain_body
 
     def answer(self, net: _Net, method: str, path: str) -> None:
         if self._override is not None and self._override(self, net, method, path):
@@ -201,11 +220,36 @@ class FakeUpstream:
 
             def _dispatch(self, method: str) -> None:
                 length = int(self.headers.get("Content-Length", 0))
-                body = self.rfile.read(length) if length else b""
-                upstream.requests.append(
-                    Recorded(method, self.path, dict(self.headers.items()), body)
-                )
+                if not upstream.retain_body:
+                    digest = self._drain_body(length)
+                    upstream.requests.append(
+                        Recorded(
+                            method,
+                            self.path,
+                            dict(self.headers.items()),
+                            b"",
+                            length=length,
+                            sha256=digest,
+                        )
+                    )
+                else:
+                    body = self.rfile.read(length) if length else b""
+                    upstream.requests.append(
+                        Recorded(method, self.path, dict(self.headers.items()), body)
+                    )
                 upstream.answer(_Net(self), method, urlparse(self.path).path)
+
+            def _drain_body(self, length: int) -> str:
+                """Consume a request body in bounded chunks, keeping a digest."""
+                hasher = hashlib.sha256()
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+                    remaining -= len(chunk)
+                return hasher.hexdigest()
 
             def do_GET(self) -> None:
                 self._dispatch("GET")
@@ -220,9 +264,11 @@ class FakeUpstream:
 
 
 @contextmanager
-def start_batch_upstream(override: Any = None) -> Iterator[tuple[FakeUpstream, str]]:
+def start_batch_upstream(
+    override: Any = None, *, retain_body: bool = True
+) -> Iterator[tuple[FakeUpstream, str]]:
     """Start the fake upstream on a free loopback port, for one test."""
-    fake = FakeUpstream(override=override)
+    fake = FakeUpstream(override=override, retain_body=retain_body)
     server = ThreadingHTTPServer(("127.0.0.1", 0), fake.handler())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

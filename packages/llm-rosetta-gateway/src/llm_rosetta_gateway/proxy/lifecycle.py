@@ -580,7 +580,13 @@ def _read_body(request: Any) -> tuple[dict[str, Any] | None, BodyFailure | None]
 
     Exactly one is ``None``: *failure* says why the body is not a JSON object,
     so the route's generic "Invalid JSON body" no longer has to stand alone.
+
+    A ``stream_body`` route leaves ``request.body`` empty by contract (#1931);
+    its handler reads ``body_stream()`` itself, so there is no snapshot to
+    parse here and no failure to report.
     """
+    if getattr(request.state, "body_streamed", False) is True:
+        return None, None
     try:
         body = request.json()
     except Exception as exc:
