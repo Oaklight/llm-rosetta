@@ -18,12 +18,21 @@ nothing to convert.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from tempfile import SpooledTemporaryFile
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from llm_rosetta_gateway._vendor.httpserver import App, Response, StreamingResponse
+from llm_rosetta_gateway._vendor.httpserver import (
+    App,
+    HTTPException,
+    Response,
+    StreamingResponse,
+)
 
+from ..batch.multipart import PartSpan, iter_part_spans
+from ..batch.upload import BodyFile, BodyTooLarge, spool_body
 from ..config import GatewayConfig
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy.batch_cross import BatchUpstreamError
@@ -39,7 +48,11 @@ from ..proxy.batch_relay import (
 )
 from ..proxy.errors import error_response_for_source
 from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handler
-from ..transport._base import UpstreamConnectionError, UpstreamTimeoutError
+from ..transport._base import (
+    ReadableBody,
+    UpstreamConnectionError,
+    UpstreamTimeoutError,
+)
 from ..transport.http.transport import HttpRawStream
 from .batch_cross_routes import (
     CrossRefusal,
@@ -56,20 +69,29 @@ from .batch_cross_routes import (
 from .google_versions import google_route_paths
 
 
-#: The upload/inline-create routes' own body-size ceiling.  Short of the
-#: documented vendor limits (OpenAI 200 MiB, Anthropic 256 MiB, Gemini's file
-#: variant 2 GiB) on purpose: the gateway buffers the whole body in memory
-#: before this route ever runs (#1931 tracks giving it a streaming read
-#: instead), so this is a memory-safety cap, not a policy choice to raise
-#: freely without that fix landing first.  64 MiB covers Gemini's own 20 MiB
-#: inline ceiling and a moderate OpenAI/Anthropic file; a client whose batch
-#: is bigger gets a 413 from the gateway, not a half-relayed upload.
-#:
-#: The server's own ``server.max_body_size`` gate runs earlier, over every
-#: route, and its default (50 MB) is lower than this cap — so in practice an
-#: operator raises that setting before an upload can reach this limit, and a
-#: batch upload is never accepted past either one.
+#: The streaming Files upload's own cap (#1931).  The upload is spooled to
+#: disk past ``SPOOL_MEMORY_BYTES`` and relayed from the spool, so this is a
+#: policy cap, not a memory-safety one: it covers the documented vendor
+#: container ceilings for a batch file (OpenAI 200 MiB, Anthropic 256 MiB).
+#: The server's own ``server.max_body_size`` gate still runs earlier and its
+#: default (50 MB) is lower — an operator raises that to accept a larger
+#: upload, and this cap is the second, surface-shaped limit behind it.
+MAX_BATCH_UPLOAD_BYTES = 256 * 1024 * 1024
+
+#: The inline create routes' cap.  These bodies are still read whole: a
+#: cross-dialect create parses its container into IR items and writes them
+#: in the upstream dialect, so streaming the read alone would not bound the
+#: conversion's memory.  Kept at the historical value until that path stops
+#: materializing the container.
 MAX_BATCH_BODY_BYTES = 64 * 1024 * 1024
+
+#: Bytes of a streamed file part peeked at to read its first request line.
+#: A batch line is one request body; past this the upload is treated as a
+#: same-dialect relay rather than guessed at.
+_FIRST_LINE_SCAN = 1024 * 1024
+
+#: A ``purpose`` form field is a short word; anything longer is not one.
+_PURPOSE_SCAN = 64
 
 
 def _query_one(request: Any, name: str) -> str | None:
@@ -165,7 +187,7 @@ async def _relay(
     *,
     method: str,
     url: str,
-    data: bytes | None,
+    data: bytes | ReadableBody | None,
     content_type: str | None,
     job_id: str | None,
 ) -> Response:
@@ -285,9 +307,59 @@ def _body_too_large(request: Any, surface: Surface) -> Response | None:
         _error_format(surface),
         413,
         f"Request body ({len(request.body)} bytes) exceeds this gateway's "
-        f"batch relay limit of {MAX_BATCH_BODY_BYTES} bytes (see #1931)",
+        f"batch relay limit of {MAX_BATCH_BODY_BYTES} bytes",
         error_type="invalid_request_error",
     )
+    response.headers["x-request-id"] = get_request_id(request)
+    return response
+
+
+def _upload_too_large(request: Any, surface: Surface, total: int) -> Response:
+    response = error_response_for_source(
+        _error_format(surface),
+        413,
+        f"Request body ({total} bytes) exceeds this gateway's "
+        f"batch upload limit of {MAX_BATCH_UPLOAD_BYTES} bytes",
+        error_type="invalid_request_error",
+    )
+    response.headers["x-request-id"] = get_request_id(request)
+    return response
+
+
+async def _spool_upload(
+    request: Any, surface: Surface
+) -> SpooledTemporaryFile[bytes] | Response:
+    """Read a streamed upload into a spool, or answer a read failure.
+
+    Returns the spool on success.  A body that crossed the route's cap gets
+    the surface's own ``413``; the other refusals mirror how the server
+    answers a read that fails before a handler exists (``400`` for a body
+    shorter than its declaration, ``408`` for a stalled client, a chunked
+    body over the server's cap as its own ``413``) — here the same failures
+    arrive inside the handler, because the handler is what reads the body.
+    """
+    try:
+        return await spool_body(request, limit=MAX_BATCH_UPLOAD_BYTES)
+    except BodyTooLarge as exc:
+        return _upload_too_large(request, surface, exc.total)
+    except asyncio.TimeoutError:
+        response = error_response_for_source(
+            _error_format(surface), 408, "Request Timeout", error_type="timeout_error"
+        )
+    except asyncio.IncompleteReadError:
+        response = error_response_for_source(
+            _error_format(surface),
+            400,
+            "Bad Request: the request body ended before its Content-Length",
+            error_type="invalid_request_error",
+        )
+    except HTTPException as exc:
+        response = error_response_for_source(
+            _error_format(surface),
+            exc.status_code,
+            exc.message,
+            error_type="invalid_request_error",
+        )
     response.headers["x-request-id"] = get_request_id(request)
     return response
 
@@ -441,7 +513,15 @@ def _first_request_model(data: bytes) -> tuple[str, str] | None:
     return None
 
 
-async def _local_batch_upload(request: Any, config: GatewayConfig) -> Response | None:
+def _span_bytes(body: SpooledTemporaryFile[bytes], span: PartSpan, limit: int) -> bytes:
+    """At most *limit* bytes of one span, read back from the spool."""
+    body.seek(span.offset)
+    return body.read(min(span.length, limit))
+
+
+def _local_batch_upload(
+    request: Any, config: GatewayConfig, body: SpooledTemporaryFile[bytes]
+) -> Response | None:
     """Keep a batch upload the upstream must not see, or ``None`` to relay it.
 
     The decision is made from the file's first request line: a model that
@@ -449,8 +529,11 @@ async def _local_batch_upload(request: Any, config: GatewayConfig) -> Response |
     batch, so the file is stored under the gateway's own id.  Anything else —
     a same-dialect batch, an unconfigured model, a body that is not the
     gateway's to read — falls through to B3's byte-for-byte relay.
+
+    *body* is the spooled request body (#1931); the parts are located in
+    place and only their headers, the ``purpose`` word and the file's first
+    line are read, so a large upload is never assembled in memory here.
     """
-    from ..batch.multipart import parse_multipart
     from ..proxy.batch_cross import (
         CrossTarget,
         resolve_cross_target,
@@ -458,17 +541,23 @@ async def _local_batch_upload(request: Any, config: GatewayConfig) -> Response |
     from .batch_cross_routes import explicit_provider
 
     content_type = request.headers.get("content-type", "")
-    if "multipart/form-data" not in content_type or not request.body:
+    size = body.seek(0, 2)
+    body.seek(0)
+    if "multipart/form-data" not in content_type or not size:
         return None
     try:
-        parts = parse_multipart(request.body, content_type)
+        parts = {span.name: span for span in iter_part_spans(body, content_type)}
     except ValueError:
         return None
     file_part = parts.get("file")
     purpose = parts.get("purpose")
-    if file_part is None or purpose is None or purpose.data.strip() != b"batch":
+    if file_part is None or purpose is None:
         return None
-    first = _first_request_model(file_part.data)
+    if purpose.length > _PURPOSE_SCAN:
+        return None
+    if _span_bytes(body, purpose, _PURPOSE_SCAN).strip() != b"batch":
+        return None
+    first = _first_request_model(_span_bytes(body, file_part, _FIRST_LINE_SCAN))
     if first is None:
         return None
     client_format, model = first
@@ -484,8 +573,10 @@ async def _local_batch_upload(request: Any, config: GatewayConfig) -> Response |
         files = file_store(request.app)
     except NoBatchState as exc:
         return _cross_failure(request, "openai", exc)
-    record = files.put(
-        file_part.data,
+    body.seek(file_part.offset)
+    record = files.put_stream(
+        body,
+        size=file_part.length,
         filename=file_part.filename or "batch.jsonl",
         purpose="batch",
     )
@@ -539,26 +630,40 @@ def _cross_result(
 
 
 async def _openai_files_create(request: Any, config: GatewayConfig) -> Response:
-    if (local := await _local_batch_upload(request, config)) is not None:
-        return local
-    gate = _gate(request, config, "openai")
-    if gate is not None:
-        return gate
-    if (oversized := _body_too_large(request, "openai")) is not None:
-        return oversized
-    resolved: ResolvedBatchProvider = request.state.batch_provider
-    if not resolved.batch.supports_files:
-        return _resolution_error("unsupported", "openai", get_request_id(request))
-    content_type = request.headers.get("content-type", "multipart/form-data")
-    return await _relay(
-        request,
-        "openai",
-        method="POST",
-        url=files_url(resolved),
-        data=request.body,
-        content_type=content_type,
-        job_id=None,
-    )
+    """``POST /v1/files``: relay an upload, or keep a cross-dialect one.
+
+    The route is registered with ``stream_body=True`` (#1931): the body is
+    read into a spool, never one ``bytes`` object.  A cross-dialect upload
+    is stored from the spool; everything else is relayed upstream from it.
+    """
+    upload = await _spool_upload(request, "openai")
+    if isinstance(upload, Response):
+        return upload
+    try:
+        local = await asyncio.to_thread(_local_batch_upload, request, config, upload)
+        if local is not None:
+            return local
+        # The decision left the spool wherever its last peek ended; the relay
+        # must send the upload from its first byte.
+        upload.seek(0)
+        gate = _gate(request, config, "openai")
+        if gate is not None:
+            return gate
+        resolved: ResolvedBatchProvider = request.state.batch_provider
+        if not resolved.batch.supports_files:
+            return _resolution_error("unsupported", "openai", get_request_id(request))
+        content_type = request.headers.get("content-type", "multipart/form-data")
+        return await _relay(
+            request,
+            "openai",
+            method="POST",
+            url=files_url(resolved),
+            data=BodyFile(upload),
+            content_type=content_type,
+            job_id=None,
+        )
+    finally:
+        upload.close()
 
 
 async def _openai_files_list(request: Any, config: GatewayConfig) -> Response:
@@ -980,16 +1085,28 @@ async def _gemini_batches_list(request: Any, config: GatewayConfig) -> Response:
 # ===================== Registration =====================
 
 
-def _wrap(handler: Any, *, surface: Surface, model_type: str = "llm") -> Any:
+def _wrap(
+    handler: Any,
+    *,
+    surface: Surface,
+    model_type: str = "llm",
+    stream_body: bool = False,
+) -> Any:
     # ``model_type`` stays "llm": the usage-column shape a row's model_type
     # picks (``contracts.usage.normalize``) only knows the four model-type
     # registry entries, and introducing "batch" there is the whole "Adding a
     # new model type" checklist (routes, admin UI, ...) — far more than a
     # relay needs.  "batch_mode"/"batch_job_id" in ``ctx.profile`` are what
     # tells a batch row apart from an ordinary chat one; see ``_relay``.
+    #
+    # ``stream_body`` marks a route whose body the handler reads itself
+    # (``request.body_stream()``).  The lifecycle must know, because on such
+    # a route ``request.body`` is empty on purpose and parsing it would
+    # report a false "invalid JSON body" for every rejection.
     async def _route(request: Any, **path_params: Any) -> Response | StreamingResponse:
         config = request.app.gateway_config
         assert config is not None
+        request.state.body_streamed = stream_body
 
         async def _handle(request: Any, config: GatewayConfig) -> Any:
             return await handler(request, config, **path_params)
@@ -1033,8 +1150,8 @@ def register_batch_routes(app: App) -> None:
     the existing chat route and is dispatched from inside
     ``routes_llm.handle_google_generate`` instead.
     """
-    app.route("/v1/files", methods=["POST"])(
-        _wrap(_openai_files_create, surface="openai")
+    app.route("/v1/files", methods=["POST"], stream_body=True)(
+        _wrap(_openai_files_create, surface="openai", stream_body=True)
     )
     app.route("/v1/files", methods=["GET"])(_wrap(_openai_files_list, surface="openai"))
     app.route("/v1/files/<file_id>", methods=["GET"])(
