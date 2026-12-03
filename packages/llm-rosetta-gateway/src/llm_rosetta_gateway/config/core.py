@@ -312,7 +312,9 @@ class GatewayConfig:
         # answer this: ``parse_models`` gives every other model the generic
         # ``["text"]`` fallback (#1908).
         self.declared_capability_models = declared_capability_models(
-            raw.get("models", {}), shim_filled_capabilities
+            raw.get("models", {}),
+            shim_filled_capabilities,
+            set(self.models),
         )
         # Make a model with no declared capabilities visible at load time: its
         # requests are not narrowed by capability (#1908).  The warning names

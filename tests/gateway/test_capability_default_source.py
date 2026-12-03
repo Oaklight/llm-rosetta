@@ -68,6 +68,31 @@ class TestTheParsedConfigHasNoHardcodedDefault:
         """The one default source is ``contracts.capabilities``, not here."""
         assert not hasattr(GatewayConfig, "DEFAULT_CAPABILITIES")
 
+    def test_a_model_whose_provider_was_removed_is_not_declared(self):
+        """An orphaned explicit-capabilities entry must not reach selection.
+
+        Reproduces the gateway crash from #1954: an operator removes the
+        provider (or its shim) backing a model entry but leaves the model's
+        ``capabilities:`` declaration in ``models:``.  ``parse_models`` skips
+        the entry — it never gets a ``model_capabilities`` key — so it must
+        not appear in ``declared_capability_models`` either, or every
+        request's ``selection_context()`` raises ``KeyError`` on it
+        regardless of which model was actually requested.
+        """
+        config = _config(
+            {
+                "m": "a",
+                "orphan": {"provider": "removed", "capabilities": ["text"]},
+            }
+        )
+        assert "orphan" not in config.models
+        assert "orphan" not in config.model_capabilities
+        assert "orphan" not in config.declared_capability_models
+        # The crash in #1954: building any request's selection must not
+        # raise just because an orphaned entry exists elsewhere in the config.
+        ctx = selection_context(config, "m", "chat_completions")
+        assert ctx is not None
+
 
 class TestResolvedRouteCapabilities:
     """``resolve()`` is what the pipeline's enforcement actually reads."""

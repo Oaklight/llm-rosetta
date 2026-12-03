@@ -233,7 +233,7 @@ def apply_shim_default_capabilities(
 
 
 def declared_capability_models(
-    raw_models: dict[str, Any], shim_filled: set[str]
+    raw_models: dict[str, Any], shim_filled: set[str], routed_models: set[str]
 ) -> frozenset[str]:
     """The models whose capabilities someone declared, explicitly or via a shim.
 
@@ -241,11 +241,25 @@ def declared_capability_models(
     routing must not narrow on it, and the proxy resolves it through the
     shim's own declaration or the wire format's baseline
     (``resolve_capabilities()``) rather than a model-level claim (#1908).
+
+    Args:
+        raw_models: The document's ``models:`` section, unfiltered.
+        shim_filled: Names :func:`apply_shim_default_capabilities` filled in,
+            already scoped to a route that parsed (it walks ``models.items()``).
+        routed_models: ``GatewayConfig.models``' keys — the names whose route
+            actually resolved (a provider that exists and is enabled).  An
+            explicit ``capabilities:`` entry whose provider was removed or
+            disabled never gets a ``model_capabilities`` key (``parse_models``
+            skips it before that assignment), so it must be excluded here too:
+            without this filter the stale name still reaches
+            ``declared_capability_models`` and ``config/resolve.py``'s
+            per-request comprehension raises ``KeyError`` on it, regardless of
+            which model the request actually named.
     """
     explicit = {
         name
         for name, value in raw_models.items()
-        if isinstance(value, dict) and "capabilities" in value
+        if isinstance(value, dict) and "capabilities" in value and name in routed_models
     }
     return frozenset(explicit | shim_filled)
 
