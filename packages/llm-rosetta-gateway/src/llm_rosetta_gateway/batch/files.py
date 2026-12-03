@@ -19,6 +19,9 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..transport._base import ReadableBody
+
+
 #: The gateway's prefix for a client batch file.  ``bcl_`` is the batch id's
 #: prefix; a file id must not be mistaken for one.
 FILE_PREFIX = "bclf_"
@@ -112,7 +115,53 @@ class ClientFileStore:
             created_at=int(time.time()),
         )
         self._content(file_id).write_bytes(data)
-        self._meta(file_id).write_text(
+        self._write_meta(record)
+        return record
+
+    def put_stream(
+        self, source: ReadableBody, *, size: int, filename: str, purpose: str
+    ) -> ClientFile:
+        """Store *size* bytes read from *source*, copying in bounded chunks.
+
+        A streamed upload is never assembled into one ``bytes`` object: the
+        caller positions *source* at the file part and this copies it to the
+        store, so a large batch file costs disk, not gateway RAM (#1931).
+
+        Args:
+            source: A readable binary stream, positioned at the file's start.
+            size: The file's exact byte length.
+            filename: The name the file object reports.
+            purpose: The declared purpose.
+
+        Returns:
+            The stored file's record.
+
+        Raises:
+            ValueError: The stream ended before *size* bytes were copied.
+        """
+        file_id = f"{FILE_PREFIX}{uuid.uuid4().hex}"
+        self._root.mkdir(parents=True, exist_ok=True)
+        remaining = size
+        with self._content(file_id).open("wb") as dest:
+            while remaining:
+                chunk = source.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise ValueError("a file upload ended before its declared length")
+                dest.write(chunk)
+                remaining -= len(chunk)
+        record = ClientFile(
+            file_id=file_id,
+            filename=filename,
+            purpose=purpose,
+            size=size,
+            created_at=int(time.time()),
+        )
+        self._write_meta(record)
+        return record
+
+    def _write_meta(self, record: ClientFile) -> None:
+        """Write one record's sidecar JSON."""
+        self._meta(record.file_id).write_text(
             json.dumps(
                 {
                     "filename": record.filename,
@@ -123,7 +172,6 @@ class ClientFileStore:
             ),
             encoding="utf-8",
         )
-        return record
 
     def get(self, file_id: str) -> ClientFile | None:
         """One stored file's record, or ``None`` for an unknown id."""
