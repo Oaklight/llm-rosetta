@@ -258,24 +258,29 @@ did not change, so nothing here is a rename and nothing needs an edit:
 **Gateway.** A config that names one of these shims — a provider `type:` /
 `shim:` / key, a typed endpoint (`embeddings_shim`, an `embeddings: {shim}`
 block), a legacy `<type>_providers` entry, or `quota.probe: openai_codex` —
-makes the gateway add `contrib:<vendor>` to the
-[install selection](shims.md#manifest-sources) by itself, with or without a
-`shims` section, and log one INFO line per vendor. The `contrib` source is
-added as well only when the config declares no `shims.sources`; with an
-explicit list (a mirror, no egress) the vendor must come from a declared
-source. A disabled provider counts
-too. `quota.probe: openai_codex` on an `openai--*` provider resolves against
-the probe `openai_chatgpt` now ships. When contrib cannot be reached and
-nothing is cached yet, the gateway still starts: it logs a WARNING that names
-the vendors and the shims that are missing, and disables the providers that use
-them with a reason naming the actual cause: the shim is switched off by
-`shims.disabled` (it comes back when removed from that list), the vendor was
-not installed (with the reason, such as *not in the manifest* or *no valid
-release*), or the install failed; they come back on the next load that
-reaches the source. A vendor lost only through a face
+is **not** installed for you any more: the implicit install was a
+good-faith backward-compat cushion while the extension split was new, and it
+is retired now. Declare `shims.install: ["<vendor>"]` yourself, or run
+`llm-rosetta ext install <vendor>`. A disabled provider's reference still
+counts for the scan, so a provider you turn back on finds the vendor once you
+have declared it. `quota.probe: openai_codex` on an `openai--*` provider
+resolves against the probe `openai_chatgpt` now ships, once installed. With
+no declared install the gateway logs one WARNING per apply naming every
+referenced vendor that is not registered, where it is published, and the
+install command or `shims.install` entry that resolves it — and suggests
+removing the config entry instead if it is no longer wanted. The same
+sentence, through `llm_rosetta_gateway.shims.catalog.external_vendor()`, is
+what the admin panel's provider list shows as `missing_external_shim`,
+whether the vendor moved out of core (this table) or was always external
+(`alcf`, `argo`, `asksage`, `opendesign`, the free-tier group — the two
+tables keep their own data, but share this one lookup and this one warning).
+A `shims.install` entry you declare is unaffected: it still resolves the
+same way it always did, against a declared or default source, and a
+`shims.disabled` switch, a manifest lacking the vendor, or a failed install
+is still named as the cause. A vendor lost only through a face
 (`embeddings_shim: siliconflow--embedding`) disables that endpoint with the
-same wording. Under `shims.strict: true` that failure stops the load, as
-for any source.
+same wording. Under `shims.strict: true` an install failure still stops the
+load, as for any source.
 
 **Library.** `get_converter_for_provider("opencode--chat_completions")` and a
 `ConversionPipeline` whose shim names a moved vendor raise a `ValueError` that
@@ -285,8 +290,9 @@ The table is `llm_rosetta.retired_names.MOVED_VENDORS`.
 **`llm-rosetta gateway migrate`.** `--config` and `--scan` report each moved name as a
 `note` — `--scan` also finds the probe ids `openai_codex` and `opencode_go`,
 and the bare names `xai`, `qwen`, `zhipu` and `moonshot` where they are a whole
-`type`/`shim` value, a provider key or an `install` item — ("now in the contrib extension repository; the gateway installs it
-automatically"), which never counts in the exit code.
+`type`/`shim` value, a provider key or an `install` item — ("now in the
+contrib extension repository; install it with `llm-rosetta ext install
+<vendor>` or declare shims.install"), which never counts in the exit code.
 
 ## Retired extension paths {#retired-extension-paths}
 
