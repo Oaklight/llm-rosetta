@@ -285,7 +285,7 @@ def test_function_local_upward_imports_only_shrink():
 GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     "admin": ("admin_api",),
     "admin_api": (),
-    "batch": (),
+    "batch": ("transport",),
     "app": (
         "admin",
         "admin_api",
