@@ -28,6 +28,7 @@ from llm_rosetta_gateway._vendor.httpclient import (
 from llm_rosetta_gateway._vendor.sse import AsyncEventSource
 
 from .._base import (
+    ReadableBody,
     UpstreamConnectionError,
     UpstreamResponse,
     UpstreamStream,
@@ -260,7 +261,7 @@ class HttpTransport:
         method: str,
         url: str,
         *,
-        data: bytes | None = None,
+        data: bytes | ReadableBody | None = None,
         content_type: str | None = None,
         extra_headers: dict[str, str] | None = None,
         params: dict[str, Any] | None = None,
@@ -281,7 +282,10 @@ class HttpTransport:
             method: HTTP method, as the client's own request named it.
             url: Full upstream URL.
             data: Raw request body, or ``None`` for a bodyless request (GET,
-                a cancel POST with no body).
+                a cancel POST with no body).  A seekable binary stream (a
+                spooled upload, #1931) is sent without being read whole;
+                the HTTP client takes its length from the stream and can
+                rewind it for a retried request.
             content_type: ``Content-Type`` for *data* (e.g. the client's own
                 ``multipart/form-data; boundary=...``).  Omitted for a
                 bodyless request, where no Content-Type should be sent.
@@ -343,8 +347,8 @@ class HttpTransport:
         For a batch result/content download: the upstream body is read in
         bounded chunks (``aiter_bytes``) and never buffered whole, so a large
         result file does not grow the gateway's memory with its size.  The
-        matching growth on the *upload* side (a large file sent upstream) is
-        not solved here — see #1931.
+        upload direction is handled by the batch route, which spools the
+        request body and hands :meth:`send_raw` a seekable stream (#1931).
         """
         headers = self._build_headers(provider_info, extra_headers)
         if content_type is not None:
