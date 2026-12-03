@@ -125,6 +125,7 @@ nav:
       - Converters:
           - Using Converters: guide/converters.md
           - Streaming: guide/streaming.md
+          - Batch API: guide/batch.md
           - Multi-Turn State Bridge: guide/turn-bridge.md
           - Auto Detection: guide/auto-detection.md
       - Providers:
@@ -192,6 +193,7 @@ nav:
           - IR Reasoning Types: api/ir-types.md
           - Reasoning Capability: api/reasoning.md
           - Converters: api/converters.md
+          - Batch: api/batch.md
           - Tool Ops: api/tool-ops.md
           - Shims: api/shims.md
           - Utilities: api/utils.md

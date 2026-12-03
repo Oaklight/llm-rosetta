@@ -958,6 +958,36 @@ hoist_system_messages: true
 
 These flags are injected into `ConversionContext.options` at conversion time, so converters can query them without knowing which shim is active.
 
+
+### Declaring a batch surface { #batch-declaration }
+
+Batch capability is a provider fact and is never inferred from the wire
+family. A shim declares it in `provider.yaml`:
+
+```yaml
+batch:
+  dialect: openai_file      # anthropic_inline, gemini_inline, gemini_file, or emulated
+  supports_files: true      # the upstream's Files API is usable for uploads
+  # create_path: ...        # optional overrides of the dialect's documented paths
+  # retrieve_path: ...
+  # cancel_path: ...
+  # results_path: ...
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `dialect` | `str` | A codec id the shim's own `(model_type, format)` batch record offers, or `emulated` |
+| `supports_files` | `bool` | Whether the upstream's Files API is usable for uploads (default `false`) |
+| `create_path` / `retrieve_path` / `cancel_path` / `results_path` | `str \| None` | Path overrides, for a vendor that serves the surface elsewhere |
+
+The loader validates `dialect` against the format's own batch record, so a
+lane cannot name another format's container by mistake; `emulated` is a
+declaration, not a codec, and is the only way to opt into gateway-run
+emulation. A shim that declares nothing has **none**: its batch calls answer
+the wire family's `400` envelope and are never downgraded to emulation. There
+is no per-provider config override — the declaration lives on the shim. See
+[Batch API](batch.md).
+
 ## Request Constraints
 
 Three different things can be true of a request field, and until #1460 only

@@ -1023,6 +1023,45 @@ intrinsic kinds), enables the hits, and answers in the client's dialect. A
 shim that declares `native` is never bridged. See
 [Tool Search](../guide/tool-search.md).
 
+
+## Batch { #batch }
+
+Batch capability belongs to the provider, not to the wire family: a vendor
+that speaks an OpenAI-shaped chat API is not automatically a batch vendor. A
+shim declares it in `provider.yaml` (`batch.dialect`: a native dialect, or
+`emulated`); a provider that declares nothing answers `unsupported`. See
+[Batch API](../guide/batch.md).
+
+`emulated_batch` bounds and schedules batches the gateway runs itself for a
+provider that declares `batch: {dialect: emulated}`:
+
+```jsonc
+{
+  "emulated_batch": {
+    "max_items": 500,
+    "max_bytes": 5000000,
+    "window_seconds": 86400,
+    "attempts": 3,
+    "concurrency": 4,
+    "workers": 2
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `max_items` | `500` | Most items one emulated batch may carry |
+| `max_bytes` | `5000000` | Most request bytes one emulated batch may carry |
+| `window_seconds` | `86400` | After this, unfinished items are marked expired |
+| `attempts` | `3` | Tries per item before its failure line |
+| `concurrency` | `4` | In-flight requests per provider |
+| `workers` | `2` | Emulated batches running at once |
+
+Every value must be a positive integer; an unknown key stops the start.
+Emulation spends the interactive pool: no batch discount, no separate
+rate-limit pool. The defaults are low on purpose — a 50,000-item batch must be
+a configuration change, not an accident.
+
 ## Soft Error Detection
 
 Some upstream providers return HTTP 200 with an error body (e.g. rate limit HTML pages, JSON error objects). The gateway can detect these via shim-configured regex patterns and re-wrap them as proper error responses:

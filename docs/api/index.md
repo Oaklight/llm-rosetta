@@ -7,6 +7,7 @@ title: API Reference
 ## Library API
 
 - [Converters](converters.md) — converter classes for each provider
+- [Batch](batch.md) — batch codecs, the job-envelope renderers and the batch error types
 - [IR Types](types.md) — Intermediate Representation type definitions
 - [Tool Ops](tool-ops.md) — tool definition conversion between IR and provider formats
 - [Shims](shims.md) — provider and model shim classes and registry
