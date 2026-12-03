@@ -583,12 +583,21 @@ class TestMigrateReview:
 
 
 class TestExcludedMovedVendor:
-    """``!contrib:kilo`` with a provider on ``kilo--chat_completions`` (clementine)."""
+    """``!contrib:kilo`` alongside an explicit ``contrib:kilo`` for the same vendor.
+
+    With auto-install gone (no implicit ``contrib:kilo`` any more for a
+    config that merely names the shim), a declared exclusion only has
+    anything to exclude from a declared install of the same vendor — an
+    operator who changed their mind without deleting the first entry.
+    """
 
     def _doc(self):
         return {
             "providers": {"k": {"shim": "kilo--chat_completions", "api_key": "x"}},
-            "shims": {"sources": [MANIFEST], "install": ["!contrib:kilo"]},
+            "shims": {
+                "sources": [MANIFEST],
+                "install": ["contrib:kilo", "!contrib:kilo"],
+            },
         }
 
     def test_the_row_and_the_log_name_the_exclusion_not_the_publisher(
@@ -607,18 +616,18 @@ class TestExcludedMovedVendor:
         assert row.skipped == (
             "excluded by shims.install ('!contrib:kilo'); removing that entry brings it back"
         )
-        warned = [m for m in logs if "a configured provider uses vendor 'kilo'" in m]
-        assert len(warned) == 1 and "!contrib:kilo" in warned[0], logs
         assert not any("matched no vendor" in m for m in logs)
 
     def test_the_auto_disable_reason_says_the_exclusion_keeps_it_out(self, tmp_path):
         from types import SimpleNamespace
 
-        from llm_rosetta.api import retired_names
-        from llm_rosetta_gateway.ops.provider_validation import _moved_reason
+        from llm_rosetta_gateway.shims.catalog import external_vendor
+        from llm_rosetta_gateway.ops.provider_validation import (
+            _external_vendor_reason,
+        )
 
-        moved = retired_names.moved_vendor("kilo--chat_completions")
-        assert moved is not None
+        ref = external_vendor("kilo--chat_completions")
+        assert ref is not None
         row = SimpleNamespace(
             vendor="kilo",
             ok=False,
@@ -626,8 +635,8 @@ class TestExcludedMovedVendor:
             "removing that entry brings it back",
         )
 
-        reason = _moved_reason(
-            "kilo--chat_completions", moved, SimpleNamespace(sources=[row])
+        reason = _external_vendor_reason(
+            "kilo--chat_completions", ref, SimpleNamespace(sources=[row])
         )
 
         assert "excluded by shims.install ('!contrib:kilo')" in reason

@@ -10,10 +10,10 @@ from llm_rosetta_gateway.observability.ops_log import (
     SOURCE_CONFIG,
     OpsLogEntry,
 )
-from llm_rosetta.api import get_shim, retired_names
+from llm_rosetta.api import get_shim
 
 from ..shims import legacy_shim_migration_advice
-from ..shims.catalog import find_standalone
+from ..shims.catalog import external_vendor
 
 from .base import OpsBase, OpsContext
 
@@ -415,34 +415,30 @@ def _validate_provider(
 def _missing_dependency(
     cfg: dict[str, Any], report: Any, disabled: frozenset[str] = frozenset()
 ) -> tuple[str, str] | None:
-    """Return a missing standalone shim dependency, if this config needs one.
+    """Return a missing externalized-vendor dependency, if this config needs one.
 
-    The reason names the actual cause, checked in this order: the operator's
-    own ``shims.disabled`` switch, then what the load report says about the
+    Covers a vendor that moved out of core and one that was always external
+    alike, through :func:`~llm_rosetta_gateway.shims.catalog.external_vendor` —
+    the same lookup :mod:`~llm_rosetta_gateway.shims.moved` uses, so the
+    config-reference scan and this per-provider warning agree.  The reason
+    names the actual cause, checked in this order: the operator's own
+    ``shims.disabled`` switch, then what the load report says about the
     vendor (installed, skipped with a reason, or failed), and only then the
-    source failures.
+    source failures.  No vendor here is ever installed automatically; the
+    reason always names the command or ``shims.install`` entry that would.
     """
     source = cfg.get("shim") or cfg.get("type")
     if not isinstance(source, str) or not source:
         return None
-    package = find_standalone(source)
-    moved = retired_names.moved_vendor(source)
-    if (package is None and moved is None) or get_shim(source) is not None:
+    ref = external_vendor(source)
+    if ref is None or get_shim(source) is not None:
         return None
     if source in disabled:
         return source, (
             f"shim {source!r} is switched off by shims.disabled; the provider "
             "comes back when the shim is removed from that list"
         )
-    if moved is not None:
-        return source, _moved_reason(source, moved, report)
-    assert package is not None
-    reason = (
-        f"required external shim {source!r} is not registered; declare "
-        f"shims.install: [{package.install!r}]"
-        f"{_failure_suffix(report)}"
-    )
-    return source, reason
+    return source, _external_vendor_reason(source, ref, report)
 
 
 def _failure_suffix(report: Any) -> str:
@@ -453,29 +449,48 @@ def _failure_suffix(report: Any) -> str:
     return f"; source failures: {'; '.join(failures)}" if failures else ""
 
 
-def _moved_reason(source: str, moved: Any, report: Any) -> str:
-    """Why a moved vendor's shim is not registered, from its install status."""
-    head = (
-        f"shim {source!r} is not registered: its vendor {moved.vendor!r} moved "
-        f"from core to {moved.package} in {moved.moved_in}"
-    )
+def _external_vendor_reason(source: str, ref: Any, report: Any) -> str:
+    """Why an externalized vendor's shim is not registered, and how to fix it.
+
+    Ends with the install command (or ``shims.install`` entry) that resolves
+    it, and a reminder that the config entry naming it may simply not be
+    wanted any more — the same root-cause class as an orphaned, stale
+    reference nobody noticed (#1954).
+    """
+    if ref.moved_in is not None:
+        head = (
+            f"shim {source!r} is not registered: its vendor {ref.vendor!r} moved "
+            f"from core to the {ref.source!r} shim source in {ref.moved_in}"
+        )
+    else:
+        head = (
+            f"shim {source!r} is not registered: its vendor {ref.vendor!r} is "
+            f"published from the {ref.source!r} shim source, not built in"
+        )
     statuses = [
         status
         for status in (report.sources if report is not None else ())
-        if getattr(status, "vendor", None) == moved.vendor
+        if getattr(status, "vendor", None) == ref.vendor
     ]
     skipped = next((s.skipped for s in statuses if s.skipped), None)
     if skipped and skipped.startswith("excluded by shims.install"):
         # The operator's own entry keeps it out; nothing failed upstream.
-        return f"{head}; it is {skipped}"
-    if skipped:
-        return f"{head}, and the gateway did not install it: {skipped}"
-    if any(s.ok for s in statuses):
-        return (
-            f"{head}; the installed vendor does not register this shim (a "
+        detail = f"; it is {skipped}"
+    elif skipped:
+        detail = f", and the declared install did not succeed: {skipped}"
+    elif any(s.ok for s in statuses):
+        detail = (
+            "; the installed vendor does not register this shim (a "
             "shims include/exclude selection, or a name its release does not list)"
         )
+    else:
+        # Either every attempt for this vendor failed, or the source never
+        # answered at all (no per-vendor status to report) — the suffix
+        # names the failures either way.
+        detail = f", and the declared install did not succeed{_failure_suffix(report)}"
     return (
-        f"{head}, and the gateway's automatic install of it did not succeed "
-        f"(the provider comes back once the source answers){_failure_suffix(report)}"
+        f"{head}{detail}. Install it with `llm-rosetta ext install "
+        f"{ref.install_selector}` or declare "
+        f"shims.install: [{ref.install_selector!r}]; if this provider entry "
+        "is no longer wanted, remove it instead"
     )

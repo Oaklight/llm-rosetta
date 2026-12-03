@@ -30,9 +30,9 @@ def test_missing_external_shim_disables_only_affected_provider():
     assert [item["provider"] for item in result["disabled"]] == ["argo"]
     assert raw["providers"]["argo"]["enabled"] is False
     assert raw["providers"]["healthy"].get("enabled", True) is True
-    assert (
-        "required external shim" in raw["providers"]["argo"]["_auto_disabled"]["reason"]
-    )
+    reason = raw["providers"]["argo"]["_auto_disabled"]["reason"]
+    assert "its vendor 'argo' is published from the 'argonne' shim source" in reason
+    assert "llm-rosetta ext install argonne:argo" in reason
 
 
 def test_already_disabled_provider_is_not_modified():
