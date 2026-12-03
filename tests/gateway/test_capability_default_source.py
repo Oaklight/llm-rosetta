@@ -93,6 +93,42 @@ class TestTheParsedConfigHasNoHardcodedDefault:
         ctx = selection_context(config, "m", "chat_completions")
         assert ctx is not None
 
+    def test_a_typed_model_with_explicit_capabilities_is_not_declared_either(self):
+        """#1954's orphan reopens through typed-model redistribution.
+
+        ``declared_capability_models`` is computed early in ``__init__``,
+        from ``model_capabilities`` as it stands at that point.
+        ``distribute_typed_models`` runs later and pops a non-``llm`` model
+        (one with an explicit ``capabilities:`` list and ``type:
+        embeddings``) out of ``model_capabilities`` once it moves the model
+        into its specialized pool — but, before this test, left it in
+        ``declared_capability_models``, reopening the same ``KeyError`` on
+        every request, through a different path than the one above.
+        """
+        config = _config(
+            {
+                "m": "a",
+                "emb": {
+                    "provider": "cohere",
+                    "type": "embeddings",
+                    "capabilities": ["text"],
+                },
+            },
+            providers={
+                "a": {"type": "chat_completions", "base_url": "https://a.test"},
+                "cohere": {
+                    "base_url": "https://api.cohere.com",
+                    "embeddings_shim": "cohere--embedding",
+                },
+            },
+        )
+        assert "emb" in config.embeddings_models
+        assert "emb" not in config.models
+        assert "emb" not in config.model_capabilities
+        assert "emb" not in config.declared_capability_models
+        ctx = selection_context(config, "m", "chat_completions")
+        assert ctx is not None
+
 
 class TestResolvedRouteCapabilities:
     """``resolve()`` is what the pipeline's enforcement actually reads."""

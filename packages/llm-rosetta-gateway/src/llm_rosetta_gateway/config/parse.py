@@ -940,10 +940,17 @@ def distribute_typed_models(config: GatewayConfig, raw_models: dict[str, Any]) -
         else:
             warn_skipped_typed_model(name, model_type, value)
 
-    # Remove from main LLM pool (they belong in the specialized pool)
+    # Remove from main LLM pool (they belong in the specialized pool).
+    # declared_capability_models was computed earlier in __init__, from the
+    # model_capabilities this loop is about to shrink: a name popped above
+    # but left in that set is exactly #1954's orphan again, reopened on this
+    # second path (a model with an explicit `capabilities:` list and a
+    # non-llm `type:`), so it is dropped from both together.
     for name in to_remove:
         config.models.pop(name, None)
         config.model_capabilities.pop(name, None)
+    if to_remove:
+        config.declared_capability_models -= frozenset(to_remove)
 
 
 def first_pool_provider(value: Any, type_providers: dict[str, Any]) -> str:
