@@ -148,10 +148,12 @@ build-wheel: clean-package
 	DEV_VER=$$(printf '%s' "$$ORIG_VER" | grep -q '\.dev[0-9]' && printf '%s+g%s' "$$ORIG_VER" "$$COMMIT" || printf '%s.dev0+g%s' "$$ORIG_VER" "$$COMMIT"); \
 	CORE_INIT=packages/llm-rosetta/src/llm_rosetta/__init__.py; \
 	GW_INIT=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/__init__.py; \
+	ADMIN_BACKUP=$$(mktemp -d); \
 	cp "$$CORE_INIT" "$$CORE_INIT.bak"; cp "$$GW_INIT" "$$GW_INIT.bak"; \
-	trap 'mv "$$CORE_INIT.bak" "$$CORE_INIT"; mv "$$GW_INIT.bak" "$$GW_INIT"' EXIT; \
+	trap 'mv "$$CORE_INIT.bak" "$$CORE_INIT"; mv "$$GW_INIT.bak" "$$GW_INIT"; python scripts/dev/minify_admin.py --restore-from "$$ADMIN_BACKUP" >/dev/null; rm -rf "$$ADMIN_BACKUP"' EXIT; \
 	sed 's/^__version__ = ".*"/__version__ = "'"$$DEV_VER"'"/' "$$CORE_INIT.bak" > "$$CORE_INIT"; \
 	sed 's/^__version__ = ".*"/__version__ = "'"$$DEV_VER"'"/' "$$GW_INIT.bak" > "$$GW_INIT"; \
+	python scripts/dev/minify_admin.py --backup-to "$$ADMIN_BACKUP"; \
 	echo "Building wheels $$DEV_VER..."; \
 	python -m build --wheel -q packages/llm-rosetta --outdir dist; \
 	python -m build --wheel -q packages/llm-rosetta-gateway --outdir dist; \
