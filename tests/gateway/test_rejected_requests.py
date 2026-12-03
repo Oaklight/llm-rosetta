@@ -335,7 +335,10 @@ class TestReadPhaseRejections:
             state.headers = {"content-type": "application/json"}
             raise RuntimeError("reader exploded")
 
-        monkeypatch.setattr(httpserver, "_read_request", boom)
+        # 0.9.0 splits the read: the head is parsed first so a stream_body
+        # route can skip the eager body read.  The failure is injected there,
+        # where the connection handler actually calls into the reader.
+        monkeypatch.setattr(httpserver, "_read_request_head", boom)
         with caplog.at_level(logging.WARNING, logger=httpserver.logger.name):
             status, headers, _ = await served.send_raw(self.CHAT + b"\r\n")
 

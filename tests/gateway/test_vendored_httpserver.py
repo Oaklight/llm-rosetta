@@ -82,11 +82,11 @@ def test_the_coalesce_bound_is_inclusive():
 def test_vendored_httpserver_matches_the_lock():
     lock = json.loads((_VENDOR / "zerodep.lock.json").read_text("utf-8"))
 
-    # The tag the bundle was last fetched from.  ``acp``/``jsonrpc`` entered
-    # the bundle at v2026.11.11 and ``mcp`` at v2026.11.29; the hashes below
-    # are what actually moved.
-    assert lock["source"]["ref"] == "v2026.11.29"
-    assert lock["modules"]["httpserver"]["version"] == "0.8.0"
+    # The commit the bundle was last fetched from.  No tag exists after
+    # v2026.11.30, so the pin is the merge commit of zerodep PR #346; the
+    # hashes below are what actually moved.
+    assert lock["source"]["ref"] == "8cf163372ef167f21235eda752ea2f794f84c1f4"
+    assert lock["modules"]["httpserver"]["version"] == "0.9.0"
     for filename, expected in lock["modules"]["httpserver"]["files"].items():
         actual = hashlib.sha256((_VENDOR / filename).read_bytes()).hexdigest()
         assert actual == expected

@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.8.0"
+# version = "0.9.0"
 # deps = []
 # tier = "subsystem"
 # category = "network"
@@ -48,7 +48,7 @@ import signal
 import ssl
 import sys
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from email.utils import formatdate
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -259,6 +259,7 @@ class Request:
         "state",
         "_json",
         "_cookies",
+        "_body_source",
     )
 
     def __init__(
@@ -283,6 +284,7 @@ class Request:
         self.state = State()
         self._json: Any = _SENTINEL
         self._cookies: Any = _SENTINEL
+        self._body_source: _BodyStream | None = None
 
     @property
     def cookies(self) -> dict[str, str]:
@@ -310,6 +312,26 @@ class Request:
     def text(self) -> str:
         """Decode body as UTF-8."""
         return self.body.decode("utf-8")
+
+    async def body_stream(self) -> AsyncIterator[bytes]:
+        """Yield the request body one chunk at a time without buffering it.
+
+        Only available on routes registered with ``stream_body=True``; on
+        every other route ``body`` is already fully read, so this raises.
+
+        Yields:
+            Successive chunks of the body as they arrive on the wire.
+
+        Raises:
+            RuntimeError: The matched route did not opt into ``stream_body``.
+        """
+        if self._body_source is None:
+            raise RuntimeError(
+                "body_stream() is only available on routes registered with "
+                "stream_body=True"
+            )
+        async for chunk in self._body_source:
+            yield chunk
 
     def form(self) -> dict[str, list[str]]:
         """Parse URL-encoded form body."""
@@ -854,6 +876,22 @@ class _Route:
     is_async: bool
     param_names: list[str]
     param_converters: list[Callable[[str], Any]]
+    stream_body: bool = False
+
+
+class _RouteProbe:
+    """Minimal (method, path) stand-in for :meth:`App._match_route`.
+
+    Lets the connection handler learn a route's ``stream_body`` flag before
+    any body byte is read, without building a full :class:`Request` (which
+    needs headers/body/client_addr that are not relevant to the match).
+    """
+
+    __slots__ = ("method", "path")
+
+    def __init__(self, method: str, path: str) -> None:
+        self.method = method
+        self.path = path
 
 
 def _compile_route(
@@ -1012,22 +1050,24 @@ def _read_error_response(exc: Exception) -> Response:
     return JSONResponse({"error": "Internal Server Error"}, status_code=500)
 
 
-async def _read_request(
+async def _read_request_head(
     reader: asyncio.StreamReader,
     timeout: float,
-    max_body_size: int,
     *,
     idle_timeout: float | None = None,
     on_request_start: Callable[[], None] | None = None,
     state: _ReadState | None = None,
-) -> tuple[str, str, str, dict[str, str], bytes, str]:
-    """Read and parse an HTTP request from a stream.
+) -> tuple[str, str, str, dict[str, str], str]:
+    """Read and parse an HTTP request line and headers, body excluded.
+
+    Split out of what used to be ``_read_request`` so a caller can decide,
+    from the method/path alone, whether to buffer the body or hand the
+    connection a :class:`_BodyStream` before any body bytes are read.
 
     Args:
         reader: Client stream.
-        timeout: Budget for each header and body read once the request line
-            has arrived.
-        max_body_size: Largest body accepted, in bytes.
+        timeout: Budget for each header read once the request line has
+            arrived.
         idle_timeout: Budget for the request line itself, used for the wait
             between requests on a kept-alive connection. Defaults to
             *timeout*.
@@ -1040,15 +1080,14 @@ async def _read_request(
             had been read when a failure is raised.
 
     Returns:
-        Tuple of (method, path, query_string, headers, body, version).
+        Tuple of (method, path, query_string, headers, version).
 
     Raises:
         _ClientDisconnected: If the stream ended before a request line, which
             is how a client closes a kept-alive connection.
         _IdleTimeout: If no request line arrived within *idle_timeout*.
-        _BadRequest: If the request is malformed, including a
-            ``Content-Length`` or chunk size that is not a valid number.
-        asyncio.TimeoutError: If reading headers or the body times out.
+        _BadRequest: If the request line is malformed.
+        asyncio.TimeoutError: If reading headers times out.
     """
     # -- Request line --
     # The wait for the first byte is the only one bounded by the idle window:
@@ -1097,65 +1136,165 @@ async def _read_request(
             k, v = decoded.split(":", 1)
             headers[k.strip().lower()] = v.strip()
 
-    # -- Body --
-    body = b""
-    cl = headers.get("content-length")
-    if cl is not None:
-        # 1*DIGIT only: int() would also take "1_0", "+5" and non-ASCII digits.
-        if not (cl.isascii() and cl.isdigit()):
-            raise _BadRequest(f"Invalid Content-Length: {cl!r}")
-        length = int(cl)
-        if state is not None:
-            state.content_length = length
-        if length > max_body_size:
-            raise HTTPException(413, f"Request body too large ({length} bytes)")
-        if length > 0:
-            body = await asyncio.wait_for(
-                _read_exact_body(reader, length, state), timeout=timeout
-            )
-    elif headers.get("transfer-encoding", "").lower() == "chunked":
-        body = await _read_chunked_body(reader, timeout, max_body_size, state)
+    return method.upper(), path, query_string, headers, version.upper()
 
-    return method.upper(), path, query_string, headers, body, version.upper()
+
+def _parse_content_length(
+    headers: dict[str, str],
+    max_body_size: int,
+    state: _ReadState | None = None,
+) -> int | None:
+    """Validate and return the declared ``Content-Length``, or ``None``.
+
+    Rejects the request before any body byte is read: an invalid value is a
+    ``_BadRequest``, and a declared length over *max_body_size* is a 413 —
+    shared by the buffered and streaming body-reading paths so both reject
+    an oversized declared length identically.
+    """
+    cl = headers.get("content-length")
+    if cl is None:
+        return None
+    # 1*DIGIT only: int() would also take "1_0", "+5" and non-ASCII digits.
+    if not (cl.isascii() and cl.isdigit()):
+        raise _BadRequest(f"Invalid Content-Length: {cl!r}")
+    length = int(cl)
+    if state is not None:
+        state.content_length = length
+    if length > max_body_size:
+        raise HTTPException(413, f"Request body too large ({length} bytes)")
+    return length
+
+
+async def _read_request_body(
+    reader: asyncio.StreamReader,
+    headers: dict[str, str],
+    timeout: float,
+    max_body_size: int,
+    state: _ReadState | None = None,
+) -> bytes:
+    """Read and return the full request body, buffered, as today.
+
+    Args:
+        reader: Client stream, positioned right after the request headers.
+        headers: Headers already parsed by :func:`_read_request_head`.
+        timeout: Budget for each body read.
+        max_body_size: Largest body accepted, in bytes.
+        state: Filled in as parsing progresses, so a caller can report what
+            had been read when a failure is raised.
+
+    Raises:
+        _BadRequest: If ``Content-Length`` is not a valid number.
+        HTTPException: 413 if the body exceeds *max_body_size*.
+        asyncio.TimeoutError: If reading the body times out.
+    """
+    length = _parse_content_length(headers, max_body_size, state)
+    if length is not None:
+        if length == 0:
+            return b""
+        # The per-read timeout inside _iter_exact_body alone only bounds
+        # each individual read, not the whole body -- a trickle just under
+        # that budget per chunk could otherwise run for an unbounded total
+        # time. The buffered path keeps the original whole-body budget by
+        # also wrapping the full read here; the streaming path (built in
+        # _handle_connection) intentionally does not, since a handler is
+        # free to pause between chunks to do its own work without that
+        # time counting against the read budget.
+        return await asyncio.wait_for(
+            _read_exact_body(reader, length, state, timeout), timeout=timeout
+        )
+    if headers.get("transfer-encoding", "").lower() == "chunked":
+        return await _read_chunked_body(reader, timeout, max_body_size, state)
+    return b""
+
+
+async def _read_request(
+    reader: asyncio.StreamReader,
+    timeout: float,
+    max_body_size: int,
+    *,
+    idle_timeout: float | None = None,
+    on_request_start: Callable[[], None] | None = None,
+    state: _ReadState | None = None,
+) -> tuple[str, str, str, dict[str, str], bytes, str]:
+    """Read and parse an HTTP request from a stream, body included.
+
+    Thin wrapper over :func:`_read_request_head` and
+    :func:`_read_request_body`, kept for backward compatibility; the
+    connection handler calls the two halves directly so it can route on
+    the method/path before deciding whether to buffer the body.
+
+    Returns:
+        Tuple of (method, path, query_string, headers, body, version).
+    """
+    method, path, query_string, headers, version = await _read_request_head(
+        reader,
+        timeout,
+        idle_timeout=idle_timeout,
+        on_request_start=on_request_start,
+        state=state,
+    )
+    body = await _read_request_body(reader, headers, timeout, max_body_size, state)
+    return method, path, query_string, headers, body, version
 
 
 _CHUNK_SIZE_RE = re.compile(r"[0-9A-Fa-f]+")  # 1*HEXDIG, no sign or 0x prefix
+
+
+async def _iter_exact_body(
+    reader: asyncio.StreamReader,
+    length: int,
+    state: _ReadState | None,
+    timeout: float | None = None,
+) -> AsyncGenerator[bytes, None]:
+    """Yield *length* body bytes as they arrive, counting them in *state*.
+
+    Unlike ``readexactly`` this keeps the byte count visible when the caller
+    cancels the read on a timeout, and lets a caller consume the body one
+    chunk at a time instead of buffering it whole.
+
+    Each individual read is bounded by *timeout*, the same per-operation
+    budget :func:`_iter_chunked_body` already applies -- a streaming
+    consumer that pauses between chunks to do its own work does not have
+    that time count against the budget, but a client that stalls mid-read
+    still times out instead of parking the handler forever.
+
+    Raises:
+        asyncio.IncompleteReadError: If the stream ends first.
+        asyncio.TimeoutError: If a single read exceeds *timeout*.
+    """
+    received: list[bytes] = []
+    remaining = length
+    while remaining:
+        read = reader.read(min(remaining, 65536))
+        chunk = await (asyncio.wait_for(read, timeout=timeout) if timeout else read)
+        if not chunk:
+            raise asyncio.IncompleteReadError(b"".join(received), length)
+        received.append(chunk)
+        remaining -= len(chunk)
+        if state is not None:
+            state.bytes_received += len(chunk)
+        yield chunk
 
 
 async def _read_exact_body(
     reader: asyncio.StreamReader,
     length: int,
     state: _ReadState | None,
+    timeout: float | None = None,
 ) -> bytes:
-    """Read *length* body bytes, counting them in *state* as they arrive.
-
-    Unlike ``readexactly`` this keeps the byte count visible when the caller
-    cancels the read on a timeout.
-
-    Raises:
-        asyncio.IncompleteReadError: If the stream ends first.
-    """
-    parts: list[bytes] = []
-    remaining = length
-    while remaining:
-        chunk = await reader.read(min(remaining, 65536))
-        if not chunk:
-            raise asyncio.IncompleteReadError(b"".join(parts), length)
-        parts.append(chunk)
-        remaining -= len(chunk)
-        if state is not None:
-            state.bytes_received += len(chunk)
-    return b"".join(parts)
+    """Read *length* body bytes into one buffer. See :func:`_iter_exact_body`."""
+    return b"".join(
+        [chunk async for chunk in _iter_exact_body(reader, length, state, timeout)]
+    )
 
 
-async def _read_chunked_body(
+async def _iter_chunked_body(
     reader: asyncio.StreamReader,
     timeout: float,
     max_body_size: int,
     state: _ReadState | None = None,
-) -> bytes:
-    """Read a chunked transfer-encoded body."""
-    parts: list[bytes] = []
+) -> AsyncGenerator[bytes, None]:
+    """Yield the data of a chunked transfer-encoded body, chunk by chunk."""
     total = 0
     while True:
         size_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
@@ -1175,10 +1314,24 @@ async def _read_chunked_body(
             raise HTTPException(413, "Request body too large")
         data = await asyncio.wait_for(reader.readexactly(chunk_size), timeout=timeout)
         await asyncio.wait_for(reader.readline(), timeout=timeout)
-        parts.append(data)
         if state is not None:
             state.bytes_received = total
-    return b"".join(parts)
+        yield data
+
+
+async def _read_chunked_body(
+    reader: asyncio.StreamReader,
+    timeout: float,
+    max_body_size: int,
+    state: _ReadState | None = None,
+) -> bytes:
+    """Read a chunked transfer-encoded body. See :func:`_iter_chunked_body`."""
+    return b"".join(
+        [
+            chunk
+            async for chunk in _iter_chunked_body(reader, timeout, max_body_size, state)
+        ]
+    )
 
 
 async def _discard_exact(reader: asyncio.StreamReader, length: int) -> None:
@@ -1226,6 +1379,43 @@ async def _discard_chunked(
                 trailer = await reader.readline()
                 if not trailer or trailer in (b"\r\n", b"\n"):
                     return
+
+
+class _BodyStream:
+    """Drains a ``stream_body=True`` request's body one chunk at a time.
+
+    Wraps whichever of :func:`_iter_exact_body`/:func:`_iter_chunked_body`
+    matches the request's framing. The underlying generator is always
+    paused at a clean chunk/byte boundary between ``__anext__`` calls, so a
+    connection that must drain an unfinished stream (see
+    ``App._drain_unconsumed_body_stream``) can simply keep iterating it.
+    """
+
+    __slots__ = ("_gen", "exhausted")
+
+    def __init__(self, gen: AsyncGenerator[bytes, None]) -> None:
+        self._gen = gen
+        self.exhausted = False
+
+    def __aiter__(self) -> _BodyStream:
+        return self
+
+    async def __anext__(self) -> bytes:
+        try:
+            return await self._gen.__anext__()
+        except StopAsyncIteration:
+            self.exhausted = True
+            raise
+
+    async def aclose(self) -> None:
+        """Close the underlying generator, if it is still open."""
+        await self._gen.aclose()
+
+
+async def _empty_body_iter() -> AsyncGenerator[bytes, None]:
+    """Body-source generator for a streaming request with no body."""
+    for _ in ():
+        yield b""
 
 
 # ── Utilities ────────────────────────────────────────────────────────────────
@@ -1433,7 +1623,11 @@ class App:
     # ── Route Registration ───────────────────────────────────────────────
 
     def route(
-        self, url_pattern: str, methods: list[str] | None = None
+        self,
+        url_pattern: str,
+        methods: list[str] | None = None,
+        *,
+        stream_body: bool = False,
     ) -> Callable[..., Any]:
         """Register a route handler.
 
@@ -1441,6 +1635,13 @@ class App:
             url_pattern: URL pattern with optional parameters.
             methods: HTTP methods to handle (e.g. ``["GET", "POST"]``).
                 Defaults to ``["GET"]``.
+            stream_body: When ``True``, the body is not read before the
+                handler runs. ``request.body`` stays ``b""``; the handler
+                must read ``async for chunk in request.body_stream()``
+                instead. Use this for large uploads that should not be
+                buffered in memory. A route that opts in always closes its
+                connection afterward (no keep-alive), the same rule applied
+                to a handler that returns a :class:`StreamingResponse`.
 
         Example::
 
@@ -1462,31 +1663,32 @@ class App:
                     is_async=is_async,
                     param_names=param_names,
                     param_converters=converters,
+                    stream_body=stream_body,
                 )
             )
             return handler
 
         return decorator
 
-    def get(self, path: str) -> Callable[..., Any]:
+    def get(self, path: str, *, stream_body: bool = False) -> Callable[..., Any]:
         """Shorthand for ``@app.route(path, methods=["GET"])``."""
-        return self.route(path, methods=["GET"])
+        return self.route(path, methods=["GET"], stream_body=stream_body)
 
-    def post(self, path: str) -> Callable[..., Any]:
+    def post(self, path: str, *, stream_body: bool = False) -> Callable[..., Any]:
         """Shorthand for ``@app.route(path, methods=["POST"])``."""
-        return self.route(path, methods=["POST"])
+        return self.route(path, methods=["POST"], stream_body=stream_body)
 
-    def put(self, path: str) -> Callable[..., Any]:
+    def put(self, path: str, *, stream_body: bool = False) -> Callable[..., Any]:
         """Shorthand for ``@app.route(path, methods=["PUT"])``."""
-        return self.route(path, methods=["PUT"])
+        return self.route(path, methods=["PUT"], stream_body=stream_body)
 
-    def delete(self, path: str) -> Callable[..., Any]:
+    def delete(self, path: str, *, stream_body: bool = False) -> Callable[..., Any]:
         """Shorthand for ``@app.route(path, methods=["DELETE"])``."""
-        return self.route(path, methods=["DELETE"])
+        return self.route(path, methods=["DELETE"], stream_body=stream_body)
 
-    def patch(self, path: str) -> Callable[..., Any]:
+    def patch(self, path: str, *, stream_body: bool = False) -> Callable[..., Any]:
         """Shorthand for ``@app.route(path, methods=["PATCH"])``."""
-        return self.route(path, methods=["PATCH"])
+        return self.route(path, methods=["PATCH"], stream_body=stream_body)
 
     def static(self, url_prefix: str, directory: str) -> None:
         """Register a directory for static file serving.
@@ -1692,7 +1894,7 @@ class App:
     # ── Request Dispatch ─────────────────────────────────────────────────
 
     def _match_route(
-        self, request: Request
+        self, request: Request | _RouteProbe
     ) -> tuple[_Route | None, re.Match[str] | None, bool]:
         """Find the first route matching the request path and method.
 
@@ -1725,6 +1927,24 @@ class App:
         try:
             result = await _invoke(route.handler, request, **request.path_params)
             return _coerce_response(result)
+        except asyncio.TimeoutError as exc:
+            if request._body_source is not None and not request._body_source.exhausted:
+                # The client stalled mid-stream while the handler was still
+                # draining request.body_stream() -- same 408 a stalled
+                # buffered body already gets from _reject_read, instead of
+                # the generic 500 below (that path never saw this request,
+                # since the handler had already started). Once the stream
+                # is exhausted the client sent its body correctly, so a
+                # later TimeoutError is the handler's own concern, not a
+                # client-stall signal -- fall through to the generic path.
+                return await self._handle_error(
+                    request, HTTPException(408, "Request Timeout")
+                )
+            logger.exception(
+                "Unhandled exception in handler %s",
+                getattr(route.handler, "__name__", repr(route.handler)),
+            )
+            return await self._handle_error(request, exc)
         except HTTPException as exc:
             return await self._handle_error(request, exc)
         except Exception as exc:
@@ -1958,6 +2178,45 @@ class App:
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError, ValueError):
             pass
 
+    async def _drain_unconsumed_body_stream(self, body_source: _BodyStream) -> None:
+        """Best-effort drain of a ``stream_body=True`` route's unread body.
+
+        Same rationale, budget and timeout as :meth:`_drain_rejected_body`
+        (closing while the client is still sending can RST and hide the
+        response), but resumes the same in-flight generator instead of a
+        fresh discard helper, since it is always paused at a clean chunk or
+        byte boundary when the handler stops consuming it.
+
+        A chunked body can still cross ``max_body_size`` while this drains
+        it, raising the same ``HTTPException(413)`` :func:`_iter_chunked_body`
+        would raise for a handler that kept reading; swallowed here for the
+        same reason the other read errors are, the connection is closing
+        either way.
+        """
+        budget = _REJECT_DRAIN_FACTOR * self.max_body_size
+        if budget <= 0:
+            return
+
+        discarded = 0
+
+        async def _drain() -> None:
+            nonlocal discarded
+            async for chunk in body_source:
+                discarded += len(chunk)
+                if discarded > budget:
+                    return
+
+        try:
+            await asyncio.wait_for(_drain(), timeout=_REJECT_DRAIN_TIMEOUT)
+        except (
+            asyncio.TimeoutError,
+            asyncio.IncompleteReadError,
+            OSError,
+            ValueError,
+            HTTPException,
+        ):
+            pass
+
     async def _handle_connection(
         self,
         reader: asyncio.StreamReader,
@@ -1993,10 +2252,9 @@ class App:
                 self._idle_connections.add(writer)
                 read_state = _ReadState()
                 try:
-                    request_parts = await _read_request(
+                    method, path, qs, headers, version = await _read_request_head(
                         reader,
                         self.read_timeout,
-                        self.max_body_size,
                         idle_timeout=idle_timeout,
                         on_request_start=lambda: self._idle_connections.discard(writer),
                         state=read_state,
@@ -2011,7 +2269,47 @@ class App:
                 finally:
                     self._idle_connections.discard(writer)
 
-                method, path, qs, headers, body, version = request_parts
+                # Routing needs only the method and path, never the body, so
+                # it is safe to match before any body byte is read -- that is
+                # what lets a stream_body=True route skip the eager read.
+                route, _match, _existed = self._match_route(_RouteProbe(method, path))
+                stream_body = route is not None and route.stream_body
+
+                body: bytes = b""
+                body_source: _BodyStream | None = None
+                try:
+                    if stream_body:
+                        length = _parse_content_length(
+                            headers, self.max_body_size, read_state
+                        )
+                        if length is not None:
+                            gen = _iter_exact_body(
+                                reader, length, read_state, self.read_timeout
+                            )
+                        elif headers.get("transfer-encoding", "").lower() == "chunked":
+                            gen = _iter_chunked_body(
+                                reader,
+                                self.read_timeout,
+                                self.max_body_size,
+                                read_state,
+                            )
+                        else:
+                            gen = _empty_body_iter()
+                        body_source = _BodyStream(gen)
+                    else:
+                        body = await _read_request_body(
+                            reader,
+                            headers,
+                            self.read_timeout,
+                            self.max_body_size,
+                            read_state,
+                        )
+                except Exception as exc:
+                    await self._reject_read(
+                        exc, writer, client_addr, read_state, reader=reader
+                    )
+                    break
+
                 keep_alive = self._keep_alive_requested(version, headers, served + 1)
                 served += 1
                 try:
@@ -2025,6 +2323,7 @@ class App:
                         writer,
                         keep_alive,
                         reader,
+                        body_source=body_source,
                     ):
                         break
                 except Exception:
@@ -2174,6 +2473,8 @@ class App:
         writer: asyncio.StreamWriter,
         keep_alive: bool,
         reader: asyncio.StreamReader | None = None,
+        *,
+        body_source: _BodyStream | None = None,
     ) -> bool:
         """Dispatch and write one request.
 
@@ -2182,12 +2483,14 @@ class App:
             path: Decoded request path.
             qs: Query string.
             headers: Lower-cased request headers.
-            body: Request body.
+            body: Request body, ``b""`` when *body_source* is set.
             client_addr: Client address for logging.
             writer: The client connection.
             keep_alive: Whether the connection may be reused afterwards.
             reader: Request reader, used to detect a peer FIN while a
                 streaming generator is blocked.
+            body_source: Unread body for a ``stream_body=True`` route, made
+                available to the handler through ``request.body_stream()``.
 
         Returns:
             ``True`` when the connection stays open for another request.
@@ -2201,6 +2504,7 @@ class App:
             client_addr=client_addr,
             app=self,
         )
+        request._body_source = body_source
         logger.debug("%s %s from %s", method, path, client_addr)
 
         try:
@@ -2208,6 +2512,9 @@ class App:
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             logger.debug("Connection reset by %s during dispatch", client_addr)
             return False
+
+        if body_source is not None and not body_source.exhausted:
+            await self._drain_unconsumed_body_stream(body_source)
 
         # A HEAD response has no body (RFC 9110 §9.3.2), and 204/304 carry
         # none either.  Writing one would leave stray bytes in the stream and
@@ -2230,7 +2537,14 @@ class App:
         ):
             keep_alive = False
 
-        keep_alive = keep_alive and not isinstance(response, StreamingResponse)
+        # A streamed-in body, like a streamed-out response, always closes
+        # the connection afterward: nothing here tries to keep reusing a
+        # connection whose drain budget may not have covered the whole body.
+        keep_alive = (
+            keep_alive
+            and not isinstance(response, StreamingResponse)
+            and body_source is None
+        )
         if keep_alive and "close" not in self._connection_tokens(response.headers):
             self._set_connection_header(response.headers, "keep-alive")
         else:
