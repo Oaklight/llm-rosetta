@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.4.0"
+# version = "0.4.1"
 # deps = []
 # tier = "medium"
 # category = "protocol"
@@ -64,7 +64,7 @@ __all__ = [
     "JSONRPCTransport",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.4.1"
 
 logger = logging.getLogger("jsonrpc")
 

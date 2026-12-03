@@ -36,19 +36,27 @@
     },
     "jsonrpc": {
       "files": {
-        "jsonrpc.py": "5d12ec39205bde2d49d2d7642b717626bb83c69335fde66151f4b102c36c190b"
+        "jsonrpc.py": "2af5643fca54cfe33f9fa43e3865e5fc1e5351cf7da4270402a1651a83de739e"
       },
-      "requested": false,
-      "upstream_hash": "55c81cdfe08177a5c61e2505a1ce8c9248842f8fc36089a2e81c80491cf6be5b",
-      "version": "0.4.0"
+      "requested": true,
+      "upstream_hash": "4111e685a0428acfe644215b7b4b7fd55730e6714bac43a40953ee771a5be1c5",
+      "version": "0.4.1"
+    },
+    "jsonx": {
+      "files": {
+        "jsonx.py": "db878f4a372f646a5e700ffa63f936c96a6cb0d25ef207be732e57ff2aa890eb"
+      },
+      "requested": true,
+      "upstream_hash": "d737348891661db0d2b06208fa3bc6f07406bcd9bb0fddcc05be13b38f24bd4a",
+      "version": "2.1.0"
     },
     "mcp": {
       "files": {
-        "mcp.py": "dd465621106abed5a46ff4e8bad9009b6db1be576c10d83ed2378a05fbc185c2"
+        "mcp.py": "196d4afe9e4a74a0331c34390e1338f004400c60fa7399301c4226dfb2787c86"
       },
       "requested": true,
-      "upstream_hash": "1619ba907ad15bf75473de7b3a7c9b4d057cea2bccd00d633e0fe8c44a405f69",
-      "version": "0.4.2"
+      "upstream_hash": "6f67d29c93a6685d6fd97010a47838966a6394dcec60414944a8ab538eaa916f",
+      "version": "0.4.4"
     },
     "ratelimit": {
       "files": {
@@ -76,7 +84,7 @@
     }
   },
   "source": {
-    "ref": "79bea682c971c31c769ba5edc09a13620f787564",
+    "ref": "v2026.12.3",
     "repo": "Oaklight/zerodep"
   }
 }
