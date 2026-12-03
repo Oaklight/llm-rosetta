@@ -233,7 +233,9 @@ def apply_shim_default_capabilities(
 
 
 def declared_capability_models(
-    raw_models: dict[str, Any], shim_filled: set[str], routed_models: set[str]
+    raw_models: dict[str, Any],
+    shim_filled: set[str],
+    model_capabilities: dict[str, list[str]],
 ) -> frozenset[str]:
     """The models whose capabilities someone declared, explicitly or via a shim.
 
@@ -244,22 +246,25 @@ def declared_capability_models(
 
     Args:
         raw_models: The document's ``models:`` section, unfiltered.
-        shim_filled: Names :func:`apply_shim_default_capabilities` filled in,
-            already scoped to a route that parsed (it walks ``models.items()``).
-        routed_models: ``GatewayConfig.models``' keys — the names whose route
-            actually resolved (a provider that exists and is enabled).  An
+        shim_filled: Names :func:`apply_shim_default_capabilities` filled in;
+            already a subset of ``model_capabilities`` (it only ever writes
+            a key there alongside adding the name).
+        model_capabilities: ``GatewayConfig.model_capabilities``, the table
+            ``config/resolve.py`` indexes with this function's result.  An
             explicit ``capabilities:`` entry whose provider was removed or
-            disabled never gets a ``model_capabilities`` key (``parse_models``
-            skips it before that assignment), so it must be excluded here too:
-            without this filter the stale name still reaches
-            ``declared_capability_models`` and ``config/resolve.py``'s
-            per-request comprehension raises ``KeyError`` on it, regardless of
-            which model the request actually named.
+            disabled never gets a key here (``parse_models`` skips it before
+            that assignment), so it is filtered against this table's own
+            keys rather than a second, separately-derived "did it route"
+            set: the result can then never claim a name the table itself
+            does not carry, by construction — not by two collections that
+            have to be kept in sync by hand.
     """
     explicit = {
         name
         for name, value in raw_models.items()
-        if isinstance(value, dict) and "capabilities" in value and name in routed_models
+        if isinstance(value, dict)
+        and "capabilities" in value
+        and name in model_capabilities
     }
     return frozenset(explicit | shim_filled)
 

@@ -314,7 +314,7 @@ class GatewayConfig:
         self.declared_capability_models = declared_capability_models(
             raw.get("models", {}),
             shim_filled_capabilities,
-            set(self.models),
+            self.model_capabilities,
         )
         # Make a model with no declared capabilities visible at load time: its
         # requests are not narrowed by capability (#1908).  The warning names
