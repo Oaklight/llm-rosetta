@@ -175,12 +175,15 @@ what it can before forwarding:
 
 Two gateway settings bound an upload before a vendor sees it:
 `server.max_body_size` (default 50 MB) runs on every route, and the batch
-upload/create routes carry their own 64 MiB cap. Both are memory-safety
-limits today because the gateway buffers an upload whole before the handler
-runs — the **download** direction already streams. A batch larger than
-either limit gets `413`, not a half-relayed upload; raising the vendor
-ceilings needs the streaming upload tracked in
-[#1931](https://github.com/Oaklight/llm-rosetta/issues/1931).
+Files upload carries its own 256 MiB cap. The upload is spooled — in memory
+up to 4 MiB, then a temporary file — and handed to the upstream from that
+spool, so the gateway's memory does not follow the file's size: to accept a
+file past the 50 MB default, raise `server.max_body_size` above it. The
+inline create routes (`/v1/messages/batches` and Gemini's
+`:batchGenerateContent`) still read their body whole, because a
+cross-dialect create parses and converts its container, and keep their
+64 MiB cap. A batch larger than either limit gets `413`, not a half-relayed
+upload. The **download** direction streams too.
 
 ## The library
 
