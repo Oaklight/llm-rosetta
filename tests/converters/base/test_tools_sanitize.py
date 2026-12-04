@@ -163,3 +163,66 @@ class TestSanitizeSchemaRequiredValidation:
         }
         result = sanitize_schema(schema)
         assert "required" not in result
+
+
+class TestRecursiveRef:
+    """A $ref back into its own inlining chain must terminate, not recurse forever."""
+
+    def test_self_referencing_def_is_cut(self):
+        """A MIME-part style schema whose `parts` items are parts again."""
+        schema = {
+            "type": "object",
+            "properties": {"payload": {"$ref": "#/$defs/Part"}},
+            "$defs": {
+                "Part": {
+                    "type": "object",
+                    "properties": {
+                        "mimeType": {"type": "string"},
+                        "parts": {
+                            "type": "array",
+                            "items": {"$ref": "#/$defs/Part", "description": "child"},
+                        },
+                    },
+                }
+            },
+        }
+        result = sanitize_schema(schema)
+        part = result["properties"]["payload"]
+        assert part["properties"]["mimeType"] == {"type": "string"}
+        assert part["properties"]["parts"]["items"] == {
+            "type": "object",
+            "description": "child",
+        }
+
+    def test_mutual_recursion_is_cut(self):
+        """A -> B -> A is cut at the second A."""
+        schema = {
+            "type": "object",
+            "properties": {"a": {"$ref": "#/$defs/A"}},
+            "$defs": {
+                "A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}},
+                "B": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}},
+            },
+        }
+        result = sanitize_schema(schema)
+        b = result["properties"]["a"]["properties"]["b"]
+        assert b["properties"]["a"] == {"type": "object"}
+
+    def test_repeated_non_recursive_ref_is_inlined_each_time(self):
+        """Sibling uses of one def are not a cycle and stay fully inlined."""
+        schema = {
+            "type": "object",
+            "properties": {
+                "src": {"$ref": "#/$defs/Point"},
+                "dst": {"$ref": "#/$defs/Point"},
+            },
+            "$defs": {
+                "Point": {
+                    "type": "object",
+                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                }
+            },
+        }
+        result = sanitize_schema(schema)
+        for key in ("src", "dst"):
+            assert set(result["properties"][key]["properties"]) == {"x", "y"}

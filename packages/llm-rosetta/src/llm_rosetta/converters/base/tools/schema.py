@@ -307,13 +307,14 @@ def _sanitize_value(
     value: Any,
     defs: dict[str, dict[str, Any]],
     extra_strip_keys: set[str] | None,
+    _active_refs: frozenset[str] = frozenset(),
 ) -> Any:
     """Recursively sanitize a single schema value (dict, list, or passthrough)."""
     if isinstance(value, dict):
-        return _sanitize_schema_impl(value, defs, extra_strip_keys)
+        return _sanitize_schema_impl(value, defs, extra_strip_keys, _active_refs)
     if isinstance(value, list):
         return [
-            _sanitize_schema_impl(item, defs, extra_strip_keys)
+            _sanitize_schema_impl(item, defs, extra_strip_keys, _active_refs)
             if isinstance(item, dict)
             else item
             for item in value
@@ -342,11 +343,17 @@ def _sanitize_schema_impl(
     schema: dict[str, Any],
     defs: dict[str, dict[str, Any]] | None = None,
     extra_strip_keys: set[str] | None = None,
+    _active_refs: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Core implementation of schema sanitization (uncached).
 
     Recursively removes unsupported JSON Schema keywords, resolves
     ``$ref`` references, and flattens ``anyOf``/``oneOf``/``allOf``.
+
+    ``_active_refs`` holds the ``$ref`` targets being inlined on the current
+    path. A ``$ref`` back into that chain (a recursive schema, e.g. a MIME
+    part whose ``parts`` are themselves parts) is cut to a plain object
+    instead of being inlined forever.
     """
     if defs is None:
         defs = {}
@@ -358,18 +365,25 @@ def _sanitize_schema_impl(
     # Resolve $ref: inline the referenced definition (merge siblings).
     ref = schema.get("$ref")
     if isinstance(ref, str) and defs:
+        if ref in _active_refs:
+            cut: dict[str, Any] = {"type": "object"}
+            if isinstance(schema.get("description"), str):
+                cut["description"] = schema["description"]
+            return cut
         resolved = _resolve_ref(ref, defs)
         if resolved:
             merged = {k: v for k, v in schema.items() if k != "$ref"}
             _deep_merge_schema(merged, resolved)
-            return _sanitize_schema_impl(merged, defs, extra_strip_keys)
+            return _sanitize_schema_impl(
+                merged, defs, extra_strip_keys, _active_refs | {ref}
+            )
 
     strip_keys = UNSUPPORTED_SCHEMA_KEYS | (extra_strip_keys or set())
     result: dict[str, Any] = {}
     for key, value in schema.items():
         if key in strip_keys or key in _DEFS_KEYS or key == "$ref":
             continue
-        result[key] = _sanitize_value(value, defs, extra_strip_keys)
+        result[key] = _sanitize_value(value, defs, extra_strip_keys, _active_refs)
 
     # Flatten combination keywords (anyOf/oneOf/allOf) into simple types.
     if result.keys() & {"anyOf", "oneOf", "allOf"}:
