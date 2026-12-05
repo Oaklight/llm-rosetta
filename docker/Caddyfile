@@ -1,0 +1,27 @@
+# Reverse proxy for docker-compose.yaml (image-based stack).
+#
+# Sits in front of the gateway container and absorbs the brief
+# connection-refused window during a restart. `restart_process()`
+# (llm_rosetta_gateway/updates.py) restarts via `os.execv`, which replaces
+# the process image in place but does NOT re-create or inherit the
+# listening socket (Python marks sockets non-inheritable across exec by
+# default, PEP 446) — so there is a short gap between the old socket
+# closing and the new one accepting connections. `lb_try_duration` retries
+# establishing the upstream connection for up to 5s instead of surfacing a
+# single connection-refused to the client. No TLS termination here; this
+# proxy only closes the restart gap.
+#
+# health_uri uses /health, not /health/live or /health/ready: those two are
+# not in the auth middleware's public-path list today (a separate, known
+# gap, not fixed here to keep this change infra-only), so an active check
+# against them gets 403 and Caddy would mark the upstream permanently
+# unhealthy. /health is public and always 200 while the process is up,
+# which is exactly the "is it alive" signal this check needs.
+:8765 {
+	reverse_proxy llm-rosetta-gateway:8765 {
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		health_uri /health
+		health_interval 5s
+	}
+}

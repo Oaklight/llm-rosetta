@@ -1,0 +1,13 @@
+# Reverse proxy for docker-compose.source.yaml (source-build stack).
+#
+# Same restart-gap rationale and health_uri choice as docker/Caddyfile; the
+# only difference is the upstream hostname, which follows the source compose
+# file's own service name (llm-rosetta-gateway-source), not the image file's.
+:8765 {
+	reverse_proxy llm-rosetta-gateway-source:8765 {
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		health_uri /health
+		health_interval 5s
+	}
+}
