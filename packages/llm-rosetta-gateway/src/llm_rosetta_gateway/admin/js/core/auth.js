@@ -1,7 +1,7 @@
 // auth.js — Authentication, login, settings, token management
 import { S } from './state.js';
 import { t, applyI18n, typeNamesMode } from './i18n.js';
-import { showsNoPasswordBanner } from './posture.js';
+import { showsNoPasswordBanner, isStaleBuild } from './posture.js';
 import { api, _adminHeaders, showToast, closeModal, fmtBytesLong, _startInactivityTracking, _stopInactivityTracking, paintThemeButton } from './utils.js';
 import { renderShimSources } from '../tabs/shims.js';
 import { parseQuota, splitQuotas, quotaToDisplay, quotaToPayload } from './quota.js';
@@ -691,6 +691,49 @@ async function changeAdminPassword() {
  * The element carries `data-i18n`, so a language switch repaints it with the
  * rest of the page; `role="status"` announces it once without stealing focus.
  */
+// Dismissed for this page load only: a reload is exactly what the banner
+// asks for, and it would otherwise come back on its own anyway, since
+// window.__ADMIN_BUILT_VERSION__ never changes without one.
+let _staleBuildDismissed = false;
+
+/**
+ * Tell the operator this tab is running JS from before the backend's last
+ * restart.  Checked once per boot, next to `/admin/api/config`'s other
+ * reads — not a poll, since nothing here can change without a page reload
+ * anyway (the comparison value, `window.__ADMIN_BUILT_VERSION__`, is stamped
+ * once when this page was served).
+ */
+function renderStaleBuildBanner(configData) {
+  const host = document.querySelector('.content');
+  const existing = document.getElementById('adminStaleBanner');
+  const stale =
+    !_staleBuildDismissed &&
+    isStaleBuild(window.__ADMIN_BUILT_VERSION__, configData?.version);
+  if (!host || !stale) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+  const el = document.createElement('div');
+  el.id = 'adminStaleBanner';
+  el.className = 'admin-banner admin-banner-dismissible';
+  el.setAttribute('role', 'status');
+  const msg = document.createElement('span');
+  msg.setAttribute('data-i18n', 'hint.staleBuild');
+  msg.textContent = t('hint.staleBuild');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'admin-banner-close';
+  close.setAttribute('aria-label', t('btn.close'));
+  close.textContent = '×';
+  close.onclick = () => {
+    _staleBuildDismissed = true;
+    el.remove();
+  };
+  el.append(msg, close);
+  host.prepend(el);
+}
+
 function renderPostureBanner() {
   const unprotected = showsNoPasswordBanner(S.requiresAuth);
   const host = document.querySelector('.content');
@@ -925,6 +968,7 @@ async function checkAuthAndInit() {
     }
     document.body.classList.remove('auth-pending');
     const configData = await configRes.json();
+    renderStaleBuildBanner(configData);
     window.initApp(configData);
   } catch(e) {
     console.error('Auth check failed:', e);

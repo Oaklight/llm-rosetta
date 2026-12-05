@@ -84,6 +84,27 @@ async def test_the_document_revalidates_too() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_running_version_is_stamped_for_the_stale_build_check() -> None:
+    """The page carries no build step, so a tab can hold stale JS across a
+    restart; the client-side check compares this against `/admin/api/config`'s
+    own `version` field, which reads the same `gateway_version()`."""
+    import gzip
+
+    from llm_rosetta_gateway import __version__
+    from llm_rosetta_gateway.admin_api import catalogue
+
+    response = await serve_admin_html(_Request())
+    html = response.body.decode("utf-8")
+    assert "<!--admin-version-->" not in html
+    assert f'window.__ADMIN_BUILT_VERSION__ = "{__version__}";' in html
+    assert catalogue().gateway_version() == __version__
+    # The cached HTML is shared across requests; confirm the stamp still goes
+    # out when the client accepts gzip, not just on the uncompressed path.
+    gzipped = await serve_admin_html(_Request(headers={"accept-encoding": "gzip"}))
+    assert gzip.decompress(gzipped.body).decode("utf-8") == html
+
+
+@pytest.mark.asyncio
 async def test_a_logo_needs_a_source_and_an_allowed_host() -> None:
     assert (await logos.get_logo(_Request(query={}))).status_code == 400
     refused = await logos.get_logo(
