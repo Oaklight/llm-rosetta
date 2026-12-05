@@ -23,8 +23,12 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.source
     image: llm-rosetta-gateway:src
-    ports:
-      - "8765:8765" # Gateway API + admin panel
+    # No host port here: Caddy below is what the host reaches on 8765. A
+    # restart (admin update-apply, config reload, future self-update) goes
+    # through os.execv, which replaces the process image but does not
+    # re-create or inherit the listening socket — there's a short gap where
+    # a direct connection would be refused. Caddy's lb_try_duration retries
+    # the upstream connection through that gap (see docker/Caddyfile.source).
     volumes:
       # The repository root's config directory.  It also holds
       # data/acp/<provider>, where an ACP lane keeps its vendor sign-in and
@@ -49,3 +53,17 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+
+  # Reverse proxy in front of the gateway (see the comment on the gateway
+  # service's ports, and docker/Caddyfile.source, for why this exists).
+  # Caddy resolves "llm-rosetta-gateway-source" via the compose network's
+  # built-in DNS — that's this file's service name, not the image file's.
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - llm-rosetta-gateway-source
+    ports:
+      - "8765:8765" # Gateway API + admin panel (now fronted by Caddy)
+    volumes:
+      - ./Caddyfile.source:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped

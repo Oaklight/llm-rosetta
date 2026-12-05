@@ -17,8 +17,12 @@
 services:
   llm-rosetta-gateway:
     image: oaklight/llm-rosetta-gateway
-    ports:
-      - "8765:8765" # Gateway API + admin panel
+    # No host port here: Caddy below is what the host reaches on 8765. A
+    # restart (admin update-apply, config reload, future self-update) goes
+    # through os.execv, which replaces the process image but does not
+    # re-create or inherit the listening socket — there's a short gap where
+    # a direct connection would be refused. Caddy's lb_try_duration retries
+    # the upstream connection through that gap (see docker/Caddyfile).
     volumes:
       # Mount your config directory (contains config.jsonc).  It also holds
       # data/acp/<provider>, where an ACP lane keeps its vendor sign-in and
@@ -56,3 +60,17 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+
+  # Reverse proxy in front of the gateway (see the comment on the gateway
+  # service's ports, and docker/Caddyfile, for why this exists). Caddy
+  # resolves "llm-rosetta-gateway" via the compose network's built-in DNS —
+  # no container_name needed, it's already the service name.
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - llm-rosetta-gateway
+    ports:
+      - "8765:8765" # Gateway API + admin panel (now fronted by Caddy)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
