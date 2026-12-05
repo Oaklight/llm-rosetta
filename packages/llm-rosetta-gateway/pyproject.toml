@@ -46,7 +46,15 @@ serve = "llm_rosetta_gateway.cli:serve_main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"llm_rosetta_gateway.admin" = ["admin.html", "css/**/*.css", "js/**/*.js"]
+"llm_rosetta_gateway.admin" = [
+    "admin.html",
+    "css/**/*.css",
+    "js/**/*.js",
+    # Per-file A/B overrides; a variant need not ship every file.
+    "variants/**/*.html",
+    "variants/**/*.css",
+    "variants/**/*.js",
+]
 # The changelog is written by the release workflow from the docs branches; a
 # wheel built from source without them simply has no file to ship.
 "llm_rosetta_gateway" = ["CHANGELOG.*.md"]
