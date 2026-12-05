@@ -164,6 +164,7 @@ class TestAuthCheck:
             "idle_minutes": 15,
             "remember_days": 7,
             "remembered": False,
+            "variant": "stable",
         }
 
     @pytest.mark.asyncio

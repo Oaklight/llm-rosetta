@@ -185,10 +185,12 @@ class TestReloadConfig:
             admin_password="old-secret",
             change_password=lambda value: calls.append(("password", value)),
             configure_sessions=lambda **kw: calls.append(("sessions", kw)),
+            configure_ab_variant=lambda split: calls.append(("ab_variant", split)),
         )
         await app.admin.reload_config(str(tmp_path / "c.json"))
         assert ("password", "new-secret") in calls
         assert any(kind == "sessions" for kind, _ in calls)
+        assert any(kind == "ab_variant" for kind, _ in calls)
 
     @pytest.mark.asyncio
     async def test_the_rate_limiter_is_rebuilt_only_when_its_settings_changed(
