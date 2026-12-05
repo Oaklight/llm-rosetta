@@ -20,6 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 import {
   keysEmptyMessageKey,
   showsNoPasswordBanner,
+  isStaleBuild,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/posture.js';
 
 test('the empty keys page states the outcome that is in force', () => {
@@ -40,6 +41,25 @@ test('the no-password notice waits for the server to answer', () => {
   assert.equal(showsNoPasswordBanner(undefined), false);
 });
 
+test('a build mismatch is only reported once both sides have answered', () => {
+  // Neither has answered yet (page mid-boot, or a test double that answers
+  // nothing): must not flash true before there is anything to compare.
+  assert.equal(isStaleBuild(undefined, undefined), false);
+  assert.equal(isStaleBuild('0.14.0', undefined), false);
+  assert.equal(isStaleBuild(undefined, '0.14.0'), false);
+});
+
+test('the same version on both sides is not stale', () => {
+  assert.equal(isStaleBuild('0.14.0.dev48+gabc123', '0.14.0.dev48+gabc123'), false);
+});
+
+test('a backend that moved on since this tab loaded is stale', () => {
+  assert.equal(isStaleBuild('0.14.0.dev48+gabc123', '0.14.0.dev49+gdef456'), true);
+  // A dev build's local segment changes the string even when devN does not —
+  // this is the whole point of reusing it instead of a hand-bumped counter.
+  assert.equal(isStaleBuild('0.14.0.dev48+gabc123', '0.14.0.dev48+gdef456'), true);
+});
+
 test('the password form gives way to an instruction, not to nothing', () => {
   // A form that can only 400 is worse than no form, but hiding it without a
   // path off the screen would strand the operator.  The guard pins both halves
@@ -55,4 +75,24 @@ test('the password form gives way to an instruction, not to nothing', () => {
   assert.match(text, /'\.settings-group:has\(h4\[data-i18n="label\.changePassword"\]\)'/);
   assert.match(text, /part\.style\.display = unprotected \? 'none' : ''/);
   assert.match(text, /setAttribute\('data-i18n', unprotected \? 'hint\.noPasswordCli' : 'hint\.changePassword'\)/);
+});
+
+test('the stale-build banner reads the server-stamped value, is dismissible, and is wired into boot', () => {
+  const text = readFileSync(
+    join(
+      HERE,
+      '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/auth.js',
+    ),
+    'utf8',
+  );
+  assert.match(text, /function renderStaleBuildBanner\(configData\)/);
+  assert.match(
+    text,
+    /isStaleBuild\(window\.__ADMIN_BUILT_VERSION__, configData\?\.version\)/,
+  );
+  assert.match(text, /el\.id = 'adminStaleBanner'/);
+  assert.match(text, /_staleBuildDismissed = true/);
+  // Checked once at boot, next to the other /admin/api/config reads — not a
+  // poll of its own.
+  assert.match(text, /renderStaleBuildBanner\(configData\);\s*\n\s*window\.initApp\(configData\);/);
 });

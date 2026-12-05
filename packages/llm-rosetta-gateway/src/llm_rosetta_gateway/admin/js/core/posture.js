@@ -40,3 +40,22 @@ export function keysEmptyMessageKey(openOnNoKeys) {
 export function showsNoPasswordBanner(requiresAuth) {
   return requiresAuth === false;
 }
+
+/**
+ * Whether this tab's JS was built for a different process than the one
+ * answering now.
+ *
+ * The page carries no build step, so a tab that loaded `admin.html` before a
+ * restart (a redeploy, or the "restart gateway" action) keeps running until
+ * reloaded — the backend's own version string is the only thing that moves
+ * when that happens, so an equality check against it is the whole signal.
+ * Either value missing means one side has not answered yet, not a mismatch.
+ *
+ * @param {string|undefined} builtVersion `window.__ADMIN_BUILT_VERSION__`
+ * @param {string|undefined} serverVersion `/admin/api/config`'s `version`
+ * @returns {boolean}
+ */
+export function isStaleBuild(builtVersion, serverVersion) {
+  if (!builtVersion || !serverVersion) return false;
+  return builtVersion !== serverVersion;
+}

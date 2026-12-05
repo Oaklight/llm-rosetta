@@ -649,6 +649,33 @@ a { color: var(--accent); text-decoration: none; }
   line-height: 1.5;
 }
 
+/* A standing condition that the operator can dismiss for this tab (the
+   stale-build notice) — unlike .admin-banner alone, which only stops
+   showing itself once the condition it reports has actually changed. */
+.admin-banner-dismissible {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-banner-close {
+  flex: none;
+  margin: -4px -6px 0 0;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.admin-banner-close:hover {
+  background: color-mix(in srgb, var(--tag-warn) 16%, transparent);
+}
+
 /* Cards.
    The components own their box model and their decorations; a scheme supplies
    values through the surface tokens above and never reaches in.  A texture

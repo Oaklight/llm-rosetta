@@ -41,6 +41,24 @@ def _theme_script() -> str:
     )
 
 
+def _version_script() -> str:
+    """Stamp this process's build onto the page as ``window.__ADMIN_BUILT_VERSION__``.
+
+    The page ships no build step, so a browser tab can hold onto stale JS
+    across a backend restart (a redeploy, or an operator's "restart gateway")
+    with nothing telling it apart from a tab that loaded the current build.
+    The panel already polls ``/admin/api/config``'s ``version`` field on
+    boot — the very value ``catalogue().gateway_version()`` returns here —
+    so comparing the two client-side, with no new endpoint, is enough to
+    detect "the backend changed under this tab" and ask for a hard reload.
+    """
+    return (
+        "<script>window.__ADMIN_BUILT_VERSION__ = "
+        + _json_for_script(catalogue().gateway_version())
+        + ";</script>"
+    )
+
+
 # Cached HTML — loaded once on first request, per custom_head value.  The
 # registry is a module constant, so it does not need to be part of the key;
 # a new theme is picked up when the gateway restarts, like any static file.
@@ -132,6 +150,10 @@ async def serve_admin_html(request: Any) -> Response:
         # The boot script needs the registry before it can pick a theme, and
         # the page ships no build step, so the server injects it here.
         html = html.replace("<!--admin-themes-->", _theme_script(), 1)
+        # Same reasoning as the theme registry: the running version is fixed
+        # for the process's lifetime, so this needs no cache-key change
+        # either, only a restart picks up a new one.
+        html = html.replace("<!--admin-version-->", _version_script(), 1)
         if custom_head:
             html = html.replace("</head>", f"{custom_head}\n</head>", 1)
         _admin_html_cache[cache_key] = html
