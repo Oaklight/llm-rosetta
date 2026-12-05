@@ -112,6 +112,7 @@ class GatewayConfig:
     admin_password: str | None
     admin_session_idle_minutes: int
     admin_session_remember_days: int
+    admin_ab_variant: dict[str, float]
     api_keys_db: str | None
     circuit_breaker_registry: Any
     credential_visible: bool

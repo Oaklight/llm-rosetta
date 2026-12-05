@@ -277,6 +277,7 @@ class GatewayAdminContext(_AppStateMembers):
                 idle_minutes=config.admin_session_idle_minutes,
                 remember_days=config.admin_session_remember_days,
             )
+            auth_state.configure_ab_variant(config.admin_ab_variant)
 
     async def _audit(self, build: Any) -> None:
         """Run the op *build* makes from the ops context, if the app has one."""

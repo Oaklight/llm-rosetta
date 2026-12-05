@@ -38,6 +38,13 @@ ADMIN_COOKIE_NAME = "rosetta_admin_session"
 DEFAULT_SESSION_IDLE_MINUTES = 30
 DEFAULT_SESSION_REMEMBER_DAYS = 30
 
+#: The variant a session gets when no split is configured, or when the
+#: deterministic draw falls outside every configured bucket.  Also the
+#: variant every request outside a session uses (the login screen, or a
+#: test double with no auth wiring): the bucket is a property of a session,
+#: assigned once at login, and nothing before that point has one.
+DEFAULT_VARIANT = "stable"
+
 # Per-request auth context — set by auth hook, read by telemetry.
 api_key_context_var: contextvars.ContextVar[KeyContext | None] = contextvars.ContextVar(
     "api_key_context", default=None
@@ -160,6 +167,38 @@ class SessionInfo:
     #: persistent cookie; the flag is kept so a password change can mint the
     #: replacement session with the same lifetime the user asked for.
     remember: bool = False
+    #: Which same-origin frontend build this session was bucketed into,
+    #: decided once at login (`AuthState.create_session`) and never
+    #: reconsidered.  A UI choice only: no `/admin/api/*` authorization
+    #: decision reads it, and nothing client-supplied can set or change it
+    #: for a real session — see `_draw_variant`.
+    variant: str = DEFAULT_VARIANT
+
+
+def _draw_variant(session_id: str, split: dict[str, float]) -> str:
+    """Deterministically bucket *session_id* against a configured *split*.
+
+    *split* maps a variant name to the fraction of new sessions it should
+    get (e.g. ``{"b": 0.1}`` is 10%); the remainder — including an empty or
+    absent split — gets `DEFAULT_VARIANT`.  Hashing `session_id` itself
+    (`secrets.token_hex(32)`, unknown to the client until the login
+    response sets it) needs no extra RNG state and keeps the draw tied to a
+    value nothing client-supplied can choose, so repeated logins cannot be
+    used to re-roll a bucket.
+
+    Variant names are sorted before the fractions are accumulated, so the
+    draw does not depend on a config dict's own iteration order.
+    """
+    if not split:
+        return DEFAULT_VARIANT
+    digest = hashlib.sha256(session_id.encode("ascii")).digest()
+    draw = int.from_bytes(digest[:8], "big") / 2**64
+    cumulative = 0.0
+    for name in sorted(split):
+        cumulative += split[name]
+        if draw < cumulative:
+            return name
+    return DEFAULT_VARIANT
 
 
 class LoginLimiter:
@@ -254,6 +293,7 @@ class AuthState:
         open_on_no_keys: bool = False,
         session_idle_minutes: int = DEFAULT_SESSION_IDLE_MINUTES,
         session_remember_days: int = DEFAULT_SESSION_REMEMBER_DAYS,
+        ab_variant: dict[str, float] | None = None,
     ) -> None:
         self.keystore = keystore
         self.internal_token = internal_token
@@ -261,6 +301,7 @@ class AuthState:
         self.open_on_no_keys = open_on_no_keys
         self.session_idle_minutes = session_idle_minutes
         self.session_remember_days = session_remember_days
+        self.ab_variant = dict(ab_variant or {})
         self._sessions: dict[str, SessionInfo] = {}
         self.login_limiter = LoginLimiter()
 
@@ -282,6 +323,15 @@ class AuthState:
         if remember_days is not None:
             self.session_remember_days = max(0, int(remember_days))
 
+    def configure_ab_variant(self, split: dict[str, float] | None) -> None:
+        """Apply the configured A/B split.
+
+        Only new sessions are affected: an existing session keeps the
+        variant it drew at login, so changing the split mid-flight cannot
+        move anyone already bucketed from under them.
+        """
+        self.ab_variant = dict(split or {})
+
     @property
     def idle_seconds(self) -> float:
         """Idle window in seconds; 0 means a session never idles out."""
@@ -293,7 +343,11 @@ class AuthState:
         return self.session_remember_days * 86400
 
     def create_session(self, ip: str = "", remember: bool = False) -> str:
-        """Create a new admin session and return the session ID."""
+        """Create a new admin session and return the session ID.
+
+        The frontend variant is drawn here, once, from the configured split
+        — never read back from anything the client sends on later requests.
+        """
         session_id = secrets.token_hex(32)
         now = time.time()
         self._sessions[session_id] = SessionInfo(
@@ -301,6 +355,7 @@ class AuthState:
             ip=ip,
             last_seen=now,
             remember=remember and self.remember_seconds > 0,
+            variant=_draw_variant(session_id, self.ab_variant),
         )
         return session_id
 
