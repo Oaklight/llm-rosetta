@@ -176,6 +176,7 @@ async def _setup_auth(
         open_on_no_keys=config.open_on_no_keys,
         session_idle_minutes=config.admin_session_idle_minutes,
         session_remember_days=config.admin_session_remember_days,
+        ab_variant=config.admin_ab_variant,
     )
     if not auth_state._has_keys():
         _no_key_msg = (

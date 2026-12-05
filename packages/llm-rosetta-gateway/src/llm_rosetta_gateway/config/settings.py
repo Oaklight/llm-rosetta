@@ -160,6 +160,61 @@ def _non_negative_int(value: Any, default: int, label: str) -> int:
     return parsed
 
 
+def _parse_ab_variant(value: Any) -> dict[str, float]:
+    """Parse ``admin_session.ab_variant``: ``{name: fraction of new sessions}``.
+
+    Absent or empty means no split — every session gets the default
+    variant, the same as today.  A fraction must be in ``(0, 1]`` and the
+    fractions must not sum past 1; the remainder, left unstated, is the
+    default variant's own share.  ``DEFAULT_VARIANT`` ("stable") is refused
+    as a key: it already names what every session outside every configured
+    bucket gets, so declaring it as one more bucket could only mean the
+    same thing twice.
+    """
+    from ..middleware.auth import DEFAULT_VARIANT
+
+    if value is None or value == "":
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(
+            "config: admin_session.ab_variant must be a mapping of name to "
+            f"fraction, got {value!r}"
+        )
+    parsed: dict[str, float] = {}
+    total = 0.0
+    for name, fraction in value.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(
+                "config: admin_session.ab_variant names must be non-empty "
+                f"strings, got {name!r}"
+            )
+        if name == DEFAULT_VARIANT:
+            raise ValueError(
+                f"config: admin_session.ab_variant must not declare {DEFAULT_VARIANT!r} "
+                "— it already names the default"
+            )
+        try:
+            frac = float(fraction)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"config: admin_session.ab_variant[{name!r}] must be a "
+                f"number, got {fraction!r}"
+            ) from exc
+        if not (0 < frac <= 1):
+            raise ValueError(
+                f"config: admin_session.ab_variant[{name!r}] must be in "
+                f"(0, 1], got {frac}"
+            )
+        parsed[name] = frac
+        total += frac
+    if total > 1.0 + 1e-9:
+        raise ValueError(
+            "config: admin_session.ab_variant fractions must sum to at "
+            f"most 1, got {total}"
+        )
+    return parsed
+
+
 def _parse_extension_install(value: Any) -> bool:
     """Parse ``server.extension_install``; only a boolean is accepted.
 
@@ -239,6 +294,9 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
         DEFAULT_SESSION_REMEMBER_DAYS,
         "session remember_days",
     )
+    # A/B split for the same-origin frontend variants: assigned once, at
+    # login, server-side — see middleware.auth.AuthState.create_session.
+    config.admin_ab_variant = _parse_ab_variant(session.get("ab_variant"))
 
     # CORS allow-list for /admin/* endpoints.
     # Default [] means same-origin only (no Access-Control-Allow-Origin).
