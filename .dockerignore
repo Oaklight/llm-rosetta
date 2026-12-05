@@ -10,6 +10,10 @@
 **/*.p12
 **/*.jks
 **/credentials*
+# Real source module, not a secret — re-included after the blanket pattern
+# above (which exists to keep an actual credentials.json/.yaml/etc. out of
+# the build context, not to catch a module with "credentials" in its name).
+!packages/llm-rosetta-gateway/src/llm_rosetta_gateway/ops/credentials.py
 **/service-account*
 **/config.jsonc
 
