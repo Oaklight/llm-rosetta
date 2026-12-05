@@ -209,20 +209,75 @@ class TestRecursiveRef:
         assert b["properties"]["a"] == {"type": "object"}
 
     def test_repeated_non_recursive_ref_is_inlined_each_time(self):
-        """Sibling uses of one def are not a cycle and stay fully inlined."""
+        """Sibling uses of one def are not a cycle and stay fully inlined.
+
+        A deep-equality check against the def itself, not just the keys of
+        the inlined result: a weaker check (e.g. the property names alone)
+        would also pass a result that was wrongly cut to ``{"type":
+        "object"}`` with an extra, unrelated ``properties`` key tacked on.
+        """
+        point_def = {
+            "type": "object",
+            "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+            "required": ["x", "y"],
+        }
         schema = {
             "type": "object",
             "properties": {
                 "src": {"$ref": "#/$defs/Point"},
                 "dst": {"$ref": "#/$defs/Point"},
             },
-            "$defs": {
-                "Point": {
-                    "type": "object",
-                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
-                }
-            },
+            "$defs": {"Point": point_def},
         }
         result = sanitize_schema(schema)
         for key in ("src", "dst"):
-            assert set(result["properties"][key]["properties"]) == {"x", "y"}
+            assert result["properties"][key] == point_def
+
+    def test_three_node_cycle_is_cut(self):
+        """A -> B -> C -> A is cut at the second A, the same as a 2-node cycle."""
+        schema = {
+            "type": "object",
+            "properties": {"a": {"$ref": "#/$defs/A"}},
+            "$defs": {
+                "A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}},
+                "B": {"type": "object", "properties": {"c": {"$ref": "#/$defs/C"}}},
+                "C": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}},
+            },
+        }
+        result = sanitize_schema(schema)
+        c = result["properties"]["a"]["properties"]["b"]["properties"]["c"]
+        assert c["properties"]["a"] == {"type": "object"}
+
+    def test_non_cyclic_sibling_reachable_from_inside_a_cycle_is_inlined(self):
+        """A def the cycle references, but that is not itself cyclic, is not cut.
+
+        Only the back-edge into the active chain is cut; a sibling definition
+        reached from inside a cyclic def — a MIME part with both a recursive
+        `parts` list and a non-recursive `headers` field — is unaffected and
+        is still inlined in full.
+        """
+        headers_def = {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "value": {"type": "string"}},
+        }
+        schema = {
+            "type": "object",
+            "properties": {"payload": {"$ref": "#/$defs/Part"}},
+            "$defs": {
+                "Headers": headers_def,
+                "Part": {
+                    "type": "object",
+                    "properties": {
+                        "headers": {"$ref": "#/$defs/Headers"},
+                        "parts": {
+                            "type": "array",
+                            "items": {"$ref": "#/$defs/Part"},
+                        },
+                    },
+                },
+            },
+        }
+        result = sanitize_schema(schema)
+        part = result["properties"]["payload"]
+        assert part["properties"]["headers"] == headers_def
+        assert part["properties"]["parts"]["items"] == {"type": "object"}
