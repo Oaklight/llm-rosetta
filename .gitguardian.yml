@@ -1,3 +1,4 @@
 paths-ignore:
   - "tests/gateway/test_credential_sanitize.py"
   - "tests/gateway/test_redirect_security.py"
+  - "tests/gateway/test_admin_ab_variant.py"
