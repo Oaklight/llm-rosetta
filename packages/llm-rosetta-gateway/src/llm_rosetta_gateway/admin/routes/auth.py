@@ -59,10 +59,43 @@ def _version_script() -> str:
     )
 
 
-# Cached HTML — loaded once on first request, per custom_head value.  The
-# registry is a module constant, so it does not need to be part of the key;
-# a new theme is picked up when the gateway restarts, like any static file.
-_admin_html_cache: dict[str, str] = {}
+# Cached HTML — loaded once on first request, per (custom_head, variant)
+# pair.  The registry is a module constant, so it does not need to be part
+# of the key; a new theme is picked up when the gateway restarts, like any
+# static file.  The variant *does* need to be part of it (#1522's own
+# comment on _static_cache below): without it, whichever bucket's request
+# reaches this route first pins its bytes for every session regardless of
+# bucket, for the rest of the process's life.
+_admin_html_cache: dict[tuple[str, str], str] = {}
+
+#: Duplicated from `middleware.auth.DEFAULT_VARIANT` rather than imported:
+#: `admin/**` may import only `admin`, `admin_api` and `_vendor.httpserver`
+#: from outside its own package (enforced by
+#: `test_admin_import_boundary.py`), and `middleware` is none of those.
+_DEFAULT_VARIANT = "stable"
+
+
+def _resolve_variant(request: Any) -> str:
+    """The session's assigned variant, or the default for everything else.
+
+    A client-supplied value is never read for this: the bucket comes only
+    from `AuthState.get_session`, keyed by the session cookie the server
+    already issued, so a request with no valid session — the login screen,
+    an unauthenticated probe, a test double with no auth wiring — gets the
+    unvaried default tree, the same one it would get if A/B testing were
+    off entirely.  Reached through `admin_context`, like every other read
+    of the app's auth state in this module, rather than `request.app`
+    directly (`test_admin_app_reads.py`).
+    """
+    try:
+        auth_state = admin_context(request).auth_state()
+    except AttributeError:
+        return _DEFAULT_VARIANT
+    cookies = getattr(request, "cookies", None) or {}
+    cookie_token = cookies.get(catalogue().admin_cookie_name(), "")
+    session = auth_state.get_session(cookie_token) if cookie_token else None
+    return session.variant if session else _DEFAULT_VARIANT
+
 
 _FAVICON_SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 634.78 634.78" '
@@ -115,10 +148,11 @@ async def serve_favicon(request: Any) -> Response:
     )
 
 
-# Cached static assets (CSS/JS) — populated on first request per path.
-# `(data, content_type, etag, gzipped)`; the compressed copy is built on the
-# first request that accepts gzip, not for every file at startup (#1522).
-_static_cache: dict[str, tuple[bytes, str, str, bytes | None]] = {}
+# Cached static assets (CSS/JS) — populated on first request per
+# (path, variant) pair.  `(data, content_type, etag, gzipped)`; the
+# compressed copy is built on the first request that accepts gzip, not for
+# every file at startup (#1522).
+_static_cache: dict[tuple[str, str], tuple[bytes, str, str, bytes | None]] = {}
 
 
 def _etag_for(data: bytes) -> str:
@@ -144,9 +178,10 @@ def _compressible(content_type: str) -> bool:
 async def serve_admin_html(request: Any) -> Response:
     """Serve the admin panel SPA with optional custom_head injection."""
     custom_head: str = admin_context(request).admin_custom_head()
-    cache_key = custom_head
+    variant = _resolve_variant(request)
+    cache_key = (custom_head, variant)
     if cache_key not in _admin_html_cache:
-        html = load_admin_html()
+        html = load_admin_html(variant)
         # The boot script needs the registry before it can pick a theme, and
         # the page ships no build step, so the server injects it here.
         html = html.replace("<!--admin-themes-->", _theme_script(), 1)
@@ -191,13 +226,15 @@ async def serve_admin_static(request: Any, **kwargs: Any) -> Response:
     restart, which is exactly what an ETag says (#1522).
     """
     subpath: str = request.path_params["path"]
-    if subpath not in _static_cache:
+    variant = _resolve_variant(request)
+    cache_key = (subpath, variant)
+    if cache_key not in _static_cache:
         try:
-            data, content_type = load_static_file(subpath)
+            data, content_type = load_static_file(subpath, variant)
         except FileNotFoundError:
             return Response(body=b"Not Found", status_code=404)
-        _static_cache[subpath] = (data, content_type, _etag_for(data), None)
-    data, content_type, etag, gzipped = _static_cache[subpath]
+        _static_cache[cache_key] = (data, content_type, _etag_for(data), None)
+    data, content_type, etag, gzipped = _static_cache[cache_key]
     headers = {
         # Revalidate every time: the operator restarts the gateway to change a
         # file, and a stale panel is worse than one conditional request.
@@ -214,7 +251,7 @@ async def serve_admin_static(request: Any, **kwargs: Any) -> Response:
             import gzip
 
             gzipped = gzip.compress(data, compresslevel=6)
-            _static_cache[subpath] = (data, content_type, etag, gzipped)
+            _static_cache[cache_key] = (data, content_type, etag, gzipped)
         body = gzipped
         headers["Content-Encoding"] = "gzip"
     return Response(
@@ -325,6 +362,11 @@ async def admin_check(request: Any) -> Response:
             "idle_minutes": auth_state.session_idle_minutes,
             "remember_days": auth_state.session_remember_days,
             "remembered": bool(session and session.remember),
+            # Which frontend build the panel is itself running — the same
+            # value the session's own cookie already resolved to the bytes
+            # served for; this is so the JS can log or label its own bucket,
+            # not a channel for the client to pick one.
+            "variant": session.variant if session else _DEFAULT_VARIANT,
         }
     )
 

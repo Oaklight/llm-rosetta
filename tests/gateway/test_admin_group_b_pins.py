@@ -104,6 +104,7 @@ async def test_admin_check_reports_what_the_auth_state_says() -> None:
         "idle_minutes": 7,
         "remember_days": 3,
         "remembered": False,
+        "variant": "stable",
     }
 
 
