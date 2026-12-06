@@ -1,11 +1,12 @@
 /**
  * shims-page.js — the Shims rail page: installed, available, and sources.
  *
- * One entry point, three views.  Installed is grouped by vendor: a vendor's
- * shims share one logo and one heading, because the logo identifies the
- * vendor; a row stays one per shim, because enable, add-provider and the
- * switch act on a shim.  Available lists every vendor the manifest sources
- * publish (#1660), and Sources edits where shims are loaded from.
+ * Three sections, three facts, no overlap.  Installed shows what this gateway
+ * has: the loaded shims grouped by vendor, the installed extension packages,
+ * and a separate group for loaded shims no installation record owns.  Available
+ * lists only what a configured manifest source offers and this host has not
+ * installed (#1660), with the install and reinstall actions.  Sources edits the
+ * source entries themselves and the fetch policy; it holds no vendor catalogue.
  *
  * The page is the catalogue; adding a provider from a row goes through
  * `startProviderFromShim()` in `tabs/providers.js`, which owns the id rule
@@ -19,12 +20,12 @@ import { cssValue, jsArg, logoUrl, safeUrl } from '../core/html.js';
 import { toggleCard } from '../core/disclosure.js';
 import { installOutcome, installRequest, programRow } from '../core/extension-cards.js';
 import {
-  checkUpdatesRequest, declaredFor, enableRequest, extensionForVendor, neededPrograms,
-  planRequest, removalSummary, removeRequest, rowActions, skippedDeclaration, updateLine,
-  updateRequest, writeOutcome,
+  checkUpdatesRequest, enableRequest, extensionForVendor, neededPrograms,
+  planRequest, removalSummary, removeRequest, rowActions, skippedDeclaration,
+  updateLine, updateRequest, writeOutcome,
 } from '../core/extension-manage.js';
 import {
-  declareSource, deselectVendor, followLatest, notInstalledVendors, pinVendor, selectVendor,
+  declareSource, deselectVendor, followLatest, pinVendor, selectVendor,
   vendorFacts, vendorMatches, vendorStateKey, vendorTier,
 } from '../core/shim-sources.js';
 
@@ -202,33 +203,30 @@ function _tag(text) { return `<span class="ext-chip">${esc(text)}</span>`; }
 /** One installed extension, whatever put it on the host. */
 function _extensionRowHtml(ext) {
   const update = _updates[ext.id] || null;
-  const declared = declaredFor(_sourceCat, ext.id);
-  const skipped = skippedDeclaration(_sourceCat, ext.id);
-  const a = rowActions(ext, update, declared);
+  // `declared` only shaped the "replace from source" action, which now lives
+  // on the Available card; the installed row keeps its own lifecycle.
+  const a = rowActions(ext, update, null);
   const orphan = a.provenance === 'orphan';
-  // An orphan has no record for `declaredFor` to read; any source that
-  // publishes the vendor can take it over.
-  const source = declared ? declared.source : _sourceForVendor(ext.id);
   const line = updateLine(ext, update);
+  // A declared source selected this extension but skipped installing it; the
+  // reason stays on the row even though the install action lives on Available.
+  const skipped = skippedDeclaration(_sourceCat, ext.id);
   const id = jsArg(ext.id);
   const toggleFn = a.toggleVia === 'shims' ? 'toggleOrphanShims' : 'toggleExtension';
   const programs = (ext.external || []).filter((p) => (p.used_by || []).length)
     .map((p) => `${p.name}: ${t('ext.status.' + programRow(p).status)}`).join(' · ');
   const origin = t('extMgr.provenance.' + a.provenance);
+  // The one source-related entry an installed row keeps: a jump to the
+  // Available card, where the source owns installing or reinstalling it.
+  const vendor = vendorOf((ext.shims || [])[0] || ext.id);
+  const source = _sourceForVendor(vendor);
+  const jump = source && !_sourceHasInstall(vendor)
+    ? `<button type="button" class="btn btn-sm" onclick="jumpToAvailableVendor(${jsArg(source)}, ${jsArg(vendor)})">${esc(t('extMgr.viewSource'))}</button>`
+    : '';
   const buttons = [
     a.canUpdate ? `<button type="button" class="btn btn-sm btn-primary" onclick="updateExtensionTo(this, ${id}, ${jsArg(a.updateTo)})">${esc(t('extMgr.update', {v: a.updateTo}))}</button>` : '',
     a.canCheck ? `<button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, ${id})">${esc(t('extMgr.check'))}</button>` : '',
-    orphan && source
-      ? `<button type="button" class="btn btn-sm btn-primary" onclick="followDeclaredSource(this, ${id}, ${jsArg(source)})">${esc(t('extMgr.reinstall'))}</button>`
-      : '',
-    // A declared source takes over a removable install by replacing it; a
-    // copy outside the extensions directory is shadowed by the installed
-    // wheel, so no removal is needed (and none is possible).
-    a.replace === 'declared'
-      ? (a.canRemove
-        ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, true)">${esc(t('extMgr.useDeclared'))}</button>`
-        : `<button type="button" class="btn btn-sm" onclick="followDeclaredSource(this, ${id}, ${jsArg(declared.source)})">${esc(t('extMgr.useDeclared'))}</button>`)
-      : '',
+    jump,
     a.canRemove ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, false)">${esc(t('extMgr.remove'))}</button>` : '',
     // The row a removal cannot clear is not a dead end: switch it off here.
     a.canToggle
@@ -292,11 +290,21 @@ function _orphanExtensionRows() {
 function _paintExtensionRows() {
   const box = document.getElementById('shimExtensionRows');
   if (!box) return;
-  const rows = _extensions === null ? null : [..._extensions, ..._orphanExtensionRows()];
+  const rows = _extensions;
   box.innerHTML = rows === null ? ''
     : rows.length
       ? rows.map(_extensionRowHtml).join('')
       : `<div class="shim-empty">${esc(t('ext.empty'))}</div>`;
+}
+
+/** The loaded shims no installation record owns, in their own group (#1923). */
+function _paintOrphanRows() {
+  const box = document.getElementById('shimOrphanRows');
+  const group = document.getElementById('shimOrphanGroup');
+  if (!box || !group) return;
+  const rows = _extensions === null ? [] : _orphanExtensionRows();
+  group.hidden = rows.length === 0;
+  box.innerHTML = rows.map(_extensionRowHtml).join('');
 }
 
 /** Re-read the sources and compare; `id` limits it to one extension. */
@@ -354,6 +362,16 @@ function _sourceForVendor(vendor) {
   return null;
 }
 
+/** Whether a configured source records *vendor* as installed, not just offered. */
+function _sourceHasInstall(vendor) {
+  for (const src of (_sourceCat && _sourceCat.sources) || []) {
+    for (const v of src.vendors || []) {
+      if (v.vendor === vendor && (v.state === 'installed' || v.installed)) return true;
+    }
+  }
+  return false;
+}
+
 /** Switch an orphan vendor's shims off or on: it has no record to name. */
 async function toggleOrphanShims(btn, vendor, enabled) {
   const names = _shims
@@ -377,12 +395,26 @@ async function toggleOrphanShims(btn, vendor, enabled) {
 
 /** Jump from a source vendor row to the installed extension's own row. */
 function scrollToExtension(id) {
-  if (_view !== 'sources') setShimsView('sources');
+  if (_view !== 'installed') setShimsView('installed');
   const row = document.getElementById('ext-row-' + id);
   if (!row) return;
   row.scrollIntoView({ block: 'center' });
   row.classList.add('is-flash');
   window.setTimeout(() => row.classList.remove('is-flash'), 1200);
+}
+
+/** Jump from an installed row to the Available card that can reinstall it. */
+function jumpToAvailableVendor(sourceId, vendor) {
+  if (!sourceId) return;
+  const key = `${sourceId}:${vendor}`;
+  _openSrcVendors.add(key);
+  setShimsView('available');
+  const card = [...document.querySelectorAll('.shim-card[data-srcvendor]')]
+    .find((el) => el.dataset.srcvendor === key);
+  if (!card) return;
+  card.scrollIntoView({ block: 'center' });
+  card.classList.add('is-flash');
+  window.setTimeout(() => card.classList.remove('is-flash'), 1200);
 }
 
 async function _installRelease(btn, id, version) {
@@ -780,15 +812,16 @@ function _vendorShimRow(v, name) {
  *
  * A vendor the gateway installed for a provider has no Remove (the provider
  * needs it); everything else does, whatever selects it.  A pinned vendor
- * offers "Update to" the newest installable release and "Follow latest"; an
- * unpinned installed one offers "Pin this version".
+ * offers "Update to" the newest installable release and "Follow latest".
  */
-function _vendorActions(src, v) {
+function _vendorActions(src, v, loaded) {
   const id = jsArg(src.id);
   const vendor = jsArg(v.vendor);
   const out = [];
   if (v.excluded_by || !v.selected_by) {
-    out.push(`<button type="button" class="btn btn-sm btn-primary"${v.installable ? '' : ' disabled'} onclick="selectShimSourceVendor(this, ${id}, ${vendor})">${esc(t('shimSrc.select'))}</button>`);
+    // With a loaded copy this action is a reinstall, not a first install.
+    const label = loaded ? t('extMgr.reinstall') : t('shimSrc.select');
+    out.push(`<button type="button" class="btn btn-sm btn-primary"${v.installable ? '' : ' disabled'} onclick="selectShimSourceVendor(this, ${id}, ${vendor})">${esc(label)}</button>`);
     return out.join('');
   }
   if (!selectedForProvider(v)) {
@@ -799,8 +832,6 @@ function _vendorActions(src, v) {
       out.push(`<button type="button" class="btn btn-sm btn-primary" onclick="pinShimSourceVendor(this, ${id}, ${vendor}, ${jsArg(v.installable)})">${esc(t('shimSrc.updatePin', {version: v.installable}))}</button>`);
     }
     out.push(`<button type="button" class="btn btn-sm" onclick="followShimSourceVendor(this, ${id}, ${vendor})">${esc(t('shimSrc.followLatest'))}</button>`);
-  } else if (v.installed) {
-    out.push(`<button type="button" class="btn btn-sm" onclick="pinShimSourceVendor(this, ${id}, ${vendor}, ${jsArg(v.installed)})">${esc(t('shimSrc.pin'))}</button>`);
   }
   return out.join('');
 }
@@ -825,12 +856,18 @@ function _sourceVendorCard(src, v) {
   const add = (v.installed_shims || [])[0]
     ? `<button type="button" class="btn btn-sm" onclick="startProviderFromShim(${jsArg(v.installed_shims[0])})">${esc(t('shimPage.addProvider'))}</button>`
     : '';
-  const action = _vendorActions(src, v);
-  // The installed extension's own row is on this page; a vendor row is where
-  // an operator looks for its controls (#1923).
+  // A loaded copy this source does not own (an orphan, a hand-placed folder,
+  // or a pip copy in the image) is reinstalled from here; the installed row
+  // only carries the jump.
   const installed = extensionForVendor(_extensions, v.vendor)
     || _orphanExtensionRows().find((row) => row.id === v.vendor)
     || null;
+  const action = _vendorActions(src, v, Boolean(installed));
+  const reinstall = installed && v.state !== 'installed' && v.selected_by
+    ? `<button type="button" class="btn btn-sm" onclick="followDeclaredSource(this, ${jsArg(v.vendor)}, ${jsArg(src.id)})">${esc(t('extMgr.reinstall'))}</button>`
+    : '';
+  // The installed extension's own row is on this page; a vendor row is where
+  // an operator looks for its controls (#1923).
   const manage = installed
     ? `<button type="button" class="btn btn-sm" onclick="scrollToExtension(${jsArg(installed.id)})">${esc(t('extMgr.manage'))}</button>`
     : '';
@@ -853,7 +890,7 @@ function _sourceVendorCard(src, v) {
         <div class="shim-card-shims" role="list" aria-label="${esc(t('shimSrc.shimList'))}">${shims}</div>
         ${_selectedLine(v)}
         ${v.installed ? '' : `<p class="shim-trust" role="note">${esc(t('shimPage.trustWarning'))}</p>`}
-        <div class="shim-card-actions"><span class="shim-card-buttons">${action}${manage}${add}</span></div>
+        <div class="shim-card-actions"><span class="shim-card-buttons">${action}${reinstall}${manage}${add}</span></div>
       </div>
     </article>`;
 }
@@ -871,15 +908,18 @@ function _sourceHead(src, shown) {
     + `${link ? `<span class="shim-source-link">${link}</span>` : ''}</div>`;
 }
 
-/** Every source, each with the vendor cards that pass the filters. */
+/** Every source, each with the vendor cards the host has not installed. */
 function _sourceSections(f) {
   const sources = (_sourceCat && _sourceCat.sources) || [];
   let vendors = 0;
   const html = sources.map((src) => {
-    const shown = (src.vendors || []).filter((v) => vendorMatches(v, src, f.q)
+    // Available is what can still be installed: a vendor the source already
+    // installed belongs to the Installed section, not here.
+    const shown = (src.vendors || []).filter((v) => v.state !== 'installed' && !v.installed
+      && vendorMatches(v, src, f.q)
       && (!f.tier || (v.tags || []).includes(`tier:${f.tier}`)));
     vendors += shown.length;
-    if (!shown.length && src.ok && (f.q || f.tier)) return '';
+    if (!shown.length && src.ok) return '';
     const body = !src.ok
       ? `<p class="shim-source-error" title="${esc(src.error || '')}">${esc(t('shimSrc.sourceError', {error: src.error || ''}))}</p>`
       : `<div class="shim-grid shim-grid-inline">${shown.map((v) => _sourceVendorCard(src, v)).join('')}</div>`;
@@ -1006,6 +1046,31 @@ export async function followShimSourceVendor(btn, sourceId, vendor) {
   });
 }
 
+/** How many vendors a configured source offers that this host has not installed. */
+function _availableVendorCount() {
+  const seen = new Set();
+  let n = 0;
+  for (const src of (_sourceCat && _sourceCat.sources) || []) {
+    for (const v of src.vendors || []) {
+      if (v.state === 'installed' || v.installed || seen.has(v.vendor)) continue;
+      seen.add(v.vendor);
+      n += 1;
+    }
+  }
+  return n;
+}
+
+/** One line under the installed list: what the Available section adds. */
+function _paintAvailableHint() {
+  const el = document.getElementById('shimInstalledHint');
+  if (!el) return;
+  const n = _availableVendorCount();
+  el.hidden = !_loaded || !n;
+  if (!n) return;
+  el.innerHTML = `<button type="button" class="btn btn-sm" onclick="setShimsView('available')">`
+    + `${esc(t('shimPage.availableMore', {n}))}</button>`;
+}
+
 function renderShimsPage() {
   const seg = document.getElementById('shimPageSeg');
   if (seg) {
@@ -1015,12 +1080,13 @@ function renderShimsPage() {
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
   }
-  const installed = document.getElementById('shimGrid');
+  const installed = document.getElementById('shimInstalled');
+  const grid = document.getElementById('shimGrid');
   const catalog = document.getElementById('shimCatalogGrid');
   const sources = document.getElementById('shimPageSources');
   const toolbar = document.getElementById('shimPageToolbar');
   const count = document.getElementById('shimsCount');
-  if (!installed || !catalog) return;
+  if (!installed || !grid || !catalog) return;
   installed.hidden = _view !== 'installed';
   catalog.hidden = _view !== 'available';
   if (sources) sources.hidden = _view !== 'sources';
@@ -1031,12 +1097,12 @@ function renderShimsPage() {
   if (originFilter) originFilter.hidden = _view !== 'installed';
   const typeFilter = document.getElementById('shimTypeFilter');
   if (typeFilter) typeFilter.hidden = _view !== 'installed';
+  const builtinWrap = document.getElementById('shimShowBuiltinWrap');
+  if (builtinWrap) builtinWrap.hidden = _view !== 'installed';
+
   if (_view === 'sources') {
     window.renderShimSources?.();
-    _paintExtensionRows();
-  }
-
-  if (_view === 'installed') {
+  } else if (_view === 'installed') {
     const f = _filters();
     const rows = _shims.filter((s) => _matches(s, f));
     const groups = new Map();
@@ -1047,35 +1113,20 @@ function renderShimsPage() {
     }
     for (const rs of groups.values()) rs.sort(shimRowOrder);
     const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    const extra = notInstalledVendors(_sourceCat, f);
-    const rowsHtml = sorted.map(([v, rs]) => _vendorCard(v, rs)).join('');
-    const extraHtml = extra.length
-      ? `<div class="shim-section-head">`
-        + `<span>${esc(t('shimPage.notInstalled'))}</span>`
-        + `<span class="shim-vendor-meta">${esc(plural(extra.length, 'shimPage.vendors', 'shimPage.vendorOne'))}</span>`
-        + `</div>`
-        + `<div class="shim-grid shim-grid-inline">${extra.map(({src, v}) => _sourceVendorCard(src, v)).join('')}</div>`
-      : '';
-    installed.innerHTML = sorted.length || extra.length
-      ? rowsHtml + extraHtml
+    grid.innerHTML = sorted.length
+      ? sorted.map(([v, rs]) => _vendorCard(v, rs)).join('')
       : '<div class="shim-empty">' + esc(t('shim.inventory.empty')) + '</div>';
-    // The count covers both halves: a query that matched only catalogue
-    // entries would otherwise read "0 of 0 vendors" above two visible cards.
+    _paintExtensionRows();
+    _paintOrphanRows();
+    _paintAvailableHint();
     if (count) {
-      // A query that matched only source vendors has no installed half to
-      // report: "0 of 52 shims · 0 vendors" above one visible card is noise.
-      const more = plural(extra.length, 'shimPage.availableMore',
-        'shimPage.availableMoreOne');
       count.textContent = !_loaded ? ''
-        : rows.length || !extra.length
-          ? t('shimPage.count', {shown: rows.length, total: _shims.length,
-                                 vendors: plural(sorted.length, 'shimPage.vendors', 'shimPage.vendorOne')})
-            + (extra.length ? ' · ' + more : '')
-          : more;
+        : t('shimPage.count', {shown: rows.length, total: _shims.length,
+                               vendors: plural(sorted.length, 'shimPage.vendors', 'shimPage.vendorOne')});
     }
   } else if (_view === 'available') {
     const f = _filters();
-    // Every vendor of every manifest source, grouped by source.
+    // The vendors a configured source offers and this host has not installed.
     const sections = _sourceSections(f);
     if (count) {
       count.textContent = !_loaded ? ''
@@ -1135,6 +1186,7 @@ Object.assign(window, {
   checkExtensionUpdates, updateExtensionTo, installExtensionVersion,
   askRemoveExtension, confirmRemoveExtension,
   toggleExtension, toggleOrphanShims, followDeclaredSource, scrollToExtension,
+  jumpToAvailableVendor,
   toggleShimSourceVendor, selectShimSourceVendor, deselectShimSourceVendor,
   pinShimSourceVendor, followShimSourceVendor,
   // Repainted on a language change: the per-shim rows carry translated marks.

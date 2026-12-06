@@ -338,7 +338,7 @@ let elements = new Map();
 const requests = [];
 
 function installPage({
-  catalogue = CATALOGUE, config: served = null, inventory = [],
+  catalogue = CATALOGUE, config: served = null, inventory = [], extensions: listing = [],
 } = {}) {
   elements = new Map();
   const byId = (id) => {
@@ -369,6 +369,7 @@ function installPage({
     requests.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
     let body = {};
     if (url.startsWith('/admin/api/config/shims/source-catalog')) body = catalogue;
+    else if (url === '/admin/api/extensions') body = { extensions: listing };
     else if (url === '/admin/api/config') body = config;
     else if (url === '/admin/api/config/shims') body = opts.method === 'PUT' ? { ok: true } : { shims: inventory };
     else if (url === '/admin/api/config/shims/reload') body = { ok: true, status: { failure_count: 0 } };
@@ -378,7 +379,7 @@ function installPage({
   return config;
 }
 
-test('the Available view gives every vendor of every source a card, grouped by source', async () => {
+test('the Available view lists only the vendors this host has not installed', async () => {
   installPage();
   const { S } = await import(`${ADMIN}/core/state.js`);
   const page = await import(`${ADMIN}/tabs/shims-page.js`);
@@ -391,21 +392,55 @@ test('the Available view gives every vendor of every source a card, grouped by s
   // Both sources have a head, in order; the one that did not answer says so.
   assert.ok(html.indexOf('>Contrib<') < html.indexOf('>Argonne<'));
   assert.match(html, /Manifest unavailable: ConnectionError: down/);
-  // One card per vendor, keyed by source and vendor.
+  // The vendor the host has not installed keeps its card and install action.
   assert.match(html, /data-srcvendor="contrib:llm7"/);
-  assert.match(html, /data-srcvendor="contrib:opendesign"/);
-  // The installed card: source, version, requires, maturity, tags, selector.
-  const card = html.slice(html.indexOf('data-srcvendor="contrib:opendesign"'));
+  const card = html.slice(html.indexOf('data-srcvendor="contrib:llm7"'));
+  assert.match(card, /selectShimSourceVendor\(this, &quot;contrib&quot;, &quot;llm7&quot;\)/);
+  assert.match(card, /newest 0\.4\.0/);
+  // The installed vendor belongs to the Installed section, not this list.
+  assert.doesNotMatch(html, /data-srcvendor="contrib:opendesign"/);
+});
+
+test('the Installed view states the source and version of a loaded vendor', async () => {
+  installPage({ inventory: [
+    { name: 'opendesign--messages', group: 'opendesign', model_type: 'llm',
+      enabled: true, used_by: [], origin: 'remote' },
+  ] });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  S.configData = null;
+  await page.loadShimsPage();
+  page.setShimsView('installed');
+  const html = elements.get('shimGrid').innerHTML;
+
+  const card = html.slice(html.indexOf('data-vendor="opendesign"'));
   assert.match(card, /from Contrib/);
   assert.match(card, /installed 0\.3\.0/);
   assert.match(card, /requires matches this core/);
-  assert.match(card, /<p class="shim-card-hash">beta<\/p>/);
-  assert.match(card, />auth:device</);
-  assert.match(card, /Selected by contrib:opendesign/);
-  // The other one offers to install.
-  const other = html.slice(html.indexOf('data-srcvendor="contrib:llm7"'), html.indexOf('data-srcvendor="contrib:opendesign"'));
-  assert.match(other, /selectShimSourceVendor\(this, &quot;contrib&quot;, &quot;llm7&quot;\)/);
-  assert.match(other, /newest 0\.4\.0/);
+});
+
+test('an installed extension keeps the reason a declared source skipped it', async () => {
+  const fx = structuredClone(CATALOGUE);
+  fx.sources[0].vendors[1].skipped = 'requires a newer core';
+  installPage({
+    catalogue: fx,
+    extensions: [{
+      id: 'opendesign', version: '0.3.0', origin: 'directory', provenance: 'directory',
+      removable: true, disabled: false, state: 'installed', reason: null,
+      shims: ['opendesign--messages'], provides_shims: ['opendesign--messages'],
+      transports: [], requires: [], external: [], missing_dependencies: [],
+    }],
+  });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  S.configData = null;
+  await page.loadShimsPage();
+  // loadShimsPage starts the extension listing without awaiting it.
+  await new Promise((r) => setTimeout(r, 0));
+  page.setShimsView('installed');
+  const rows = elements.get('shimExtensionRows').innerHTML;
+
+  assert.match(rows, /Declared source contrib selects it, skipped: requires a newer core/);
 });
 
 test('the editor shows each source\'s selection and saves both keys through the config path', async () => {
@@ -504,10 +539,10 @@ test('Remove on a tag-selected vendor writes an exclusion and no refusal', async
 
 test('an excluded vendor says so and offers Install; a pinned one offers Update and Follow latest', async () => {
   const fx = legacyFixture();
-  const [kilo, kiloFree, groq] = fx.catalogue.sources[0].vendors;
+  const [kilo, , groq] = fx.catalogue.sources[0].vendors;
   Object.assign(groq, { excluded_by: '!contrib:groq' });
   Object.assign(kilo, { selected_origin: 'install', selected_by: 'contrib:kilo@0.4.0', pinned: '0.4.0',
-    installed: '0.4.0', installable: '0.5.0', update_available: true });
+    installable: '0.5.0', update_available: true });
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
   const page = await import(`${ADMIN}/tabs/shims-page.js`);
@@ -524,9 +559,6 @@ test('an excluded vendor says so and offers Install; a pinned one offers Update 
   assert.match(k, /pinShimSourceVendor\(this, &quot;contrib&quot;, &quot;kilo&quot;, &quot;0\.5\.0&quot;\)">Update to 0\.5\.0/);
   assert.match(k, /followShimSourceVendor/);
   assert.match(k, /deselectShimSourceVendor/, 'a pinned vendor the config names can be removed');
-  // An unpinned installed vendor offers the pin at its installed version.
-  assert.match(cardIn(html, 'contrib:kilo_free'),
-    /pinShimSourceVendor\(this, &quot;contrib&quot;, &quot;kilo_free&quot;, &quot;0\.4\.0&quot;\)">Pin this version/);
 });
 
 test('Pin and Follow latest write the pin, then drop it', async () => {
@@ -627,7 +659,7 @@ test('the Installed search applies the tier and origin filters to source vendors
   assert.deepEqual(notInstalledVendors(null, { q: 'kilo' }), []);
 });
 
-/** The served payloads of a gateway with a tag entry and a provider-installed vendor. */
+/** The served payloads of a gateway with a tag entry and a provider-selected vendor. */
 function legacyFixture() {
   const vendor = (over) => ({
     versions: ['0.4.0'], newest: '0.4.0', installable: '0.4.0', requires_ok: true,
@@ -643,13 +675,13 @@ function legacyFixture() {
       ok: true, error: null, stale: false,
       vendors: [
         vendor({ vendor: 'kilo', label: 'Kilo', logo: 'https://cdn.example/kilocode.svg',
-          installed: '0.5.0', tags: ['tier:paid'], shims: ['kilo--chat_completions'],
+          installed: null, tags: ['tier:paid'], shims: ['kilo--chat_completions'],
           installed_shims: ['kilo--chat_completions'], selected_by: 'contrib:kilo',
-          selected_origin: 'moved:kilo', state: 'installed' }),
+          selected_origin: 'moved:kilo', state: 'selected' }),
         vendor({ vendor: 'kilo_free', label: 'Kilo', logo: 'https://cdn.example/kilocode.svg',
-          installed: '0.4.0', tags: ['tier:free'], shims: ['kilo_free--chat_completions'],
+          installed: null, tags: ['tier:free'], shims: ['kilo_free--chat_completions'],
           installed_shims: ['kilo_free--chat_completions'], selected_by: 'contrib:tag:tier:free',
-          selected_origin: 'install', state: 'installed' }),
+          selected_origin: 'install', state: 'selected' }),
         vendor({ vendor: 'groq', label: 'Groq', logo: 'https://cdn.example/groq.svg',
           installed: null, tags: [], shims: ['groq--chat_completions'], installed_shims: [],
           selected_by: null, state: 'available' }),
@@ -715,7 +747,7 @@ test('a vendor a provider pulled in says so, and offers no Remove', async () => 
   assert.match(free, /deselectShimSourceVendor/);
 });
 
-test('an Installed search shows the source vendors that are not installed', async () => {
+test('an Installed search keeps source vendors out and points at Available', async () => {
   installPage(legacyFixture());
   const { S } = await import(`${ADMIN}/core/state.js`);
   const page = await import(`${ADMIN}/tabs/shims-page.js`);
@@ -725,9 +757,14 @@ test('an Installed search shows the source vendors that are not installed', asyn
   page.setShimsView('installed');
   const html = elements.get('shimGrid').innerHTML;
 
-  assert.match(html, /data-srcvendor="contrib:groq"/);
+  // The list itself holds loaded shims only; the catalogue stays in Available.
+  assert.doesNotMatch(html, /data-srcvendor=/);
   assert.doesNotMatch(html, /data-package=/);
-  assert.match(elements.get('shimsCount').textContent, /1 more available/);
+  // The hint names what Available adds, and its button opens that view.
+  const hint = elements.get('shimInstalledHint');
+  assert.equal(hint.hidden, false);
+  assert.match(hint.innerHTML, /3 more available/);
+  assert.match(hint.innerHTML, /setShimsView\(&#39;available&#39;\)|setShimsView\('available'\)/);
 });
 
 test('a mark that fails to load tries the catalogue copy before the initials', async () => {

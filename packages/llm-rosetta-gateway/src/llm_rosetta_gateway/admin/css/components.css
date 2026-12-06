@@ -2910,9 +2910,15 @@ button.shim-update.unknown { color: var(--tag-warn); }
   align-items: center; gap: 10px;
 }
 #tab-shims > .section > .section-header { grid-column: 2; grid-row: 1; margin: 0; justify-content: flex-end; column-gap: 12px; }
+#tab-shims > .section > #shimInstalled,
 #tab-shims > .section > #shimGrid,
 #tab-shims > .section > #shimCatalogGrid,
 #tab-shims > .section > .shims-sources { grid-column: 1 / -1; }
+/* The Installed section stacks its three facts: the loaded shims, the
+   installed extension packages, and the unowned leftovers. */
+#shimInstalled[hidden] { display: none; }
+.shims-installed { display: flex; flex-direction: column; gap: 18px; }
+.shim-avail-hint { margin: 0; font-size: 12px; }
 /* The two columns need ~1130px of content with all four filters showing:
    below that viewport width (the rail takes 232) the header takes the first
    row and the filters the second. */
