@@ -51,7 +51,15 @@ api_key_context_var: contextvars.ContextVar[KeyContext | None] = contextvars.Con
 )
 
 # Paths that never require authentication
-_PUBLIC_PATHS = frozenset({"/health", "/favicon.ico", "/.well-known/change-password"})
+_PUBLIC_PATHS = frozenset(
+    {
+        "/health",
+        "/health/live",
+        "/health/ready",
+        "/favicon.ico",
+        "/.well-known/change-password",
+    }
+)
 
 # Key extraction strategies per API format.  The format is detected by the
 # request-context middleware and stored in ``request_context_var``.  Auth

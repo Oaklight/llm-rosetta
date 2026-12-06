@@ -97,6 +97,8 @@ class TestNoApiKey:
 
         for path in [
             "/health",
+            "/health/live",
+            "/health/ready",
             "/v1/chat/completions",
             "/v1/messages",
             "/admin/api/config",
@@ -148,6 +150,15 @@ class TestWithApiKey:
     # --- Health is always public ---
     async def test_health_no_auth(self, hook: Any):
         resp = await hook(_make_request("/health", method="GET"))
+        assert resp is None
+
+    # --- k8s liveness/readiness probes are always public (no API key) ---
+    async def test_health_live_no_auth(self, hook: Any):
+        resp = await hook(_make_request("/health/live", method="GET"))
+        assert resp is None
+
+    async def test_health_ready_no_auth(self, hook: Any):
+        resp = await hook(_make_request("/health/ready", method="GET"))
         assert resp is None
 
     # --- OpenAI Chat ---
