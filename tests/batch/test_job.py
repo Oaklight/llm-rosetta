@@ -294,6 +294,51 @@ class TestJobFromProvider:
             "created_at": 1796115600,
         }
 
+    @pytest.mark.parametrize("state_word", ["BATCH_STATE_RUNNING", "JOB_STATE_RUNNING"])
+    def test_a_gemini_batch_state_alias_is_read(self, state_word: str) -> None:
+        """REST says ``BATCH_STATE_*``; the SDK normalizes to ``JOB_STATE_*``."""
+        job = job_from_provider(
+            "google_generate",
+            {"name": "batches/1", "state": state_word},
+        )
+
+        assert job["state"] == "running"
+
+    @pytest.mark.parametrize("dialect", [None, "gemini_file"])
+    def test_a_gemini_operation_wrapper_is_read(self, dialect: str | None) -> None:
+        """A live create/retrieve answers an Operation, state under metadata."""
+        job = job_from_provider(
+            "google_generate",
+            {
+                "name": "batches/12345",
+                "metadata": {
+                    "@type": (
+                        "type.googleapis.com/"
+                        "google.ai.generativelanguage.v1main.GenerateContentBatch"
+                    ),
+                    "name": "batches/12345",
+                    "state": "BATCH_STATE_SUCCEEDED",
+                    "createTime": "2026-12-01T09:00:00Z",
+                },
+                "done": True,
+                "response": {
+                    "@type": (
+                        "type.googleapis.com/"
+                        "google.ai.generativelanguage.v1main"
+                        ".GenerateContentBatchOutput"
+                    )
+                },
+            },
+            dialect=dialect,
+        )
+
+        assert job == {
+            "id": "12345",
+            "state": "completed",
+            "mode": "native",
+            "created_at": 1796115600,
+        }
+
     def test_a_gemini_state_gemini_does_not_publish_is_refused(self) -> None:
         with pytest.raises(ValueError, match="JOB_STATE_PAUSED"):
             job_from_provider(

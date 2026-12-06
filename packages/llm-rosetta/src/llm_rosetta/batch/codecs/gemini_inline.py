@@ -59,17 +59,51 @@ def _request_items(container: Any) -> list[Any]:
 
 
 def _result_items(container: Any) -> list[Any]:
-    """The bare inline-responses array, from the wrapper or as given."""
+    """The inline-responses array, from any of the shapes Gemini sends.
+
+    A retrieve answers an Operation: the array sits at
+    ``response.inlinedResponses`` (and is mirrored at
+    ``metadata.output.inlinedResponses``).  The ``inlinedResponses`` message
+    itself nests the array one level down, so both
+    ``{"inlinedResponses": [...]}`` and
+    ``{"inlinedResponses": {"inlinedResponses": [...]}}`` are read.  A bare
+    array, and the ``dest`` container this repository's own writer emits, are
+    accepted too.
+    """
     if isinstance(container, list):
         return container
-    if isinstance(container, Mapping):
-        dest = container.get("dest") if "dest" in container else container
+    if not isinstance(container, Mapping):
+        raise ValueError(
+            "a gemini_inline result container must carry an inlined-responses "
+            "array, directly or under the Operation's response/metadata.output"
+        )
+
+    holders: list[Mapping[str, Any]] = [container]
+    response = container.get("response")
+    if isinstance(response, Mapping):
+        holders.append(response)
+    metadata = container.get("metadata")
+    if isinstance(metadata, Mapping):
+        output = metadata.get("output")
+        if isinstance(output, Mapping):
+            holders.append(output)
+    dest = container.get("dest")
+    if isinstance(dest, Mapping):
+        holders.append(dest)
+
+    for holder in holders:
         for key in ("inlinedResponses", "inlined_responses"):
-            if isinstance(dest, Mapping) and isinstance(dest.get(key), list):
-                return dest[key]
+            value = holder.get(key)
+            if isinstance(value, list):
+                return value
+            if isinstance(value, Mapping):
+                for inner_key in ("inlinedResponses", "inlined_responses"):
+                    inner = value.get(inner_key)
+                    if isinstance(inner, list):
+                        return inner
     raise ValueError(
-        "a gemini_inline result container must be an inlined-responses "
-        'array or {"inlinedResponses": [...]} (optionally under "dest")'
+        "a gemini_inline result container must carry an inlined-responses "
+        "array, directly or under the Operation's response/metadata.output"
     )
 
 
