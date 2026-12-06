@@ -190,6 +190,109 @@ def test_comments_order_and_formatting_survive() -> None:
         assert _brace(comment) in result.new_text
 
 
+def test_rate_limit_trust_proxy_false_is_removed() -> None:
+    text = _doc(
+        "«",
+        '  "server": «',
+        '    "rate_limit": « "enabled": true, "trust_proxy": false »,',
+        "  »",
+        "»",
+    )
+    result = mig.migrate_config_text(text)
+    assert result.error is None
+    assert not [i for i in result.items if i.action == "unmapped"]
+    new = _load(result.new_text)
+    assert new["server"]["rate_limit"] == {"enabled": True}
+    item = next(i for i in result.items if i.where == "server.rate_limit.trust_proxy")
+    assert (item.action, item.old, item.new) == (
+        "rewrite",
+        "trust_proxy",
+        "(removed)",
+    )
+    assert not mig.migrate_config_text(result.new_text).changed
+
+
+def test_rate_limit_trust_proxy_true_needs_the_operator_s_cidrs() -> None:
+    text = _doc(
+        "«",
+        '  "server": «',
+        '    "rate_limit": « "trust_proxy": true »,',
+        "  »",
+        "»",
+    )
+    result = mig.migrate_config_text(text)
+    assert result.error is None
+    assert not result.changed
+    items = [i for i in result.items if i.action != "note"]
+    assert [(i.action, i.where) for i in items] == [
+        ("unmapped", "server.rate_limit.trust_proxy")
+    ]
+    assert "server.trusted_proxies" in items[0].detail
+    assert _load(result.new_text)["server"]["rate_limit"]["trust_proxy"] is True
+
+
+def test_a_bare_retired_provider_key_gets_its_identity_added() -> None:
+    text = _doc(
+        "«",
+        '  "providers": «',
+        '    "openai_chat": « "api_key": "k" »,',
+        '    "openai_responses": « "api_key": "k" »,',
+        '    "anthropic": « "api_key": "k" »,',
+        '    "google": « "api_key": "k" »',
+        "  »,",
+        '  "models": «',
+        '    "gpt-4o": "openai_chat",',
+        '    "claude": « "provider": "anthropic" »,',
+        '    "emb": « "provider": "openai_chat", "type": "embedding" »',
+        "  »",
+        "»",
+    )
+    result = mig.migrate_config_text(text)
+    assert result.error is None
+    assert not [i for i in result.items if i.action == "unmapped"]
+    new = _load(result.new_text)
+    assert new["providers"]["openai_chat"]["type"] == "chat_completions"
+    assert new["providers"]["openai_responses"]["type"] == "openai--open_responses"
+    assert new["providers"]["anthropic"]["shim"] == "anthropic--messages"
+    assert new["providers"]["google"]["shim"] == "google--google_generate"
+    # Model provider references are keys, not retired type names.
+    assert new["models"]["gpt-4o"] == "openai_chat"
+    assert new["models"]["claude"]["provider"] == "anthropic"
+    assert new["models"]["emb"]["provider"] == "openai_chat"
+    assert new["models"]["emb"]["type"] == "embeddings"
+    adds = {(i.where, i.new) for i in result.items if i.action == "add"}
+    assert adds == {
+        ("providers.openai_chat.type", "chat_completions"),
+        ("providers.openai_responses.type", "openai--open_responses"),
+        ("providers.anthropic.shim", "anthropic--messages"),
+        ("providers.google.shim", "google--google_generate"),
+    }
+    again = mig.migrate_config_text(result.new_text)
+    assert not again.changed
+    assert [i for i in again.items if i.action != "note"] == []
+
+
+def test_model_provider_lanes_are_not_rewritten() -> None:
+    text = _doc(
+        "«",
+        '  "providers": « "openai_chat": « "api_key": "k" » »,',
+        '  "models": «',
+        '    "gpt": «',
+        '      "providers": [« "name": "openai_chat" », "openai_chat"]',
+        "    »",
+        "  »",
+        "»",
+    )
+    result = mig.migrate_config_text(text)
+    assert result.error is None
+    assert not [i for i in result.items if i.action == "unmapped"]
+    new = _load(result.new_text)
+    assert new["models"]["gpt"]["providers"] == [
+        {"name": "openai_chat"},
+        "openai_chat",
+    ]
+
+
 def test_presets_become_install_entries_and_comments_stay() -> None:
     text = _doc(
         "«",
@@ -313,14 +416,19 @@ def _unmapped(text: str) -> list[mig.Item]:
     return [i for i in result.items if i.action == "unmapped"]
 
 
-def test_a_provider_key_that_is_a_retired_name_is_reported_not_renamed() -> None:
+def test_a_provider_key_that_is_a_retired_name_gets_an_identity_added() -> None:
     config = dict(providers=dict(anthropic=dict(api_key="k")))
     text = json.dumps(config, indent=2)
     result = mig.migrate_config_text(text)
-    assert result.new_text == text
-    [item] = [i for i in result.items if i.action == "unmapped"]
-    assert item.old == "anthropic"
-    assert "anthropic--messages" in item.detail
+    new = _load(result.new_text)
+    assert new["providers"]["anthropic"] == {
+        "api_key": "k",
+        "shim": "anthropic--messages",
+    }
+    [item] = [i for i in result.items if i.action == "add"]
+    assert item.where == "providers.anthropic.shim"
+    assert item.new == "anthropic--messages"
+    assert not [i for i in result.items if i.action == "unmapped"]
 
 
 def test_a_key_collision_is_reported_and_nothing_is_overwritten() -> None:
@@ -398,16 +506,14 @@ def test_check_exits_3_when_rewrites_are_pending(tmp_path) -> None:
 
 def test_unmapped_items_exit_1_and_the_rest_is_still_written(tmp_path) -> None:
     config = dict(
-        providers=dict(
-            anthropic=dict(api_key="k"),
-            other=dict(type="openai_chat"),
-        )
+        providers=dict(other=dict(type="openai_chat")),
+        shims=dict(remotes=[{"url": "https://github.com/acme/shims"}]),
     )
     path = _write(tmp_path, json.dumps(config, indent=2))
     assert mig.main(["--config", str(path), "--write"]) == 1
     new = _load(path.read_text())
     assert new["providers"]["other"]["type"] == "chat_completions"
-    assert "anthropic" in new["providers"]
+    assert new["shims"]["remotes"] == [{"url": "https://github.com/acme/shims"}]
 
 
 def test_unparseable_and_missing_files_exit_2(tmp_path) -> None:
@@ -750,6 +856,85 @@ def test_a_config_that_passes_check_is_not_rewritten_by_the_first_load(
     load_gateway_config(str(path))
     assert path.read_bytes() == written
     assert sorted(p.name for p in tmp_path.iterdir() if "pre-migration" in p.name) == []
+
+
+def test_the_0_13_0_fixture_migrates_to_a_config_the_gateway_loads(
+    tmp_path,
+) -> None:
+    from llm_rosetta_gateway.config.loader import load_gateway_config
+
+    fixture = Path(__file__).parent / "fixtures" / "config_0_13_0.jsonc"
+    result = mig.migrate_config_text(fixture.read_text(), str(fixture))
+    assert result.error is None
+    assert not [i for i in result.items if i.action == "unmapped"]
+
+    adds = {(i.where, i.new) for i in result.items if i.action == "add"}
+    assert adds == {
+        ("providers.openai_chat.type", "chat_completions"),
+        ("providers.openai_responses.type", "openai--open_responses"),
+        ("providers.anthropic.shim", "anthropic--messages"),
+        ("providers.google.shim", "google--google_generate"),
+    }
+    rewrites = {i.where for i in result.items if i.action == "rewrite"}
+    assert {
+        "providers.claude_work.shim",
+        "providers.openai_chat.embedding_format",
+        "providers.openai_chat.embedding_path",
+        "providers.jina.embedding_format",
+        "providers.jina.embedding_path",
+        "providers.cohere.embedding_format",
+        "providers.cohere.embedding_path",
+        "models.text-embedding-3-small.type",
+        "models.jina-embeddings-v3.type",
+        "models.embed-v4.0.type",
+        "embedding_providers",
+        "embedding_providers.local_embed.embedding_path",
+        "embedding_models",
+        "default_embedding_format",
+        "server.rate_limit.trust_proxy",
+    } <= rewrites
+
+    new = _load(result.new_text)
+    assert new["providers"]["openai_chat"]["type"] == "chat_completions"
+    assert new["providers"]["openai_responses"]["type"] == "openai--open_responses"
+    assert new["providers"]["anthropic"]["shim"] == "anthropic--messages"
+    assert new["providers"]["google"]["shim"] == "google--google_generate"
+    assert new["providers"]["claude_work"]["shim"] == "anthropic--messages"
+    assert new["providers"]["openai_chat"]["embeddings_format"] == "openai"
+    assert "embedding_providers" not in new
+    assert new["embeddings_providers"]["local_embed"]["embeddings_path"] == (
+        "/v1/embeddings"
+    )
+    assert new["models"]["gpt-4o"] == "openai_chat"
+    assert new["models"]["claude-haiku-4-5"]["provider"] == "claude_work"
+    assert new["models"]["text-embedding-3-small"]["type"] == "embeddings"
+    assert new["embeddings_models"]["bge-m3"] == "local_embed"
+    assert new["default_embeddings_format"] == "openai"
+    assert "trust_proxy" not in new["server"]["rate_limit"]
+
+    again = mig.migrate_config_text(result.new_text)
+    assert not again.changed
+
+    path = tmp_path / "config.jsonc"
+    path.write_text(result.new_text)
+    config = load_gateway_config(str(path))
+    assert {
+        "anthropic",
+        "claude_work",
+        "cohere",
+        "google",
+        "jina",
+        "openai_chat",
+        "openai_responses",
+    } <= set(config.providers)
+    assert config.provider_types["openai_chat"] == "chat_completions"
+    assert config.provider_types["openai_responses"] == "open_responses"
+    assert config.provider_types["anthropic"] == "messages"
+    assert config.provider_types["google"] == "google_generate"
+    assert {"bge-m3", "text-embedding-3-small"} <= set(config.embeddings_models)
+    assert config.rerank_models["bge-reranker-v2-m3"] is not None
+    assert config.default_embeddings_format == "openai"
+    assert config.default_rerank_format == "jina"
 
 
 def test_a_load_time_migration_the_tool_cannot_run_is_pending(

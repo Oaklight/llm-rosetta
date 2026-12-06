@@ -1,0 +1,173 @@
+// Legacy gateway configuration written by llm-rosetta-gateway 0.13.0.
+// This file is a migration fixture.  Keep the retired 0.13.0 spellings here.
+//
+// 0.13.0 wrote config_version 1.  That release still accepted both the
+// unified provider endpoint fields and the older separate embedding/rerank
+// pools, so this fixture deliberately mixes them.
+
+{
+  "config_version": 1,
+
+  // Provider credentials, base URLs and endpoint capabilities.
+  // ${ENV_VAR} placeholders are substituted by the 0.13.0 loader.
+  "providers": {
+    // A bare provider key was the provider identity in 0.13.0.
+    "openai_chat": {
+      "api_key": "${OPENAI_API_KEY}",
+      "base_url": "https://api.openai.com/v1",
+      "models_path": "/models",
+      "logo": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/openai.svg",
+      "supports_custom_tools": true,
+      "embedding_format": "openai",
+      "embedding_path": "/v1/embeddings"
+    },
+
+    // Another bare key: the Responses shim name in 0.13.0.
+    "openai_responses": {
+      "api_key": "${OPENAI_API_KEY}",
+      "base_url": "https://api.openai.com/v1",
+      "supports_custom_tools": true
+    },
+
+    // Bare Anthropic provider used by the primary models below.
+    "anthropic": {
+      "api_key": "${ANTHROPIC_API_KEY}",
+      "base_url": "https://api.anthropic.com",
+      "preflight_token_count": false
+    },
+
+    // Bare Google provider; 0.13.0 resolved this to google_generate.
+    "google": {
+      "api_key": "${GOOGLE_API_KEY}",
+      "base_url": "https://generativelanguage.googleapis.com"
+    },
+
+    // A second Anthropic account that does declare the 0.13.0 shim by name.
+    "claude_work": {
+      "shim": "anthropic",
+      "api_key": "${ANTHROPIC_WORK_API_KEY}",
+      "base_url": "https://api.anthropic.com"
+    },
+
+    // Multi-capability providers using the unified 0.13.0 endpoint fields.
+    "jina": {
+      "api_key": "${JINA_API_KEY}",
+      "base_url": "https://api.jina.ai",
+      "models_path": "/v1/models",
+      "logo": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/jina.svg",
+      "embedding_format": "jina",
+      "embedding_path": "/v1/embeddings",
+      "rerank_format": "jina",
+      "rerank_path": "/v1/rerank"
+    },
+    "cohere": {
+      "api_key": "${COHERE_API_KEY}",
+      "base_url": "https://api.cohere.com",
+      "models_path": "/v1/models?page_size=100",
+      "logo": "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/cohere.svg",
+      "embedding_format": "cohere",
+      "embedding_path": "/v2/embed",
+      "rerank_format": "cohere",
+      "rerank_path": "/v2/rerank"
+    }
+  },
+
+  // Model routing table.  String entries and object entries were both valid.
+  "models": {
+    "gpt-4o": "openai_chat",
+    "gpt-4o-mini": "openai_chat",
+    "o3": {
+      "provider": "openai_responses",
+      "timeout": 180
+    },
+    "claude-sonnet-4-20250514": {
+      "provider": "anthropic",
+      "capabilities": ["text", "vision", "tools"]
+    },
+    "claude-haiku-4-5": {
+      "provider": "claude_work",
+      "upstream_model": "claude-haiku-4-5-20251001",
+      "max_tool_description_length": 2048
+    },
+    "gemini-2.5-pro": {
+      "provider": "google",
+      "capabilities": ["text", "vision"],
+      "flatten_system": true
+    },
+    "gemini-2.5-flash": {
+      "provider": "google",
+      "capabilities": ["text"],
+      "timeout": 120
+    },
+
+    // 0.13.0 typed models used the old singular model-type spelling.
+    "text-embedding-3-small": {
+      "provider": "openai_chat",
+      "type": "embedding"
+    },
+    "jina-embeddings-v3": {
+      "provider": "jina",
+      "type": "embedding"
+    },
+    "embed-v4.0": {
+      "provider": "cohere",
+      "type": "embedding"
+    },
+    "jina-reranker-v2-base-multilingual": {
+      "provider": "jina",
+      "type": "rerank"
+    },
+    "rerank-v3.5": {
+      "provider": "cohere",
+      "type": "rerank"
+    }
+  },
+
+  // Older separate pools, still read by 0.13.0 alongside unified providers.
+  "embedding_providers": {
+    "local_embed": {
+      "api_key": "${LOCAL_EMBED_API_KEY}",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "format": "openai",
+      "embedding_path": "/v1/embeddings"
+    }
+  },
+  "rerank_providers": {
+    "local_rerank": {
+      "api_key": "${LOCAL_RERANK_API_KEY}",
+      "base_url": "http://127.0.0.1:8081",
+      "format": "jina",
+      "rerank_path": "/v1/rerank"
+    }
+  },
+  "embedding_models": {
+    "bge-m3": "local_embed",
+    "bge-large-en-v1.5": { "provider": "local_embed" }
+  },
+  "rerank_models": {
+    "bge-reranker-v2-m3": { "provider": "local_rerank" }
+  },
+  "default_embedding_format": "openai",
+  "default_rerank_format": "jina",
+
+  "server": {
+    "host": "127.0.0.1",
+    "port": 18765,
+    "open_on_no_keys": false,
+    "upstream_timeout": 180,
+    "rate_limit": {
+      "enabled": true,
+      "algorithm": "sliding_window",
+      "per_ip": "120/m",
+      "per_key": "60/m",
+      "trust_proxy": false,
+      "exclude_paths": ["/health", "/admin"]
+    }
+  },
+
+  "debug": {
+    "verbose": false,
+    "log_bodies": false,
+    "log_format": "auto"
+  }
+}

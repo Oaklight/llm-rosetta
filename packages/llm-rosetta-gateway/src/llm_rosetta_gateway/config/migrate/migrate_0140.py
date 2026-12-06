@@ -16,6 +16,12 @@ the command keeps working after the alias tables are deleted.  It never
 guesses: a name it cannot map is reported and left in place, and the exit code
 says so.
 
+One setting removed outside that table is handled here too:
+``server.rate_limit.trust_proxy``.  A ``false`` value is deleted because it
+means the same as an empty ``server.trusted_proxies``; a ``true`` value is
+reported as unmapped because its replacement needs the operator's proxy CIDRs,
+which the tool cannot infer.
+
 Exit codes: ``0`` nothing to do, or everything mapped (a ``note``, an item the
 tool leaves on purpose, does not count); ``1`` something was reported that needs
 a person (an unmapped item, or a ``--scan`` mention or import); ``2`` the command could
@@ -230,6 +236,7 @@ class _ConfigPlanner:
         self.items: list[Item] = []
         self.presets: dict[str, str] = {}
         self._handled: set[int] = set()
+        self.provider_keys: set[str] = set()
         self._types = _model_type_map()
         self._type_spellings = set(self._types) | set(self._types.values())
         self._current = _current_formats()
@@ -439,7 +446,8 @@ class _ConfigPlanner:
         """A provider named after a retired name, with no shim/type of its own.
 
         The key doubles as the identity, and keys are user identifiers (models
-        refer to them), so the tool does not rename it.
+        refer to them), so the tool does not rename it.  It adds the explicit
+        ``type``/``shim`` field that 0.14.0 reads instead.
         """
         shim = retired_names.lookup(name, retired_names.SHIM)
         ptype = retired_names.lookup(name, retired_names.PROVIDER_TYPE)
@@ -448,17 +456,26 @@ class _ConfigPlanner:
             self._note_moved(entry, where, name, moved)
             return
         if shim is not None:
-            fix = json.dumps(dict(shim=shim.replacement))[1:-1]
+            field, replacement = "shim", shim.replacement
         elif ptype is not None:
-            fix = json.dumps(dict(type=ptype.replacement))[1:-1]
+            field, replacement = "type", ptype.replacement
         else:
             return
-        self._unmapped(
-            entry,
-            where,
-            name,
-            "the provider key is a retired name and serves as its identity; "
-            f"keep the key and add {fix} to the entry",
+        append_member(self.edits, entry, field, json.dumps(replacement))
+        self.items.append(
+            Item(
+                "config",
+                "add",
+                self.file,
+                f"{where}.{field}",
+                line_of(self.text, entry.start),
+                None,
+                replacement,
+                detail=(
+                    f"the provider key {name!r} is the identity 0.13.0 used; "
+                    "the key stays and the explicit field makes 0.14.0 read it"
+                ),
+            )
         )
 
     def _entries(self, obj: Node, where: str, in_section: bool = False) -> None:
@@ -469,9 +486,13 @@ class _ConfigPlanner:
 
     def _models(self, obj: Node, where: str) -> None:
         for member in obj.members:
+            here = f"{where}.{member.key.value}"
+            if member.value.kind == "str":
+                self._provider_refs(member.value)
+                continue
             if member.value.kind != "obj":
                 continue
-            here = f"{where}.{member.key.value}"
+            self._model_entry_refs(member.value)
             kind = member.value.member("type")
             if kind is not None:
                 self._model_type(kind.value, f"{here}.type")
@@ -479,6 +500,75 @@ class _ConfigPlanner:
             if caps is not None and caps.value.kind == "arr":
                 for index, item in enumerate(caps.value.items):
                     self._model_type(item, f"{here}.capabilities[{index}]")
+
+    def _model_entry_refs(self, obj: Node) -> None:
+        """Mark the provider fields of one model entry."""
+        for name in ("provider", "providers"):
+            ref = obj.member(name)
+            self._provider_refs(ref.value if ref is not None else None)
+
+    def _provider_refs(self, node: Node | None) -> None:
+        """Mark a model's provider reference as a config key, not a type.
+
+        A model routes to a key in the ``providers`` mapping.  The migration
+        keeps those keys so model references stay valid; a retired spelling
+        here is an identifier, not a leftover type name.  A retired spelling
+        that is not a configured key stays unhandled, so the sweep reports it.
+        """
+        if node is None:
+            return
+        if node.kind == "str":
+            if node.value in self.provider_keys:
+                self._handled.add(id(node))
+        elif node.kind == "arr":
+            for item in node.items:
+                self._provider_refs(item)
+        elif node.kind == "obj":
+            name = node.member("name")
+            if name is not None:
+                self._provider_refs(name.value)
+
+    def _removed_settings(self, root: Node) -> None:
+        """Handle the settings 0.14.0 removed without a rename."""
+        server = root.member("server")
+        if server is None or server.value.kind != "obj":
+            return
+        rate_limit = server.value.member("rate_limit")
+        if rate_limit is None or rate_limit.value.kind != "obj":
+            return
+        member = rate_limit.value.member("trust_proxy")
+        if member is None:
+            return
+        where = "server.rate_limit.trust_proxy"
+        if member.value.kind == "lit" and member.value.value == "false":
+            members = rate_limit.value.members
+            position = members.index(member)
+            previous = members[position - 1] if position == len(members) - 1 else None
+            remove_member(self.edits, member, previous)
+            self.items.append(
+                Item(
+                    "config",
+                    "rewrite",
+                    self.file,
+                    where,
+                    line_of(self.text, member.key.start),
+                    "trust_proxy",
+                    "(removed)",
+                    detail=(
+                        "``false`` trusted no proxy, which is what an empty "
+                        "server.trusted_proxies does"
+                    ),
+                )
+            )
+            return
+        self._unmapped(
+            member.value,
+            where,
+            "trust_proxy",
+            "0.14.0 reads the proxies whose forwarding headers it believes "
+            "from server.trusted_proxies, a list of CIDRs; move them there "
+            "and delete this key",
+        )
 
     def _shims(self, obj: Node) -> None:
         # ``include`` / ``exclude`` belong to the presets: they are rewritten
@@ -563,6 +653,14 @@ class _ConfigPlanner:
             return
         for member in root.members:
             key = str(member.key.value)
+            if (
+                key == "providers" or key.endswith("_providers")
+            ) and member.value.kind == "obj":
+                self.provider_keys.update(
+                    str(leaf.key.value) for leaf in member.value.members
+                )
+        for member in root.members:
+            key = str(member.key.value)
             value = member.value
             if key == "providers" and value.kind == "obj":
                 self._entries(value, "providers")
@@ -572,6 +670,7 @@ class _ConfigPlanner:
                 self._shims(value)
             else:
                 self._endpoint_member(root, member, key, "root")
+        self._removed_settings(root)
         self._convert_presets(root)
         self._sweep(root)
         self._version(root)
@@ -1750,13 +1849,15 @@ def _print_text(args: argparse.Namespace, report: dict[str, Any]) -> None:
         if entry.get("backup"):
             print(f"backup: {entry['backup']}")
     rewrites = sum(1 for i in report["items"] if i.action == "rewrite")
+    adds = sum(1 for i in report["items"] if i.action == "add")
     unmapped = sum(1 for i in report["items"] if i.action == "unmapped")
     mentions = sum(1 for i in report["items"] if i.action == "mention")
     imports = sum(1 for i in report["items"] if i.action == "import")
     notes = len(report["notes"])
     print(
-        f"{rewrites} rewrite(s), {unmapped} unmapped, {mentions} mention(s), "
-        f"{imports} removed import(s), {notes} note(s); exit {report['exit_code']}"
+        f"{rewrites} rewrite(s), {adds} add(s), {unmapped} unmapped, "
+        f"{mentions} mention(s), {imports} removed import(s), {notes} note(s); "
+        f"exit {report['exit_code']}"
     )
     for old in retired_entry_points():
         print(
