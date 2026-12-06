@@ -504,6 +504,66 @@ class TestGeminiClientToAnthropicUpstream:
             assert "inlinedResponses" in polled["dest"]
 
 
+class TestAMalformedCreateIsTheClientsError:
+    """A bad client body must be refused, never answered as a gateway fault."""
+
+    @pytest.fixture()
+    def config(self, upstream, tmp_path):
+        _fake, url = upstream
+        return config_for(
+            (("AN", anthropic_provider(url)),),
+            {"claude-b": {"provider": "AN", "upstream_model": "claude-up"}},
+            tmp_path,
+        )
+
+    async def test_an_unknown_gateway_file_id_is_a_404(self, config):
+        async with serve(config) as served:
+            status, _, body = await served.json_request(
+                "POST",
+                "/v1/batches",
+                {
+                    "input_file_id": "bclf_unknown",
+                    "endpoint": "/v1/chat/completions",
+                    "completion_window": "24h",
+                },
+            )
+
+        assert status == 404
+        assert body["error"]["message"] == "no such file: bclf_unknown"
+        assert body["error"]["type"] == "invalid_request_error"
+
+    async def test_a_non_utf8_upload_is_a_400(self, config):
+        async with serve(config) as served:
+            status, stored = await upload(
+                served, OPENAI_LINES + b"\xff\xfe not utf-8\n"
+            )
+            assert status == 200
+
+            status, _, body = await served.json_request(
+                "POST",
+                "/v1/batches",
+                {
+                    "input_file_id": stored["id"],
+                    "endpoint": "/v1/chat/completions",
+                    "completion_window": "24h",
+                },
+            )
+
+        assert status == 400
+        assert "not valid UTF-8" in body["error"]["message"]
+
+    async def test_a_malformed_gemini_container_is_a_400(self, config):
+        async with serve(config) as served:
+            status, _, body = await served.json_request(
+                "POST",
+                "/v1beta/models/gemini-x:batchGenerateContent",
+                {"batch": {}},
+            )
+
+        assert status == 400
+        assert "No configured provider" in body["error"]["message"]
+
+
 class TestRestart:
     @pytest.fixture()
     def config(self, upstream, tmp_path):

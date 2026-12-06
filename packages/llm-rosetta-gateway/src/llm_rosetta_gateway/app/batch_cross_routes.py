@@ -187,15 +187,21 @@ def read_items(
 ) -> list[BatchItem]:
     """Every item, or :class:`CrossRefusal` naming the first line that failed."""
     items: list[BatchItem] = []
-    for entry in batch_to_ir(client_format, container, model=model):
-        if not isinstance(entry, BatchReadError):
-            items.append(entry)
-            continue
-        raise CrossRefusal(
-            400,
-            f"a batch line ({entry.client_ref or 'no id'}) cannot be read: "
-            f"{entry.error['message']}",
-        )
+    try:
+        for entry in batch_to_ir(client_format, container, model=model):
+            if not isinstance(entry, BatchReadError):
+                items.append(entry)
+                continue
+            raise CrossRefusal(
+                400,
+                f"a batch line ({entry.client_ref or 'no id'}) cannot be read: "
+                f"{entry.error['message']}",
+            )
+    except ValueError as exc:
+        # A codec's container-level refusal (Gemini's "not a requests array",
+        # an unknown dialect) is the client's body being wrong, not a gateway
+        # fault.  Left uncaught it escapes the route as a 500.
+        raise CrossRefusal(400, str(exc)) from exc
     if not items:
         raise CrossRefusal(400, "the batch carries no requests")
     return items
@@ -265,7 +271,14 @@ async def create_openai(request: Any, config: GatewayConfig) -> dict[str, Any] |
     if not isinstance(input_file_id, str) or not input_file_id.startswith("bclf_"):
         return None
     files = file_store(request.app)
-    text = files.read(input_file_id).decode("utf-8")
+    try:
+        text = files.read(input_file_id).decode("utf-8")
+    except FileNotFoundError as exc:
+        raise CrossRefusal(404, f"no such file: {input_file_id}") from exc
+    except UnicodeDecodeError as exc:
+        raise CrossRefusal(
+            400, f"the batch input file is not valid UTF-8: {exc.reason}"
+        ) from exc
     client_format = openai_client_format(body.get("endpoint"))
     items = read_items(client_format, text.splitlines())
     target = target_or_refusal(
