@@ -481,6 +481,25 @@ class TestAnUnreadableBody:
         assert "JSON value is a list, not an object" in row["error_detail"]
 
 
+class TestABodylessRefusalIsNotABodyFailure:
+    """An empty body is not an unreadable one.
+
+    A 4xx on a request that carried no body — a batch list with no provider, a
+    cancel of an unknown id — used to be recorded as a ``body_parse`` dump,
+    because ``request.json()`` fails on an empty body exactly as it does on
+    malformed JSON.  The row must name the real refusal instead.
+    """
+
+    async def test_a_bodyless_get_records_no_body_parse_dump(self, served):
+        status, _, _ = await served.send("GET", "/v1/batches")
+
+        assert status == 400
+        (row,) = await served.rows()
+        assert "Invalid JSON body" not in row.get("error_detail", "")
+        dumps, total = await served.pm.query_error_dumps()
+        assert total == 0
+
+
 class TestTheRequestIdColumn:
     async def test_the_id_round_trips_through_the_store(self, tmp_path):
         pm = await PersistenceManager.create(str(tmp_path / "gateway.db"))
