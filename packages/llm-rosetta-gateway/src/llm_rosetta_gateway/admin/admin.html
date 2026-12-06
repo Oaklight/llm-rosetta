@@ -824,26 +824,39 @@
         <option value="paid" data-i18n="shimPage.paid">Paid</option>
         <option value="subscription" data-i18n="shimPage.subscription">Subscription</option>
       </select>
+      <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory">
+        <span data-i18n="shim.showBuiltin">Built-in shims</span>
+        <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
+      </label>
     </div>
 
-    <div id="shimGrid" class="shim-grid"></div>
+    <div id="shimInstalled" class="shims-installed">
+      <div class="shim-section-head">
+        <span data-i18n="shim.inventory.title">Loaded shims</span>
+      </div>
+      <div id="shimGrid" class="shim-grid"></div>
+      <p class="shim-avail-hint" id="shimInstalledHint" hidden></p>
+      <div class="settings-group" id="shimExtensionsGroup">
+        <div class="settings-group-head">
+          <h4 data-i18n="extMgr.title">Installed extensions</h4>
+          <p data-i18n="extMgr.hint"></p>
+          <button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, null)" data-i18n="extMgr.checkAll">Check all for updates</button>
+        </div>
+        <div id="shimExtensionRows" class="ext-rows"></div>
+      </div>
+      <div class="settings-group" id="shimOrphanGroup" hidden>
+        <div class="settings-group-head">
+          <h4 data-i18n="extMgr.orphanTitle">Loaded without an installation record</h4>
+          <p data-i18n="extMgr.orphanHint"></p>
+        </div>
+        <div id="shimOrphanRows" class="ext-rows"></div>
+      </div>
+    </div>
     <div id="shimCatalogGrid" class="shim-grid" hidden></div>
     <div id="shimPageSources" class="shims-sources" hidden>
         <header class="settings-pane-head shims-sources-head">
-          <label class="shims-sources-toggle" title="List built-in shims in the inventory">
-            <span data-i18n="shim.showBuiltin">Built-in shims</span>
-            <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
-          </label>
           <span class="scope-badge server"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverNow">Server config · saves on change</span></span>
         </header>
-        <div class="settings-group" id="shimExtensionsGroup">
-          <div class="settings-group-head">
-            <h4 data-i18n="extMgr.title">Installed extensions</h4>
-            <p data-i18n="extMgr.hint"></p>
-            <button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, null)" data-i18n="extMgr.checkAll">Check all for updates</button>
-          </div>
-          <div id="shimExtensionRows" class="ext-rows"></div>
-        </div>
         <div class="settings-group" id="shimManifestGroup">
           <div class="settings-group-head">
             <h4 data-i18n="shimSrc.editorTitle">Manifest sources</h4>
