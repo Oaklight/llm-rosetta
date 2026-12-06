@@ -107,7 +107,8 @@ Environment (all optional except the first three):
 | `MANSIO_RESOURCE_BRIDGE_DATA_DIR` | Job-manager SQLite directory |
 
 ```bash
-pip install "llm-rosetta-gateway[resource-bridge]"
+pip install llm-rosetta-gateway
+pip install -e /path/to/mansio/packages/mansio-client   # not on PyPI yet
 llm-rosetta-resource-bridge \
   --channel resources \
   --start-from oldest          # replay pending requests; omit to start at newest

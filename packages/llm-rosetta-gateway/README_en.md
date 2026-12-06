@@ -160,7 +160,8 @@ and publish the terminal `resource.result`. This is an optional transport, not
 part of the proxy path:
 
 ```bash
-pip install "llm-rosetta-gateway[resource-bridge]"
+pip install llm-rosetta-gateway
+pip install -e /path/to/mansio/packages/mansio-client   # not on PyPI yet
 llm-rosetta-resource-bridge --channel resources --start-from oldest
 ```
 

@@ -143,7 +143,8 @@ Kilo Code 的后端，也可将其作为 Ollama 的前置网关——见
 `resource.result`。这是一个可选的传输组件，不在代理主路径上：
 
 ```bash
-pip install "llm-rosetta-gateway[resource-bridge]"
+pip install llm-rosetta-gateway
+pip install -e /path/to/mansio/packages/mansio-client   # 尚未发布到 PyPI
 llm-rosetta-resource-bridge --channel resources --start-from oldest
 ```
 

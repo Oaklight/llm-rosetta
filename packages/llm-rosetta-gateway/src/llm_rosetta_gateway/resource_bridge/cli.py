@@ -207,8 +207,9 @@ def _build_client(settings: _Settings) -> Any:
         client_module = importlib.import_module("mansio_client")
     except ImportError as exc:
         raise SystemExit(
-            "mansio-client is not installed; install the optional extra: "
-            "pip install 'llm-rosetta-gateway[resource-bridge]'"
+            "mansio-client is not installed; install it from the Mansio "
+            "repository (pip install -e <mansio>/packages/mansio-client); "
+            "it is not on PyPI yet"
         ) from exc
     return client_module.MansioClient(
         settings.url,
