@@ -130,7 +130,7 @@ from .testing import (
     relay_test_stream,
     start_test,
 )
-from .updates import apply_update, get_changelog, get_updates
+from .updates import apply_update, get_changelog, get_updates, restart_gateway
 
 
 def register_admin_routes(app: Any) -> None:
@@ -256,6 +256,7 @@ def register_admin_routes(app: Any) -> None:
     # Version probe, bundled changelog and self-update (rail footer)
     app.route("/admin/api/updates", methods=["GET"])(get_updates)
     app.route("/admin/api/updates/apply", methods=["POST"])(apply_update)
+    app.route("/admin/api/restart", methods=["POST"])(restart_gateway)
     app.route("/admin/api/changelog", methods=["GET"])(get_changelog)
     app.route("/admin/api/internal-token", methods=["GET"])(get_internal_token)
     # Async model test

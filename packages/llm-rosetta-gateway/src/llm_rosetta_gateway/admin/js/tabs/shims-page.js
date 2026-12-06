@@ -227,6 +227,11 @@ function _extensionRowHtml(ext) {
     a.canUpdate ? `<button type="button" class="btn btn-sm btn-primary" onclick="updateExtensionTo(this, ${id}, ${jsArg(a.updateTo)})">${esc(t('extMgr.update', {v: a.updateTo}))}</button>` : '',
     a.canCheck ? `<button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, ${id})">${esc(t('extMgr.check'))}</button>` : '',
     jump,
+    // An orphan has no record the panel can act on; a restart makes the
+    // gateway load the folder as it stands.
+    orphan
+      ? `<button type="button" class="btn btn-sm" onclick="restartGateway()">${esc(t('restart.button'))}</button>`
+      : '',
     a.canRemove ? `<button type="button" class="btn btn-sm" onclick="askRemoveExtension(${id}, false)">${esc(t('extMgr.remove'))}</button>` : '',
     // The row a removal cannot clear is not a dead end: switch it off here.
     a.canToggle
