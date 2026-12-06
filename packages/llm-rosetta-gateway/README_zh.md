@@ -137,6 +137,22 @@ docker run -p 8765:8765 -v /path/to/config:/config oaklight/llm-rosetta-gateway
 Kilo Code 的后端，也可将其作为 Ollama 的前置网关——见
 [CLI 集成](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/cli-integrations/)。
 
+## 资源桥（可选）
+
+网关可以把 Mansio 的 `resource.request` 信封交给作业管理器，并发布终态
+`resource.result`。这是一个可选的传输组件，不在代理主路径上：
+
+```bash
+pip install "llm-rosetta-gateway[resource-bridge]"
+llm-rosetta-resource-bridge --channel resources --start-from oldest
+```
+
+令牌必须是特权令牌，因为结果中的 `requester` 指向请求方。具体的
+`resource.tool` / `resource.board` / `resource.hpc` 处理器由部署方通过
+`--handler module:attribute` 提供；未提供时作业会以明确错误失败，桥接器随后
+发布失败结果。幂等、取消、超时与投递保证见
+[design/RESOURCE_BRIDGE_TRANSPORT.md](https://github.com/Oaklight/llm-rosetta/blob/master/design/RESOURCE_BRIDGE_TRANSPORT.md)。
+
 ## 文档
 
 - [完整 README](https://github.com/Oaklight/llm-rosetta/blob/master/README_zh.md)

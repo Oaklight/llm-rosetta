@@ -31,6 +31,13 @@ Issues = "https://github.com/Oaklight/llm-rosetta/issues"
 
 [project.scripts]
 llm-rosetta-gateway = "llm_rosetta_gateway:main"
+llm-rosetta-resource-bridge = "llm_rosetta_gateway.resource_bridge.cli:main"
+
+[project.optional-dependencies]
+# The bridge is the only gateway feature that speaks the Mansio protocol.
+# Keeping it optional means the gateway itself stays installable without the
+# client distribution.
+resource-bridge = ["mansio-client>=0.1.1,<0.2"]
 
 # The gateway's commands for the ``llm-rosetta`` dispatcher (and, for ``serve``,
 # the one ``llm-rosetta-gateway`` runs).  ``main()`` registers the same specs

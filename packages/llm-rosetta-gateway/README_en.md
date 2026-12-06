@@ -153,6 +153,24 @@ Use the gateway behind Claude Code, Codex CLI, Aider, Antigravity CLI, OpenCode
 and Kilo Code, and in front of Ollama — see
 [CLI Integrations](https://llm-rosetta.readthedocs.io/en/latest/gateway/cli-integrations/).
 
+## Resource bridge (optional)
+
+The gateway can carry Mansio `resource.request` envelopes to its job manager
+and publish the terminal `resource.result`. This is an optional transport, not
+part of the proxy path:
+
+```bash
+pip install "llm-rosetta-gateway[resource-bridge]"
+llm-rosetta-resource-bridge --channel resources --start-from oldest
+```
+
+The token must be privileged, because a result names the requester. Job
+handlers (`resource.tool`, `resource.board`, `resource.hpc`) are supplied by the
+deployment with `--handler module:attribute`; without one, a job fails with a
+clear error and the bridge publishes the failure. See
+[design/RESOURCE_BRIDGE_TRANSPORT.md](https://github.com/Oaklight/llm-rosetta/blob/master/design/RESOURCE_BRIDGE_TRANSPORT.md)
+for the idempotency, cancel, timeout and delivery guarantees.
+
 ## Documentation
 
 - [Full README](https://github.com/Oaklight/llm-rosetta#readme)

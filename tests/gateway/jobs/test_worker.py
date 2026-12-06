@@ -72,6 +72,23 @@ async def test_run_once_executes_the_handler(pm):
     assert finished.progress_done == 1
 
 
+async def test_dedupe_key_lookup_returns_the_newest_row(pm):
+    """A terminal row keeps its key, so a later enqueue is a second row."""
+    manager = JobManager(pm, handlers={"demo.ok": _ok})
+    first = await manager.enqueue("demo.ok", dedupe_key="external:1")
+    assert await manager.store.get_by_dedupe_key("external:1") == first
+
+    await manager.run_once()
+    finished_first = await manager.store.get(first.id)
+    assert finished_first is not None and finished_first.status == JOB_SUCCEEDED
+    second = await manager.enqueue("demo.ok", dedupe_key="external:1")
+    assert second.id != first.id
+
+    newest = await manager.store.get_by_dedupe_key("external:1")
+    assert newest is not None and newest.id == second.id
+    assert await manager.store.get_by_dedupe_key("external:missing") is None
+
+
 async def test_an_unknown_kind_fails_cleanly(pm):
     manager = JobManager(pm)
     job = await manager.enqueue("demo.missing")

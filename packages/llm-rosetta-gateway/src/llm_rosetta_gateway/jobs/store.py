@@ -639,6 +639,23 @@ class JobStore:
         )
         return _row_to_job(row) if row else None
 
+    async def get_by_dedupe_key(self, dedupe_key: str) -> Job | None:
+        """Return the newest job recorded under *dedupe_key*, active or terminal.
+
+        The unique index keeps a key unique only while a job is active, so a
+        later enqueue can create a second row after the first finishes.  A
+        caller that maps an external idempotency key to a store id wants the
+        newest row, not only the active one; ordering by ``created_at`` and
+        then ``id`` makes the answer deterministic when two rows share a
+        timestamp.
+        """
+        row = await self._p.connection.execute_fetchone(
+            f"SELECT {_JOB_COLUMNS} FROM jobs WHERE dedupe_key = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT 1",
+            (dedupe_key,),
+        )
+        return _row_to_job(row) if row else None
+
     @staticmethod
     def _category_clause(category: str | None) -> tuple[str, list[Any]]:
         """The SQL predicate for a job category, or ``("", [])`` for all.
