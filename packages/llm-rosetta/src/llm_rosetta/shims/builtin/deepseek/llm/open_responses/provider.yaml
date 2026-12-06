@@ -1,7 +1,7 @@
 name: deepseek--open_responses
 model_type: llm
 format: open_responses
-logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/deepseek.svg
+logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/deepseek-color.svg
 
 # The balance is read from the vendor's own endpoint when the lane points at
 # it; every DeepSeek lane names the probe so a 402 can be classified in band

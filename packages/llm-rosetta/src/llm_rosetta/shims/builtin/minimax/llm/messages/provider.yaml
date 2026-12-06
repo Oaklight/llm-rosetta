@@ -1,7 +1,7 @@
 name: minimax--messages
 model_type: llm
 format: messages
-logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax.svg
+logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
 
 # Domestic (China mainland): api.minimaxi.com; international: api.minimax.io
 connection:

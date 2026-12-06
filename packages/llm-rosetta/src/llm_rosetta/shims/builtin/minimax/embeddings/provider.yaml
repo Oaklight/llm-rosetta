@@ -1,7 +1,7 @@
 name: minimax--embedding
 model_type: embeddings
 format: minimax
-logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax.svg
+logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
 
 # Measured 2026-10-31 against `embo-01` on the domestic lane:
 #   POST https://api.minimaxi.com/v1/embeddings
