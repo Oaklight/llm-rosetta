@@ -145,8 +145,10 @@ Kilo Code 的后端，也可将其作为 Ollama 的前置网关——见
 ```bash
 pip install llm-rosetta-gateway
 pip install -e /path/to/mansio/packages/mansio-client   # 尚未发布到 PyPI
-llm-rosetta-resource-bridge --channel resources --start-from oldest
+llm-rosetta-gateway resource-bridge --channel resources --start-from oldest
 ```
+
+同一个动词也可以通过 `llm-rosetta gateway resource-bridge` 调用。
 
 令牌必须是特权令牌，因为结果中的 `requester` 指向请求方。具体的
 `resource.tool` / `resource.board` / `resource.hpc` 处理器由部署方通过

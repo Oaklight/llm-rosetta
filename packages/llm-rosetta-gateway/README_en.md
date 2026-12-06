@@ -162,8 +162,10 @@ part of the proxy path:
 ```bash
 pip install llm-rosetta-gateway
 pip install -e /path/to/mansio/packages/mansio-client   # not on PyPI yet
-llm-rosetta-resource-bridge --channel resources --start-from oldest
+llm-rosetta-gateway resource-bridge --channel resources --start-from oldest
 ```
+
+The same verb is reachable as `llm-rosetta gateway resource-bridge`.
 
 The token must be privileged, because a result names the requester. Job
 handlers (`resource.tool`, `resource.board`, `resource.hpc`) are supplied by the

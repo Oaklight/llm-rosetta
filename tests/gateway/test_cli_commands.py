@@ -34,7 +34,17 @@ PYPROJECT = (
     / "pyproject.toml"
 )
 #: The verbs of ``llm-rosetta gateway <verb>``.
-EXPECTED = ("serve", "init", "add", "credential", "password", "db", "usage", "migrate")
+EXPECTED = (
+    "serve",
+    "init",
+    "add",
+    "credential",
+    "password",
+    "db",
+    "usage",
+    "migrate",
+    "resource-bridge",
+)
 #: What the dispatcher registers: the ``gateway`` area and the ``serve`` shortcut.
 COMMANDS = ("gateway", "serve")
 

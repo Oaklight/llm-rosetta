@@ -80,7 +80,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("operations", ("ops",)),
     ("engine", ("pipelines", "proxy")),
     ("serving", ("admin", "admin_api", "app")),
-    ("entry", ("__init__", "cli")),
+    ("entry", ("__init__", "cli", "resource_bridge")),
 )
 
 #: The modules the package root keeps, and why each is not in a package.
@@ -313,6 +313,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "config",
         "observability",
         "ops",
+        "resource_bridge",
         "shims",
     ),
     "config": (
@@ -375,6 +376,10 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     "quota": (
         "observability",
         "transport",
+    ),
+    "resource_bridge": (
+        "jobs",
+        "observability",
     ),
     "routing": (
         "quota",

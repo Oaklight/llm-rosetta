@@ -39,6 +39,10 @@ INVENTORY: dict[tuple[str, str], tuple[str, str]] = {
         "dropped",
         "`python -m llm_rosetta serve`",
     ),
+    (
+        "module",
+        "packages/llm-rosetta-gateway/src/llm_rosetta_gateway/resource_bridge/__main__.py",
+    ): ("alias", "`llm-rosetta-gateway resource-bridge`"),
     ("module", "tools/conformance/__main__.py"): (
         "dev",
         "probe harness, never shipped",

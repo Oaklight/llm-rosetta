@@ -3,11 +3,11 @@
 Status: implemented transport slice (job execution is deployment-provided).
 Task T74. Base: `origin/master` `66ab5f9f`.
 
-This document describes `llm-rosetta-resource-bridge`, the process that turns a
-Mansio `resource.request` into a durable entry in the gateway job manager and
-publishes the terminal `resource.result`. It is the transport half of the
-resource bridge design owned by Mansio (`design/RESOURCE_BRIDGE.md` in the
-Mansio repository); the envelope, not the job state, crosses the boundary.
+This document describes `llm-rosetta-gateway resource-bridge`, the process
+that turns a Mansio `resource.request` into a durable entry in the gateway job
+manager and publishes the terminal `resource.result`. It is the transport half
+of the resource bridge design owned by Mansio (`design/RESOURCE_BRIDGE.md` in
+the Mansio repository); the envelope, not the job state, crosses the boundary.
 
 ## What the bridge owns
 
@@ -109,7 +109,7 @@ Environment (all optional except the first three):
 ```bash
 pip install llm-rosetta-gateway
 pip install -e /path/to/mansio/packages/mansio-client   # not on PyPI yet
-llm-rosetta-resource-bridge \
+llm-rosetta-gateway resource-bridge \
   --channel resources \
   --start-from oldest          # replay pending requests; omit to start at newest
 ```

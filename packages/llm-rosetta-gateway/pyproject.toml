@@ -31,7 +31,6 @@ Issues = "https://github.com/Oaklight/llm-rosetta/issues"
 
 [project.scripts]
 llm-rosetta-gateway = "llm_rosetta_gateway:main"
-llm-rosetta-resource-bridge = "llm_rosetta_gateway.resource_bridge.cli:main"
 
 # The gateway's commands for the ``llm-rosetta`` dispatcher (and, for ``serve``,
 # the one ``llm-rosetta-gateway`` runs).  ``main()`` registers the same specs

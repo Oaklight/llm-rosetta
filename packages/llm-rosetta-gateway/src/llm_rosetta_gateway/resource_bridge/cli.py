@@ -1,4 +1,4 @@
-"""``llm-rosetta-resource-bridge``: run the Mansio resource transport.
+"""``llm-rosetta-gateway resource-bridge``: run the Mansio resource transport.
 
 The command owns the composition root: the Mansio client, the SQLite job
 store, the handlers, and the bridge.  ``mansio-client`` is imported here and
@@ -23,6 +23,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from pkgutil import resolve_name
 from typing import Any
 
 from ..jobs import LANE_NETWORK, LANE_SQLITE, JobManager
@@ -58,7 +59,7 @@ class _Settings:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="llm-rosetta-resource-bridge",
+        prog="llm-rosetta-gateway resource-bridge",
         description=(
             "Consume Mansio resource.request envelopes, submit them to the "
             "gateway job manager, and publish the terminal resource.result."
@@ -158,10 +159,10 @@ def _load_handlers(specs: Sequence[str]) -> dict[str, Any]:
         module_name, sep, attr = spec.partition(":")
         if not sep or not module_name or not attr:
             raise SystemExit(f"--handler must be MODULE:ATTR, got {spec!r}")
-        module = importlib.import_module(module_name)
-        loaded = module
-        for part in attr.split("."):
-            loaded = getattr(loaded, part)
+        try:
+            loaded = resolve_name(spec)
+        except (AttributeError, ImportError, ValueError) as exc:
+            raise SystemExit(f"--handler {spec!r} could not be loaded: {exc}") from exc
         if not isinstance(loaded, Mapping):
             raise SystemExit(f"--handler {spec!r} did not resolve to a mapping")
         for kind, handler in loaded.items():

@@ -794,6 +794,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "Migrate a config and database off the names 0.14.0 retires",
         "llm_rosetta_gateway.config.migrate.migrate_0140:main",
     ),
+    CommandSpec(
+        "resource-bridge",
+        "Run the Mansio resource.request transport",
+        "llm_rosetta_gateway.resource_bridge.cli:main",
+    ),
 )
 
 #: What the dispatcher knows: the ``gateway`` area and the ``serve`` shortcut.
@@ -1160,6 +1165,10 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         from ..config.migrate.migrate_0140 import main as migrate_main
 
         return migrate_main
+    if name == "resource-bridge":
+        from ..resource_bridge.cli import main as resource_bridge_main
+
+        return resource_bridge_main
     return {
         "serve": serve_main,
         "init": init_main,
@@ -1181,7 +1190,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, init, add, credential, password, db, usage, migrate"""
+    """The gateway: serve, init, add, credential, password, db, usage, migrate, resource-bridge"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
