@@ -180,6 +180,47 @@ class TestStaticOverrideFallback:
         default_html = admin_static.load_admin_html()
         assert admin_static.load_admin_html("b") == default_html
 
+    def test_a_variant_that_overrides_the_page_gets_its_own_html(
+        self, tmp_path, monkeypatch
+    ):
+        # The shipped tree has no variants/ directory, so point the loader at
+        # a temporary package root that does.
+        package = tmp_path / "admin"
+        (package / "variants" / "b").mkdir(parents=True)
+        (package / "admin.html").write_text("default page", encoding="utf-8")
+        (package / "variants" / "b" / "admin.html").write_text(
+            "variant page", encoding="utf-8"
+        )
+        monkeypatch.setattr(admin_static, "_package", lambda: package)
+
+        assert admin_static.load_admin_html("b") == "variant page"
+        # A variant that has no override still reads the default tree.
+        assert admin_static.load_admin_html("stable") == "default page"
+
+    def test_a_variant_overrides_one_static_file_and_falls_back_per_file(
+        self, tmp_path, monkeypatch
+    ):
+        package = tmp_path / "admin"
+        default_dir = package / "js" / "core"
+        override_dir = package / "variants" / "b" / "js" / "core"
+        default_dir.mkdir(parents=True)
+        override_dir.mkdir(parents=True)
+        (default_dir / "one.js").write_text("default one", encoding="utf-8")
+        (default_dir / "two.js").write_text("default two", encoding="utf-8")
+        (override_dir / "one.js").write_text("variant one", encoding="utf-8")
+        monkeypatch.setattr(admin_static, "_package", lambda: package)
+
+        assert admin_static.load_static_file("js/core/one.js", "b") == (
+            b"variant one",
+            "text/javascript; charset=utf-8",
+        )
+        # The file this variant does not override still comes from the
+        # default tree.
+        assert admin_static.load_static_file("js/core/two.js", "b") == (
+            b"default two",
+            "text/javascript; charset=utf-8",
+        )
+
 
 def _request_with_session(variant: str) -> SimpleNamespace:
     state = AuthState(keystore=None, internal_token="t")
