@@ -583,9 +583,15 @@ def _read_body(request: Any) -> tuple[dict[str, Any] | None, BodyFailure | None]
 
     A ``stream_body`` route leaves ``request.body`` empty by contract (#1931);
     its handler reads ``body_stream()`` itself, so there is no snapshot to
-    parse here and no failure to report.
+    parse here and no failure to report.  A bodyless request is the same: an
+    empty body carries nothing to describe, so a later 4xx (a batch list with
+    no provider, a cancel of an unknown id) is reported as its own error, not
+    as a "body parse" failure.
     """
     if getattr(request.state, "body_streamed", False) is True:
+        return None, None
+    raw = request.body
+    if raw is None or (isinstance(raw, bytes) and not raw):
         return None, None
     try:
         body = request.json()
