@@ -136,7 +136,35 @@ export async function applyUpdate() {
   await _waitForRestart(target.version);
 }
 
-async function _waitForRestart(version) {
+/** Restart the gateway in place, without installing anything. */
+export async function restartGateway() {
+  if (!window.confirm(t('confirm.restart'))) return;
+  // `api.post` resolves even when the request failed, so check the answer.
+  const result = await api.post('/admin/api/restart', {});
+  if (!result || result.status !== 'restarting') {
+    const reason = result && result.reason ? t('update.reason.' + result.reason) : '';
+    showToast(reason || (result && result.error) || t('restart.failed'), 'error');
+    return;
+  }
+  showToast(t('restart.restarting'));
+  // The version stays the same, so the wait starts from what is running now.
+  await _waitForRestart(await _runningVersion(), true);
+}
+
+async function _runningVersion() {
+  try {
+    const response = await fetch('/health', {cache: 'no-store'});
+    const data = await response.json();
+    return (data.versions && data.versions.gateway) || '';
+  } catch {
+    return '';
+  }
+}
+
+// `requireDown`: the version does not change on a plain restart, so the old
+// process answering with it proves nothing; wait until the port has been seen
+// down once before a matching answer counts.
+async function _waitForRestart(version, requireDown = false) {
   const started = Date.now();
   let sawDown = false;
   let mismatches = 0;
@@ -153,7 +181,7 @@ async function _waitForRestart(version) {
       sawDown = true;
       continue;
     }
-    if (running === version) {
+    if (running === version && (!requireDown || sawDown)) {
       // The new build answers; a reload picks up its assets and its version.
       location.reload();
       return;
@@ -238,6 +266,7 @@ Object.assign(window, {
   toggleUpdatePopover,
   closeUpdatePopover,
   applyUpdate,
+  restartGateway,
   showChangelog,
   closeChangelog,
   dismissChangelog,

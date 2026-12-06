@@ -459,3 +459,43 @@ def test_a_failed_install_keeps_the_old_process(
     assert response.status_code == 502
     assert "no matching distribution" in json.loads(response.body)["output"]
     assert restarts == []
+
+
+def test_the_restart_route_replies_first_then_restarts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from llm_rosetta_gateway.admin.routes import updates as routes
+
+    restarts: list[int] = []
+    monkeypatch.setattr(updates, "restart_process", lambda: restarts.append(1))
+
+    async def _click() -> Any:
+        response = await routes.restart_gateway(_request({}, config=_config()))
+        assert restarts == []
+        await asyncio.sleep(0.9)
+        return response
+
+    response = asyncio.run(_click())
+    assert response.status_code == 200
+    assert json.loads(response.body) == {"status": "restarting"}
+    assert restarts == [1]
+
+
+def test_the_restart_route_refuses_when_self_update_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from llm_rosetta_gateway.admin.routes import updates as routes
+
+    restarts: list[int] = []
+    monkeypatch.setattr(updates, "restart_process", lambda: restarts.append(1))
+
+    async def _click() -> Any:
+        response = await routes.restart_gateway(
+            _request({}, config=_config(self_update=False))
+        )
+        await asyncio.sleep(0.9)
+        return response
+
+    response = asyncio.run(_click())
+    assert response.status_code == 403
+    assert restarts == []

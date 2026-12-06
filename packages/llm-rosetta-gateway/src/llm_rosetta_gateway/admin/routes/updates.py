@@ -1,10 +1,11 @@
 """The console's update probe and its self-update action.
 
-Three routes: what PyPI offers (``GET /admin/api/updates``), the changelog
-bundled with this build (``GET /admin/api/changelog``), and the install that
-follows a click (``POST /admin/api/updates/apply``).  The install is the only
-route in the panel that changes the running code, so every refusal happens
-before pip starts and a failed install leaves the old process serving.
+Four routes: what PyPI offers (``GET /admin/api/updates``), the changelog
+bundled with this build (``GET /admin/api/changelog``), the install that
+follows a click (``POST /admin/api/updates/apply``) and a plain restart
+(``POST /admin/api/restart``).  The install is the only route in the panel
+that changes the running code, so every refusal happens before pip starts and
+a failed install leaves the old process serving.
 """
 
 from __future__ import annotations
@@ -116,3 +117,21 @@ async def apply_update(request: Any) -> Response:
                 "dists": result["dists"],
             }
         )
+
+
+async def restart_gateway(request: Any) -> Response:
+    """Restart the process into the code it already runs.
+
+    The same switch as the install guards it: an operator who turned
+    ``self_update`` off does not want the panel replacing the process.  The
+    response is written first and the process image is replaced 0.8 s later,
+    as after an install.
+    """
+    config = _config(request)
+    if config is not None and not getattr(config, "self_update", True):
+        return JSONResponse(
+            {"error": "Self-update is disabled", "reason": "disabled"},
+            status_code=403,
+        )
+    asyncio.get_running_loop().call_later(0.8, catalogue().restart_process)
+    return JSONResponse({"status": "restarting"})
