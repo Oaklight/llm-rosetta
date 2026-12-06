@@ -151,3 +151,27 @@ class TestResultRoundTrip:
         wrapped = {"dest": {"inlined_responses": _FIXTURE["result_container"]}}
         results = list(batch_results_to_ir("google_generate", wrapped))
         assert len(results) == 2
+
+    def test_the_operation_response_is_accepted(self) -> None:
+        """A live retrieve nests the array in the Operation's response."""
+        inner = _FIXTURE["result_container"]
+        operation = {
+            "name": "batches/1",
+            "metadata": {
+                "state": "BATCH_STATE_SUCCEEDED",
+                "output": {"inlinedResponses": {"inlinedResponses": inner}},
+            },
+            "done": True,
+            "response": {
+                "@type": (
+                    "type.googleapis.com/"
+                    "google.ai.generativelanguage.v1main"
+                    ".GenerateContentBatchOutput"
+                ),
+                "inlinedResponses": {"inlinedResponses": inner},
+            },
+        }
+        results = ok_results(batch_results_to_ir("google_generate", operation))
+
+        assert len(results) == 2
+        assert [r.get("error") is not None for r in results] == [False, True]

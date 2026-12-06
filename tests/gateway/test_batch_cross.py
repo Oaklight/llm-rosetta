@@ -155,35 +155,69 @@ def _override(fake, net, method: str, path: str) -> bool:
         and path.startswith("/v1beta/models/")
         and path.endswith(":batchGenerateContent")
     ):
-        net.json(200, {"name": "batches/op-1", "state": "JOB_STATE_PENDING"})
-    elif method == "GET" and path == "/v1beta/batches/op-1":
+        # The live create answers a long-running Operation: the job resource
+        # (state, createTime, batchStats) is under ``metadata``.
         net.json(
             200,
             {
                 "name": "batches/op-1",
-                "state": "JOB_STATE_SUCCEEDED",
-                "dest": {
-                    "inlinedResponses": [
+                "metadata": {
+                    "@type": (
+                        "type.googleapis.com/"
+                        "google.ai.generativelanguage.v1main.GenerateContentBatch"
+                    ),
+                    "name": "batches/op-1",
+                    "state": "BATCH_STATE_PENDING",
+                    "createTime": "2026-12-06T23:18:41Z",
+                },
+            },
+        )
+    elif method == "GET" and path == "/v1beta/batches/op-1":
+        # And the finished one carries its results under ``response``, with
+        # the inlined-responses message nesting the array one level down.
+        inner = [
+            {
+                "response": {
+                    "candidates": [
                         {
-                            "response": {
-                                "candidates": [
-                                    {
-                                        "content": {
-                                            "role": "model",
-                                            "parts": [{"text": "ok"}],
-                                        },
-                                        "finishReason": "STOP",
-                                    }
-                                ],
-                                "usageMetadata": {
-                                    "promptTokenCount": 1,
-                                    "candidatesTokenCount": 1,
-                                    "totalTokenCount": 2,
-                                },
-                            }
-                        },
-                        {"error": {"code": 400, "message": "bad"}},
-                    ]
+                            "content": {
+                                "role": "model",
+                                "parts": [{"text": "ok"}],
+                            },
+                            "finishReason": "STOP",
+                        }
+                    ],
+                    "usageMetadata": {
+                        "promptTokenCount": 1,
+                        "candidatesTokenCount": 1,
+                        "totalTokenCount": 2,
+                    },
+                }
+            },
+            {"error": {"code": 400, "message": "bad"}},
+        ]
+        net.json(
+            200,
+            {
+                "name": "batches/op-1",
+                "metadata": {
+                    "@type": (
+                        "type.googleapis.com/"
+                        "google.ai.generativelanguage.v1main.GenerateContentBatch"
+                    ),
+                    "name": "batches/op-1",
+                    "state": "BATCH_STATE_SUCCEEDED",
+                    "createTime": "2026-12-06T23:18:41Z",
+                    "output": {"inlinedResponses": {"inlinedResponses": inner}},
+                },
+                "done": True,
+                "response": {
+                    "@type": (
+                        "type.googleapis.com/"
+                        "google.ai.generativelanguage.v1main"
+                        ".GenerateContentBatchOutput"
+                    ),
+                    "inlinedResponses": {"inlinedResponses": inner},
                 },
             },
         )

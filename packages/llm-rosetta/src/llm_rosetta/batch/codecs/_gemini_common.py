@@ -29,6 +29,22 @@ from ..job import read_state
 OUTPUT_FORMAT = "rest"
 
 
+def _job_fields(body: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The job resource, unwrapped from a long-running Operation.
+
+    A live Gemini create and retrieve answer an Operation —
+    ``{"name", "metadata", "done", "response"}`` — with the batch job's own
+    fields (``state``, ``createTime``, ``batchStats``) under ``metadata``.
+    The bare job resource (what this repository's fake upstream writes, and
+    what the inline codec accepts) has them at the top level, so both are
+    read here.
+    """
+    metadata = body.get("metadata")
+    if isinstance(metadata, Mapping) and isinstance(metadata.get("state"), str):
+        return metadata
+    return body
+
+
 def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
     """Read a Gemini batch job as the IR job envelope.
 
@@ -37,7 +53,7 @@ def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
     bare segment, which is what the retrieve and cancel templates take.
 
     Args:
-        body: The parsed batch job.
+        body: The parsed batch job or the Operation that wraps it.
         spec: The Gemini batch record, for the state vocabulary.
 
     Returns:
@@ -47,11 +63,12 @@ def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
         ValueError: the job has no ``name`` or ``state``, or the state is not
             one Gemini publishes.
     """
-    name = body.get("name")
+    fields = _job_fields(body)
+    name = fields.get("name") or body.get("name")
     if not isinstance(name, str) or not name:
         raise ValueError("the batch job has no name")
     job_id = name[len("batches/") :] if name.startswith("batches/") else name
-    state_word = body.get("state")
+    state_word = fields.get("state")
     if not isinstance(state_word, str) or not state_word:
         raise ValueError(f"batch {job_id!r} has no state")
     job: BatchJob = {
@@ -59,7 +76,7 @@ def read_job(body: Mapping[str, Any], *, spec: BatchSpec) -> BatchJob:
         "state": read_state(spec, state_word),
         "mode": "native",
     }
-    if (created := epoch_seconds(body.get("createTime"))) is not None:
+    if (created := epoch_seconds(fields.get("createTime"))) is not None:
         job["created_at"] = created
     return job
 

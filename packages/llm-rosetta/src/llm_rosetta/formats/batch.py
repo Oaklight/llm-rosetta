@@ -176,6 +176,17 @@ _ANTHROPIC_STATES: Mapping[str, str] = MappingProxyType(
 
 _GEMINI_STATES: Mapping[str, str] = MappingProxyType(
     {
+        # The REST Operation reports ``BATCH_STATE_*``; the official
+        # ``google-genai`` SDK normalizes those to ``JOB_STATE_*`` before a
+        # caller sees them, and this repository's records were measured on
+        # the normalized spelling.  Both are accepted on read, because the
+        # cross-dialect proxy reads the raw REST body.
+        "BATCH_STATE_PENDING": "queued",
+        "BATCH_STATE_RUNNING": "running",
+        "BATCH_STATE_SUCCEEDED": "completed",
+        "BATCH_STATE_FAILED": "failed",
+        "BATCH_STATE_CANCELLED": "cancelled",
+        "BATCH_STATE_EXPIRED": "expired",
         "JOB_STATE_PENDING": "queued",
         "JOB_STATE_RUNNING": "running",
         "JOB_STATE_SUCCEEDED": "completed",
