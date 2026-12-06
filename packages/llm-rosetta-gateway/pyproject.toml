@@ -37,8 +37,8 @@ llm-rosetta-gateway = "llm_rosetta_gateway:main"
 # explicitly for a host that has no package metadata, such as the Nuitka binary.
 # The summaries come from each callable's docstring.
 [project.entry-points."llm_rosetta.commands"]
-# ``llm-rosetta gateway <verb>`` runs init, add, credential, password, db, usage
-# and migrate; ``serve`` is the shortcut for ``gateway serve``.
+# ``llm-rosetta gateway <verb>`` runs init, add, configure, credential, password,
+# db, usage and migrate; ``serve`` is the shortcut for ``gateway serve``.
 gateway = "llm_rosetta_gateway.cli:gateway_main"
 serve = "llm_rosetta_gateway.cli:serve_main"
 

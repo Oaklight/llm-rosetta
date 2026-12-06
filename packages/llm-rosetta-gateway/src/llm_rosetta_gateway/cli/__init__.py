@@ -770,6 +770,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "llm_rosetta_gateway.cli:add_main",
     ),
     CommandSpec(
+        "configure",
+        "Configure the gateway interactively, in one reviewed write",
+        "llm_rosetta_gateway.cli:configure_main",
+    ),
+    CommandSpec(
         "credential",
         "Run a shim's interactive sign-in and print its credential record",
         "llm_rosetta_gateway.cli:credential_main",
@@ -1048,6 +1053,13 @@ def add_main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+def configure_main(argv: Sequence[str] | None = None) -> int:
+    """Configure the gateway interactively, in one reviewed write"""
+    from .configure import main as configure
+
+    return configure(argv)
+
+
 def credential_main(argv: Sequence[str] | None = None) -> int:
     """Run a shim's interactive sign-in and print its credential record"""
     parser = _command_parser(
@@ -1164,6 +1176,7 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         "serve": serve_main,
         "init": init_main,
         "add": add_main,
+        "configure": configure_main,
         "credential": credential_main,
         "password": password_main,
         "db": db_main,
@@ -1181,7 +1194,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, init, add, credential, password, db, usage, migrate"""
+    """The gateway: serve, init, add, configure, credential, password, db, usage, migrate"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
