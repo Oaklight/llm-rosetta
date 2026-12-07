@@ -7,23 +7,39 @@ assets.  Every test serves a fake index and fake wheels through an injected
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
 import json
+import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from _ext_wheels import build_wheel
-from llm_rosetta.api import get_shim, list_shims, register_shim
+from llm_rosetta.api import (
+    IndexEntry,
+    configure_extensions_dir,
+    get_shim,
+    list_shims,
+    register_shim,
+)
 from llm_rosetta.contracts import IR_VERSION, SURFACE_VERSION
 from llm_rosetta.contracts.shim import ProviderShim
 from llm_rosetta.testing import restore_registry, snapshot_registry
+from llm_rosetta_gateway.admin.routes.config import extensions as extensions_route
+from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
+from llm_rosetta_gateway.config import GatewayConfig
 from llm_rosetta_gateway.shims import rebuild_shims
 from llm_rosetta_gateway.shims import sources as sources_mod
-from llm_rosetta_gateway.config import GatewayConfig
+from llm_rosetta_gateway.shims.manifest_sources.plan import parse_selector
+from llm_rosetta_gateway.shims.manifest_sources.selection import (
+    _provided_by,
+    _skip_reason,
+)
 from llm_rosetta_gateway.shims.shim_sources import (
     apply_shim_section,
     apply_shim_sources,
@@ -38,9 +54,11 @@ COMMIT = "a" * 40
 def _restore_registry():
     snapshot = snapshot_registry()
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
     yield
     restore_registry(snapshot)
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
 
 
 class FakeRelease:
@@ -316,3 +334,91 @@ def test_removing_the_name_from_disabled_brings_the_shim_back(tmp_path):
     apply_shim_section(section, cfg, http_get=http)
 
     assert get_shim("acme--chat_completions") is not None
+
+
+def _forget_extension_modules() -> None:
+    """Drop cached extension modules while leaving the shim registry alone."""
+    for name in [n for n in sys.modules if n.split(".")[0] == "llm_rosetta_ext"]:
+        del sys.modules[name]
+    importlib.invalidate_caches()
+
+
+def test_a_deleted_source_extension_is_reinstalled_not_blamed_on_core(
+    tmp_path, _extension_namespace
+):
+    """A leftover shim cannot block the same selector's reinstall (#2065)."""
+    extensions = tmp_path / "extensions"
+    extensions.mkdir()
+    configure_extensions_dir(extensions)
+    try:
+        shim_name = "ghostvendor--chat_completions"
+        folder = extensions / "llm_rosetta_ext" / "ghostvendor"
+        http = FakeRelease()
+        http.publish("ghostvendor", "0.1.0")
+        assert _status(_apply(tmp_path, http, "ghostvendor"), "ghostvendor").ok
+        assert folder.is_dir() and get_shim(shim_name) is not None
+
+        shutil.rmtree(folder)
+        sources_mod._source_shims.clear()
+        _forget_extension_modules()
+        assert get_shim(shim_name) is not None
+
+        kept, orphans = sources_mod._live_origins()
+        assert shim_name in orphans
+        assert shim_name not in kept
+        assert rebuild_shims().sources == []
+        assert get_shim(shim_name) is None
+
+        http.publish("ghostvendor", "0.2.0")
+        report = _apply(tmp_path, http, "ghostvendor", force_refresh=True)
+        status = _status(report, "ghostvendor")
+        assert status.ok and status.release["version"] == "0.2.0"
+        assert status.skipped is None
+        assert folder.is_dir() and get_shim(shim_name) is not None
+
+        request = SimpleNamespace(app=SimpleNamespace(admin=GatewayAdminContext()))
+        response = asyncio.run(extensions_route.get_extensions(request))
+        body = json.loads(response.body)
+        assert response.status_code == 200, body
+        assert any(row["id"] == "ghostvendor" for row in body["extensions"])
+    finally:
+        configure_extensions_dir(None)
+
+
+def test_an_orphan_provider_reason_is_not_reported_as_core():
+    shim = "ghostvendor--chat_completions"
+    reason = _provided_by([shim], [shim])
+    assert "orphan" in reason
+    assert "core" not in reason
+
+
+def test_a_real_core_shim_still_skips_an_install_with_an_orphan_present():
+    chosen = IndexEntry(
+        id="acme",
+        version="0.1.0",
+        url=RELEASE + "acme-0.1.0.whl",
+        sha256="0" * 64,
+        shims=("core--chat_completions",),
+    )
+    reason = _skip_reason(
+        chosen,
+        parse_selector("acme"),
+        "contrib",
+        {"core--chat_completions", "orphan--chat_completions"},
+        orphan_names={"orphan--chat_completions"},
+    )
+    assert reason and "already provided by core: core--chat_completions" in reason
+
+
+def test_a_plugin_owned_shim_is_not_an_orphan(monkeypatch):
+    name = "plugin-owned--x"
+    register_shim(ProviderShim(name=name, format="chat_completions"))
+    monkeypatch.setattr(
+        sources_mod,
+        "plugin_source",
+        lambda shim: "demo-shim 0.1.0" if shim == name else None,
+    )
+
+    kept, orphans = sources_mod._live_origins()
+
+    assert name in kept and name not in orphans

@@ -23,6 +23,7 @@ from gateway.test_shim_index_sources import INDEX, FakeRelease
 def _clean(tmp_path):
     snapshot = snapshot_registry()
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
     extensions = tmp_path / "extensions"
     extensions.mkdir()
     configure_extensions_dir(extensions)
@@ -30,6 +31,7 @@ def _clean(tmp_path):
     configure_extensions_dir(None)
     restore_registry(snapshot)
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
     for name in [n for n in sys.modules if n.split(".")[0] == "llm_rosetta_ext"]:
         del sys.modules[name]
 

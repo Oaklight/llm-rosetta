@@ -21,7 +21,10 @@ from .selection import _provided_by
 
 
 def scan_manifest_status(
-    status: ShimSourceStatus, core_names: Collection[str]
+    status: ShimSourceStatus,
+    core_names: Collection[str],
+    *,
+    orphan_names: Collection[str] = (),
 ) -> ShimSourceStatus:
     """Report how one installed vendor's extension loaded.
 
@@ -32,10 +35,12 @@ def scan_manifest_status(
     folds it into the vendor's status: the loaded shims, or the state and
     reason it was skipped or failed.
 
-    *core_names* is the live registry.  A vendor all of whose shims are
-    registered by something other than an extension is skipped (core wins), as
-    it is not installed; when only some clash, the loader refuses the
-    extension as a whole and the reason says which names are held.
+    *core_names* is the live registry, less the orphan shims whose files are
+    gone.  A vendor all of whose shims are registered by something other than
+    an extension is skipped (core wins), as it is not installed; when only
+    some clash, the loader refuses the extension as a whole and the reason
+    says which names are held.  *orphan_names* is a second guard for callers
+    holding an older registry snapshot: an orphan is never reported as core.
     """
     from llm_rosetta.api import list_extensions
 
@@ -45,9 +50,14 @@ def scan_manifest_status(
     items = list_extensions()
     by_extension = {item.id: item for item in items}
     held_by_extensions = {name for item in items for name in item.shims}
-    clash = sorted((set(record_shims) & set(core_names)) - held_by_extensions)
+    clash = sorted(
+        (set(record_shims) & set(core_names)) - set(orphan_names) - held_by_extensions
+    )
     if clash and set(clash) == set(record_shims):
-        reason = f"already provided by {_provided_by(clash)}: " + ", ".join(clash)
+        reason = (
+            f"already provided by {_provided_by(clash, orphan_names)}: "
+            + ", ".join(clash)
+        )
         logger.warning(
             "Shim source %s: vendor %r is ignored; %s",
             status.source,

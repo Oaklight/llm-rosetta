@@ -29,11 +29,14 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from llm_rosetta.api import (
+    list_extensions,
     list_shims,
     load_providers,
+    plugin_source,
     register_shim,
     staging_registry,
     unregister_shim,
@@ -62,6 +65,58 @@ _rebuild_lock = threading.Lock()
 #: ``extensions.sources``.  Tracked so a later rebuild can drop exactly those while
 #: leaving shims registered in-process via ``register_shim`` alone.
 _source_shims: set[str] = set()
+
+#: Every name a rebuild has ever loaded from a source.  A rebuild with no source
+#: clears ``_source_shims``, but a shim a deleted folder left in the process is
+#: still an orphan; remembering its name keeps it from coming back as
+#: out-of-band and blocking its own reinstall (#2065).
+_ever_source_shims: set[str] = set()
+
+
+def _live_origins() -> tuple[dict[str, Any], frozenset[str]]:
+    """Split the registry into shims with a live owner and orphans.
+
+    A plugin owns a shim when :func:`plugin_source` names its distribution, and
+    an extension owns it while the extension's folder exists.  A shim an
+    extension listing still names after its folder vanished is an orphan even
+    when the loader recorded a plugin source for it.  A file-backed shim has an
+    owner while its ``provider.yaml`` exists.  A name once loaded from a source
+    has no owner once all of those are gone: it is the leftover of a deleted
+    folder and must not count as core during a reinstall.
+
+    A shim with no manifest path that was never loaded from a source was
+    registered by code; it stays out-of-band and survives a rebuild.
+    """
+
+    def alive(path: str | os.PathLike[str]) -> bool:
+        try:
+            return Path(path).exists()
+        except OSError:
+            return False
+
+    extension_shims: set[str] = set()
+    stale_extension_shims: set[str] = set()
+    for item in list_extensions():
+        target = extension_shims if alive(item.path) else stale_extension_shims
+        target.update(item.shims)
+    kept: dict[str, Any] = {}
+    orphans: set[str] = set()
+    for shim in list_shims():
+        manifest = getattr(shim, "manifest", None)
+        path = getattr(manifest, "path", None)
+        if shim.name in stale_extension_shims:
+            orphan = True
+        elif plugin_source(shim.name) or shim.name in extension_shims:
+            orphan = False
+        elif path is not None:
+            orphan = not alive(path)
+        else:
+            orphan = shim.name in _source_shims or shim.name in _ever_source_shims
+        if orphan:
+            orphans.add(shim.name)
+        else:
+            kept[shim.name] = shim
+    return kept, frozenset(orphans)
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +172,7 @@ def rebuild_shims(
     statuses: list[ShimSourceStatus] = []
 
     with _rebuild_lock:
+        kept, orphan_names = _live_origins()
         # Slow, network-bound work first: fetch and install every manifest
         # vendor *before* the registry is touched, so shims are never missing
         # from the visible registry for the duration of a fetch.
@@ -128,6 +184,7 @@ def rebuild_shims(
             ttl=ttl,
             proxy=proxy,
             force_refresh=force_refresh,
+            orphan_names=orphan_names,
         )
 
         # The registry is rebuilt off to the side and swapped in with a single
@@ -137,7 +194,9 @@ def rebuild_shims(
         # old registry or the complete new one, never a partially-built one.
         # ``staging_registry`` drops the caches derived from it on entry, so the
         # new registry starts from a clean slate.
-        out_of_band = {s.name: s for s in list_shims() if s.name not in _source_shims}
+        out_of_band = {
+            name: shim for name, shim in kept.items() if name not in _source_shims
+        }
 
         with staging_registry():
             load_providers()
@@ -149,7 +208,9 @@ def rebuild_shims(
             # Built-ins and plugins are core: a manifest vendor never
             # replaces one of their names.
             for status in manifest_statuses:
-                statuses.append(scan_manifest_status(status, known))
+                statuses.append(
+                    scan_manifest_status(status, known, orphan_names=orphan_names)
+                )
 
             # Disabled names go last: every source has registered by now, so a
             # name is dropped whatever source would have provided it.
@@ -167,8 +228,10 @@ def rebuild_shims(
                 for status in statuses
             ]
 
+        loaded = {name for status in statuses for name in status.shim_names}
         _source_shims.clear()
-        _source_shims.update(name for status in statuses for name in status.shim_names)
+        _source_shims.update(loaded)
+        _ever_source_shims.update(loaded)
         total = len(list_shims())
 
     report = ShimLoadReport(sources=statuses, total_shims=total, rebuilt_at=now_fn())
@@ -197,12 +260,13 @@ def _install_manifests(
     ttl: int,
     proxy: str | None,
     force_refresh: bool,
+    orphan_names: frozenset[str] = frozenset(),
 ) -> list[ShimSourceStatus]:
     """Run the manifest installs of a rebuild, before the registry is touched.
 
-    The core-name estimate only saves a download: the registry minus what
-    the previous rebuild loaded from sources.  The scan step re-checks
-    against the live core set.
+    The core-name estimate only saves a download: the registry minus what the
+    previous rebuild loaded from sources, and minus the orphans whose folder
+    is already gone.  The scan step re-checks against the live core set.
 
     Returns:
         One status per vendor install, or one failure status when the plan
@@ -218,7 +282,8 @@ def _install_manifests(
             error="manifest sources require a cache directory",
         )
         return [failure]
-    estimate = {s.name for s in list_shims()} - _source_shims
+    kept, _ = _live_origins()
+    estimate = set(kept) - _source_shims
     return install_from_manifests(
         plan,
         cache_root=cache_root,
@@ -228,6 +293,7 @@ def _install_manifests(
         proxy=proxy,
         force_refresh=force_refresh,
         core_names=estimate,
+        orphan_names=orphan_names,
     )
 
 

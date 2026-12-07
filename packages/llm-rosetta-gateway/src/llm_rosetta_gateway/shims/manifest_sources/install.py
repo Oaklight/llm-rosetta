@@ -73,6 +73,7 @@ def install_from_manifests(
     proxy: str | None = None,
     force_refresh: bool = False,
     core_names: Collection[str] = (),
+    orphan_names: Collection[str] = (),
     extensions_root: str | os.PathLike[str] | None = None,
 ) -> list[ShimSourceStatus]:
     """Fetch every planned manifest and install the selected vendors.
@@ -90,6 +91,9 @@ def install_from_manifests(
         force_refresh: Refetch every manifest regardless of its age.
         core_names: The shim names core registers; a vendor shipping one is
             not downloaded (the scan step re-checks against the live set).
+        orphan_names: Registered shims with no live file or owner.  They are
+            never an owner, and a clash made only of them does not skip an
+            install.
         extensions_root: The extensions directory the wheels install into;
             :func:`llm_rosetta.api.extensions_dir` by default.
 
@@ -142,6 +146,7 @@ def install_from_manifests(
                     now=now,
                     proxy=proxy,
                     core_names=core_names,
+                    orphan_names=orphan_names,
                     dest=dest,
                     have=have,
                 )
@@ -183,6 +188,7 @@ def _install_vendor(
     now: Callable[[], float],
     proxy: str | None,
     core_names: Collection[str],
+    orphan_names: Collection[str],
     dest: Path,
     have: Mapping[str, InstalledExtension],
 ) -> ShimSourceStatus:
@@ -203,7 +209,9 @@ def _install_vendor(
     )
 
     if chosen is not None:
-        skip = _skip_reason(chosen, selector, source_id, core_names)
+        skip = _skip_reason(
+            chosen, selector, source_id, core_names, orphan_names=orphan_names
+        )
         if skip:
             return replace(base, skipped=skip)
 
