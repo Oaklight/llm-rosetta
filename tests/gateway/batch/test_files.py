@@ -104,6 +104,45 @@ class TestStreaming:
         assert b"".join(chunks) == payload
 
 
+class TestPendingWrites:
+    def test_commit_publishes_the_written_lines(self, store):
+        file_id = "bclf_" + "4" * 32
+        pending = store.pending(
+            file_id, filename="out.jsonl", purpose="batch_output", expires_at=2000
+        )
+        pending.write_line("first")
+        pending.write_line("second")
+
+        stored = store.commit(pending)
+
+        assert stored.expires_at == 2000
+        assert store.read(file_id) == b"first\nsecond\n"
+
+    def test_abort_leaves_nothing(self, store):
+        file_id = "bclf_" + "5" * 32
+        pending = store.pending(file_id, filename="out.jsonl", purpose="batch_output")
+        pending.write_line("lost")
+
+        store.abort(pending)
+
+        assert store.get(file_id) is None
+        assert list(store.root.iterdir()) == []
+
+    def test_two_pendings_for_one_id_do_not_share_a_temp_file(self, store):
+        file_id = "bclf_" + "6" * 32
+        first = store.pending(file_id, filename="out.jsonl", purpose="batch_output")
+        second = store.pending(file_id, filename="out.jsonl", purpose="batch_output")
+        assert first._tmp != second._tmp
+
+        first.write_line("whole one")
+        second.write_line("whole two")
+        store.commit(first)
+        store.commit(second)
+
+        assert store.read(file_id) == b"whole two\n"
+        assert list(store.root.glob("*.tmp")) == []
+
+
 class TestExpiry:
     def test_an_explicit_deadline_round_trips(self, store):
         stored = store.put_as(

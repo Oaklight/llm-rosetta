@@ -15,7 +15,7 @@ keeping them all in memory.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -114,6 +114,40 @@ class BatchEmulatedItemStore:
             (client_batch_id,),
         )
         return [_row_to_item(row) for row in rows]
+
+    async def iter_results(self, client_batch_id: str) -> AsyncIterator[EmulatedItem]:
+        """Each item's outcome as one streamed row.
+
+        Materializing a finished batch needs the client ref, state, response,
+        error and usage — never the stored request body.  This asks the
+        database for exactly those columns and yields one row at a time, so
+        the result set is bounded by the row size, not by the batch.
+
+        Yields:
+            The item records, in submission order.  ``request`` is empty:
+            the request body is not read on this path.
+        """
+        cursor = await self._p.connection.execute(
+            "SELECT client_batch_id, item_index, client_ref, state, response, "
+            "error, usage FROM batch_emulated_items "
+            "WHERE client_batch_id = ? ORDER BY item_index",
+            (client_batch_id,),
+        )
+        try:
+            async for row in cursor:
+                yield EmulatedItem(
+                    client_batch_id=row[0],
+                    item_index=row[1],
+                    client_ref=row[2],
+                    request={},
+                    state=row[3],
+                    attempts=0,
+                    response=json.loads(row[4]) if row[4] else None,
+                    error=json.loads(row[5]) if row[5] else None,
+                    usage=json.loads(row[6]) if row[6] else None,
+                )
+        finally:
+            await cursor.close()
 
     async def next_pending(self, client_batch_id: str) -> EmulatedItem | None:
         """The first item still to run, claimed in the same statement.
