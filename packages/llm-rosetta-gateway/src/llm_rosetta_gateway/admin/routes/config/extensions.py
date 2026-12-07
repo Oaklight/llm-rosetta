@@ -85,13 +85,31 @@ async def get_extension_config(request: Any) -> Response:
     )
 
 
-def _validate_extension_config_body(
-    body: dict[str, Any], config_path: str, shims_section: Any
-) -> Response | None:
-    """Reject an extensions PUT before it can write an invalid declaration."""
+def _merge_extension_section(
+    existing: dict[str, Any] | None, body: dict[str, Any]
+) -> dict[str, Any]:
+    """Apply a PUT body to the declared section with the route's write rules."""
+    section = dict(existing or {})
+    for key in ("sources", "install"):
+        if key not in body or body[key] is None:
+            continue
+        if body[key]:
+            section[key] = body[key]
+        else:
+            section.pop(key, None)
+    return section
+
+
+def _validate_extension_config_put(
+    body: dict[str, Any],
+    existing: dict[str, Any] | None,
+    config_path: str,
+    shims_section: Any,
+) -> tuple[dict[str, Any] | None, Response | None]:
+    """Reject an extensions PUT by validating the section it would write."""
     extra = set(body) - {"sources", "install"}
     if extra:
-        return JSONResponse(
+        return None, JSONResponse(
             {
                 "error": "Only 'sources' and 'install' may be given; "
                 "'disabled' is written by the enable switch",
@@ -101,23 +119,28 @@ def _validate_extension_config_body(
         )
     for key in ("sources", "install"):
         if body.get(key) is not None and not isinstance(body[key], list):
-            return JSONResponse({"error": f"'{key}' must be an array"}, status_code=400)
+            return None, JSONResponse(
+                {"error": f"'{key}' must be an array"}, status_code=400
+            )
+    section = _merge_extension_section(existing, body)
     try:
         catalogue().resolve_source_config(
-            body,
+            section,
             config_path,
             shims_section=shims_section if isinstance(shims_section, dict) else None,
         )
     except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    return None
+        return None, JSONResponse({"error": str(exc)}, status_code=400)
+    return section, None
 
 
 async def put_extension_config(request: Any) -> Response:
     """Replace the declared extension sources and install selectors.
 
     The body carries ``sources`` and/or ``install``; an omitted or null key is
-    left alone, and an empty array clears the declaration.  ``disabled`` is
+    left alone, and an empty array clears the declaration.  The merged section
+    is validated before anything is written, so a selector that loses its
+    source is refused instead of breaking the next load.  ``disabled`` is
     never written here, so changing a source cannot silently enable a shim an
     operator switched off.
     """
@@ -128,12 +151,6 @@ async def put_extension_config(request: Any) -> Response:
         return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
 
     config_path = _get_config_path(request)
-    raw = _get_config_io(request).load_raw(config_path)
-    shims_section = raw.get("shims")
-    validation_error = _validate_extension_config_body(body, config_path, shims_section)
-    if validation_error is not None:
-        return validation_error
-
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
@@ -143,14 +160,11 @@ async def put_extension_config(request: Any) -> Response:
                 {"error": "'extensions' in the config is not an object"},
                 status_code=400,
             )
-        section = dict(existing or {})
-        for key in ("sources", "install"):
-            if key not in body or body[key] is None:
-                continue
-            if body[key]:
-                section[key] = body[key]
-            else:
-                section.pop(key, None)
+        section, validation_error = _validate_extension_config_put(
+            body, existing, config_path, ctx.data.get("shims")
+        )
+        if validation_error is not None:
+            return validation_error
         if section:
             ctx.data["extensions"] = section
         else:
