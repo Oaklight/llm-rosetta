@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -66,6 +67,11 @@ _CAPABILITY_ERROR_WORDS = {
     "text": (),
 }
 
+#: The probe image's top-left quarter is red.  A vision answer must name that
+#: color: an empty answer, a refusal, or a text-only reply says the image was
+#: not read, which is exactly the case a vision declaration has to catch.
+_VISION_ANSWER_WORDS = ("red", "crimson", "scarlet")
+
 
 def _probe_payload(model: str, capability: str) -> dict[str, Any]:
     """The smallest Chat Completions request that can answer *capability*.
@@ -102,7 +108,10 @@ def _probe_payload(model: str, capability: str) -> dict[str, Any]:
                     "content": [
                         {
                             "type": "text",
-                            "text": "Describe this image in one short sentence.",
+                            "text": (
+                                "What color is the top-left quarter of this "
+                                "image? Answer with one color word."
+                            ),
                         },
                         {"type": "image_url", "image_url": {"url": _PROBE_IMAGE}},
                     ],
@@ -165,6 +174,32 @@ def _has_reasoning(body: Any) -> bool:
     return bool(isinstance(details, dict) and details.get("reasoning_tokens"))
 
 
+def _has_vision(body: Any) -> bool:
+    """Whether a 2xx answer shows the model actually read the image.
+
+    A non-empty reply is not enough: a model without vision may answer the
+    text prompt anyway, or refuse in prose.  The probe asks for the color in
+    the top-left quarter, so the reply has to name that color.
+    """
+    if not _has_choice(body):
+        return False
+    choice = body["choices"][0]
+    message = choice.get("message") if isinstance(choice, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        content = " ".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    if not isinstance(content, str) or not content.strip():
+        return False
+    text = content.lower()
+    return any(
+        re.search(rf"\b{re.escape(word)}\b", text) for word in _VISION_ANSWER_WORDS
+    )
+
+
 def interpret_probe(
     capability: str, status_code: int | None, body: Any
 ) -> dict[str, Any]:
@@ -184,7 +219,7 @@ def interpret_probe(
         elif capability == "tools":
             ok = _has_tool_call(body)
         elif capability == "vision":
-            ok = _has_choice(body)
+            ok = _has_vision(body)
         elif capability == "reasoning":
             ok = _has_reasoning(body)
         else:
@@ -310,7 +345,7 @@ async def _run_test_task(
     proxy_url: str | None,  # noqa: ARG001 — reserved for future use
     provider: str | None = None,
     probe: str | None = None,
-    upstream: str | None = None,
+    lane: tuple[str, str | None] | None = None,
 ) -> None:
     """Execute an upstream test request via a self-call to the gateway.
 
@@ -336,8 +371,14 @@ async def _run_test_task(
             # of letting the strategy choose.
             if provider:
                 headers["X-Rosetta-Provider-Pin"] = provider
-            if upstream:
-                headers["X-Rosetta-Upstream-Pin"] = upstream
+            # A probe names one exact lane.  The lane flag is what lets the
+            # upstream half be absent for a lane that inherits the model-level
+            # name, without turning into "pin no lane at all".
+            if lane is not None:
+                headers["X-Rosetta-Provider-Pin"] = lane[0]
+                headers["X-Rosetta-Lane-Pin"] = "1"
+                if lane[1] is not None:
+                    headers["X-Rosetta-Upstream-Pin"] = lane[1]
             if probe:
                 headers["X-Rosetta-Capability-Probe"] = probe
             # A tool-bearing request needs a declared conversation: an ACP
@@ -587,9 +628,8 @@ async def start_capability_probe(request: Any, **kwargs: Any) -> Response:
             _probe_payload(name, capability),
             internal_token,
             getattr(config, "proxy", None),
-            provider_name,
             probe=capability,
-            upstream=getattr(entry, "upstream_model", None),
+            lane=(provider_name, getattr(entry, "upstream_model", None)),
         )
     )
     _test_tasks[task_id]["_task_obj"] = asyncio_task

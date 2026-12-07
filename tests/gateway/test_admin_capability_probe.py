@@ -13,6 +13,7 @@ import json
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from _admin_app import fake_app
@@ -22,9 +23,13 @@ from llm_rosetta_gateway._vendor.httpclient import (
     CaseInsensitiveDict,
     Response as HttpResponse,
 )
+from llm_rosetta_gateway._vendor.httpserver import JSONResponse
 from llm_rosetta_gateway.admin.routes import testing
 from llm_rosetta_gateway.app import routes_llm
+from llm_rosetta_gateway.config import GatewayConfig
+from llm_rosetta_gateway.config.resolve import resolve, selection_context
 from llm_rosetta_gateway.keystore import INTERNAL_LABEL, KeyContext
+from llm_rosetta_gateway.middleware.auth import api_key_context_var
 from llm_rosetta_gateway.routing import ModelRoute, ProviderEntry, SelectionContext
 from llm_rosetta_gateway.routing.failover import reselect_after_lane_refusal
 
@@ -58,7 +63,22 @@ class TestInterpretProbe:
         ("capability", "body"),
         [
             ("text", _text_body()),
-            ("vision", _text_body()),
+            (
+                "vision",
+                {"choices": [{"message": {"content": "The top-left quarter is red."}}]},
+            ),
+            (
+                "vision",
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": [{"type": "text", "text": "It is red."}]
+                            }
+                        }
+                    ]
+                },
+            ),
             ("tools", _tool_body()),
             ("reasoning", _text_body(reasoning_content="15 * 37 = 555")),
             (
@@ -72,6 +92,19 @@ class TestInterpretProbe:
     )
     def test_a_matching_2xx_is_supported(self, capability: str, body: Any) -> None:
         assert testing.interpret_probe(capability, 200, body)["result"] == "supported"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"choices": [{"message": {"content": ""}}]},
+            {"choices": [{"message": {"content": "I cannot see images."}}]},
+            {"choices": [{"message": {"content": "I see a picture."}}]},
+        ],
+    )
+    def test_a_vision_2xx_without_image_evidence_is_unknown(self, body: Any) -> None:
+        result = testing.interpret_probe("vision", 200, body)
+        assert result["result"] == "unknown"
+        assert "did not show" in result["reason"]
 
     def test_a_2xx_without_the_expected_field_is_unknown(self) -> None:
         result = testing.interpret_probe("tools", 200, _text_body())
@@ -182,13 +215,46 @@ class TestProbeRun:
             None,
             provider="p",
             probe="text",
-            upstream="up",
+            lane=("p", "up"),
         )
 
         assert calls[0][2]["X-Rosetta-Capability-Probe"] == "text"
         assert calls[0][2]["X-Rosetta-Provider-Pin"] == "p"
+        assert calls[0][2]["X-Rosetta-Lane-Pin"] == "1"
         assert calls[0][2]["X-Rosetta-Upstream-Pin"] == "up"
         assert testing._test_tasks["t"]["probe_result"] == {"result": "supported"}
+
+    @pytest.mark.asyncio
+    async def test_an_inherited_lane_is_pinned_without_an_upstream_header(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._client(
+            monkeypatch,
+            HttpResponse(
+                200,
+                CaseInsensitiveDict(),
+                json.dumps(_text_body()).encode(),
+                "http://x",
+            ),
+        )
+        testing._test_tasks["t"] = {
+            "started": time.monotonic(),
+            "_base_url": "http://127.0.0.1:1",
+        }
+
+        await testing._run_test_task(
+            "t",
+            "/v1/chat/completions",
+            {"model": "m", "messages": [{"role": "user", "content": "ok"}]},
+            "internal",
+            None,
+            probe="text",
+            lane=("p", None),
+        )
+
+        assert calls[0][2]["X-Rosetta-Provider-Pin"] == "p"
+        assert calls[0][2]["X-Rosetta-Lane-Pin"] == "1"
+        assert "X-Rosetta-Upstream-Pin" not in calls[0][2]
 
     @pytest.mark.asyncio
     async def test_a_failed_cleanup_does_not_erase_a_proven_capability(
@@ -312,7 +378,7 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         proxy: str | None,
         provider: str | None = None,
         probe: str | None = None,
-        upstream: str | None = None,
+        lane: tuple[str, str | None] | None = None,
     ) -> None:
         seen.append(
             {
@@ -322,7 +388,7 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "token": token,
                 "provider": provider,
                 "probe": probe,
-                "upstream": upstream,
+                "lane": lane,
             }
         )
 
@@ -349,8 +415,7 @@ class TestStartCapabilityProbe:
         await asyncio.sleep(0)
         assert len(_fake_run) == 1
         assert _fake_run[0]["probe"] == "vision"
-        assert _fake_run[0]["provider"] == "p"
-        assert _fake_run[0]["upstream"] == "up"
+        assert _fake_run[0]["lane"] == ("p", "up")
         assert (
             _fake_run[0]["payload"]["messages"][0]["content"][1]["type"] == "image_url"
         )
@@ -390,7 +455,7 @@ class TestStartCapabilityProbe:
         )
         assert response.status_code == 200
         await asyncio.sleep(0)
-        assert _fake_run[0]["provider"] == "p"
+        assert _fake_run[0]["lane"] == ("p", "b")
 
     @pytest.mark.asyncio
     async def test_the_model_level_fallback_names_its_lane(
@@ -406,8 +471,10 @@ class TestStartCapabilityProbe:
         assert response.status_code == 200
         await asyncio.sleep(0)
         # The lane itself has no upstream; the model's fallback is what routed
-        # the request, so the task must not pin a lane that does not exist.
-        assert _fake_run[0]["upstream"] is None
+        # the request, so the task pins (provider, None) — the lane's real key.
+        # Without the lane pin this would become a provider pin and a sibling
+        # could answer instead.
+        assert _fake_run[0]["lane"] == ("p", None)
 
     @pytest.mark.asyncio
     async def test_a_missing_provider_is_refused(self) -> None:
@@ -430,22 +497,53 @@ class TestStartCapabilityProbe:
 
 
 class TestProbeHeader:
-    def test_only_the_internal_key_can_turn_the_gate_off(self) -> None:
-        request = SimpleNamespace(
-            headers={routes_llm.PROBE_CAPABILITY_HEADER: "vision"}
-        )
-        assert (
-            routes_llm._probe_capability(request, KeyContext(INTERNAL_LABEL))
-            == "vision"
-        )
+    def _request(self, **headers: str) -> SimpleNamespace:
+        return SimpleNamespace(headers=headers)
+
+    def test_only_the_internal_token_can_turn_the_gate_off(self) -> None:
+        request = self._request(**{routes_llm.PROBE_CAPABILITY_HEADER: "vision"})
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+
+        assert routes_llm._probe_capability(request, internal) == "vision"
         assert routes_llm._probe_capability(request, KeyContext("client")) is None
         assert routes_llm._probe_capability(request, None) is None
 
-    def test_only_the_internal_key_can_pin_a_lane(self) -> None:
-        request = SimpleNamespace(headers={routes_llm.PINNED_UPSTREAM_HEADER: "eco"})
-        assert routes_llm._pinned_upstream(request, KeyContext(INTERNAL_LABEL)) == "eco"
-        assert routes_llm._pinned_upstream(request, KeyContext("client")) is None
-        assert routes_llm._pinned_upstream(request, None) is None
+    def test_a_client_key_cannot_forge_internal_with_its_label(self) -> None:
+        """A label is operator-chosen display text, not an authority."""
+        request = self._request(
+            **{
+                routes_llm.PROBE_CAPABILITY_HEADER: "vision",
+                routes_llm.PINNED_PROVIDER_HEADER: "p",
+                routes_llm.LANE_PIN_HEADER: "1",
+            }
+        )
+        forged = KeyContext(INTERNAL_LABEL, internal=False)
+
+        assert routes_llm._probe_capability(request, forged) is None
+        assert routes_llm._pinned_provider(request, forged) is None
+        assert routes_llm._pinned_lane(request, forged) is None
+
+    def test_only_the_internal_token_can_pin_an_exact_lane(self) -> None:
+        request = self._request(
+            **{
+                routes_llm.PINNED_PROVIDER_HEADER: "p",
+                routes_llm.LANE_PIN_HEADER: "1",
+                routes_llm.PINNED_UPSTREAM_HEADER: "eco",
+            }
+        )
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+
+        assert routes_llm._pinned_lane(request, internal) == ("p", "eco")
+        assert routes_llm._pinned_lane(request, KeyContext("client")) is None
+        assert routes_llm._pinned_lane(request, None) is None
+
+    def test_inherited_lanes_need_the_lane_flag(self) -> None:
+        request = self._request(**{routes_llm.PINNED_PROVIDER_HEADER: "p"})
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+        assert routes_llm._pinned_lane(request, internal) is None
+
+        request.headers[routes_llm.LANE_PIN_HEADER] = "1"
+        assert routes_llm._pinned_lane(request, internal) == ("p", None)
 
 
 class TestPinnedLane:
@@ -468,11 +566,30 @@ class TestPinnedLane:
 
     def test_a_lane_pin_leaves_only_that_lane(self) -> None:
         ctx = self._ctx()
-        ctx.with_pinned_provider("p", "eco")
+        ctx.with_pinned_provider("p", ("p", "eco"))
 
         assert ctx.excluded_providers() == frozenset({("p", "full")})
 
-    def test_a_provider_pin_without_an_upstream_keeps_every_lane(self) -> None:
+    def test_a_lane_pin_with_no_upstream_still_names_one_lane(self) -> None:
+        ctx = self._ctx()
+        ctx.install_route(
+            model_route=ModelRoute(
+                [
+                    ProviderEntry("p", upstream_model="full"),
+                    ProviderEntry("p"),
+                ],
+                "m",
+            ),
+            providers={},
+            provider_types={},
+            provider_shim_names={},
+            provider_account_tokens={},
+        )
+        ctx.with_pinned_provider("p", ("p", None))
+
+        assert ctx.excluded_providers() == frozenset({("p", "full")})
+
+    def test_a_provider_pin_without_a_lane_keeps_every_lane(self) -> None:
         ctx = self._ctx()
         ctx.with_pinned_provider("p")
 
@@ -481,7 +598,7 @@ class TestPinnedLane:
 
     def test_a_lane_pin_is_not_widened_after_a_refusal(self) -> None:
         ctx = self._ctx()
-        ctx.with_pinned_provider("p", "eco")
+        ctx.with_pinned_provider("p", ("p", "eco"))
         calls: list[SelectionContext] = []
 
         def resolve(selection: SelectionContext) -> Any:
@@ -492,3 +609,129 @@ class TestPinnedLane:
 
         assert result is None
         assert calls == []
+
+
+class TestCapabilityProbeBypass:
+    """The probe asks the upstream, not the entry's own declaration."""
+
+    @staticmethod
+    def _config(**models: Any) -> GatewayConfig:
+        return GatewayConfig(
+            {
+                "providers": {
+                    "a": {"type": "chat_completions", "base_url": "https://a.test"},
+                    "b": {"type": "chat_completions", "base_url": "https://b.test"},
+                },
+                "models": models,
+            }
+        )
+
+    def test_a_probe_resolves_every_capability(self) -> None:
+        config = self._config(m={"provider": "a", "capabilities": ["text"]})
+        ctx = selection_context(config, "m", "chat_completions", capability_probe=True)
+
+        route, _ = resolve(config, ctx)
+
+        assert set(route.model_capabilities) == {"text", "vision", "tools", "reasoning"}
+
+    def test_an_ordinary_request_keeps_the_entry_declaration(self) -> None:
+        config = self._config(m={"provider": "a", "capabilities": ["text"]})
+        ctx = selection_context(config, "m", "chat_completions")
+
+        route, _ = resolve(config, ctx)
+
+        assert route.model_capabilities == ["text"]
+
+    def test_the_bypass_survives_a_failover_re_resolution(self) -> None:
+        config = self._config(m={"providers": ["a", "b"], "capabilities": ["text"]})
+        ctx = selection_context(config, "m", "chat_completions", capability_probe=True)
+        first, _ = resolve(config, ctx)
+
+        ctx.with_lane_excluded({(first.provider_name, None)})
+        second, _ = resolve(config, ctx)
+
+        assert second.provider_name != first.provider_name
+        assert set(second.model_capabilities) == {
+            "text",
+            "vision",
+            "tools",
+            "reasoning",
+        }
+
+
+class TestHandleLlmProbeHeader:
+    """Drive the real chat route: the header is the only gate into the bypass."""
+
+    @staticmethod
+    def _request(headers: dict[str, str]) -> Any:
+        request = MagicMock()
+        request.headers = headers
+        request.json.return_value = {
+            "model": "m",
+            "messages": [{"role": "user", "content": "hello"}],
+        }
+        request.app.gateway_config = GatewayConfig(
+            {
+                "providers": {
+                    "a": {"type": "chat_completions", "base_url": "https://a.test"}
+                },
+                "models": {"m": {"provider": "a", "capabilities": ["text"]}},
+            }
+        )
+        request.app.metadata_store = MagicMock()
+        request.app.metrics = None
+        request.app.request_log = None
+        request.app.persistence = None
+        request.app.profiler_state = None
+        return request
+
+    @staticmethod
+    def _capture(seen: list[list[str]]) -> Any:
+        async def capture(route: Any, *args: Any, **kwargs: Any) -> Any:
+            seen.append(list(route.model_capabilities))
+            return JSONResponse({"ok": True}), {}
+
+        return capture
+
+    @pytest.mark.parametrize(
+        ("probe", "expected"),
+        [
+            (None, ["text"]),
+            ("vision", ["text", "vision", "tools", "reasoning"]),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_the_internal_header_is_the_gate(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        probe: str | None,
+        expected: list[str],
+    ) -> None:
+        seen: list[list[str]] = []
+        monkeypatch.setattr(routes_llm, "handle_non_streaming", self._capture(seen))
+        headers = {routes_llm.PROBE_CAPABILITY_HEADER: probe} if probe else {}
+        request = self._request(headers)
+        token = api_key_context_var.set(KeyContext(INTERNAL_LABEL, internal=True))
+        try:
+            response = await routes_llm._proxy_handler(request, "chat_completions")
+        finally:
+            api_key_context_var.reset(token)
+
+        assert response.status_code == 200
+        assert seen == [expected]
+
+    @pytest.mark.asyncio
+    async def test_a_client_key_cannot_use_the_header(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[list[str]] = []
+        monkeypatch.setattr(routes_llm, "handle_non_streaming", self._capture(seen))
+        request = self._request({routes_llm.PROBE_CAPABILITY_HEADER: "vision"})
+        token = api_key_context_var.set(KeyContext("client"))
+        try:
+            response = await routes_llm._proxy_handler(request, "chat_completions")
+        finally:
+            api_key_context_var.reset(token)
+
+        assert response.status_code == 200
+        assert seen == [["text"]]
