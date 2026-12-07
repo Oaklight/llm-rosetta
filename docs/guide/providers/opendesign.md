@@ -32,7 +32,7 @@ not in core. Declare the vendor before using the names:
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:opendesign"] }
+  "extensions": { "install": ["contrib:opendesign"] }
 }
 ```
 
@@ -40,7 +40,7 @@ not in core. Declare the vendor before using the names:
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:opendesign"] },
+  "extensions": { "install": ["contrib:opendesign"] },
   "providers": {
     "opendesign": {
       "type": "opendesign--chat_completions",

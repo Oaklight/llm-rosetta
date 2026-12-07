@@ -14,7 +14,7 @@ vendor and select the Messages lane:
 
 ```jsonc
 {
-  "shims": { "sources": ["contrib"], "install": ["claude"] },
+  "extensions": { "sources": ["contrib"], "install": ["claude"] },
   "providers": {
     "claude-cli": {
       "type": "claude--messages",

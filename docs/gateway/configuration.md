@@ -48,15 +48,16 @@ You can also register custom shims programmatically via `register_shim()`.
 
 ### External Shim Sources
 
-Shims need not live inside the package. The top-level `shims` section reads
+Shims need not live inside the package. The top-level `extensions` section reads
 **extension indexes** and installs vendors from them, so a shim set can be
 maintained in its own repository and consumed without rebuilding the gateway
 image. A source is an index (`index.json`) published by an extension
 repository; an install is an [extension](../guide/extensions.md) wheel placed
-in the extensions directory.
+in the extensions directory. The `shims` section keeps the per-shim switches
+and cache settings.
 
 ```jsonc
-"shims": {
+"extensions": {
   // Extension indexes (catalogue ids or index URLs) and the vendors to
   // install from them: a vendor name, tag:<tag>, *, each optionally behind
   // "<source>:", or !<source>:<vendor> to exclude one. install without sources
@@ -64,6 +65,10 @@ in the extensions directory.
   "sources": ["contrib", "argonne"],
   "install": ["opendesign", "tag:tier:free", "argonne:*"],
 
+  // Extension ids to switch off as a whole (the package stays installed).
+  "disabled": ["claude"]
+},
+"shims": {
   // Shim names to switch off (the per-shim switch in the admin panel).
   "disabled": ["argo--messages"],
 
@@ -73,8 +78,9 @@ in the extensions directory.
 }
 ```
 
-These are the keys the gateway reads: `sources`, `install`, `disabled`,
-`cache_dir`, `remote_ttl` and `strict`.
+These are the keys the gateway reads: `extensions.sources`,
+`extensions.install`, `extensions.disabled`, `shims.disabled`,
+`shims.cache_dir`, `shims.remote_ttl` and `shims.strict`.
 
 !!! danger "Removed in 0.14.0"
     `shims.presets`, `shims.include`, `shims.exclude`, `shims.remotes` and
@@ -88,7 +94,7 @@ These are the keys the gateway reads: `sources`, `install`, `disabled`,
     rewrite `presets`, `include` and `exclude` into the new form; see
     [Retired keys](../guide/shims.md#retired-keys). A `remotes` entry (an
     explicit archive URL) and a `paths` directory have no rewrite: publish an
-    extension index and list it in `shims.sources`, or turn the directory into
+    extension index and list it in `extensions.sources`, or turn the directory into
     an [extension folder](../contributing/adding-an-extension.md) and install it
     into the extensions directory.
 
@@ -112,9 +118,9 @@ wins per shim: a shim name that core (or another owner) already registers is
 not replaced, and the extension's status says which owner holds the name. See
 [Manifest sources](../guide/shims.md#manifest-sources).
 
-An installed extension loads whether or not `shims.install` still selects it:
+An installed extension loads whether or not `extensions.install` still selects it:
 the selection decides what is installed and kept current, `shims.disabled`
-what is switched off. Dropping a source or the whole `shims` section does not
+what is switched off. Dropping a source or the whole `extensions` section does not
 uninstall anything.
 
 **Where extensions install.** The gateway installs into `<data dir>/extensions`.
@@ -124,11 +130,11 @@ gateway meet in one place. The Docker images set it to `/config/extensions`.
 
 **Standalone packages.** The ALCF, AskSage, Argo, free-endpoint and Open
 Design shims ship outside core, in the `argonne` and `contrib` sources. Declare
-a vendor with `shims.install`: `argonne:alcf`, `argonne:argo`,
+a vendor with `extensions.install`: `argonne:alcf`, `argonne:argo`,
 `argonne:asksage`, `contrib:tag:tier:free` (the free endpoints) and
 `contrib:opendesign`. A provider config that still names one of these shims
 without a declared source fails at startup with an error naming the vendor and
-the `shims.install` entry to add. A vendor that moved out of core is installed
+the `extensions.install` entry to add. A vendor that moved out of core is installed
 by itself when a config names its shim.
 
 **Cache and refresh.** Indexes and the install records are stored under
@@ -387,7 +393,7 @@ one with a `401`.
 
 #### ALCF example with Docker
 
-ALCF providers use Globus OAuth tokens, and the exchange ships inside the `alcf` extension (the `argonne` source; declare `shims.install: ["argonne:alcf"]`), so only the token file needs mounting:
+ALCF providers use Globus OAuth tokens, and the exchange ships inside the `alcf` extension (the `argonne` source; declare `extensions.install: ["argonne:alcf"]`), so only the token file needs mounting:
 
 ```yaml
 # docker-compose.yaml
@@ -981,7 +987,7 @@ With `false`, the admin endpoints `POST /admin/api/extensions/<id>/install-cli` 
 
 Only a boolean is accepted: any other value (a string such as `"false"` included) stops the start and names the key. The switch is read on every request, so a config reload applies it.
 
-It does not cover the `llm-rosetta ext` command line, which runs on the host as the operator, or the installs a config declares itself with `shims.sources` and `shims.install`; those run when the gateway starts or reloads.
+It does not cover the `llm-rosetta ext` command line, which runs on the host as the operator, or the installs a config declares itself with `extensions.sources` and `extensions.install`; those run when the gateway starts or reloads.
 
 ## Routing Loop Detection
 

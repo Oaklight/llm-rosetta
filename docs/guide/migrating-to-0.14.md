@@ -5,7 +5,7 @@ title: Migrating to 0.14
 # Migrating to 0.14
 
 !!! warning "0.14.0 removed `shims.presets`"
-    This page records 0.14. The `shims.presets`, `shims.include`, `shims.exclude`, `shims.remotes` and `shims.paths` keys it mentions are not read by 0.14.0, and a config that carries one is refused at load. Declare the vendor in `shims.install` instead (`argonne:alcf`, `argonne:argo`, `argonne:asksage`, `contrib:tag:tier:free`, `contrib:opendesign`) and run `llm-rosetta gateway migrate --config <path>` to rewrite the file. See [Retired keys](shims.md#retired-keys).
+    This page records 0.14. The `shims.presets`, `shims.include`, `shims.exclude`, `shims.remotes` and `shims.paths` keys it mentions are not read by 0.14.0, and a config that carries one is refused at load. Declare the vendor in `extensions.install` instead (`argonne:alcf`, `argonne:argo`, `argonne:asksage`, `contrib:tag:tier:free`, `contrib:opendesign`) and run `llm-rosetta gateway migrate --config <path>` to rewrite the file. See [Retired keys](shims.md#retired-keys).
 
 Release 0.14.0 removes the deprecated import paths and class aliases that 0.13.0 kept for one release (epic [#919](https://github.com/Oaklight/llm-rosetta/issues/919)). A removed name fails with a plain `ImportError`, `ModuleNotFoundError` or `AttributeError`; the [retired-names](#retired-names) diagnostic covers provider, shim and model-type names, not Python import paths. This page lists what is gone, what replaces it, and what still works. To rewrite a gateway config and database, use [`llm-rosetta gateway migrate`](#llm-rosetta-migrate); the [upgrade recipe](#upgrade-recipe) gives the order.
 
@@ -227,7 +227,7 @@ Changed in PR [#1659](https://github.com/Oaklight/llm-rosetta/pull/1659) (issue 
 | `ProviderShim`, `ConnectionConfig`, `ToolsConfig`, `ReasoningCapability`, `VendorManifest`, `QuotaDeclaration`, `BatchDeclaration`, `SoftErrorPattern`, `TYPE_PARAM_KEYS` and the literal types, imported from `llm_rosetta.shims.provider_shim` | `llm_rosetta.contracts.shim` | Re-exports removed in 0.14.0; import the same objects from `llm_rosetta.contracts.shim`. The registry functions (`register_shim`, `get_shim`, `list_shims`, …) stay in `llm_rosetta.shims.provider_shim`. |
 | `SURFACE_VERSION` in `llm_rosetta.api` | `llm_rosetta.contracts.SURFACE_VERSION` | `llm_rosetta.api` re-exports the same object; nothing to change |
 
-Upgrade shim packages together with core. The shim packages (`alcf`, `argo`, `asksage`, `free`, `opendesign`) are not on PyPI: the gateway installs them from their GitHub repositories through `shims.install` (see the [shims guide](shims.md)). A copy built for an earlier 0.14 development release imports `llm_rosetta.transforms` or `llm_rosetta.shims.auth_exchange`, which are gone; the loader skips that package with a WARNING that names the missing module and asks for an upgrade of the shim package, and the gateway serves without its shims. Update the package from its card in the admin panel, or refresh the install entry, after upgrading core.
+Upgrade shim packages together with core. The shim packages (`alcf`, `argo`, `asksage`, `free`, `opendesign`) are not on PyPI: the gateway installs them from their GitHub repositories through `extensions.install` (see the [shims guide](shims.md)). A copy built for an earlier 0.14 development release imports `llm_rosetta.transforms` or `llm_rosetta.shims.auth_exchange`, which are gone; the loader skips that package with a WARNING that names the missing module and asks for an upgrade of the shim package, and the gateway serves without its shims. Update the package from its card in the admin panel, or refresh the install entry, after upgrading core.
 
 A shim package's `transforms.py`, `auth.py` and `quota.py` must import from `llm_rosetta.contracts` only; see [What a shim may import](shims.md#what-a-shim-may-import).
 
@@ -260,21 +260,21 @@ did not change, so nothing here is a rename and nothing needs an edit:
 block), a legacy `<type>_providers` entry, or `quota.probe: openai_codex` —
 is **not** installed for you any more: the implicit install was a
 good-faith backward-compat cushion while the extension split was new, and it
-is retired now. Declare `shims.install: ["<vendor>"]` yourself, or run
+is retired now. Declare `extensions.install: ["<vendor>"]` yourself, or run
 `llm-rosetta ext install <vendor>`. A disabled provider's reference still
 counts for the scan, so a provider you turn back on finds the vendor once you
 have declared it. `quota.probe: openai_codex` on an `openai--*` provider
 resolves against the probe `openai_chatgpt` now ships, once installed. With
 no declared install the gateway logs one WARNING per apply naming every
 referenced vendor that is not registered, where it is published, and the
-install command or `shims.install` entry that resolves it — and suggests
+install command or `extensions.install` entry that resolves it — and suggests
 removing the config entry instead if it is no longer wanted. The same
 sentence, through `llm_rosetta_gateway.shims.catalog.external_vendor()`, is
 what the admin panel's provider list shows as `missing_external_shim`,
 whether the vendor moved out of core (this table) or was always external
 (`alcf`, `argo`, `asksage`, `opendesign`, the free-tier group — the two
 tables keep their own data, but share this one lookup and this one warning).
-A `shims.install` entry you declare is unaffected: it still resolves the
+A `extensions.install` entry you declare is unaffected: it still resolves the
 same way it always did, against a declared or default source, and a
 `shims.disabled` switch, a manifest lacking the vendor, or a failed install
 is still named as the cause. A vendor lost only through a face
@@ -292,7 +292,7 @@ The table is `llm_rosetta.retired_names.MOVED_VENDORS`.
 and the bare names `xai`, `qwen`, `zhipu` and `moonshot` where they are a whole
 `type`/`shim` value, a provider key or an `install` item — ("now in the
 contrib extension repository; install it with `llm-rosetta ext install
-<vendor>` or declare shims.install"), which never counts in the exit code.
+<vendor>` or declare extensions.install"), which never counts in the exit code.
 
 ## Retired extension paths {#retired-extension-paths}
 
@@ -301,7 +301,7 @@ contrib extension repository; install it with `llm-rosetta ext install
 | Removed | Use instead |
 |---------|-------------|
 | The `llm_rosetta.shim_providers` entry-point group and the `register_shims` callable | An extension folder with a `plugin.yaml`, imported as `llm_rosetta_ext.<id>`, and the `llm_rosetta.extensions` entry-point group. `llm-rosetta ext new <id>` scaffolds one; `llm-rosetta ext migrate` moves an older shim tree onto the tree contract. A package that still declares an entry point in the retired group is not run; `llm-rosetta ext doctor` and `llm-rosetta gateway migrate` report it with a pointer to `ext new`. |
-| `shims.paths` and the `shims.yaml` a directory could ship | An extension folder installed into the extensions directory, or an extension index listed in `shims.sources`. A config with a non-empty `shims.paths` is refused at load. |
+| `shims.paths` and the `shims.yaml` a directory could ship | An extension folder installed into the extensions directory, or an extension index listed in `extensions.sources`. A config with a non-empty `shims.paths` is refused at load. |
 | The scaffolder's external "package shell" (`shims new --package`: `pyproject.toml`, entry point, CI, README) | `llm-rosetta ext new`, which writes the folder, `plugin.yaml` and `pyproject.toml`. |
 | Manifest sources published as `manifest.json` on a `dist` branch (`llm_rosetta.contracts.shim_manifest`) | The extension index, `index.json`, with a wheel per version (`llm_rosetta.contracts.extension` and `llm_rosetta.api`: `load_index`, `install_from_index`). |
 | `llm-rosetta-gateway shims new`, `shims check`, `shims migrate` | `llm-rosetta ext new`, `ext check`, `ext migrate`; `scripts/dev/new_shim.py` for a built-in shim. |
@@ -421,7 +421,7 @@ llm-rosetta gateway migrate --scan src/                            # advisory re
 
 `--config`, `--db` and `--scan` can be repeated. With none of the three, the command looks for the gateway's config file.
 
-**Config.** The edit is at text level: comments, key order and layout outside the rewritten names are untouched. It rewrites retired `type:` and `shim:` values, model `type:` and `capabilities:` entries, the `embedding_*` and `decision_*` keys and sections to their plural names, and adds the `shims.install` entry when a shim moved to a standalone package. It also rewrites the retired `shims.presets`, `include` and `exclude` keys into `shims.install` selectors and `shims.disabled`; a `remotes` or `paths` entry has no rewrite and is reported. For example, `"type": "openai_chat"` becomes `"type": "chat_completions"`, `"shim": "argo--openai_chat"` becomes `"argo--chat_completions"` with `"shims": {"install": ["argonne:argo"]}` added, and `embedding_providers` becomes `embeddings_providers`.
+**Config.** The edit is at text level: comments, key order and layout outside the rewritten names are untouched. It rewrites retired `type:` and `shim:` values, model `type:` and `capabilities:` entries, the `embedding_*` and `decision_*` keys and sections to their plural names, and adds the `extensions.install` entry when a shim moved to a standalone package. It also rewrites the retired `shims.presets`, `include` and `exclude` keys into `extensions.install` selectors and `shims.disabled`; a `remotes` or `paths` entry has no rewrite and is reported. For example, `"type": "openai_chat"` becomes `"type": "chat_completions"`, `"shim": "argo--openai_chat"` becomes `"argo--chat_completions"` with `"extensions": {"install": ["argonne:argo"]}` added, and `embedding_providers` becomes `embeddings_providers`.
 
 **Database.** It rewrites the retired tags in `request_log.source_provider`, `request_log.target_provider`, `error_dumps.source_provider` and `error_dumps.target_provider`: the retired format names, and the value `embedding`, which becomes `embeddings`. It also folds `metrics.counters.by_source_provider["embedding"]` into `embeddings`. A `by_target_provider` key `embedding` is reported as a note and not rewritten (the `--json` report lists notes under `notes`, apart from `items`), and `request_log.model_type` is unchanged. The write runs in one transaction after a backup, and the command refuses while another process holds the file (`--force` overrides). The rewrite is idempotent. On a copy of a production-sized database (268275 `request_log` rows, 775 `error_dumps` rows), the 334 rows tagged `embedding` became `embeddings` in both columns, with row counts, token sums, a checksum of the untouched columns and `integrity_check` unchanged, and a second run wrote nothing.
 

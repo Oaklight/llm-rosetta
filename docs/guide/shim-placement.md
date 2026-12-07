@@ -84,7 +84,7 @@ A shim name — `type: <vendor>--<format>` in a provider entry — is the same i
 core and in a source. Promotion and demotion change only where the shim is
 installed from, never a user's config. A gateway that selects the vendor from
 a source keeps working after a promotion (core provides the name) and after a
-demotion (the source provides it, once `shims.install` selects it).
+demotion (the source provides it, once `extensions.install` selects it).
 
 ## Precedence between core and a source { #precedence }
 
@@ -94,7 +94,7 @@ When core and a source provide the same shim name:
   and logs the source, the vendor and the ignored names. The vendor's other
   shims still install. A vendor whose shims are all core names is skipped, and
   its card says *already provided by …*.
-- **Between two sources, the first in `shims.sources` order wins** for a vendor
+- **Between two sources, the first in `extensions.sources` order wins** for a vendor
   both publish; the other copy is logged and ignored.
 
 ## Where today's vendors sit { #placement-today }

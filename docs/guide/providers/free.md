@@ -28,7 +28,7 @@ All four are OpenAI Chat Completions lanes, all are `keyless`, and all carry
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:tag:tier:free"] },
+  "extensions": { "install": ["contrib:tag:tier:free"] },
   "providers": {
     "kilo-free": { "type": "kilo_free--chat_completions" },
     "llm7-free": { "type": "llm7--chat_completions" },

@@ -96,7 +96,7 @@ package before using the name:
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:tag:tier:free"] },
+  "extensions": { "install": ["contrib:tag:tier:free"] },
   "providers": {
     "zen-free": { "type": "opencode_zen_free--chat_completions" }
   },

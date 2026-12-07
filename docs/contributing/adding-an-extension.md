@@ -87,7 +87,7 @@ It renames directories, including the second-lane case where the existing leaf m
 
 1. Run the extension's own tests: `ext new` writes `tests/test_extension.py`, which imports `run_ext_check` from `llm_rosetta.api`.
 2. Build the wheel and install it to try it: `llm-rosetta ext install ./dist/<wheel>.whl`, then `llm-rosetta ext doctor acme`.
-3. To publish, an extension repository attaches each wheel to a release and writes `index.json` beside the wheels ([The extension index](../guide/extensions.md#the-extension-index)). A gateway then lists the repository in `shims.sources` and selects the extension in `shims.install`. The two official repositories are `Oaklight/llm-rosetta-ext-contrib` and `Oaklight/llm-rosetta-ext-argonne`.
+3. To publish, an extension repository attaches each wheel to a release and writes `index.json` beside the wheels ([The extension index](../guide/extensions.md#the-extension-index)). A gateway then lists the repository in `extensions.sources` and selects the extension in `extensions.install`. The two official repositories are `Oaklight/llm-rosetta-ext-contrib` and `Oaklight/llm-rosetta-ext-argonne`.
 
 An extension must run where pip is absent: depend on the standard library and core only.
 

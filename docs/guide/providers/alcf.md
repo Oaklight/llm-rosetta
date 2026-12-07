@@ -6,11 +6,11 @@ ALCF (Argonne Leadership Computing Facility) Inference Service is supported thro
     Since 0.14.0 the three ALCF shims are no longer built into LLM-Rosetta; they
     ship in the `alcf` extension of
     [llm-rosetta-ext-argonne](https://github.com/Oaklight/llm-rosetta-ext-argonne).
-    Declare it with `shims.install` and the names below keep working.
+    Declare it with `extensions.install` and the names below keep working.
     **Gateway → Shims → Available** offers the same entry as a one-click install.
 
     ```jsonc
-    "shims": { "install": ["argonne:alcf"] }
+    "extensions": { "install": ["argonne:alcf"] }
     ```
 
 ## Endpoints

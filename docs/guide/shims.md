@@ -477,7 +477,7 @@ The 0.13 mechanisms are gone: the `llm_rosetta.shim_providers` entry-point group
 !!! note
     A shim name that core already registers wins: an extension that declares it is not loaded, and its status names the owner that holds the name.
 
-An unknown `<source>:` qualifier in `shims.install` is skipped with a warning unless `shims.strict` is `true`, which refuses it, so a config written by a newer build still starts on an older one. A malformed section is refused when the config loads rather than at startup. The retired keys (`presets`, `include`, `exclude`, `remotes`, `paths`) are refused as well; see [Retired keys](#retired-keys). See [Gateway: External Shim Sources](../gateway/configuration.md#external-shim-sources) for the full field list, caching behaviour, precedence and the security note.
+An unknown `<source>:` qualifier in `extensions.install` is skipped with a warning unless `shims.strict` is `true`, which refuses it, so a config written by a newer build still starts on an older one. A malformed section is refused when the config loads rather than at startup. The retired keys (`presets`, `include`, `exclude`, `remotes`, `paths`) are refused as well; see [Retired keys](#retired-keys). See [Gateway: External Shim Sources](../gateway/configuration.md#external-shim-sources) for the full field list, caching behaviour, precedence and the security note.
 
 ### Manifest sources { #manifest-sources }
 
@@ -488,7 +488,7 @@ Since 0.14.0 the standalone packages are published as [extensions](extensions.md
 (the free endpoints, `opendesign` and more). The index has one entry per released extension version: the wheel's `url` and `sha256`, the core it needs (`surface`, `ir`, `requires_python`), and the listing fields (`name`, `maturity`, `tags`, `shims`, `logo`). The format is described in [Extensions](extensions.md#the-extension-index). The gateway calls an index a *manifest source*; the name survives in the config and the admin panel.
 
 ```jsonc
-"shims": {
+"extensions": {
   "sources": ["contrib", "argonne"],               // catalogue ids or index URLs
   "install": ["opendesign", "tag:tier:free", "argonne:*"]
 }
@@ -519,9 +519,9 @@ The installed version is kept until a newer *installable* version appears; re-re
 
 **A vendor that moved out of core is installed by itself.** When a config names a shim or quota probe of a vendor that left core
 ([Migrating to 0.14](migrating-to-0.14.md#moved-to-contrib)), the gateway adds
-`contrib:<vendor>` to this selection, with or without a `shims` section. It
+`contrib:<vendor>` to this selection, with or without an `extensions` section. It
 adds the `contrib` source too only when the config declares no
-`shims.sources`. An explicit `sources` list is the operator's choice of where
+`extensions.sources`. An explicit `sources` list is the operator's choice of where
 to fetch from (a mirror, or no egress), so only the selector is added: a
 declared source whose index calls itself `contrib` (a mirror) still
 serves the vendor, and when none does, the startup WARNING names `contrib` as
@@ -533,10 +533,10 @@ between the two, is described in [Shim Placement and Maturity](shim-placement.md
 #### Adding a source { #adding-a-source }
 
 A source is any repository that publishes an extension index: `index.json` with a wheel for each extension version at the `url` its entry names (absolute, or relative to the index). Three spellings are
-accepted in `shims.sources`:
+accepted in `extensions.sources`:
 
 ```jsonc
-"shims": {
+"extensions": {
   "sources": [
     "contrib",                                              // a catalogue id
     "https://shims.example.org/index.json",                 // an index URL
@@ -585,7 +585,7 @@ WARNING and keeps what runs (stale, with the reason); with nothing installed the
 vendor's row fails. Two pins of one vendor with different versions are refused
 the same way, with both named, rather than decided by their order. An entry an
 exclusion or another entry overrode is reported with the winning entry
-(*excluded by shims.install ('!contrib:kilo'); removing that entry brings it
+(*excluded by extensions.install ('!contrib:kilo'); removing that entry brings it
 back*, *already selected by contrib:kilo@0.5.1*), not as *not in the manifest*;
 when a configured provider names an excluded vendor, one WARNING says so and
 the provider's auto-disable reason names the exclusion.
@@ -620,8 +620,8 @@ version. Open, it shows:
   selected vendor was skipped (*not in the manifest*, *already provided by …*,
   and the like), and the earlier source that provides the same vendor.
 
-**Install** adds `<source>:<vendor>` to `shims.install` and reloads, which
-installs the vendor. When the declared `shims.sources` does not name the
+**Install** adds `<source>:<vendor>` to `extensions.install` and reloads, which
+installs the vendor. When the declared `extensions.sources` does not name the
 source, the source is written into it too. A config with no `sources` key gets
 the defaults written out with it, so the saved file names every source it
 reads and does not depend on the built-in default list.
@@ -646,7 +646,7 @@ a block with a checkbox for every vendor (`<source>:*`), one per tag and one per
 vendor. The field under the blocks adds a catalogue id or an index URL, and
 *Remove source* drops a source together with the entries qualified with its id.
 A new URL source is read after the first save. The edits stay a draft until
-**Save**, which writes `shims.sources` and `shims.install` through the
+**Save**, which writes `extensions.sources` and `extensions.install` through the
 config-save path (under the config lock) and reloads the sources. Only the
 edited source's qualified entries are rebuilt; every other entry, duplicates
 included, stays as written. An unqualified entry (`opendesign`,
@@ -673,17 +673,17 @@ retired key the section carries, and a key that holds nothing (`null`, `[]`,
 
 | Removed key | Replace it with |
 |-------------|-----------------|
-| `shims.presets` | `shims.install` entries: `alcf` → `argonne:alcf`, `argo` → `argonne:argo`, `asksage` → `argonne:asksage`, `free` → `contrib:tag:tier:free`, `opendesign` → `contrib:opendesign` |
-| `shims.include` | explicit `<source>:<vendor>` entries in `shims.install`, plus `shims.disabled` for a shim of a kept vendor |
-| `shims.exclude` | `!<source>:<vendor>` entries in `shims.install`, plus `shims.disabled` for a single shim |
-| `shims.remotes` | nothing: an explicit archive URL (`ref`, `sha256`, `mirror`, `path`, `token_env`, `refresh`) has no index equivalent. Publish an extension index and list it in `shims.sources`, or install the extension folder into the extensions directory |
+| `shims.presets` | `extensions.install` entries: `alcf` → `argonne:alcf`, `argo` → `argonne:argo`, `asksage` → `argonne:asksage`, `free` → `contrib:tag:tier:free`, `opendesign` → `contrib:opendesign` |
+| `shims.include` | explicit `<source>:<vendor>` entries in `extensions.install`, plus `shims.disabled` for a shim of a kept vendor |
+| `shims.exclude` | `!<source>:<vendor>` entries in `extensions.install`, plus `shims.disabled` for a single shim |
+| `shims.remotes` | nothing: an explicit archive URL (`ref`, `sha256`, `mirror`, `path`, `token_env`, `refresh`) has no index equivalent. Publish an extension index and list it in `extensions.sources`, or install the extension folder into the extensions directory |
 | `shims.paths` | nothing: a local shim directory is no longer a source, and a `shims.yaml` in it is no longer read. Turn the directory into an [extension folder](extensions.md) (`llm-rosetta ext new`, then move the tree in) and install it, or publish it through an index |
 
 Run `llm-rosetta gateway migrate --config config.jsonc` (dry run) and then `--write`:
 each preset becomes its selector, an `include` one `<source>:<vendor>` per kept
 vendor, an `exclude` one `!<source>:<vendor>` per dropped vendor, and a shim
 dropped from a kept vendor goes to `shims.disabled`. Comments outside the
-rewritten keys stay. A source is added to a declared `shims.sources` only when
+rewritten keys stay. A source is added to a declared `extensions.sources` only when
 no entry names it by id or by its catalogue manifest URL; an unknown URL may be
 a mirror, so the tool reports it instead. A `remotes` or `paths` entry cannot be
 rewritten: the tool reports it and exits 1 so a person decides.
@@ -766,9 +766,9 @@ value does not change — only the source declaration is new.
 section per source and one card per vendor it publishes, with the
 vendor's maturity, version and tags (see
 [Managing sources from the admin panel](#panel)). **Install** adds
-`<source>:<vendor>` to `shims.install`. To declare a package by hand:
+`<source>:<vendor>` to `extensions.install`. To declare a package by hand:
 
-| Package | `shims.install` entry |
+| Package | `extensions.install` entry |
 |---------|-----------------------|
 | ALCF | `argonne:alcf` |
 | Argo | `argonne:argo` |
@@ -792,7 +792,7 @@ Legacy spellings do **not** resolve to a shim any more: `argo--openai_chat`,
 `argo--anthropic` and `argo--openai_responses` were aliases of the built-in
 shims, and the standalone packages register canonical names only. A config
 that still spells one fails at load with the retired-names error, which names
-the canonical shim, the `shims.install` entry to declare and the
+the canonical shim, the `extensions.install` entry to declare and the
 `llm-rosetta gateway migrate` command that rewrites the config; see
 [Migrating to 0.14](migrating-to-0.14.md#retired-names).
 
@@ -804,7 +804,7 @@ They are **not built in**. Declare the standalone package first:
 
 ```jsonc
 {
-  "shims": { "install": ["argonne:argo"] }
+  "extensions": { "install": ["argonne:argo"] }
 }
 ```
 
@@ -841,7 +841,7 @@ Override the shim's `connection.base_url` in your gateway config:
 ```
 
 !!! note
-    The default URL (`https://apps.inside.anl.gov/argoapi/`) is only reachable from within the ANL network. The three Argo shims ship in the standalone [`llm-rosetta-ext-argonne`](https://github.com/Oaklight/llm-rosetta-ext-argonne) source — declare `"shims": {"install": ["argonne:argo"]}` and the names in your config keep working. **Gateway → Shims → Available** offers that package as a card.
+    The default URL (`https://apps.inside.anl.gov/argoapi/`) is only reachable from within the ANL network. The three Argo shims ship in the standalone [`llm-rosetta-ext-argonne`](https://github.com/Oaklight/llm-rosetta-ext-argonne) source — declare `"extensions": {"install": ["argonne:argo"]}` and the names in your config keep working. **Gateway → Shims → Available** offers that package as a card.
 
 ## Reasoning Configuration
 
