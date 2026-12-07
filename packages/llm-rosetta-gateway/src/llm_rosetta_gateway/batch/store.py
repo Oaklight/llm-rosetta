@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -364,6 +365,45 @@ class BatchClientJobStore:
                 (STATE_FINISHED, _now_iso(), UNKNOWN_OUTCOME, STATE_SUBMITTING),
             )
             return cur.rowcount
+
+    # ------------------------------------------------------------------
+    # Retention
+    # ------------------------------------------------------------------
+
+    async def purge_expired(self, cutoff_for: Callable[[str], str]) -> int:
+        """Delete finished rows and their item rows, per dialect (#2000).
+
+        Only a finished row is purged: a row still submitting, submitted or
+        running may be a live job, and the vendor's own window (never longer
+        than the retention defaults) closes before this cutoff anyway.
+
+        Args:
+            cutoff_for: A dialect -> ISO cutoff.  A row is expired when its
+                ``created_at`` is earlier than its own dialect's cutoff.
+
+        Returns:
+            How many client job rows were removed.
+        """
+        dialects = await self._p.connection.execute_fetchall(
+            "SELECT DISTINCT client_dialect FROM batch_client_jobs"
+        )
+        removed = 0
+        async with self._p.transaction() as conn:
+            for (dialect,) in dialects:
+                cutoff = cutoff_for(dialect)
+                await conn.execute(
+                    "DELETE FROM batch_emulated_items WHERE client_batch_id IN ("
+                    "SELECT client_batch_id FROM batch_client_jobs "
+                    "WHERE client_dialect = ? AND state = ? AND created_at < ?)",
+                    (dialect, STATE_FINISHED, cutoff),
+                )
+                cur = await conn.execute(
+                    "DELETE FROM batch_client_jobs "
+                    "WHERE client_dialect = ? AND state = ? AND created_at < ?",
+                    (dialect, STATE_FINISHED, cutoff),
+                )
+                removed += cur.rowcount or 0
+        return removed
 
 
 def _row_to_job(row: Any) -> BatchClientJob:

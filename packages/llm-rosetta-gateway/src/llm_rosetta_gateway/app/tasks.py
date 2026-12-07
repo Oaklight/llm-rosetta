@@ -155,6 +155,67 @@ async def _periodic_cleanup(app: App) -> None:
         await asyncio.sleep(_CLEANUP_INTERVAL)
 
 
+_BATCH_CLEANUP_INITIAL_DELAY = 300  # seconds
+
+#: How long a disabled purge waits before asking again; the setting may change
+#: on a hot reload, so this is a poll, not a shutdown.
+_BATCH_CLEANUP_DISABLED_POLL = 3600
+
+
+async def _periodic_batch_cleanup(app: App) -> None:
+    """Queue the purge of expired batch results (#2000).
+
+    The job row survives a restart, so the schedule is anchored on the last
+    successful periodic pass rather than on this process's lifetime.  A
+    failed or cancelled pass does not count, and the sleep is the remainder
+    of the interval, so a wake that lands milliseconds early cannot double
+    the gap.
+    """
+    await asyncio.sleep(_BATCH_CLEANUP_INITIAL_DELAY)
+    while True:
+        interval = _BATCH_CLEANUP_DISABLED_POLL
+        try:
+            config = getattr(app, "gateway_config", None)
+            settings = getattr(getattr(config, "batch", None), "cleanup", None)
+            if settings is None or not settings.enabled:
+                await asyncio.sleep(_BATCH_CLEANUP_DISABLED_POLL)
+                continue
+            interval = max(1, int(settings.interval_hours)) * 3600
+            jobs = getattr(app, "jobs", None)
+            if jobs is None:
+                await asyncio.sleep(interval)
+                continue
+
+            from ..jobs.model import JOB_SUCCEEDED, PRIORITY_MAINTENANCE
+            from .batch_cleanup_job import BATCH_CLEANUP_KIND
+
+            last = await jobs.store.last_job_at(
+                BATCH_CLEANUP_KIND, status=JOB_SUCCEEDED, source="periodic"
+            )
+            wait = 0.0
+            if last is not None:
+                try:
+                    due = datetime.fromisoformat(last) + timedelta(seconds=interval)
+                    wait = (due - datetime.now(timezone.utc)).total_seconds()
+                except ValueError:
+                    wait = 0.0
+            if wait > 0:
+                logger.debug("Periodic batch cleanup deferred for %.0fs", wait)
+                await asyncio.sleep(wait)
+                continue
+
+            job = await jobs.enqueue(
+                BATCH_CLEANUP_KIND,
+                {"source": "periodic"},
+                priority=PRIORITY_MAINTENANCE,
+                dedupe_key="batch.cleanup:periodic",
+            )
+            logger.info("Periodic batch cleanup queued as job %s", job.id)
+        except Exception as exc:
+            logger.warning("Periodic batch cleanup failed: %s", exc)
+        await asyncio.sleep(interval)
+
+
 async def _save_progress(app: App) -> None:
     """Save the counters, then move the watermarks they belong beside.
 

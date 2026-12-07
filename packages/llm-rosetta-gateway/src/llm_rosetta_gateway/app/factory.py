@@ -74,6 +74,7 @@ from .tasks import (
     _CLEANUP_INITIAL_DELAY,
     _CLEANUP_INTERVAL,
     _flush_now,
+    _periodic_batch_cleanup,
     _periodic_cleanup,
     _periodic_flush,
     _periodic_sweep,
@@ -689,6 +690,7 @@ async def run_gateway(
 
     flush_task = asyncio.create_task(_periodic_flush(app))
     cleanup_task = asyncio.create_task(_periodic_cleanup(app))
+    batch_cleanup_task = asyncio.create_task(_periodic_batch_cleanup(app))
     rotation_task = asyncio.create_task(_periodic_token_rotation(app))
     sweep_task = asyncio.create_task(_periodic_sweep(app))
 
@@ -758,6 +760,7 @@ async def run_gateway(
             task.cancel()
         flush_task.cancel()
         cleanup_task.cancel()
+        batch_cleanup_task.cancel()
         rotation_task.cancel()
         sweep_task.cancel()
         for task in all_refresh:
@@ -765,7 +768,13 @@ async def run_gateway(
                 await task
             except asyncio.CancelledError:
                 pass
-        for bg in (flush_task, cleanup_task, rotation_task, sweep_task):
+        for bg in (
+            flush_task,
+            cleanup_task,
+            batch_cleanup_task,
+            rotation_task,
+            sweep_task,
+        ):
             try:
                 await bg
             except asyncio.CancelledError:

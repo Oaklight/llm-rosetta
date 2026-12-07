@@ -268,6 +268,12 @@ async def start_admin_services(
 
         for kind, handler in batch_handlers(app).items():
             job_manager.registry.register(kind, handler)
+        # The expired-result purge scans the result directory and the batch
+        # tables; it needs the app's stores, not the ops context.
+        from .batch_cleanup_job import batch_cleanup_handlers
+
+        for kind, handler in batch_cleanup_handlers(app).items():
+            job_manager.registry.register(kind, handler)
 
     # Wire amortized prune audit callback
     if persistence is not None:
