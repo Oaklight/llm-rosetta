@@ -3268,7 +3268,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
    Its own grid, so the vendor cards above and the package cards below keep
    their own column rhythm instead of mixing ranks in one track. */
 .shim-section-head {
-  grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px;
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;
   margin: 10px 0 -2px; padding-top: 12px; border-top: 1px solid var(--hairline);
   font-size: 12px; font-weight: 600; color: var(--text-dim);
   text-transform: uppercase; letter-spacing: 0.04em;
