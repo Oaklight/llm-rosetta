@@ -479,6 +479,7 @@ def create_auth_hook(auth_state: AuthState) -> Any:
                     label=INTERNAL_LABEL,
                     key_hash=hashlib.sha256(key.encode()).hexdigest(),
                     usage_bucket=INTERNAL_USAGE_BUCKET,
+                    internal=True,
                 )
             )
             return None

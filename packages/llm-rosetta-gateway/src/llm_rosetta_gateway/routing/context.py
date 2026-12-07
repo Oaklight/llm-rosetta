@@ -90,6 +90,7 @@ class SelectionContext:
         "lane_excluded",
         "pinned",
         "pinned_lane",
+        "capability_probe",
         "key_affinity",
         "upstream_session_id",
         "headers",
@@ -164,6 +165,11 @@ class SelectionContext:
         # well.  Two lanes of one provider share a credential but are distinct
         # candidates, so a provider pin alone cannot answer "this upstream".
         self.pinned_lane: EntryKey | None = None
+        # An admin capability probe: the route must carry every capability so
+        # the pipeline's strip passes do not remove the very field being
+        # tested.  Held here, not on the resolved route, so a failover
+        # re-resolution keeps the bypass too.
+        self.capability_probe = False
         self.key_affinity = True
         self.upstream_session_id: str | None = None
         # The request as the client sent it, for the conversation identity:
@@ -325,21 +331,27 @@ class SelectionContext:
         self.provider_info = None
 
     def with_pinned_provider(
-        self, name: str | None, upstream: str | None = None
+        self, name: str | None, lane: EntryKey | None = None
     ) -> None:
         """Serve this request from *name* only, or from one lane of it.
 
         Used by the admin test path to reach one provider of a multi-provider
-        model, and by the capability probe to reach one upstream model of that
-        provider.  ``None`` clears the pin and restores ordinary routing; a
-        *name* without *upstream* keeps the whole provider's lanes available.
+        model, and by the capability probe to reach one exact lane.  ``None``
+        clears the pin and restores ordinary routing; a *name* without a
+        *lane* keeps the whole provider's lanes available.
         """
         self.pinned = name or None
-        self.pinned_lane = (
-            (self.pinned, upstream or None)
-            if self.pinned is not None and upstream is not None
-            else None
-        )
+        self.pinned_lane = lane if self.pinned is not None else None
+
+    def with_capability_probe(self) -> None:
+        """Mark this request as an admin capability probe.
+
+        The resolved route then carries every capability instead of the
+        entry's declaration, so the pipeline does not strip the image or
+        reasoning field the probe exists to test.  Resolution reads this
+        field on every attempt, including a failover re-resolution.
+        """
+        self.capability_probe = True
 
     def excluded_providers(self) -> frozenset[EntryKey]:
         """Every candidate selection must skip: ineligible, spent, failed over.

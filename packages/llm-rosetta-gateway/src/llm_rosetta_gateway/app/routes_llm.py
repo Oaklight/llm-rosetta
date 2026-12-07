@@ -16,7 +16,6 @@ from llm_rosetta_gateway._vendor.httpserver import (
 )
 from llm_rosetta.api import ProviderType
 
-from ..keystore import INTERNAL_LABEL
 from ..middleware.auth import (
     api_key_context_var,
 )
@@ -56,6 +55,12 @@ logger = get_logger()
 #: a client key cannot pick its own provider.
 PINNED_PROVIDER_HEADER = "x-rosetta-provider-pin"
 
+#: Presence marks the request as pinning one exact lane, not merely its
+#: provider.  The upstream header alone cannot say "the lane with no
+#: ``upstream_model``", because an absent value and an empty value look the
+#: same; this flag makes the pair ``(provider, upstream-or-None)`` explicit.
+LANE_PIN_HEADER = "x-rosetta-lane-pin"
+
 #: The lane half of an internal pin: one upstream model of the pinned
 #: provider.  Two lanes of one provider are distinct candidates, so a probe
 #: that means "the eco lane" has to say so.
@@ -68,18 +73,37 @@ PINNED_UPSTREAM_HEADER = "x-rosetta-upstream-pin"
 PROBE_CAPABILITY_HEADER = "x-rosetta-capability-probe"
 
 
+def _internal(key_ctx: Any) -> bool:
+    """Whether this request authenticated with the gateway's internal token.
+
+    A key's *label* is a display string an operator can choose, so it must not
+    grant internal powers: only the token minted at startup does that.
+    """
+    return bool(key_ctx is not None and getattr(key_ctx, "internal", False))
+
+
 def _pinned_provider(request: Any, key_ctx: Any) -> str | None:
     """The provider this request must be served by, if the caller may pin one."""
-    if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
+    if not _internal(key_ctx):
         return None
     return request.headers.get(PINNED_PROVIDER_HEADER) or None
 
 
-def _pinned_upstream(request: Any, key_ctx: Any) -> str | None:
-    """The upstream model the internal pin names, when it names one."""
-    if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
+def _pinned_lane(request: Any, key_ctx: Any) -> tuple[str, str | None] | None:
+    """The exact ``(provider, upstream)`` lane an internal pin names, if any.
+
+    The upstream half may be ``None``: a lane that inherits the model-level
+    ``upstream_model`` has no value of its own, and pinning only its provider
+    would let the strategy choose a sibling.
+    """
+    if not _internal(key_ctx):
         return None
-    return request.headers.get(PINNED_UPSTREAM_HEADER) or None
+    if not request.headers.get(LANE_PIN_HEADER):
+        return None
+    provider = request.headers.get(PINNED_PROVIDER_HEADER) or None
+    if not provider:
+        return None
+    return (provider, request.headers.get(PINNED_UPSTREAM_HEADER) or None)
 
 
 def _probe_capability(request: Any, key_ctx: Any) -> str | None:
@@ -88,7 +112,7 @@ def _probe_capability(request: Any, key_ctx: Any) -> str | None:
     Honoured only for the internal token, the same condition the provider pin
     uses: a client key must not be able to turn capability enforcement off.
     """
-    if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
+    if not _internal(key_ctx):
         return None
     return request.headers.get(PROBE_CAPABILITY_HEADER) or None
 
@@ -361,7 +385,8 @@ async def _handle_llm(
         model,
         source_provider,
         pinned_provider=_pinned_provider(request, _kctx),
-        pinned_upstream=_pinned_upstream(request, _kctx),
+        pinned_lane=_pinned_lane(request, _kctx),
+        capability_probe=bool(probe_capability),
     )
     selection.with_client(_kctx.key_hash if _kctx else None)
     # The conversation identity is read from the request as the client sent
@@ -389,16 +414,6 @@ async def _handle_llm(
     if isinstance(result, Response):
         return result
     route, provider_info = result
-
-    # A probe is deliberately outside the entry's own declaration: the
-    # capability gate above was skipped, and the pipeline would otherwise
-    # strip the image or reasoning field this request exists to test.
-    if probe_capability:
-        from dataclasses import replace
-
-        route = replace(
-            route, model_capabilities=["text", "vision", "tools", "reasoning"]
-        )
 
     # Model alias: replace the model name in the request body with the
     # actual upstream identifier so the converter and upstream provider

@@ -76,7 +76,12 @@ def test_proxy_handler_forwards_user_agent_to_non_streaming_proxy(monkeypatch):
             )
 
         def selection_context(
-            self, model, source_format, pinned_provider=None, pinned_upstream=None
+            self,
+            model,
+            source_format,
+            pinned_provider=None,
+            pinned_lane=None,
+            capability_probe=False,
         ):
             return SelectionContext(model, source_format)
 

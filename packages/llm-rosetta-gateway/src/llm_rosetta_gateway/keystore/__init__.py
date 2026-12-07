@@ -153,6 +153,9 @@ class KeyContext:
     key_hash: str = ""
     # None means "not attributed to a credential" (internal token, anonymous).
     usage_bucket: str | None = None
+    #: True only for the gateway's own startup token.  A key's ``label`` is an
+    #: operator-chosen display string, so it must not grant internal powers.
+    internal: bool = False
 
 
 def _hash_key(raw_key: str) -> str:

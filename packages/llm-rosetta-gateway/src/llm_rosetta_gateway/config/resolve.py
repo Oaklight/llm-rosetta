@@ -259,7 +259,8 @@ def selection_context(
     model: str,
     source_format: str,
     pinned_provider: str | None = None,
-    pinned_upstream: str | None = None,
+    pinned_lane: tuple[str, str | None] | None = None,
+    capability_probe: bool = False,
 ) -> SelectionContext:
     """Build one request's selection state, carrying this config's tables.
 
@@ -274,9 +275,13 @@ def selection_context(
         pinned_provider: Serve the request from this provider only.  The
             admin test path sets it to reach one provider of a
             multi-provider model; ordinary requests leave it unset.
-        pinned_upstream: Serve the request from this upstream model only, when
-            *pinned_provider* names a provider with more than one lane.
-            Ignored without a provider pin.
+        pinned_lane: Serve the request from this exact ``(provider, upstream)``
+            lane only, when *pinned_provider* names a provider with more than
+            one lane.  The upstream half may be ``None`` for a lane that
+            inherits the model-level name.  Ignored without a provider pin.
+        capability_probe: Mark an admin capability probe, whose route carries
+            every capability so the pipeline does not strip the field being
+            tested.
 
     Returns:
         A context holding the model's route and this config's provider
@@ -302,7 +307,9 @@ def selection_context(
             for name in config.declared_capability_models
         },
     )
-    ctx.with_pinned_provider(pinned_provider, pinned_upstream)
+    ctx.with_pinned_provider(pinned_provider, pinned_lane)
+    if capability_probe:
+        ctx.with_capability_probe()
     return ctx
 
 
@@ -376,6 +383,11 @@ def resolve(
             declared=declared, shim=_shim, format=resolve_format(provider_type)
         ).items
     )
+    if ctx.capability_probe:
+        # A probe asks the upstream, not the declaration: every strip pass
+        # must see the field under test.  This lives in resolution rather than
+        # on the returned route so a failover re-resolution keeps it too.
+        caps = ["text", "vision", "tools", "reasoning"]
     custom_tools = config.provider_supports_custom_tools.get(
         provider_name, _shim.tools.custom_tools if _shim else False
     )
