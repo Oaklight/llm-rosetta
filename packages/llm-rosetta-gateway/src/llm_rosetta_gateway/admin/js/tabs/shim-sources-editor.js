@@ -21,7 +21,7 @@ import {
   shownSources, sourceEntryKey, sourceSelection, sourceTags, withSourceSelection,
 } from '../core/shim-sources.js';
 import {
-  extensionSection, readSourceCatalog, writeExtensionConfig,
+  extensionSection, readExtensionState, readSourceCatalog, writeExtensionConfig,
 } from '../core/extension-config.js';
 
 /** The last source catalogue read, and the unsaved edit. */
@@ -139,7 +139,15 @@ function _paintDirty() {
  */
 export async function renderShimManifestEditor(refresh = false) {
   if (!document.getElementById('shimManifestEditor')) return;
-  if (!_draft) _draft = _saved();
+  if (!_draft) {
+    try {
+      const state = await readExtensionState();
+      _cat = state.catalog && Array.isArray(state.catalog.sources) ? state.catalog : null;
+    } catch {
+      _cat = null;
+    }
+    _draft = _saved();
+  }
   if (!_cat || refresh) {
     try {
       const catalog = await readSourceCatalog(refresh);
