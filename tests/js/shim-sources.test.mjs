@@ -400,8 +400,32 @@ async function loadPanels() {
     pinShimSourceVendor: globalThis.pinShimSourceVendor,
     followShimSourceVendor: globalThis.followShimSourceVendor,
     toggleExtSourceVendor: globalThis.toggleExtSourceVendor,
+    removalSelection: ext._removalSelection,
   };
 }
+
+test('a plain removal drops the selector that would reinstall the extension', async () => {
+  const fx = legacyFixture();
+  fx.config.shims = { install: ['contrib:kilo'], sources: ['contrib'] };
+  installPage({
+    ...fx,
+    extensions: [{
+      id: 'kilo', version: '0.4.0', origin: 'remote', provenance: 'directory',
+      removable: true, disabled: false, state: 'installed', reason: null,
+      shims: ['kilo--chat_completions'], transports: [], requires: [], external: [],
+      missing_dependencies: [],
+    }],
+  });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await loadPanels();
+  S.configData = fx.config;
+  await page.loadExtensionsPage();
+
+  const selection = page.removalSelection({ id: 'kilo', shims: ['kilo--chat_completions'] });
+  assert.ok(selection, 'a declared vendor has a selection to drop');
+  assert.deepEqual(selection.install, []);
+  assert.equal(selection.selector, 'contrib:kilo');
+});
 
 test('the Available view lists only the vendors this host has not installed', async () => {
   installPage();
@@ -474,6 +498,29 @@ test('an installed extension keeps the reason a declared source skipped it', asy
   const rows = elements.get('extCardGrid').innerHTML;
 
   assert.match(rows, /Declared source contrib selects it, skipped: requires a newer core/);
+});
+
+test('the editor hydrates the saved install before it latches its draft', async () => {
+  const served = {
+    extensions: { install: ['contrib:opendesign'], sources: ['contrib', 'argonne'] },
+    registered_shims: [], model_types: [],
+  };
+  installPage({ config: served });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const editor = await import(`${ADMIN}/tabs/shim-sources-editor.js`);
+  S.configData = served;
+  globalThis.loadConfig = async () => {};
+  editor.resetShimManifestEditor();
+
+  await editor.renderShimManifestEditor();
+  assert.equal(elements.get('shimManifestSave').disabled, true, 'the hydrated draft matches the config');
+  assert.match(elements.get('shimManifestEditor').innerHTML,
+    /data-kind="vendor" data-value="opendesign" checked/);
+
+  requests.length = 0;
+  await editor.saveShimManifestSources(null);
+  const put = requests.find((r) => r.method === 'PUT');
+  assert.deepEqual(put.body, { install: ['contrib:opendesign'] });
 });
 
 test('the editor shows each source\'s selection and saves both keys through the config path', async () => {

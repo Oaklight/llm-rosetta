@@ -136,14 +136,11 @@ function functionBody(text, signature) {
   return text.slice(start, end);
 }
 
-test('a failed shim update check leaves the badges alone', () => {
-  const body = functionBody(read('tabs/shims.js'), 'async function checkShimUpdates(');
-  const guard = body.indexOf('if (!d || !d.ok) return;');
+test('a failed extension update check leaves the catalog alone', () => {
+  const body = functionBody(read('tabs/extensions-page.js'), 'export async function checkExtensionUpdates(');
+  const guard = body.indexOf("if (!outcome.ok) { showToast(outcome.error, 'error'); return; }");
   assert.notEqual(guard, -1, 'a failed answer returns instead of being read');
-  assert.ok(
-    guard < body.indexOf('_shimUpdates = new Map('),
-    'the guard runs before the map is replaced',
-  );
+  assert.ok(guard < body.indexOf('readSourceCatalog()'), 'the guard runs before the catalog is replaced');
 });
 
 test('the busy guard puts the button back the way it found it', () => {

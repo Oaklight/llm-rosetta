@@ -68,10 +68,9 @@ function _normalize(body, catalog, configMode) {
       disabled: Array.isArray(section.disabled) ? section.disabled : [],
     };
   }
-  // Legacy config keeps the section under `shims`; the install selection is
-  // also reported by the legacy catalogue, which wins when present.
-  const declared = (S.configData && S.configData.shims)
-    || (body && body.shims) || {};
+  // Legacy config keeps the section under `shims`. `loadConfig()` must have
+  // filled S.configData; the legacy config endpoint answers an inventory.
+  const declared = (S.configData && S.configData.shims) || {};
   return {
     sources: Array.isArray(declared.sources) ? declared.sources : [],
     install: Array.isArray(catalog && catalog.install) ? catalog.install

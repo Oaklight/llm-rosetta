@@ -694,7 +694,7 @@ function _paintCompat() {
   if (!badge) return;
   const legacy = adapterMode() === 'legacy';
   badge.hidden = !legacy;
-  badge.textContent = t(legacy ? 'extPage.compat' : 'extPage.compatNew');
+  badge.textContent = legacy ? t('extPage.compat') : '';
 }
 
 export function renderExtensionsPage() {
@@ -754,4 +754,4 @@ Object.assign(window, {
   repaintExtensionCatalog: () => { if (_view === 'available') renderExtensionsPage(); },
 });
 
-export { setExtensionsView };
+export { setExtensionsView, _removalSelection };

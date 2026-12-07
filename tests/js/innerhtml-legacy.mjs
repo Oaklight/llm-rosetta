@@ -218,9 +218,4 @@ export const LEGACY = {
   "tabs/providers.js::t('diag.testing')": 3,
   "tabs/providers.js::t('free.suffix')": 1,
   "tabs/providers.js::value": 1,
-  "tabs/shims.js::_groupBodyHtml(g.shown, q, showBuiltin)": 1,
-  "tabs/shims.js::_updateBadge(g)": 1,
-  "tabs/shims.js::failed ? 'bad' : 'ok'": 1,
-  "tabs/shims.js::failed ? t('shim.status.failed') : t('shim.status.loaded')": 1,
-  "tabs/shims.js::t('shim.status.stale')": 1,
 };
