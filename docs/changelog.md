@@ -6,6 +6,17 @@ title: Changelog
 
 All notable changes to LLM-Rosetta are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/) conventions.
 
+## v0.14.0.dev52 — 2026-12-07
+
+### 新增
+- **扩展管理页面**（PR [#2002](https://github.com/Oaklight/llm-rosetta/pull/2002)）：管理面板新增第四个侧栏页面，分为「已安装」「可安装」「来源」三栏。已安装扩展拥有自己的开关、更新和移除操作；来源选择与清单编辑集中管理，已加载的适配模块及其单独开关仍留在 Shim 注册表。来源编辑器先读取配置再建立草稿，首次登录不会清空 `extensions.install`；普通移除会同时删除安装选择项，避免重载后把刚删除的扩展装回来。
+- **已保存服务方条目的能力探测**（提交 `75900ecc`、`aa97e754`）：模型抽屉可以探测已保存的服务方条目；当探测结果带有图片证据时，可以固定被探测的车道。
+
+### 修复
+- 跨格式批次读取现在接受 Gemini 真实的长时 Operation，包括 `metadata.state` 和嵌套的 `inlinedResponses`（`0070c76e`）。
+- 空 body 的客户端拒绝请求与内容错误的批次创建请求现在按客户端格式返回错误，不再产生 body 解析记录或 500（`91677f13`、`752f5368`）。
+- 扩展配置适配器不再读取无效的旧配置分支；`tabs/shims.js` 中已失效的清单部分与控件被删除，隐藏的兼容徽标也不再写入不可见文案（`5bc44708`）。
+
 ## [未发布]
 
 ### 新增
