@@ -27,6 +27,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
     Response,
     StreamingResponse,
 )
+from llm_rosetta.api import ProviderType
 
 from ..config import GatewayConfig
 from ..proxy.lifecycle import (
@@ -43,13 +44,14 @@ from ..transport import UpstreamConnectionError, UpstreamTimeoutError
 
 from .routes_llm import (
     _resolve_or_error,
+    lane_transport_for,
     model_allowed,
     unknown_model_note,
 )
 
 logger = get_logger()
 
-SOURCE_FORMAT = "open_responses"
+SOURCE_FORMAT: ProviderType = "open_responses"
 
 
 def _transport_failure(
@@ -91,6 +93,19 @@ def _error(request_id: str, status: int, message: str, error_type: str) -> Respo
     )
     response.headers["x-request-id"] = request_id
     return response
+
+
+def _note_lane(ctx: Any, *, model: str, route: Any) -> None:
+    """Record the lane for a request answered before the flow."""
+    if ctx is None:
+        return
+    ctx.note_route(
+        model=model,
+        target_format=route.target_provider,
+        provider_name=route.provider_name,
+        upstream_model=route.upstream_model,
+        is_stream=False,
+    )
 
 
 def _relay(resp: Any, request_id: str) -> Response:
@@ -250,17 +265,19 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
         request, request_id, session_header=provider_info.session_header
     )
 
-    if ctx is not None:
-        # The lane is already recorded: ``begin_typed`` notes it with the
-        # provider, before the breaker, so a rejected request carries it too.
-        ctx.note_route(model=model, is_stream=False)
+    _note_lane(ctx, model=model, route=route)
 
     started = time.monotonic()
     status_code = 500
     error_detail: str | None = None
     usage: dict[str, Any] = {}
+    lane_transport = lane_transport_for(
+        request, provider_info, SOURCE_FORMAT, request_id
+    )
+    if isinstance(lane_transport, Response):
+        return lane_transport
     try:
-        resp = await request.app.transport.send(
+        resp = await lane_transport.send(
             provider_info,
             upstream_url,
             upstream_body,

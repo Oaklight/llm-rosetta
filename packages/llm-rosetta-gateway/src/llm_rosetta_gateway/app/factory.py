@@ -432,7 +432,7 @@ def _lane_transports(
 
 
 async def _close_lane_transport(key: str, transport: Any) -> None:
-    """Close one lane transport a reload dropped; a failure does not stop it.
+    """Close one lane transport a reload dropped or the server is leaving.
 
     A transport's ``close`` may be absent, synchronous or asynchronous (an
     extension author decides), so the reload accepts every shape.  The key is
@@ -448,7 +448,7 @@ async def _close_lane_transport(key: str, transport: Any) -> None:
             await result
     except Exception:  # noqa: BLE001 - a failed close must not fail the reload
         logger.warning(
-            "Lane transport %r did not close cleanly during reload",
+            "Lane transport %r did not close cleanly",
             key,
             exc_info=True,
         )
@@ -494,6 +494,25 @@ async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
             continue
         closed.add(id(transport))
         await _close_lane_transport(key, transport)
+
+
+async def close_lane_transports(app: App) -> None:
+    """Close every lane transport the app holds, once each.
+
+    A lane may share one instance with another key (or with the embedder's
+    HTTP slot); that instance is closed once, and the HTTP slot is left to its
+    owner.
+
+    Args:
+        app: The served application.
+    """
+    active = getattr(app, "transport", None)
+    closed: set[int] = set()
+    for key, lane in dict(getattr(app, "transports", {}) or {}).items():
+        if lane is active or id(lane) in closed:
+            continue
+        closed.add(id(lane))
+        await _close_lane_transport(key, lane)
 
 
 async def create_app(
@@ -816,18 +835,10 @@ async def run_gateway(
             await jobs.stop()
         if deferred is not None:
             await deferred.shutdown()
-        # An ACP transport owns agent subprocesses; they outlive a request and
-        # must not outlive the server.
-        acp_transport = getattr(app, "transports", {}).get("acp")
-        if acp_transport is not None and acp_transport is not getattr(
-            app, "transport", None
-        ):
-            close_acp = getattr(acp_transport, "close", None)
-            if close_acp is not None:
-                try:
-                    await close_acp()
-                except Exception:  # noqa: BLE001 - shutdown reports nothing
-                    logger.debug("ACP transport did not stop cleanly", exc_info=True)
+        # Every lane transport owns something outliving a request: an agent
+        # subprocess, an adapter, a pool.  Close them all, not only the
+        # built-in ``acp``.
+        await close_lane_transports(app)
         # Cancel token refresh tasks (both static and deferred-startup ones)
         all_refresh = refresh_tasks + getattr(app, "_token_refresh_tasks", [])
         for task in all_refresh:
