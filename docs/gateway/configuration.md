@@ -741,6 +741,10 @@ A `providers[]` entry may declare what that provider serves **for this model**, 
 
 A request that carries an image needs `vision`, one that declares tools needs `tools`, and one that asks for a reasoning effort needs `reasoning`. An entry whose list lacks a needed capability is not a candidate **for that request**, and stays a candidate for every other one. An entry that declares nothing inherits the provider's own capabilities, so a config without the field behaves exactly as before. When every candidate lacks the capability the route answers `400` and names it — a retry cannot add one. The model drawer has the same field on each provider row; blank means inherit ([admin panel](admin-panel.md)).
 
+The model's own `capabilities` list is a **default for the entry, not an intersection across its lanes**. A lane's list overrides it for that lane and may be narrower or wider. `deepseek-v4.1-flash` can declare all four capabilities at the model level while an `opendesign-go` eco lane lists only `["text", "tools"]`; a vision request then skips that lane and reaches the lane that declares `vision`, instead of the entry losing vision everywhere. A lane with no list inherits the model-level list.
+
+The drawer's probe button tests one lane at a time. It sends the smallest request for the chosen capability through the gateway's own route, pinned to the lane named by the form's provider and upstream fields, and reports `supported`, `unsupported` or `unknown`. Only `supported` ticks the chip; an authentication, quota, timeout or `5xx` failure is `unknown`, because it says nothing about the model. While probing, the entry's current declaration is ignored — otherwise the gateway's own strip passes could remove the image or reasoning field the probe exists to test, and the answer would describe the config rather than the upstream.
+
 ### Several Upstream Models of One Provider { #provider-lanes }
 
 A model may list the same provider more than once, each entry naming a different `upstream_model`:

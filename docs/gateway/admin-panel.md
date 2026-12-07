@@ -173,6 +173,12 @@ Each model can declare capabilities that determine the available test types and 
 
 The hues stay clear of the status vocabulary — red, green and orange already mean failed, healthy and warning elsewhere in the console — with one deliberate exception: reasoning is a lime green, far enough toward yellow that it does not read as the routing board's healthy dot.
 
+### Probing a capability
+
+Each of the four LLM capability chips in the **Edit Model** drawer carries a probe button (a pulse glyph) with a hover label. It is enabled only once the entry is saved: the server resolves the lane from the saved config, so a new model has nothing to test until its first save.
+
+The probe sends the smallest request that exercises the capability, through the gateway's own chat route, pinned to the provider and upstream model named by the form. The request ignores the entry's current capability declaration and the pipeline's strip passes while it runs, because otherwise an image or reasoning field would be removed before the upstream ever saw it. The result is tri-state: `supported` ticks the chip (save to keep it), `unsupported` warns and leaves the chip unchanged, and `unknown` reports why it could not decide. An authentication, quota, timeout, `5xx` or a `2xx` without the expected field is never read as `unsupported`.
+
 ### Model testing
 
 **Test** on a model row runs a quick test; the types on offer follow the declared capabilities:
