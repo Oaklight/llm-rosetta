@@ -102,7 +102,8 @@
 <div class="tabs" role="tablist" aria-label="Main navigation" data-i18n-aria-label="aria.mainNav">
   <div class="tab active" role="tab" id="tabBtn-dashboard" tabindex="0" aria-selected="true" aria-controls="tab-dashboard" data-tab="dashboard"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></span><span class="tab-label" data-i18n="tab.dashboard">Dashboard</span></div>
   <div class="tab" role="tab" id="tabBtn-providers" tabindex="-1" aria-selected="false" aria-controls="tab-providers" data-tab="providers"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><span class="tab-label" data-i18n="tab.providers">Providers</span></div>
-  <div class="tab tab-sub" role="tab" id="tabBtn-shims" tabindex="-1" aria-selected="false" aria-controls="tab-shims" data-tab="shims"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="20" cy="17" r="1.5"/></svg></span><span class="tab-label" data-i18n="tab.shims">Shims</span></div>
+  <div class="tab tab-sub" role="tab" id="tabBtn-shims" tabindex="-1" aria-selected="false" aria-controls="tab-shims" data-tab="shims"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="20" cy="17" r="1.5"/></svg></span><span class="tab-label" data-i18n="tab.shims">Shim Registry</span></div>
+  <div class="tab tab-sub" role="tab" id="tabBtn-extensions" tabindex="-1" aria-selected="false" aria-controls="tab-extensions" data-tab="extensions"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v4a1 1 0 0 1-1 1H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h4a1 1 0 0 1 1 1v4"/><path d="M14 3v4a1 1 0 0 0 1 1h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-4a1 1 0 0 0-1 1v4"/></svg></span><span class="tab-label" data-i18n="tab.extensions">Extensions</span></div>
   <div class="tab" role="tab" id="tabBtn-models" tabindex="-1" aria-selected="false" aria-controls="tab-models" data-tab="models"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span><span class="tab-label" data-i18n="tab.models">Models</span></div>
   <div class="tab" role="tab" id="tabBtn-routing" tabindex="-1" aria-selected="false" aria-controls="tab-routing" data-tab="routing"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h4a4 4 0 0 0 4-4V7"/><path d="M7 12h4a4 4 0 0 1 4 4v1"/></svg></span><span class="tab-label" data-i18n="tab.routing">Routing</span></div>
   <div class="tab" role="tab" id="tabBtn-keys" tabindex="-1" aria-selected="false" aria-controls="tab-keys" data-tab="keys"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M14 9l3 3"/></svg></span><span class="tab-label" data-i18n="tab.keys">API Keys</span></div>
@@ -795,13 +796,7 @@
 <div class="tab-panel" id="tab-shims" role="tabpanel" aria-labelledby="tabBtn-shims">
   <div class="section">
     <div class="section-header">
-      <h2 data-i18n="tab.shims">Shims</h2>
-      <span class="shims-count" id="shimsCount"></span>
-      <div class="seg-control shims-seg" id="shimPageSeg" role="tablist">
-        <button type="button" role="tab" class="active" aria-selected="true" data-view="installed" onclick="setShimsView('installed')" data-i18n="shimPage.installed">Installed</button>
-        <button type="button" role="tab" aria-selected="false" data-view="available" onclick="setShimsView('available')" data-i18n="shimPage.available">Available</button>
-        <button type="button" role="tab" aria-selected="false" data-view="sources" onclick="setShimsView('sources')" data-i18n="shimPage.sources">Sources</button>
-      </div>
+      <h2 data-i18n="tab.shims">Shim Registry</h2>
     </div>
 
     <div class="toolbar" id="shimPageToolbar">
@@ -825,6 +820,10 @@
         <option value="paid" data-i18n="shimPage.paid">Paid</option>
         <option value="subscription" data-i18n="shimPage.subscription">Subscription</option>
       </select>
+      <span class="shims-count" id="shimsCount"></span>
+      <div class="shim-page-links">
+        <button type="button" class="btn btn-sm" onclick="goToTab('extensions')" data-i18n="extPage.manageExtensions">Manage extensions</button>
+      </div>
       <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory">
         <span data-i18n="shim.showBuiltin">Built-in shims</span>
         <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
@@ -834,75 +833,85 @@
     <div id="shimInstalled" class="shims-installed">
       <div class="shim-section-head">
         <span data-i18n="shim.inventory.title">Loaded shims</span>
+        <button type="button" class="btn btn-sm" id="shimCheckAllBtn" onclick="checkAllShims(this)" data-i18n="extMgr.checkAll">Check all for updates</button>
       </div>
       <div id="shimGrid" class="shim-grid"></div>
-      <p class="shim-avail-hint" id="shimInstalledHint" hidden></p>
-      <div class="settings-group" id="shimExtensionsGroup">
-        <div class="settings-group-head">
-          <h4 data-i18n="extMgr.title">Installed extensions</h4>
-          <p data-i18n="extMgr.hint"></p>
-          <button type="button" class="btn btn-sm" onclick="checkExtensionUpdates(this, null)" data-i18n="extMgr.checkAll">Check all for updates</button>
-        </div>
-        <div id="shimExtensionRows" class="ext-rows"></div>
-      </div>
-      <div class="settings-group" id="shimOrphanGroup" hidden>
-        <div class="settings-group-head">
-          <h4 data-i18n="extMgr.orphanTitle">Loaded without an installation record</h4>
-          <p data-i18n="extMgr.orphanHint"></p>
-        </div>
-        <div id="shimOrphanRows" class="ext-rows"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Extensions Tab -->
+<div class="tab-panel" id="tab-extensions" role="tabpanel" aria-labelledby="tabBtn-extensions">
+  <div class="section">
+    <div class="section-header">
+      <h2 data-i18n="tab.extensions">Extensions</h2>
+      <span class="shims-count" id="extensionsCount"></span>
+      <span class="ext-compat" id="extCompatBadge" hidden></span>
+      <div class="seg-control shims-seg" id="extPageSeg" role="tablist">
+        <button type="button" role="tab" class="active" aria-selected="true" data-view="installed" onclick="setExtensionsView('installed')" data-i18n="extPage.installed">Installed</button>
+        <button type="button" role="tab" aria-selected="false" data-view="available" onclick="setExtensionsView('available')" data-i18n="extPage.available">Installable</button>
+        <button type="button" role="tab" aria-selected="false" data-view="sources" onclick="setExtensionsView('sources')" data-i18n="extPage.sources">Sources</button>
       </div>
     </div>
-    <div id="shimCatalogGrid" class="shim-grid" hidden></div>
-    <div id="shimPageSources" class="shims-sources" hidden>
-        <header class="settings-pane-head shims-sources-head">
-          <span class="scope-badge server"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverNow">Server config · saves on change</span></span>
-        </header>
-        <div class="settings-group" id="shimManifestGroup">
-          <div class="settings-group-head">
-            <h4 data-i18n="shimSrc.editorTitle">Manifest sources</h4>
-            <p data-i18n="shimSrc.editorHint"></p>
-          </div>
-          <div id="shimManifestEditor" class="shim-src-editor"></div>
-          <div class="settings-group-actions">
-            <button class="btn btn-sm" id="shimManifestSave" onclick="saveShimManifestSources(this)" data-i18n="btn.save" disabled>Save</button>
-            <button class="btn btn-sm" onclick="renderShimManifestEditor(true)" data-i18n="shimSrc.reread">Re-read manifests</button>
-            <span id="shimManifestDirty" class="shim-dirty" hidden data-i18n="shim.dirty"></span>
-          </div>
-        </div>
-        <div class="settings-group">
-          <div class="settings-group-head">
-            <p data-i18n="hint.shimTrust"></p>
-          </div>
-          <div class="settings-fields">
-            <div class="settings-popup-item">
-              <label data-i18n="label.shimCacheDir">Cache directory</label>
-              <input type="text" id="shimCacheDirInput" spellcheck="false" placeholder="./shims-cache">
-            </div>
-            <div class="settings-popup-item">
-              <label data-i18n="label.shimTtl">Re-fetch TTL (s)</label>
-              <input type="number" id="shimTtlInput" min="0" step="3600" placeholder="86400">
-            </div>
-            <div class="settings-popup-item">
-              <label data-i18n="label.shimStrict">Fail startup on a bad source</label>
-              <label class="toggle-label">
-                <span class="toggle"><input type="checkbox" id="shimStrictInput" role="switch"><span class="slider"></span></span>
-                <span data-i18n="label.enabled">Enabled</span>
-              </label>
-            </div>
-          </div>
-          <div class="settings-group-actions">
-            <button class="btn btn-sm" id="shimSaveBtn" onclick="saveShimSources()" data-i18n="btn.save">Save</button>
-            <button class="btn btn-sm" onclick="reloadShimSources(true)" data-i18n="btn.refetchShims">Refetch</button>
-            <button class="btn btn-sm" onclick="checkShimUpdates(true)" data-i18n="btn.checkShimUpdates">Check now</button>
-            <span id="shimSourcesDirty" class="shim-dirty" hidden data-i18n="shim.dirty"></span>
-            <span id="shimSourcesError" style="font-size:11px;color:var(--neg)"></span>
-          </div>
-        </div>
 
+    <div id="extInstalled" class="shims-installed">
+      <div class="shim-section-head"><span data-i18n="extPage.installedIntro">Installed extensions</span></div>
+      <div id="extCardGrid" class="ext-page-grid"></div>
+    </div>
+
+    <div id="extPageAvailable" class="shims-installed" hidden>
+      <div class="shim-section-head"><span data-i18n="extPage.availableIntro">Offered by configured sources</span></div>
+      <div id="extAvailableGrid"></div>
+    </div>
+
+    <div id="extPageSources" class="shims-sources" hidden>
+      <header class="settings-pane-head shims-sources-head">
+        <span class="scope-badge server"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverNow">Server config · saves on change</span></span>
+      </header>
+      <div class="settings-group" id="shimManifestGroup">
+        <div class="settings-group-head">
+          <h4 data-i18n="shimSrc.editorTitle">Manifest sources</h4>
+          <p data-i18n="shimSrc.editorHint"></p>
+        </div>
+        <div id="shimManifestEditor" class="shim-src-editor"></div>
+        <div class="settings-group-actions">
+          <button class="btn btn-sm" id="shimManifestSave" onclick="saveShimManifestSources(this)" data-i18n="btn.save" disabled>Save</button>
+          <button class="btn btn-sm" onclick="renderShimManifestEditor(true)" data-i18n="shimSrc.reread">Re-read manifests</button>
+          <span id="shimManifestDirty" class="shim-dirty" hidden data-i18n="shim.dirty"></span>
+        </div>
+      </div>
+      <div class="settings-group">
+        <div class="settings-group-head">
+          <p data-i18n="hint.shimTrust"></p>
+        </div>
+        <div class="settings-fields">
+          <div class="settings-popup-item">
+            <label data-i18n="label.shimCacheDir">Cache directory</label>
+            <input type="text" id="shimCacheDirInput" spellcheck="false" placeholder="./shims-cache">
+          </div>
+          <div class="settings-popup-item">
+            <label data-i18n="label.shimTtl">Re-fetch TTL (s)</label>
+            <input type="number" id="shimTtlInput" min="0" step="3600" placeholder="86400">
+          </div>
+          <div class="settings-popup-item">
+            <label data-i18n="label.shimStrict">Fail startup on a bad source</label>
+            <label class="toggle-label">
+              <span class="toggle"><input type="checkbox" id="shimStrictInput" role="switch"><span class="slider"></span></span>
+              <span data-i18n="label.enabled">Enabled</span>
+            </label>
+          </div>
+        </div>
+        <div class="settings-group-actions">
+          <button class="btn btn-sm" id="shimSaveBtn" onclick="saveShimSources()" data-i18n="btn.save">Save</button>
+          <button class="btn btn-sm" onclick="reloadShimSources(true)" data-i18n="btn.refetchShims">Refetch</button>
+          <button class="btn btn-sm" onclick="checkShimUpdates(true)" data-i18n="btn.checkShimUpdates">Check now</button>
+          <span id="shimSourcesDirty" class="shim-dirty" hidden data-i18n="shim.dirty"></span>
+          <span id="shimSourcesError" style="font-size:11px;color:var(--neg)"></span>
+        </div>
       </div>
     </div>
   </div>
+</div>
 
 
   <!-- Jobs Tab -->

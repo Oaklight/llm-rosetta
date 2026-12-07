@@ -24,7 +24,10 @@ import { dirname, join } from 'node:path';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADMIN = join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin');
 const CSS = readFileSync(join(ADMIN, 'css/components.css'), 'utf8');
-const JS = readFileSync(join(ADMIN, 'js/tabs/shims-page.js'), 'utf8');
+const JS = [
+  'js/tabs/shims-page.js',
+  'js/tabs/extensions-page.js',
+].map((name) => readFileSync(join(ADMIN, name), 'utf8')).join('\n');
 
 /** One rule's body, by selector, from the first stylesheet that states it. */
 function rule(selector) {
@@ -103,8 +106,8 @@ test('the badges ride with the name, not beside it', () => {
   assert.match(spanInner(HEADS.vendor, 'shim-vendor-title'), /\$\{badges\}/,
     'the vendor card draws its badges inside the title row');
   // The tier is what tells `kilo` from `kilo_free`: both are named "Kilo".
-  assert.match(spanInner(HEADS.source, 'shim-vendor-title'), /\$\{tierTag\}\$\{maturity\}\$\{state\}/,
-    'the source vendor card draws its tier, maturity and state inside the title row');
+  assert.match(spanInner(HEADS.source, 'shim-vendor-title'), /\$\{tier\}\$\{state\}/,
+    'the source vendor card draws its tier and state inside the title row');
   for (const [which, body] of Object.entries(HEADS)) {
     assert.match(spanInner(body, 'shim-vendor-title'), /shim-vendor-name/,
       `${which} card puts the name in the title row`);

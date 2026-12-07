@@ -24,6 +24,7 @@ _VALID_TABS = frozenset(
     {
         "providers",
         "shims",
+        "extensions",
         "models",
         "routing",
         "keys",

@@ -113,7 +113,7 @@ test('an extension id is encoded as one path segment', () => {
 
 test('the panel posts the request installRequest builds, and only for a pinned program', () => {
   const page = readFileSync(
-    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/shims-page.js'),
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/extensions-page.js'),
     'utf8',
   );
   assert.match(page, /const \{ url, body \} = installRequest\(extId, programName\);/);
@@ -136,7 +136,7 @@ test('an install is a success only when the answer says ok', () => {
 
 test('the panel reads the install answer through installOutcome', () => {
   const page = readFileSync(
-    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/shims-page.js'),
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/extensions-page.js'),
     'utf8',
   );
   assert.match(page, /installOutcome\(await api\.post\(url, body\)\)/);

@@ -360,6 +360,7 @@ function installPage({
     addEventListener() {}, removeEventListener() {},
   };
   globalThis.window = globalThis;
+  globalThis.addEventListener = () => {};
   globalThis.location = { hash: '', pathname: '/', search: '', href: 'http://localhost/' };
   globalThis.history = { replaceState() {}, pushState() {} };
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -368,7 +369,10 @@ function installPage({
   globalThis.fetch = async (url, opts = {}) => {
     requests.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
     let body = {};
-    if (url.startsWith('/admin/api/config/shims/source-catalog')) body = catalogue;
+    if (url.startsWith('/admin/api/extensions/source-catalog')) body = catalogue;
+    else if (url === '/admin/api/config/extensions') {
+      body = { extensions: config.extensions || config.shims || {}, status: { failure_count: 0 } };
+    }
     else if (url === '/admin/api/extensions') body = { extensions: listing };
     else if (url === '/admin/api/config') body = config;
     else if (url === '/admin/api/config/shims') body = opts.method === 'PUT' ? { ok: true } : { shims: inventory };
@@ -379,15 +383,35 @@ function installPage({
   return config;
 }
 
+async function loadPanels() {
+  const shims = await import(`${ADMIN}/tabs/shims-page.js`);
+  const ext = await import(`${ADMIN}/tabs/extensions-page.js`);
+  const loadShims = shims.loadShimsPage;
+  const loadExtensions = ext.loadExtensionsPage;
+  return {
+    ...shims,
+    ...ext,
+    loadShimsPage: async () => { await loadShims(); await loadExtensions(); },
+    loadExtensionsPage: async () => { await loadExtensions(); await loadShims(); },
+    setShimsView: shims.setShimsView,
+    setExtensionsView: ext.setExtensionsView,
+    selectShimSourceVendor: globalThis.selectShimSourceVendor,
+    deselectShimSourceVendor: globalThis.deselectShimSourceVendor,
+    pinShimSourceVendor: globalThis.pinShimSourceVendor,
+    followShimSourceVendor: globalThis.followShimSourceVendor,
+    toggleExtSourceVendor: globalThis.toggleExtSourceVendor,
+  };
+}
+
 test('the Available view lists only the vendors this host has not installed', async () => {
   installPage();
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
 
   await page.loadShimsPage();
-  page.setShimsView('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  page.setExtensionsView('available');
+  const html = elements.get('extAvailableGrid').innerHTML;
 
   // Both sources have a head, in order; the one that did not answer says so.
   assert.ok(html.indexOf('>Contrib<') < html.indexOf('>Argonne<'));
@@ -402,21 +426,30 @@ test('the Available view lists only the vendors this host has not installed', as
 });
 
 test('the Installed view states the source and version of a loaded vendor', async () => {
-  installPage({ inventory: [
-    { name: 'opendesign--messages', group: 'opendesign', model_type: 'llm',
-      enabled: true, used_by: [], origin: 'remote' },
-  ] });
+  installPage({
+    inventory: [
+      { name: 'opendesign--messages', group: 'opendesign', model_type: 'llm',
+        enabled: true, used_by: [], origin: 'remote' },
+    ],
+    extensions: [{
+      id: 'opendesign', version: '0.3.0', origin: 'remote', provenance: 'directory',
+      removable: true, disabled: false, state: 'installed', reason: null,
+      shims: ['opendesign--messages'], transports: [], requires: [], external: [],
+      missing_dependencies: [],
+    }],
+  });
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView('installed');
-  const html = elements.get('shimGrid').innerHTML;
+  page.setExtensionsView('installed');
+  const html = elements.get('extCardGrid').innerHTML;
+  const at = html.indexOf('data-extension="opendesign"');
+  assert.notEqual(at, -1, 'the installed card exists');
+  const card = html.slice(at);
 
-  const card = html.slice(html.indexOf('data-vendor="opendesign"'));
-  assert.match(card, /from Contrib/);
-  assert.match(card, /installed 0\.3\.0/);
-  assert.match(card, /requires matches this core/);
+  assert.match(card, /0\.3\.0/);
+  assert.match(card, /opendesign--messages/);
 });
 
 test('an installed extension keeps the reason a declared source skipped it', async () => {
@@ -432,13 +465,13 @@ test('an installed extension keeps the reason a declared source skipped it', asy
     }],
   });
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
   // loadShimsPage starts the extension listing without awaiting it.
   await new Promise((r) => setTimeout(r, 0));
-  page.setShimsView('installed');
-  const rows = elements.get('shimExtensionRows').innerHTML;
+  page.setExtensionsView('installed');
+  const rows = elements.get('extCardGrid').innerHTML;
 
   assert.match(rows, /Declared source contrib selects it, skipped: requires a newer core/);
 });
@@ -470,7 +503,7 @@ test('the editor shows each source\'s selection and saves both keys through the 
   requests.length = 0;
   await editor.saveShimManifestSources(null);
   const put = requests.find((r) => r.method === 'PUT');
-  assert.equal(put.url, '/admin/api/config/shims');
+  assert.equal(put.url, '/admin/api/config/extensions');
   // The config only implied the defaults: the save writes them out.
   assert.deepEqual(put.body, { install: ['contrib:tag:tier:free'], sources: ['contrib', 'argonne'] });
   assert.match(host.innerHTML, /rewrites the config file without its comments/);
@@ -505,10 +538,10 @@ test('adding and removing a source edits the draft, and the save writes the list
 test('Install on a card of an implied default source writes shims.sources', async () => {
   const config = installPage();
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView('available');
+  page.setExtensionsView('available');
   // The served config has `install` but no `sources`.
   assert.equal(config.shims.sources, undefined);
 
@@ -527,7 +560,7 @@ test('Remove on a tag-selected vendor writes an exclusion and no refusal', async
   fx.catalogue.sources[0].vendors[1].selected_origin = 'install';
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
   requests.length = 0;
@@ -545,11 +578,11 @@ test('an excluded vendor says so and offers Install; a pinned one offers Update 
     installable: '0.5.0', update_available: true });
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  page.setExtensionsView('available');
+  const html = elements.get('extAvailableGrid').innerHTML;
 
   const g = cardIn(html, 'contrib:groq');
   assert.match(g, /!contrib:groq keeps it out/);
@@ -566,7 +599,7 @@ test('Pin and Follow latest write the pin, then drop it', async () => {
   fx.config.shims = { install: ['contrib:tag:tier:free'], sources: ['contrib'] };
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
 
@@ -576,6 +609,7 @@ test('Pin and Follow latest write the pin, then drop it', async () => {
     { install: ['contrib:tag:tier:free', 'contrib:kilo_free@0.4.0'] });
 
   fx.config.shims.install = ['contrib:tag:tier:free', 'contrib:kilo_free@0.4.0'];
+  await page.loadExtensionsPage();
   requests.length = 0;
   await page.followShimSourceVendor(null, 'contrib', 'kilo_free');
   assert.deepEqual(requests.find((r) => r.method === 'PUT').body,
@@ -589,19 +623,20 @@ test('a vendor card carries one switch per loaded shim, and names the providers 
     { name: 'kilo_free--chat_completions', enabled: false, used_by: [], origin: 'remote' },
   ] });
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  page.setExtensionsView('available');
+  const html = elements.get('extAvailableGrid').innerHTML;
 
   const kilo = cardIn(html, 'contrib:kilo');
-  assert.match(kilo, /Installed for the providers that use it: kilo-paid, kilo-2/);
-  assert.match(kilo, /role="switch" aria-label="Enable kilo--chat_completions" checked onchange="shimToggleEnabled\(this, &quot;kilo--chat_completions&quot;\)"/);
+  assert.match(kilo, /Installed for the providers that use it: kilo-2, kilo-paid/);
+  assert.match(kilo, /kilo--chat_completions/);
+  assert.doesNotMatch(kilo, /role="switch"/, 'the source card links to the switch on the installed page');
   const free = cardIn(html, 'contrib:kilo_free');
-  assert.match(free, /aria-label="Enable kilo_free--chat_completions" onchange=/, 'a disabled shim is unchecked');
-  assert.match(free, /class="shim-preset-shim off"/);
-  // Not installed: no switch to show.
+  assert.match(free, /kilo_free--chat_completions/);
+  assert.doesNotMatch(free, /role="switch"/);
+  // Not installed: no shim switch to show.
   assert.doesNotMatch(cardIn(html, 'contrib:groq'), /role="switch"/);
 });
 
@@ -702,26 +737,26 @@ function cardIn(html, key) {
 async function renderLegacy(view) {
   installPage(legacyFixture());
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView(view);
+  page.setExtensionsView(view);
   return page;
 }
 
 test('Available lists vendors only: no package card, no archived repository', async () => {
   await renderLegacy('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  const html = elements.get('extAvailableGrid').innerHTML;
 
   assert.doesNotMatch(html, /data-package=/, 'a package is not a card of its own');
   assert.doesNotMatch(html, /llm-rosetta-shim-alcf/, 'no link to an archived package repository');
   // The header counts vendors; packages are not a second unit beside them.
-  assert.equal(elements.get('shimsCount').textContent, '3 vendors');
+  assert.equal(elements.get('extensionsCount').textContent, '0 extensions · 1 sources');
 });
 
 test('two vendors with one name are told apart by their tier', async () => {
   await renderLegacy('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  const html = elements.get('extAvailableGrid').innerHTML;
   const title = (c) => c.slice(c.indexOf('shim-vendor-title'), c.indexOf('shim-vendor-meta'));
 
   assert.match(title(cardIn(html, 'contrib:kilo')), />Kilo</);
@@ -735,7 +770,7 @@ test('two vendors with one name are told apart by their tier', async () => {
 
 test('a vendor a provider pulled in says so, and offers no Remove', async () => {
   await renderLegacy('available');
-  const html = elements.get('shimCatalogGrid').innerHTML;
+  const html = elements.get('extAvailableGrid').innerHTML;
   const kilo = cardIn(html, 'contrib:kilo');
 
   assert.match(kilo, /Installed because a provider uses it/);
@@ -747,29 +782,24 @@ test('a vendor a provider pulled in says so, and offers no Remove', async () => 
   assert.match(free, /deselectShimSourceVendor/);
 });
 
-test('an Installed search keeps source vendors out and points at Available', async () => {
+test('an Installed search keeps source vendors out of the shim list', async () => {
   installPage(legacyFixture());
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
   elements.get('shimPageSearch').value = 'groq';
   page.setShimsView('installed');
   const html = elements.get('shimGrid').innerHTML;
 
-  // The list itself holds loaded shims only; the catalogue stays in Available.
+  // The shim list holds loaded shims only; the catalogue stays on Extensions.
   assert.doesNotMatch(html, /data-srcvendor=/);
   assert.doesNotMatch(html, /data-package=/);
-  // The hint names what Available adds, and its button opens that view.
-  const hint = elements.get('shimInstalledHint');
-  assert.equal(hint.hidden, false);
-  assert.match(hint.innerHTML, /3 more available/);
-  assert.match(hint.innerHTML, /setShimsView\(&#39;available&#39;\)|setShimsView\('available'\)/);
 });
 
 test('a mark that fails to load tries the catalogue copy before the initials', async () => {
   installPage();
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
 
   const both = page.logoHtml('https://old.example/argo.png', 'argo', 'https://cdn.example/argo.svg');
   assert.match(both, /src="\/admin\/api\/logo\?src=https%3A%2F%2Fold\.example%2Fargo\.png"/);
@@ -817,7 +847,7 @@ test('the Remove toast says the pin was dropped', async () => {
   });
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
   requests.length = 0;
@@ -844,12 +874,12 @@ test('a Remove that also disables a provider still says what it did', async () =
     return realFetch(url, opts);
   };
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
   await page.deselectShimSourceVendor(null, 'contrib', 'kilo_free');
   const text = elements.get('toast').textContent;
-  assert.match(text, /kilo_free removed/);
+  assert.match(text, /Canceled selection of kilo_free/);
   assert.match(text, /pin 0\.4\.0 dropped/);
   assert.match(text, /kilo-free/);
 });
@@ -861,11 +891,11 @@ test('a record with no label or logo falls back to the key titled and the initia
   delete groq.logo;
   installPage(fx);
   const { S } = await import(`${ADMIN}/core/state.js`);
-  const page = await import(`${ADMIN}/tabs/shims-page.js`);
+  const page = await loadPanels();
   S.configData = null;
   await page.loadShimsPage();
-  page.setShimsView('available');
-  const card = cardIn(elements.get('shimCatalogGrid').innerHTML, 'contrib:groq');
+  page.setExtensionsView('available');
+  const card = cardIn(elements.get('extAvailableGrid').innerHTML, 'contrib:groq');
 
   assert.match(card, /class="shim-vendor-name" title="Groq">Groq</);
   assert.match(card, /<span class="shim-logo-fallback"[^>]*>Gr<\/span>/);

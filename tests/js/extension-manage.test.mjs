@@ -94,9 +94,9 @@ test('an image extension with no declared source has no replace action', () => {
   assert.equal(a.replace, null);
 });
 
-test('the row carries the three provenances and the switch only outside the directory', () => {
+test('every installed extension row carries a switch, including a directory install', () => {
   assert.equal(rowActions(claude(), null, null).provenance, 'directory');
-  assert.equal(rowActions(claude(), null, null).canToggle, false);
+  assert.equal(rowActions(claude(), null, null).canToggle, true);
   assert.equal(rowActions(claude({ provenance: 'image' }), null, null).canToggle, true);
   assert.equal(rowActions(claude({ provenance: 'manual', removable: false }), null, null).canToggle, true);
 });
@@ -107,9 +107,9 @@ test('the stored removable flag decides, not the origin', () => {
   assert.equal(a.canUpdate, false);
 });
 
-test('an orphan shim row toggles through the shim switch, not an extension id', () => {
+test('an orphan shim row has no extension switch; the shims page offers one', () => {
   const a = rowActions(claude({ provenance: 'orphan' }), null, null);
-  assert.equal(a.canToggle, true);
+  assert.equal(a.canToggle, false);
   assert.equal(a.toggleVia, 'shims');
   assert.equal(a.canCheck, false);
   assert.equal(a.canUpdate, false);
@@ -217,12 +217,12 @@ test('a write is a success only when it says ok true', () => {
 
 test('the disable button asks for the new state, not its inverse', () => {
   const page = readFileSync(
-    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/shims-page.js'),
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/extensions-page.js'),
     'utf8',
   );
   // The third argument is the state to reach: true enables, false disables.
   // An inverted argument made the Disable button post enabled=true, which the
   // real-gateway harness caught before this test existed.
-  assert.match(page, /onclick="\$\{toggleFn\}\(this, \$\{id\}, \$\{a\.disabled\}\)"/);
+  assert.match(page, /onchange="toggleExtension\(this, \$\{jsArg\(ext\.id\)\}, this\.checked\)"/);
   assert.doesNotMatch(page, /a\.disabled \? 'false' : 'true'/);
 });
