@@ -1160,6 +1160,10 @@ canvas { width: 100%; height: 160px; }
    reserved so a row that has one (`providers: [x]`) and one that does not
    (`provider: x`) line their names up. */
 .provider-menu-row.pd-single { grid-template-columns: auto minmax(0, 1fr) auto; }
+/* The shorthand `provider: x` entry has no lane switch.  Its empty cell keeps
+   the name column, and the Test button in the last one, at the same x as a row
+   that does have a switch. */
+.provider-menu-row .pm-switch-slot { width:32px; }
 .provider-menu-row.pd-single.md-fallback { grid-template-columns: minmax(0, 1fr) auto; }
 /* A multi-provider row: grip, switch, name, caps, actions.  The grip is the
    order control — the same drag the Routing board offers.  Weight, test and
@@ -1644,10 +1648,10 @@ input.is-host-mismatch { border-color: var(--neg); }
   #tab-models .model-actions-cell .test-group,
   #tab-models .model-actions-cell .more-menu-toggle { opacity:1; }
 }
-/* The provider column reads as one line per row: the name starts on the
-   heading's own text line, and what identifies the provider — the logo, or
-   the multi-provider chip's frame — hangs to its left.  A name too long is
-   clipped by its own span, so the cell itself no longer has to hide the
+/* The provider column reads as one line per row: a single provider's logo —
+   or its text when it has no logo — and the multi-provider chip's label start
+   at the same x.  Both sit 20 px before the cell's text edge.  A name too long
+   is clipped by its own span, so the cell itself no longer has to hide the
    overhang. */
 #tab-models .model-provider-cell { overflow:visible; }
 #tab-models .model-provider-cell > .provider-link {
@@ -1655,7 +1659,8 @@ input.is-host-mismatch { border-color: var(--neg); }
      must cover its text and not the whole 28% column under the pointer. */
   display:inline-flex; align-items:center; gap:6px; vertical-align:middle;
   padding-left:0;
-  /* 14 px logo + 6 px gap: the name lands on the heading's line. */
+  /* 20 px before the cell's text edge: with a logo that is its left edge,
+     and without one it is where the text starts. */
   margin-left:-20px;
   max-width:calc(100% + 20px); min-width:0;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
@@ -1663,9 +1668,9 @@ input.is-host-mismatch { border-color: var(--neg); }
 #tab-models .model-provider-cell > .provider-link > span { min-width:0; }
 /* The gap spaces the pair; the logo's own right margin would space it twice. */
 #tab-models .model-provider-cell > .provider-link .pm-logo { margin-right:0; }
-/* The chip keeps its frame, and its label sits on the same line as the
-   single-provider names: 1 px border + 10 px padding to the left. */
-#tab-models .model-provider-cell .provider-multi-btn { margin-left:-11px; }
+/* The chip keeps its frame, and its label starts where a single provider's
+   logo starts: 1 px border + 10 px padding to the left of the label. */
+#tab-models .model-provider-cell .provider-multi-btn { margin-left:-31px; }
 #tab-models .model-actions-cell { text-align:right;white-space:nowrap;position:relative; }
 .provider-detail-grid { display:grid;grid-template-columns:minmax(100px,auto) 56px 1fr auto;gap:8px;align-items:center;font-size:12px; }
 .model-count, .provider-count { font-size:12px;color:var(--text-dim);margin-left:auto; }

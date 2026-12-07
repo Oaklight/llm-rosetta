@@ -1111,7 +1111,7 @@ function _detailProviderRows(name, info, disabledProviders) {
     ? `<span class="pm-note is-account">${t('model.laneAccountOff')}</span>`
     : '';
   return `<div class="provider-menu-row pd-single${off ? ' pm-off' : ''}">
-      ${switchHtml}
+      ${switchHtml || '<span class="pm-switch-slot" aria-hidden="true"></span>'}
       <span class="pm-id">
         <span class="pm-idline">${_pmLogo(p.name)}<button type="button" class="provider-link pm-name" title="${esc(p.name)}" onclick="goToProviderFromModel(${jsArg(p.name)})">${esc(_providerLabel(p.name))}</button></span>
         <span class="pm-upstream">${p.upstream_model ? `→ ${esc(p.upstream_model)}` : ''}${note}${accountNote}</span>

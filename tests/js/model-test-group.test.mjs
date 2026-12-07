@@ -64,6 +64,11 @@ test('the drawer row for a single provider uses the shared builder', () => {
     /<div class="test-group"><button[^>]*>.*?<\/button><\/div>/,
     'no bare Test button without its menu is left behind',
   );
+  assert.match(
+    body,
+    /switchHtml \|\| '<span class="pm-switch-slot" aria-hidden="true"><\/span>'/,
+    'a row without a lane switch still fills the first grid cell, so Test is last',
+  );
 });
 
 test('the multi-provider dropdown uses the shared builder', () => {
