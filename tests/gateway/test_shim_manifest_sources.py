@@ -837,10 +837,10 @@ class TestRetiredPresets:
     #: What each refusal tells the operator to do.  ``remotes`` has no migrate
     #: hint on purpose: the tool cannot map an explicit archive URL.
     ADVICE = {
-        "presets": "'shims.install'",
-        "include": "'shims.install'",
-        "exclude": "'!<source>:<vendor>'",
-        "remotes": "'shims.sources'",
+        "presets": "'extensions.install'",
+        "include": "'extensions.install'",
+        "exclude": "'extensions.install'",
+        "remotes": "'extensions.sources'",
         "paths": "extension folder",
     }
 
@@ -856,7 +856,7 @@ class TestRetiredPresets:
         with pytest.raises(ValueError) as caught:
             parse_shims_section({"remotes": [{"url": "https://x.example/a.tar.gz"}]})
         message = str(caught.value)
-        assert "shims.sources" in message and "extensions directory" in message
+        assert "extensions.sources" in message and "extensions directory" in message
         assert "llm-rosetta gateway migrate" not in message
 
     def test_every_retired_key_is_named_in_one_error(self):
@@ -940,7 +940,7 @@ class TestConfig:
         assert spec.fallback_url == "https://mirror.example/index.json"
         assert spec.token_env == "SHIM_TOKEN"
 
-    def test_the_admin_save_keeps_sources_and_install(self):
+    def test_the_shim_save_never_writes_the_install_declaration(self):
         from llm_rosetta_gateway.admin.routes.config.shims import (
             _merge_shim_sources_body,
         )
@@ -948,7 +948,7 @@ class TestConfig:
         merged = _merge_shim_sources_body(
             {}, {"sources": ["contrib"], "install": ["opencode"]}
         )
-        assert merged == {"sources": ["contrib"], "install": ["opencode"]}
+        assert merged == {}
 
 
 class TestRecordLevelManifest:

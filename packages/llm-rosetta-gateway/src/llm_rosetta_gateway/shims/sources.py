@@ -59,7 +59,7 @@ from .manifest_sources.status import check_manifest_updates, scan_manifest_statu
 _rebuild_lock = threading.Lock()
 
 #: Shim names installed by the most recent rebuild from manifest installs and
-#: ``shims.sources``.  Tracked so a later rebuild can drop exactly those while
+#: ``extensions.sources``.  Tracked so a later rebuild can drop exactly those while
 #: leaving shims registered in-process via ``register_shim`` alone.
 _source_shims: set[str] = set()
 
@@ -103,7 +103,7 @@ def rebuild_shims(
         disabled: Shim names to leave out of the registry once everything has
             loaded.  A name is dropped after its source registers it, so the
             sources stay the one account of what a configuration declares.
-        manifests: The ``shims.sources`` / ``shims.install`` plan.
+        manifests: The ``extensions.sources`` / ``extensions.install`` plan.
         force_refresh: Refetch every manifest regardless of its age.
 
     Returns:

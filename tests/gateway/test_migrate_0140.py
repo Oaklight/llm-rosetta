@@ -18,6 +18,7 @@ from llm_rosetta.api import FORMATS_BY_TYPE, retired_names
 
 from llm_rosetta_gateway._vendor import jsonx
 from llm_rosetta_gateway.config.migrate import migrate_0140 as mig
+from llm_rosetta_gateway.config.migrate.migrations import CURRENT_VERSION
 
 ROWS = retired_names.RETIRED_NAMES
 
@@ -847,12 +848,15 @@ def test_a_config_that_passes_check_is_not_rewritten_by_the_first_load(
 ) -> None:
     from llm_rosetta_gateway.config.loader import load_gateway_config
 
-    path = _versioned(tmp_path, 4)
+    path = _versioned(tmp_path, CURRENT_VERSION - 1)
     assert mig.main(["--config", str(path), "--check"]) == 3
     assert mig.main(["--config", str(path), "--write"]) == 0
     assert mig.main(["--config", str(path), "--check"]) == 0
     written = path.read_bytes()
-    assert b'"config_version": 5' in written and b"// keep me" in written
+    assert (
+        f'"config_version": {CURRENT_VERSION}'.encode() in written
+        and b"// keep me" in written
+    )
     load_gateway_config(str(path))
     assert path.read_bytes() == written
     assert sorted(p.name for p in tmp_path.iterdir() if "pre-migration" in p.name) == []

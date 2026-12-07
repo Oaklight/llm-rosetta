@@ -1,6 +1,6 @@
 """The plan: which manifests to read and which vendors to take from them.
 
-Parses ``shims.install`` entries and ``shims.sources`` entries, and locates a
+Parses ``extensions.install`` entries and ``extensions.sources`` entries, and locates a
 source's cache directory, dist root and manifest URLs.
 """
 
@@ -38,7 +38,7 @@ _VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.+-]*$")
 
 @dataclass(frozen=True)
 class InstallSelector:
-    """One ``shims.install`` entry, parsed.
+    """One ``extensions.install`` entry, parsed.
 
     Attributes:
         raw: The entry as written.
@@ -139,7 +139,7 @@ def _overridden_reason(
             continue
         if exclusion is not None:
             out[s.raw] = (
-                f"excluded by shims.install ({exclusion.raw!r}); "
+                f"excluded by extensions.install ({exclusion.raw!r}); "
                 "removing that entry brings it back"
             )
         elif winner is not None and s.raw in winner.pin_conflict:
@@ -164,7 +164,7 @@ def excluded_by(
 
 
 def parse_selector(text: Any, **extra: Any) -> InstallSelector:
-    """Parse one ``shims.install`` entry.
+    """Parse one ``extensions.install`` entry.
 
     Accepted spellings: ``<vendor>``, ``tag:<tag>``, ``*``, and each of them
     behind a ``<source>:`` qualifier (``argonne:alcf``, ``contrib:tag:tier:free``,
@@ -185,7 +185,9 @@ def parse_selector(text: Any, **extra: Any) -> InstallSelector:
         ValueError: On a non-string or malformed entry.
     """
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("config: 'shims.install' entries must be non-empty strings")
+        raise ValueError(
+            "config: 'extensions.install' entries must be non-empty strings"
+        )
     raw = text.strip()
     source: str | None = None
     negate = raw.startswith("!")
@@ -195,16 +197,18 @@ def parse_selector(text: Any, **extra: Any) -> InstallSelector:
         rest, version = rest.split("@", 1)
         if negate or not _VERSION_RE.match(version):
             raise ValueError(
-                f"config: 'shims.install' entry {raw!r}: "
+                f"config: 'extensions.install' entry {raw!r}: "
                 + ("an exclusion takes no version" if negate else "bad version")
             )
     if not rest.startswith("tag:") and ":" in rest:
         source, rest = rest.split(":", 1)
         if not _SOURCE_ID_RE.match(source):
-            raise ValueError(f"config: 'shims.install' entry {raw!r}: bad source id")
+            raise ValueError(
+                f"config: 'extensions.install' entry {raw!r}: bad source id"
+            )
     if (negate or version) and (rest == "*" or rest.startswith("tag:")):
         raise ValueError(
-            f"config: 'shims.install' entry {raw!r}: only a vendor can be "
+            f"config: 'extensions.install' entry {raw!r}: only a vendor can be "
             + ("excluded" if negate else "pinned")
         )
     if rest == "*":
@@ -212,11 +216,11 @@ def parse_selector(text: Any, **extra: Any) -> InstallSelector:
     if rest.startswith("tag:"):
         tag = rest[4:]
         if not _TAG_RE.match(tag):
-            raise ValueError(f"config: 'shims.install' entry {raw!r}: bad tag")
+            raise ValueError(f"config: 'extensions.install' entry {raw!r}: bad tag")
         return InstallSelector(raw=raw, source=source, kind="tag", value=tag, **extra)
     if not _VENDOR_RE.match(rest):
         raise ValueError(
-            f"config: 'shims.install' entry {raw!r} is not a vendor name, "
+            f"config: 'extensions.install' entry {raw!r} is not a vendor name, "
             "'tag:<tag>', '*' or '<source>:' followed by one of them"
         )
     return InstallSelector(
@@ -232,7 +236,7 @@ def parse_selector(text: Any, **extra: Any) -> InstallSelector:
 
 @dataclass(frozen=True)
 class ManifestSourceSpec:
-    """One ``shims.sources`` entry, resolved to URLs.
+    """One ``extensions.sources`` entry, resolved to URLs.
 
     Attributes:
         key: The source id when the entry named a catalogue source; ``None``
@@ -274,7 +278,7 @@ def source_spec_from_catalogue(source: Any) -> ManifestSourceSpec:
 
 
 def parse_source_entry(entry: Any) -> ManifestSourceSpec:
-    """Parse one ``shims.sources`` entry.
+    """Parse one ``extensions.sources`` entry.
 
     A string is a catalogue id (``contrib``) or a manifest URL; an object
     carries ``url`` and optional ``fallback`` and ``token_env``.
@@ -297,33 +301,71 @@ def parse_source_entry(entry: Any) -> ManifestSourceSpec:
         entry = {"url": entry}
     if not isinstance(entry, Mapping):
         raise ValueError(
-            "config: 'shims.sources' entries must be a source id, a manifest "
+            "config: 'extensions.sources' entries must be a source id, a manifest "
             "URL, or an object with 'url'"
         )
     unknown = set(entry) - {"url", "fallback", "token_env"}
     if unknown:
         raise ValueError(
-            "config: unknown 'shims.sources' key(s): " + ", ".join(sorted(unknown))
+            "config: unknown 'extensions.sources' key(s): " + ", ".join(sorted(unknown))
         )
     url = entry.get("url")
     fallback = entry.get("fallback")
     token_env = entry.get("token_env")
     if not isinstance(url, str) or not url:
-        raise ValueError("config: a 'shims.sources' object needs a non-empty 'url'")
+        raise ValueError(
+            "config: a 'extensions.sources' object needs a non-empty 'url'"
+        )
     for value in (url, fallback):
         if value is None:
             continue
         if not isinstance(value, str):
-            raise ValueError("config: 'shims.sources' URLs must be strings")
+            raise ValueError("config: 'extensions.sources' URLs must be strings")
         try:
             _validate_url_scheme(value)
         except ShimSourceError as exc:
-            raise ValueError(f"config: 'shims.sources': {exc}") from None
+            raise ValueError(f"config: 'extensions.sources': {exc}") from None
     if token_env is not None and (not isinstance(token_env, str) or not token_env):
-        raise ValueError("config: 'shims.sources[].token_env' must be a variable name")
+        raise ValueError(
+            "config: 'extensions.sources[].token_env' must be a variable name"
+        )
     return ManifestSourceSpec(
         key=None, url=url, fallback_url=fallback or None, token_env=token_env
     )
+
+
+def without_vendor(selectors: Sequence[Any], vendor: str) -> list[Any]:
+    """Return install selectors that no longer install *vendor*.
+
+    An explicit vendor entry is dropped.  A wildcard or tag entry cannot be
+    narrowed without changing what else it installs, so an exclusion for this
+    vendor is appended instead; an exclusion already present is kept.  An
+    entry the parser cannot read is left alone — a removal must not rewrite a
+    declaration the operator has to repair by hand.  The result is used when
+    an installed extension is removed, so a reload does not bring it back.
+    """
+    if not _VENDOR_RE.match(vendor):
+        return list(selectors)
+    kept: list[Any] = []
+    excluded = False
+    had_positive = False
+    for raw in selectors:
+        try:
+            selector = parse_selector(raw)
+        except ValueError:
+            kept.append(raw)
+            continue
+        if selector.negate:
+            excluded = excluded or selector.value == vendor
+            kept.append(raw)
+            continue
+        had_positive = True
+        if selector.kind == "vendor" and selector.value == vendor:
+            continue
+        kept.append(raw)
+    if had_positive and not excluded:
+        kept.append(f"!{vendor}")
+    return kept
 
 
 def _source_root(cache_root: str | os.PathLike[str], spec: ManifestSourceSpec) -> Path:

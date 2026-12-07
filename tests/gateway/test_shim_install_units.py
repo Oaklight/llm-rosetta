@@ -2,7 +2,7 @@
 
 The vendor is the install unit (one archive, one version, one manifest
 record); the shim is the enable unit inside it (``shims.disabled``).  These
-cases pin the three ``shims.install`` spellings that make a vendor independent
+cases pin the three ``extensions.install`` spellings that make a vendor independent
 of the tag, ``*`` or legacy preset that selects it:
 
 - an exclusion ``!<source>:<vendor>`` / ``!<vendor>`` always wins;
@@ -451,7 +451,7 @@ class TestOverriddenRows:
 
         row = next(s for s in report.sources if s.vendor == "acme")
         assert row.skipped == (
-            "excluded by shims.install ('!contrib:acme'); removing that entry brings it back"
+            "excluded by extensions.install ('!contrib:acme'); removing that entry brings it back"
         )
         assert not any("matched no vendor" in m for m in logs), logs
 
@@ -614,7 +614,7 @@ class TestExcludedMovedVendor:
 
         row = next(s for s in report.sources if s.vendor == "kilo")
         assert row.skipped == (
-            "excluded by shims.install ('!contrib:kilo'); removing that entry brings it back"
+            "excluded by extensions.install ('!contrib:kilo'); removing that entry brings it back"
         )
         assert not any("matched no vendor" in m for m in logs)
 
@@ -631,7 +631,7 @@ class TestExcludedMovedVendor:
         row = SimpleNamespace(
             vendor="kilo",
             ok=False,
-            skipped="excluded by shims.install ('!contrib:kilo'); "
+            skipped="excluded by extensions.install ('!contrib:kilo'); "
             "removing that entry brings it back",
         )
 
@@ -639,6 +639,6 @@ class TestExcludedMovedVendor:
             "kilo--chat_completions", ref, SimpleNamespace(sources=[row])
         )
 
-        assert "excluded by shims.install ('!contrib:kilo')" in reason
+        assert "excluded by extensions.install ('!contrib:kilo')" in reason
         assert "removing that entry brings it back" in reason
         assert "did not succeed" not in reason and "did not install" not in reason

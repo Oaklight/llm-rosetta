@@ -5,7 +5,7 @@ resolve: an older *spelling* of a name that still ships in a standalone vendor
 (``alcf--sophia``, ``asksage--openai_chat``), or a name that was never renamed
 but whose vendor is simply not installed (``alcf_sophia--chat_completions``).
 Both cases have to lead to the same two facts — the canonical spelling, and the
-``shims.install`` entry that makes it loadable — so the advice sentences are
+``extensions.install`` entry that makes it loadable — so the advice sentences are
 built from the stand-alone vendor table and the core retired-names table.
 
 The two tables are separate, so the first tests here keep them in step; the
@@ -97,7 +97,7 @@ class TestMigrationAdvice:
     def test_legacy_name_gets_canonical_and_install(self, legacy, canonical, install):
         advice = legacy_shim_migration_advice(legacy)
         assert canonical in advice
-        assert f"shims.install: ['{install}']" in advice
+        assert f"extensions.install: ['{install}']" in advice
 
     @pytest.mark.parametrize(
         "canonical,install",
@@ -110,7 +110,7 @@ class TestMigrationAdvice:
     def test_canonical_name_gets_only_the_install(self, canonical, install):
         assert legacy_shim_migration_advice(canonical) == ""
         advice = source_package_advice(canonical)
-        assert f"shims.install: ['{install}']" in advice
+        assert f"extensions.install: ['{install}']" in advice
 
     @pytest.mark.parametrize(
         "name",
@@ -170,20 +170,20 @@ class TestWarningPath:
         self._build("alcf--sophia", "alcf--sophia")
         warning = _warning_text(gateway_warnings)
         assert "alcf_sophia--chat_completions" in warning
-        assert "shims.install: ['argonne:alcf']" in warning
+        assert "extensions.install: ['argonne:alcf']" in warning
 
     def test_unregistered_canonical_name_warns_with_its_install_entry(
         self, gateway_warnings
     ):
         self._build("asksage--messages", "asksage--messages")
         warning = _warning_text(gateway_warnings)
-        assert "shims.install: ['argonne:asksage']" in warning
+        assert "extensions.install: ['argonne:asksage']" in warning
 
     def test_unknown_name_warns_without_advice(self, gateway_warnings):
         self._build("not-a-provider", None)
         warning = _warning_text(gateway_warnings)
         assert "generic URL template" in warning
-        assert "shims.install" not in warning
+        assert "extensions.install" not in warning
 
 
 def _warning_text(records) -> str:
@@ -208,9 +208,9 @@ class TestUnknownShimField:
         item = self._validate({"shim": "alcf--minerva", "api_key": "k"})
         assert item["category"] == "unknown_shim"
         assert "alcf_minerva--chat_completions" in item["reason"]
-        assert "shims.install: ['argonne:alcf']" in item["reason"]
+        assert "extensions.install: ['argonne:alcf']" in item["reason"]
 
     def test_unknown_shim_field_stays_terse(self):
         item = self._validate({"shim": "not-a-shim", "api_key": "k"})
         assert item["category"] == "unknown_shim"
-        assert "shims.install" not in item["reason"]
+        assert "extensions.install" not in item["reason"]

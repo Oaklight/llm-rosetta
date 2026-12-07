@@ -1,9 +1,10 @@
 """Bridge between the gateway config and declarative shim sources.
 
-The top-level ``shims`` config section declares the extension-index sources
-to read and the vendors to install from them.  This module resolves that
-section against the config file location and drives
-:func:`llm_rosetta.shims.rebuild_shims`.
+The top-level ``extensions`` section declares the extension-index sources to
+read and the vendors to install from them.  The ``shims`` section keeps the
+switches that regulate a loaded shim: ``disabled`` and the cache/strictness
+knobs.  This module resolves both sections against the config file location
+and drives :func:`llm_rosetta.shims.rebuild_shims`.
 
 Shims must be registered **before** :class:`~llm_rosetta_gateway.config.GatewayConfig`
 is constructed: its provider-type resolution looks shims up in the global
@@ -42,12 +43,32 @@ from ._types import DEFAULT_CACHE_DIRNAME, REMOTE_TTL_SECONDS, HttpGet
 logger = logging.getLogger("llm-rosetta-gateway")
 
 
+def extensions_section(raw: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """Return the canonical extension declaration of *raw*.
+
+    A migrated document spells the sources and the install selectors under
+    ``extensions``.  A document handed straight to the parser without the
+    load-time migration may still carry them under ``shims``; that is the one
+    legacy fallback, kept here so both entry points parse the same shape.
+    Canonical fields always win when both spellings are present.
+    """
+    if not isinstance(raw, Mapping):
+        return {}
+    section = raw.get("extensions")
+    if isinstance(section, Mapping):
+        return section
+    legacy = raw.get("shims")
+    if not isinstance(legacy, Mapping):
+        return {}
+    return {key: legacy[key] for key in ("sources", "install") if key in legacy}
+
+
 def shims_signature(raw: Mapping[str, Any] | None) -> str:
-    """Return a stable hash of the ``shims`` section.
+    """Return a stable hash of the sections that decide what shims load.
 
     Used by the admin reload path to skip a full shim rebuild (and any remote
-    fetch) when an unrelated part of the config changed.  Key order inside the
-    section does not affect the result.
+    fetch) when an unrelated part of the config changed.  Key order inside
+    each section does not affect the result.
 
     The hash covers the section **as the document spells it**, not the parsed
     :class:`ShimSources`: the loader stores this value and the reload path
@@ -58,25 +79,29 @@ def shims_signature(raw: Mapping[str, Any] | None) -> str:
     *raw* is the whole document: the moved vendors its providers name are
     part of the hash (see :mod:`.shims.moved`).
     """
-    section = raw.get("shims") if isinstance(raw, Mapping) else None
-    # The vendors that moved out of core are installed for the providers that
-    # name them (#1660), so a provider edit that adds one changes what a
-    # rebuild loads even when the section itself did not change.
+    shims = raw.get("shims") if isinstance(raw, Mapping) else None
+    extensions = extensions_section(raw)
     moved = sorted({ref.vendor for ref in moved_references(raw)})
-    if not section and not moved:
+    if not shims and not extensions and not moved:
         return ""
-    payload: Any = {"section": section, "moved": moved} if moved else section
+    payload: dict[str, Any] = {}
+    if shims:
+        payload["shims"] = shims
+    if extensions:
+        payload["extensions"] = extensions
+    if moved:
+        payload["moved"] = moved
     try:
         blob = json.dumps(payload, sort_keys=True, default=str)
     except (TypeError, ValueError):
-        blob = repr(section)
+        blob = repr(payload)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def _source_specs(raw_sources: Any, on_unknown: str) -> list[ManifestSourceSpec]:
-    """Parse ``shims.sources``; an unknown id is skipped or refused per *on_unknown*."""
+    """Parse ``extensions.sources``; an unknown id is skipped or refused per *on_unknown*."""
     if not isinstance(raw_sources, list):
-        raise ValueError("config: 'shims.sources' must be an array")
+        raise ValueError("config: 'extensions.sources' must be an array")
     specs: list[ManifestSourceSpec] = []
     for entry in raw_sources:
         try:
@@ -94,15 +119,15 @@ def _source_specs(raw_sources: Any, on_unknown: str) -> list[ManifestSourceSpec]
 def _resolve_manifest_plan(
     section: Mapping[str, Any], *, on_unknown: str
 ) -> ManifestPlan:
-    """Build the manifest plan from ``shims.sources`` and ``shims.install``.
+    """Build the manifest plan from ``extensions.sources`` and ``extensions.install``.
 
-    ``shims.install`` selectors read ``shims.sources`` (default
+    ``extensions.install`` selectors read ``extensions.sources`` (default
     :data:`~llm_rosetta_gateway.shims.catalog.DEFAULT_SOURCES` when only
     ``install`` is declared).
     """
     raw_install = section.get("install") or []
     if not isinstance(raw_install, list):
-        raise ValueError("config: 'shims.install' must be an array")
+        raise ValueError("config: 'extensions.install' must be an array")
     selectors: list[InstallSelector] = [parse_selector(x) for x in raw_install]
     raw_sources = section.get("sources")
     if raw_sources is None:
@@ -123,8 +148,8 @@ def _check_qualifiers(
     for selector in selectors:
         if selector.source and selector.source not in known and not has_url_source:
             message = (
-                f"config: 'shims.install' entry {selector.raw!r} names source "
-                f"{selector.source!r}, which 'shims.sources' does not declare"
+                f"config: 'extensions.install' entry {selector.raw!r} names source "
+                f"{selector.source!r}, which 'extensions.sources' does not declare"
             )
             if on_unknown == "raise":
                 raise ValueError(message)
@@ -133,20 +158,20 @@ def _check_qualifiers(
 
 #: ``shims`` keys an earlier release read and 0.14.0 refuses, with what replaced them.
 RETIRED_KEYS: dict[str, str] = {
-    "presets": "declare the vendor in 'shims.install' (for example "
+    "presets": "declare the vendor in 'extensions.install' (for example "
     "'argonne:alcf'); 'llm-rosetta gateway migrate --config <path>' rewrites the key",
-    "include": "it selected shims of a preset; use 'shims.install' selectors and "
+    "include": "it selected shims of a preset; use 'extensions.install' selectors and "
     "'shims.disabled'; 'llm-rosetta gateway migrate --config <path>' rewrites it",
     "exclude": "it selected shims of a preset; use '!<source>:<vendor>' in "
-    "'shims.install' and 'shims.disabled'; 'llm-rosetta gateway migrate --config <path>' "
+    "'extensions.install' and 'shims.disabled'; 'llm-rosetta gateway migrate --config <path>' "
     "rewrites it",
     "remotes": "an explicit archive URL has no index equivalent; publish an "
-    "extension index and list it in 'shims.sources', or install the extension "
+    "extension index and list it in 'extensions.sources', or install the extension "
     "folder into the extensions directory",
     "paths": "a local shim directory is no longer a source; turn it into an "
     "extension folder (a 'plugin.yaml' beside its shim directories) and "
     "put that folder in the extensions directory, or publish it through an "
-    "extension index and list the index in 'shims.sources'",
+    "extension index and list the index in 'extensions.sources'",
 }
 
 
@@ -197,11 +222,12 @@ class ShimSources:
         cache_root: Where fetched manifests and installs are cached, anchored the same way.
         remote_ttl: Seconds a fetched manifest may be reused without a refetch.
         strict: Whether an unknown source or a failed source stops the load.
-        declared: Whether the document carried a non-empty ``shims``
-            section.  Only this makes the object truthy — a parsed empty
-            section still resolves a cache root, which is not a declaration.
-        sources: ``shims.sources`` as written.
-        install: ``shims.install`` as written.
+        declared: Whether the document carried a non-empty ``shims`` or
+            ``extensions`` declaration.  Only this makes the object truthy —
+            an empty section still resolves a cache root, which is not a
+            declaration.
+        sources: ``extensions.sources`` as written (or the legacy fallback).
+        install: ``extensions.install`` as written (or the legacy fallback).
         manifests: The manifest sources to read and the vendor selectors —
             only the ones the document (or its defaults) declares.  A vendor
             a provider names but the document does not install is **not**
@@ -237,7 +263,7 @@ def _add_moved_installs(
 
     This used to add a ``<source>:<vendor>`` selector for every reference, so
     a config that merely named a moved vendor's shim got it installed with no
-    ``shims.install`` entry of its own.  That silent install is gone: a
+    ``extensions.install`` entry of its own.  That silent install is gone: a
     vendor comes in only through the document's own (or default) selection,
     the same as any other.  *refs* is kept read-only on the result so
     :func:`_report_moved`'s warning and the admin's removal confirmation can
@@ -261,13 +287,14 @@ def parse_shims_section(
         section: The ``shims`` mapping (or ``None``/empty).
         config_path: Path to the config file, the anchoring base for relative
             ``cache_dir``.
-        on_unknown: ``"raise"`` or ``"skip"`` for a ``shims.sources`` id this
+        on_unknown: ``"raise"`` or ``"skip"`` for an ``extensions.sources`` id this
             build does not ship.  ``None`` reads it from ``shims.strict``: a
             strict document raises, a tolerant one skips with a warning.
-        document: The whole config document.  When given, every vendor that
-            moved out of core and that a provider names is added to the
-            install selection (:func:`_add_moved_installs`), with or without
-            a ``shims`` section.
+        document: The whole config document.  Its ``extensions.sources`` and
+            ``extensions.install`` are the canonical install declaration; when
+            it is absent, *section* is the legacy fallback.  Every vendor that
+            moved out of core and that a provider names is recorded read-only
+            (:func:`_add_moved_installs`), with or without a shims section.
 
     Returns:
         The parsed section.  Falsy when the document carried none and needs
@@ -278,22 +305,26 @@ def parse_shims_section(
     """
     config_dir = os.path.dirname(config_path) if config_path else None
     refs = moved_references(document) if document is not None else []
-    if not section:
+    extensions = extensions_section(
+        document if document is not None else {"shims": section}
+    )
+    if not section and not extensions:
         return _add_moved_installs(
             ShimSources(cache_root=_cache_root(None, config_dir)), refs
         )
-    if not isinstance(section, Mapping):
+    if section is not None and not isinstance(section, Mapping):
         raise ValueError("config: 'shims' must be an object")
+    section = section or {}
 
     mode = on_unknown
     if mode is None:
         mode = "raise" if section.get("strict") is True else "skip"
     _refuse_retired_keys(section)
-    manifests = _resolve_manifest_plan(section, on_unknown=mode)
+    manifests = _resolve_manifest_plan(extensions, on_unknown=mode)
     _validate_knobs(section)
     parsed = ShimSources(
-        sources=tuple(section.get("sources") or ()),
-        install=tuple(section.get("install") or ()),
+        sources=tuple(extensions.get("sources") or ()),
+        install=tuple(extensions.get("install") or ()),
         manifests=manifests,
         disabled=tuple(resolve_disabled(section)),
         cache_root=_cache_root(section.get("cache_dir"), config_dir),
@@ -309,18 +340,22 @@ def resolve_source_config(
     config_path: str | None,
     *,
     on_unknown: str = "raise",
+    shims_section: Mapping[str, Any] | None = None,
 ) -> str:
-    """Resolve a ``shims`` section into its cache root.
+    """Resolve an extension/shims declaration into its cache root.
 
     A thin view over :func:`parse_shims_section`, kept for callers that want
-    the cache root rather than the object.
+    the cache root rather than the object.  ``section`` is the canonical
+    ``extensions`` mapping; ``shims_section`` supplies the tuning knobs when
+    the caller has both.
 
     Args:
-        section: The ``shims`` mapping (or ``None``/empty).
+        section: The ``extensions`` mapping (or ``None``/empty).
         config_path: Path to the config file, used as the anchoring base.
-        on_unknown: What to do with a ``shims.sources`` id this build does not
+        on_unknown: What to do with an ``extensions.sources`` id this build does not
             ship; defaults to raising, because every caller of this view is a
             path where the caller can still correct what it sent.
+        shims_section: The ``shims`` mapping for cache/strictness validation.
 
     Returns:
         The absolute cache root.
@@ -328,7 +363,12 @@ def resolve_source_config(
     Raises:
         ValueError: If the section or one of its fields has the wrong shape.
     """
-    sources = parse_shims_section(section, config_path, on_unknown=on_unknown)
+    sources = parse_shims_section(
+        section if shims_section is None else shims_section,
+        config_path,
+        on_unknown=on_unknown,
+        document={"extensions": section or {}, "shims": shims_section or {}},
+    )
     return sources.cache_root or _cache_root(None, None)
 
 
@@ -500,7 +540,7 @@ def _report_moved(sources: ShimSources, report: ShimLoadReport) -> None:
 
     Nothing here is installed on the config's behalf (see
     :func:`_add_moved_installs`): a reference that is not also matched by a
-    ``shims.install`` selector of the document's own stays unregistered, and
+    ``extensions.install`` selector of the document's own stays unregistered, and
     this is the one WARNING that says so, naming the vendor, where it is
     published, and the install command that would resolve it — the same
     sentence :mod:`~llm_rosetta_gateway.ops.provider_validation` builds for the
@@ -532,7 +572,7 @@ def _report_moved(sources: ShimSources, report: ShimLoadReport) -> None:
     logger.warning(
         "Shim vendor(s) %s are published from the %s shim source and not "
         "installed; referenced but unregistered: %s. Install with `llm-rosetta "
-        "ext install %s` or add shims.install: %s to the config, or remove "
+        "ext install %s` or add extensions.install: %s to the config, or remove "
         "these config entries if they are no longer wanted. Providers that "
         "use them stay disabled until then%s",
         ", ".join(vendors),
@@ -577,6 +617,7 @@ __all__ = [
     "apply_shim_section",
     "apply_shim_sources",
     "describe_shim_sources",
+    "extensions_section",
     "parse_shims_section",
     "resolve_source_config",
     "shims_signature",

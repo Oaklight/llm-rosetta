@@ -1,4 +1,4 @@
-"""Shim sources: declare, reload and check for updates."""
+"""Shim tuning: disabled names, cache knobs, reload and update checks."""
 
 from __future__ import annotations
 
@@ -37,16 +37,25 @@ def _shim_status_payload(request: Any) -> dict[str, Any]:
 def _validate_shim_sources_body(
     body: dict[str, Any], config_path: str
 ) -> Response | None:
-    """Validate a shim-sources PUT body; return an error response, or ``None``.
+    """Validate a shim-tuning PUT body; return an error response, or ``None``.
 
-    Runs the same resolution the reload path will run, so a body that would
-    make ``apply_shim_sources`` raise is rejected *before* it is persisted —
-    otherwise the bad section lands on disk and the next startup fails.
+    This route owns only the knobs that regulate a loaded shim.  Sources and
+    install selectors belong to ``extensions``; a body carrying one is refused
+    rather than silently writing to the wrong section.  The knobs are checked
+    with the same parser the loader uses, so a bad value cannot land on disk.
     """
+    extra = set(body) - {"disabled", "cache_dir", "remote_ttl", "strict"}
+    if extra:
+        return JSONResponse(
+            {
+                "error": "'sources' and 'install' belong to "
+                "'/admin/api/config/extensions'; this route only writes shim "
+                "tuning and 'shims.disabled'",
+                "reason": "bad_body",
+            },
+            status_code=400,
+        )
     disabled = body.get("disabled")
-    for key in ("sources", "install"):
-        if body.get(key) is not None and not isinstance(body.get(key), list):
-            return JSONResponse({"error": f"'{key}' must be an array"}, status_code=400)
     if disabled is not None and (
         not isinstance(disabled, list) or any(not isinstance(n, str) for n in disabled)
     ):
@@ -54,7 +63,7 @@ def _validate_shim_sources_body(
             {"error": "'disabled' must be an array of shim names"}, status_code=400
         )
     try:
-        catalogue().resolve_source_config(body, config_path)
+        catalogue().resolve_source_config({}, config_path, shims_section=body)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return None
@@ -65,16 +74,12 @@ def _merge_shim_sources_body(
 ) -> dict[str, Any]:
     """Merge a validated PUT body into the ``shims`` section.
 
-    A key absent from *body* is left alone; a present ``null`` for a list key
-    also leaves it alone (the panel sends the full state it wants).  Optional
-    knobs clear on a falsy value, and empty sub-keys are dropped so the
-    section stays tidy.
+    A key absent from *body* is left alone; a present ``null`` clears an
+    optional knob.  Empty sub-keys are dropped so the section stays tidy.
+    Sources and install selectors are never written here: they live in the
+    ``extensions`` section and are edited through their own route.
     """
-    for key in (
-        "sources",
-        "install",
-        "disabled",
-    ):
+    for key in ("disabled",):
         if body.get(key) is not None:
             section[key] = body[key]
     for key, empty in (
@@ -89,19 +94,14 @@ def _merge_shim_sources_body(
             section.pop(key, None)
         else:
             section[key] = value
-    for key in (
-        "sources",
-        "install",
-        "disabled",
-        "cache_dir",
-    ):
+    for key in ("disabled", "cache_dir"):
         if key in section and not section[key]:
             section.pop(key)
     return section
 
 
 async def put_shim_sources(request: Any) -> Response:
-    """Update the external shim sources (the top-level ``shims`` section)."""
+    """Update shim tuning and ``shims.disabled`` (not sources or installs)."""
     body, err = parse_json_body(request)
     if err:
         return err

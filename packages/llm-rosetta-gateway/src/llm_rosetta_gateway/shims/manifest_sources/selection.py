@@ -103,7 +103,7 @@ def _select_vendors(
 
     The first selector that matches a vendor speaks for it.  A vendor an
     earlier source already provided is not installed twice: the first source
-    in ``shims.sources`` order wins, and the other is logged.
+    in ``extensions.sources`` order wins, and the other is logged.
 
     A vendor with no release in the index is not selected.  *root* is
     where a vendor's last install stamp lives; its tags speak for a vendor
@@ -130,7 +130,7 @@ def _select_vendors(
         if selector is None:
             if excluded_by(selectors, source_id, vendor) is not None:
                 logger.info(
-                    "Shim source %s: vendor %r is excluded by shims.install",
+                    "Shim source %s: vendor %r is excluded by extensions.install",
                     source_id,
                     vendor,
                 )
@@ -139,7 +139,7 @@ def _select_vendors(
         if vendor in claimed:
             logger.warning(
                 "Shim source %s: vendor %r is also in %s, which comes first in "
-                "shims.sources; this source's copy is ignored",
+                "extensions.sources; this source's copy is ignored",
                 source_id,
                 vendor,
                 claimed[vendor],

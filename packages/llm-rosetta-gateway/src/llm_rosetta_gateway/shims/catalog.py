@@ -3,14 +3,14 @@
 A provider shim set that left core lives in a shim source repository that
 publishes a versioned extension index, ``index.json`` (:data:`SHIM_SOURCES`:
 ``argonne`` and ``contrib``).  The gateway reads those indexes through
-``shims.sources`` and installs vendors through ``shims.install``; the Available
+``extensions.sources`` and installs vendors through ``extensions.install``; the Available
 view of the admin Shims page lists what a source's index publishes.
 
 :data:`STANDALONE_VENDORS` records the five vendor groups that the 0.14.x
 ``shims.presets`` keys named.  Two things still read it: the sentence a missing
 standalone shim gets (:func:`source_package_advice`, and
 :func:`legacy_shim_migration_advice` for an older spelling), which names the
-``shims.install`` entry to declare, and ``llm-rosetta gateway migrate``, which rewrites
+``extensions.install`` entry to declare, and ``llm-rosetta gateway migrate``, which rewrites
 an old ``shims.presets`` key into that entry.  The retired-names table
 (``llm_rosetta.retired_names``) names the replacement of the older spellings;
 a test here keeps the two lists in step.
@@ -30,7 +30,7 @@ class StandaloneVendor:
         key: The retired preset key (``"alcf"``).
         label: Human-readable name, for a message.
         source: The manifest source that publishes it.
-        install: The ``shims.install`` selector that installs it.
+        install: The ``extensions.install`` selector that installs it.
         vendors: The vendors the selector installs.
         shims: Canonical names of the shims those vendors provide.
         repos: The repository URLs that publish the package.
@@ -150,7 +150,7 @@ class ExternalVendorRef:
     Attributes:
         vendor: The vendor name (the shim-name prefix).
         source: The catalogue source key that publishes it (``argonne``/``contrib``).
-        install_selector: The exact ``shims.install`` entry that installs it.
+        install_selector: The exact ``extensions.install`` entry that installs it.
         moved_in: The release that removed the vendor from core, or ``None``
             when the vendor was never bundled in core.
     """
@@ -280,7 +280,7 @@ def legacy_shim_migration_advice(shim_name: str | None) -> str:
         return ""
     return (
         f" Use the canonical shim {canonical!r} with "
-        f"shims.install: ['{vendor.install}'] and configure its connection "
+        f"extensions.install: ['{vendor.install}'] and configure its connection "
         "defaults."
     )
 
@@ -296,7 +296,7 @@ def source_package_advice(shim_name: str | None) -> str:
         return ""
     return (
         f" The standalone package {vendor.label!r} provides it; declare "
-        f"shims.install: ['{vendor.install}']."
+        f"extensions.install: ['{vendor.install}']."
     )
 
 
@@ -326,8 +326,8 @@ class ShimSource:
     """A shim source repository that publishes a versioned manifest (#1660).
 
     Attributes:
-        key: The source id, as ``shims.sources`` and the ``<source>:`` prefix
-            of a ``shims.install`` selector spell it.  It equals the
+        key: The source id, as ``extensions.sources`` and the ``<source>:`` prefix
+            of a ``extensions.install`` selector spell it.  It equals the
             manifest's ``source`` field.
         label: Human-readable name.
         repo: The repository URL.
@@ -364,7 +364,7 @@ class ShimSource:
         }
 
 
-#: The source repositories that publish a manifest.  ``shims.sources`` names
+#: The source repositories that publish a manifest.  ``extensions.sources`` names
 #: them by key; a URL names any other source.  A vendor's mark and name come
 #: from the manifest's release records (``logo`` / ``label``), not from here.
 SHIM_SOURCES: tuple[ShimSource, ...] = (
@@ -380,7 +380,7 @@ SHIM_SOURCES: tuple[ShimSource, ...] = (
     ),
 )
 
-#: The sources ``shims.install`` reads when ``shims.sources`` is not declared.
+#: The sources ``extensions.install`` reads when ``extensions.sources`` is not declared.
 DEFAULT_SOURCES: tuple[str, ...] = ("contrib", "argonne")
 
 

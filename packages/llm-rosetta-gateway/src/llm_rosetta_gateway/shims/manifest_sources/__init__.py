@@ -2,7 +2,7 @@
 
 An extension repository publishes ``index.json`` and its wheels as release
 assets (the format is :mod:`llm_rosetta.extensions`).  The gateway's
-``shims.sources`` names the indexes to read and ``shims.install`` the
+``extensions.sources`` names the indexes to read and ``extensions.install`` the
 extensions to take from them.  Per selected extension this package:
 
 1. picks the newest release this interpreter and core can run
@@ -34,7 +34,7 @@ and the loader refuses an extension whose declared names another owner holds
 (the status says which).  An extension all of whose shims are held is skipped
 before it is downloaded.
 
-An installed extension loads whether or not ``shims.install`` still selects
+An installed extension loads whether or not ``extensions.install`` still selects
 it; the selection decides what is installed and kept current,
 ``shims.disable`` what is switched off.  An extension's
 ``requires.extensions`` that are not installed are reported in the vendor's

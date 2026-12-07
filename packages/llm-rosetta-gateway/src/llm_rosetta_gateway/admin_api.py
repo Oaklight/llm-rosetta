@@ -291,14 +291,35 @@ class AdminQuotaRouting(Protocol):
 class AdminShimSourceFacts(Protocol):
     """The declarative shim sources, read and applied without an app."""
 
+    def provider_shim_usage(self, config: Any) -> dict[str, list[dict[str, Any]]]:
+        """Map each shim to its provider references, disabled ones included.
+
+        Each reference carries ``name`` and ``enabled`` so an admin row can
+        show which provider is switched off without dropping it from the
+        count.
+        """
+        ...
+
     def shims_signature(self, raw: Mapping[str, Any] | None) -> str:
-        """A stable hash of the ``shims`` section of *raw*."""
+        """A stable hash of the shim-deciding sections of *raw*."""
         ...
 
     def resolve_source_config(
-        self, section: Mapping[str, Any] | None, config_path: str | None
+        self,
+        section: Mapping[str, Any] | None,
+        config_path: str | None,
+        *,
+        shims_section: Mapping[str, Any] | None = None,
     ) -> str:
-        """Resolve a ``shims`` section into its cache root; raises if invalid."""
+        """Resolve an ``extensions`` declaration into its cache root; raises if invalid."""
+        ...
+
+    def extension_install_without(self, install: Any, ext_id: str) -> list[Any]:
+        """The ``extensions.install`` selectors left after removing *ext_id*.
+
+        An explicit selector for it is dropped; a wildcard or tag selector
+        gets an exclusion instead, so a reload cannot install it again.
+        """
         ...
 
     def apply_shim_sources(

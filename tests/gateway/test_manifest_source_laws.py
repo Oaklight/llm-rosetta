@@ -651,7 +651,7 @@ def test_each_entry_that_did_not_install_the_vendor_says_why(
     exclusion = plan.excluded_by(selectors, source_id, vendor)
     for raw, why in reasons.items():
         if exclusion is not None:
-            assert "excluded by shims.install" in why and exclusion.raw in why
+            assert "excluded by extensions.install" in why and exclusion.raw in why
         elif winner is not None and raw in winner.pin_conflict:
             assert why.startswith("pinned more than once")
         else:

@@ -1,6 +1,8 @@
-"""Installed extensions (epic #1703).
+"""Extensions: install declaration, installed extensions and their switches.
 
-``GET /admin/api/extensions`` lists what core found and what is installed: the
+``GET/PUT /admin/api/config/extensions`` reads and writes the canonical
+``extensions.sources`` and ``extensions.install`` declarations.  ``GET
+/admin/api/extensions`` lists what core found and what is installed: the
 state and reason of each, the shims and transports it provides, the external
 programs it drives and the extensions it still needs.  The listing is read-only;
 the one write is ``POST /admin/api/extensions/<id>/install-cli``, which installs
@@ -31,11 +33,139 @@ from llm_rosetta_gateway.admin_api import (
 )
 
 from .._shared import (
+    _get_config_io,
     _get_config_path,
     _reload_gateway_config,
     config_mutate,
     parse_json_body,
 )
+
+
+def _extension_status(request: Any) -> dict[str, Any]:
+    """The last shim load report, in the shape the settings pane reads."""
+    report = admin_context(request).shim_source_report()
+    if report is None:
+        return {
+            "sources": [],
+            "total_shims": 0,
+            "rebuilt_at": 0.0,
+            "failure_count": 0,
+        }
+    return report.to_dict()
+
+
+async def get_extension_config(request: Any) -> Response:
+    """Read the canonical ``extensions`` section and the last load report.
+
+    Returns:
+        ``{"extensions": {"sources", "install", "disabled"}, "status": ...}``.
+        The disabled ids are read here so the panel can compose the effective
+        state, but this route never writes them: that is the enable switch's
+        own record.
+    """
+    config_path = _get_config_path(request)
+    try:
+        raw = _get_config_io(request).load_raw(config_path)
+    except Exception as exc:  # noqa: BLE001 - the page must still render
+        return JSONResponse(
+            {"error": f"Cannot read extensions: {exc}"}, status_code=500
+        )
+    section = raw.get("extensions")
+    if not isinstance(section, dict):
+        section = {}
+    return JSONResponse(
+        {
+            "extensions": {
+                "sources": section.get("sources", []),
+                "install": section.get("install", []),
+                "disabled": section.get("disabled", []),
+            },
+            "status": _extension_status(request),
+        }
+    )
+
+
+def _validate_extension_config_body(
+    body: dict[str, Any], config_path: str, shims_section: Any
+) -> Response | None:
+    """Reject an extensions PUT before it can write an invalid declaration."""
+    extra = set(body) - {"sources", "install"}
+    if extra:
+        return JSONResponse(
+            {
+                "error": "Only 'sources' and 'install' may be given; "
+                "'disabled' is written by the enable switch",
+                "reason": "bad_body",
+            },
+            status_code=400,
+        )
+    for key in ("sources", "install"):
+        if body.get(key) is not None and not isinstance(body[key], list):
+            return JSONResponse({"error": f"'{key}' must be an array"}, status_code=400)
+    try:
+        catalogue().resolve_source_config(
+            body,
+            config_path,
+            shims_section=shims_section if isinstance(shims_section, dict) else None,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return None
+
+
+async def put_extension_config(request: Any) -> Response:
+    """Replace the declared extension sources and install selectors.
+
+    The body carries ``sources`` and/or ``install``; an omitted or null key is
+    left alone, and an empty array clears the declaration.  ``disabled`` is
+    never written here, so changing a source cannot silently enable a shim an
+    operator switched off.
+    """
+    body, error = parse_json_body(request)
+    if error is not None:
+        return error
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+
+    config_path = _get_config_path(request)
+    raw = _get_config_io(request).load_raw(config_path)
+    shims_section = raw.get("shims")
+    validation_error = _validate_extension_config_body(body, config_path, shims_section)
+    if validation_error is not None:
+        return validation_error
+
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return ctx.error
+        existing = ctx.data.get("extensions")
+        if existing is not None and not isinstance(existing, dict):
+            return JSONResponse(
+                {"error": "'extensions' in the config is not an object"},
+                status_code=400,
+            )
+        section = dict(existing or {})
+        for key in ("sources", "install"):
+            if key not in body or body[key] is None:
+                continue
+            if body[key]:
+                section[key] = body[key]
+            else:
+                section.pop(key, None)
+        if section:
+            ctx.data["extensions"] = section
+        else:
+            ctx.data.pop("extensions", None)
+        ctx.commit()
+
+    if ctx.error:
+        return ctx.error
+    return JSONResponse(
+        {
+            "ok": True,
+            "extensions": ctx.data.get("extensions", {}),
+            "status": _extension_status(request),
+        }
+    )
 
 
 async def get_extensions(request: Any) -> Response:

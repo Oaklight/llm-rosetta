@@ -14,7 +14,7 @@ each handler lives in the module for the resource it edits:
 :mod:`.shim_files`            loaded shims: inventory, view, enable switch
 :mod:`.shim_manifests`        vendor manifests: rows, view, inheritance
 :mod:`.shim_source_catalog`   manifest sources and every vendor they publish
-:mod:`.extensions`            installed extensions (listing; install of a declared program)
+:mod:`.extensions`            extension declaration and installed extensions
 :mod:`.upstream`              upstream model discovery and routing loops
 :mod:`.bulk`                  bulk add: merge a provider into a model entry
 ============================  ============================================
@@ -60,6 +60,7 @@ from .shim_manifests import (
     get_shim_manifests,
 )
 from .extensions import (
+    get_extension_config,
     get_extension_removal_plan,
     get_extensions,
     post_extension_check_updates,
@@ -67,6 +68,7 @@ from .extensions import (
     post_extension_install_cli,
     post_extension_remove,
     post_extension_update,
+    put_extension_config,
 )
 from .shim_source_catalog import get_shim_source_catalog
 from .shims import (
@@ -108,6 +110,7 @@ __all__ = [
     "delete_provider",
     "fetch_upstream_models",
     "get_config",
+    "get_extension_config",
     "get_extension_removal_plan",
     "get_extensions",
     "post_extension_check_updates",
@@ -122,6 +125,7 @@ __all__ = [
     "post_shims_check_updates",
     "post_shims_reload",
     "post_shim_enabled",
+    "put_extension_config",
     "put_mcp_settings",
     "put_model",
     "put_provider",
@@ -189,7 +193,19 @@ def register_config_routes(app: Any) -> None:
     app.route("/admin/api/config/shims", methods=["GET"])(
         _guard("providers", get_loaded_shims)
     )
-    # Registered before ``shims/<name>``, which would read it as a shim name.
+    # The canonical extension declaration: sources and install selectors.
+    # Registered before the ``extensions/<id>`` routes, which are narrower.
+    app.route("/admin/api/config/extensions", methods=["GET"])(
+        _guard("providers", get_extension_config)
+    )
+    app.route("/admin/api/config/extensions", methods=["PUT"])(
+        _guard("providers", put_extension_config)
+    )
+    # The vendor catalogue is offered at the extensions resource and keeps its
+    # old path as an alias for panels that have not moved yet.
+    app.route("/admin/api/extensions/source-catalog", methods=["GET"])(
+        _guard("providers", get_shim_source_catalog)
+    )
     app.route("/admin/api/config/shims/source-catalog", methods=["GET"])(
         _guard("providers", get_shim_source_catalog)
     )

@@ -109,42 +109,38 @@ class TestApplyShimSources:
         assert seen["force_refresh"] is True
 
 
-class TestMergeShimSourcesBody:
-    """The PUT handler's merge, in isolation from the request plumbing."""
+class TestMergeShimBody:
+    """The shim PUT merge only writes tuning, never the install declaration."""
 
-    def test_install_selectors_are_persisted(self):
+    def test_install_selectors_are_ignored(self):
         from llm_rosetta_gateway.admin.routes.config import _merge_shim_sources_body
 
-        assert _merge_shim_sources_body({}, {"install": ["argonne:argo"]}) == {
-            "install": ["argonne:argo"]
+        assert _merge_shim_sources_body({}, {"install": ["argonne:argo"]}) == {}
+
+    def test_absent_disabled_leaves_the_section_alone(self):
+        from llm_rosetta_gateway.admin.routes.config import _merge_shim_sources_body
+
+        section = {"disabled": ["a"]}
+        assert _merge_shim_sources_body(section, {"install": ["argonne:argo"]}) == {
+            "disabled": ["a"]
         }
 
-    def test_absent_install_leaves_the_section_alone(self):
+    def test_empty_disabled_is_dropped(self):
         from llm_rosetta_gateway.admin.routes.config import _merge_shim_sources_body
 
-        section = {"install": ["argonne:argo"]}
-        assert _merge_shim_sources_body(section, {"sources": []}) == {
-            "install": ["argonne:argo"]
-        }
+        assert _merge_shim_sources_body({"disabled": ["a"]}, {"disabled": []}) == {}
 
-    def test_empty_install_is_dropped(self):
-        from llm_rosetta_gateway.admin.routes.config import _merge_shim_sources_body
-
-        assert (
-            _merge_shim_sources_body({"install": ["argonne:argo"]}, {"install": []})
-            == {}
-        )
-
-    def test_other_keys_survive_an_install_update(self):
+    def test_other_tuning_keys_survive_a_disabled_update(self):
         from llm_rosetta_gateway.admin.routes.config import _merge_shim_sources_body
 
         merged = _merge_shim_sources_body(
-            {"disabled": ["a"], "strict": True}, {"install": ["argonne:alcf"]}
+            {"disabled": ["a"], "strict": True, "cache_dir": ".cache"},
+            {"disabled": ["b"], "install": ["argonne:alcf"]},
         )
         assert merged == {
-            "disabled": ["a"],
+            "disabled": ["b"],
             "strict": True,
-            "install": ["argonne:alcf"],
+            "cache_dir": ".cache",
         }
 
 
@@ -203,7 +199,7 @@ class TestRetiredKeys:
             apply_shim_section({"paths": ["./shims"]}, str(tmp_path / "config.jsonc"))
 
     def test_the_message_names_the_install_replacement(self, tmp_path: Path):
-        with pytest.raises(ValueError, match="shims.install"):
+        with pytest.raises(ValueError, match="extensions.install"):
             apply_shim_section({"presets": ["alcf"]}, str(tmp_path / "config.jsonc"))
 
 
@@ -395,28 +391,26 @@ class TestAdminHelpers:
 
     def test_validate_accepts_good_body(self, tmp_path: Path):
         cfg = str(tmp_path / "config.jsonc")
-        assert _validate_shim_sources_body({"install": []}, cfg) is None
+        assert _validate_shim_sources_body({"disabled": []}, cfg) is None
 
     @pytest.mark.parametrize(
         "key", ["presets", "include", "exclude", "remotes", "paths"]
     )
-    def test_validate_rejects_a_retired_key(self, key, tmp_path: Path):
-        """The admin PUT refuses a key 0.14.0 removed, naming the release."""
+    def test_validate_refuses_any_key_outside_shim_tuning(self, key, tmp_path: Path):
+        """The shim route no longer accepts an install-declaration key."""
         cfg = str(tmp_path / "config.jsonc")
         response = _validate_shim_sources_body({key: {"x": ["y"]}}, cfg)
         assert response is not None
         assert response.status_code == 400
-        assert b"0.14.0" in response.body
+        assert b"/admin/api/config/extensions" in response.body
 
     @pytest.mark.parametrize(
         "key", ["presets", "include", "exclude", "remotes", "paths"]
     )
-    def test_validate_accepts_a_retired_key_that_holds_nothing(
-        self, key, tmp_path: Path
-    ):
-        """A stale panel that sends an empty list is not refused for it."""
+    def test_validate_refuses_a_retired_key_even_when_empty(self, key, tmp_path: Path):
+        """A stale panel cannot write a key the shim section does not own."""
         cfg = str(tmp_path / "config.jsonc")
-        assert _validate_shim_sources_body({key: []}, cfg) is None
+        assert _validate_shim_sources_body({key: []}, cfg) is not None
 
     @pytest.mark.parametrize(
         "body",

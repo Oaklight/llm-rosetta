@@ -513,6 +513,7 @@ async def get_config(request: Any) -> Response:
             "server": server,
             "mcp": mcp,
             "shims": raw.get("shims", {}),
+            "extensions": raw.get("extensions", {}),
             "shim_sources": _shim_status_payload(request),
             "debug": raw.get("debug", {}),
             "credential_visible": config.credential_visible,

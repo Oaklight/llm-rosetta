@@ -1,7 +1,7 @@
 """Manifest sources and every vendor they publish (#1660 S9).
 
 ``GET /admin/api/config/shims/source-catalog`` feeds the Shims page's
-per-source vendor cards and the ``shims.sources`` / ``shims.install`` editor.
+per-source vendor cards and the ``extensions.sources`` / ``extensions.install`` editor.
 The manifests are read through the installer's cache (reused for
 ``shims.remote_ttl``), so an open panel costs no network call while the cache
 is fresh; ``?refresh=1`` forces a new read, as the editor's Re-read does.

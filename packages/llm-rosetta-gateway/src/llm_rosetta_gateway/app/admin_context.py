@@ -513,13 +513,56 @@ class GatewayAdminContext(_AppStateMembers):
 
         return getattr(self._app, "ops_ctx", None) or OpsContext()
 
+    async def _exclude_install_selection(self, ext_id: str) -> None:
+        """Persist the end of *ext_id*'s install selection before its files go.
+
+        A reload rebuilds shims from ``extensions.install``.  Removing the
+        folder without first changing that list would install the same vendor
+        again on the next reload, so the selector change is saved before the
+        removal starts.  A caller doing a replacement keeps the selection: the
+        new release is meant to install the same extension.  Neither
+        ``extensions.disabled`` nor ``shims.disabled`` is touched here.
+        """
+        config_io, config_path = self.config_io(), self.config_path()
+        if config_io is None or config_path is None:
+            return
+        load_raw = getattr(config_io, "load_raw", None) or getattr(config_io, "load")
+        save = getattr(config_io, "save", None)
+        if not callable(load_raw) or not callable(save):
+            return
+
+        from ..admin_api import catalogue
+        from ..shims.shim_sources import extensions_section
+
+        async with catalogue().config_lock(config_path):
+            raw = load_raw(config_path)
+            if not isinstance(raw, dict):
+                return
+            install = extensions_section(raw).get("install")
+            if not isinstance(install, list):
+                return
+            updated = catalogue().extension_install_without(install, ext_id)
+            if updated == install:
+                return
+            section = raw.get("extensions")
+            if not isinstance(section, dict):
+                section = {}
+                raw["extensions"] = section
+            if updated:
+                section["install"] = updated
+            else:
+                section.pop("install", None)
+            if not section:
+                raw.pop("extensions", None)
+            save(config_path, raw)
+
     def extension_removal_plan(self, ext_id: str) -> dict[str, Any] | None:
         """What removing the extension deletes and keeps, or ``None`` if unknown.
 
         ``still_needed_by`` names the config paths that still reference
-        *ext_id*'s vendor (:func:`_still_needed_wheres`), if any: removing it
-        does not reinstall it on the next reload any more (nothing does, by
-        design — see :mod:`~llm_rosetta_gateway.shims.shim_sources`), so this
+        *ext_id*'s vendor (:func:`_still_needed_wheres`), if any.  A removal
+        also drops or excludes the vendor's ``extensions.install`` selector
+        before deleting files, so a reload cannot install it again; this plan
         is read-only information for the operator, not a reason to refuse.
         The admin panel shows it in the removal confirmation so the operator
         decides, with the consequence named, rather than being told no.
@@ -568,6 +611,15 @@ class GatewayAdminContext(_AppStateMembers):
                 409, "not_removable", plan.hint or f"{ext_id!r} cannot be removed here"
             )
         with self._exclusive(ext_id):
+            if not replace:
+                try:
+                    await self._exclude_install_selection(ext_id)
+                except Exception as exc:  # noqa: BLE001 - the answer names the fault
+                    raise ExtensionInstallRefused(
+                        500,
+                        "config_write_failed",
+                        f"could not remove {ext_id!r} from extensions.install: {exc}",
+                    ) from exc
             try:
                 done = await OpsExtensionRemove(
                     self._ops_ctx(), ext_id=ext_id, plan=plan, replace=replace

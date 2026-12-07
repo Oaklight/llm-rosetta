@@ -144,18 +144,15 @@ def _shim_index(request: Any) -> dict[str, dict[str, Any]]:
     return index
 
 
-def _shim_usage(config: Any) -> dict[str, list[str]]:
+def _shim_usage(config: Any) -> dict[str, list[dict[str, Any]]]:
     """Map shim name to the configured providers that name it.
 
-    Reads ``provider_shim_names``: ``provider_types`` holds the wire format,
-    which a bare-format provider shares with every vendor shim of that format
-    and so cannot say which shim it uses.
+    Reads ``raw_providers`` through the catalogue so a provider with
+    ``enabled: false`` still counts.  ``provider_shim_names`` alone holds only
+    enabled providers.  Each reference carries its name and its switch state;
+    the enable switch's 409 answer flattens these to names.
     """
-    usage: dict[str, list[str]] = {}
-    for provider, shim in (getattr(config, "provider_shim_names", {}) or {}).items():
-        if isinstance(shim, str) and shim:
-            usage.setdefault(shim, []).append(provider)
-    return usage
+    return catalogue().provider_shim_usage(config)
 
 
 def _disabled_names(request: Any) -> list[str]:
@@ -245,7 +242,7 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
             ),
             "enabled": shim.name not in disabled,
             "free_source": bool(shim.free_source),
-            "used_by": sorted(usage.get(shim.name, [])),
+            "used_by": sorted(usage.get(shim.name, []), key=lambda item: item["name"]),
         }
     for name, entry in index.items():
         if name in rows:
@@ -265,7 +262,7 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
             "manifest_path": _manifest_above(entry),
             "enabled": False,
             "free_source": bool(entry.get("free_source")),
-            "used_by": sorted(usage.get(name, [])),
+            "used_by": sorted(usage.get(name, []), key=lambda item: item["name"]),
         }
     return sorted(rows.values(), key=lambda row: row["name"])
 
@@ -308,10 +305,11 @@ async def post_shim_enabled(request: Any, name: str) -> Response:
     if row is None:
         return JSONResponse({"error": f"Shim {name!r} is not known"}, status_code=404)
     if not enabled and row["used_by"]:
+        providers = [item["name"] for item in row["used_by"]]
         return JSONResponse(
             {
-                "error": "Providers still use this shim: " + ", ".join(row["used_by"]),
-                "providers": row["used_by"],
+                "error": "Providers still use this shim: " + ", ".join(providers),
+                "providers": providers,
             },
             status_code=409,
         )
@@ -346,6 +344,9 @@ async def post_shim_enabled(request: Any, name: str) -> Response:
 
 async def get_loaded_shims(request: Any) -> Response:
     """List every loaded shim with its origin and the providers that use it.
+
+    ``used_by`` holds ``{"name", "enabled"}`` records: a provider switched
+    off still refers to the shim, so disabling that shim stays refused.
 
     Vendor manifests ride along under their own key: they have no shim name,
     so they are not rows of ``shims`` — that list is what resolves a shim —

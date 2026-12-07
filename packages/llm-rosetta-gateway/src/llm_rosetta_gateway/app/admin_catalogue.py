@@ -288,19 +288,65 @@ class GatewayCatalogue:
 
         return parse_model_routing(raw, label=label)
 
+    def provider_shim_usage(self, config: Any) -> dict[str, list[dict[str, Any]]]:
+        """Map each shim to its provider references, disabled ones included.
+
+        ``GatewayConfig.provider_shim_names`` only holds enabled providers.
+        The unfiltered ``raw_providers`` view is the one the inventory needs:
+        a disabled lane still counts as a reference and is marked as off.
+        """
+        from collections.abc import Mapping
+
+        from ..config.resolve import resolve_provider_identities
+
+        raw_providers = getattr(config, "raw_providers", None)
+        if isinstance(raw_providers, Mapping):
+            try:
+                _, shim_names = resolve_provider_identities(dict(raw_providers))
+            except ValueError:
+                shim_names = getattr(config, "provider_shim_names", {}) or {}
+        else:
+            shim_names = getattr(config, "provider_shim_names", {}) or {}
+        usage: dict[str, list[dict[str, Any]]] = {}
+        for provider, shim in shim_names.items():
+            if not isinstance(shim, str) or not shim:
+                continue
+            entry = (
+                raw_providers.get(provider)
+                if isinstance(raw_providers, Mapping)
+                else None
+            )
+            enabled = (
+                entry.get("enabled", True) is not False
+                if isinstance(entry, Mapping)
+                else True
+            )
+            usage.setdefault(shim, []).append({"name": provider, "enabled": enabled})
+        return usage
+
     def shims_signature(self, raw: Mapping[str, Any] | None) -> str:
-        """A stable hash of the ``shims`` section of *raw*."""
+        """A stable hash of the sections that decide what shims load."""
         from ..shims.shim_sources import shims_signature
 
         return shims_signature(raw)
 
+    def extension_install_without(self, install: Any, ext_id: str) -> list[Any]:
+        """The install selectors left after removing *ext_id*."""
+        from ..shims.manifest_sources.plan import without_vendor
+
+        return without_vendor(install if isinstance(install, list) else [], ext_id)
+
     def resolve_source_config(
-        self, section: Mapping[str, Any] | None, config_path: str | None
+        self,
+        section: Mapping[str, Any] | None,
+        config_path: str | None,
+        *,
+        shims_section: Mapping[str, Any] | None = None,
     ) -> str:
-        """Resolve a ``shims`` section into its cache root; raises if invalid."""
+        """Resolve an ``extensions`` section into its cache root; raises if invalid."""
         from ..shims.shim_sources import resolve_source_config
 
-        return resolve_source_config(section, config_path)
+        return resolve_source_config(section, config_path, shims_section=shims_section)
 
     def apply_shim_sources(
         self,

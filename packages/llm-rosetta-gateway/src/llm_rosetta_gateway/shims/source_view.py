@@ -97,7 +97,7 @@ def vendor_view(
         vendor: The vendor name.
         releases: Its releases, in any order.
         source_id: The source the manifest belongs to.
-        selectors: The ``shims.install`` selectors in force.
+        selectors: The ``extensions.install`` selectors in force.
         status: The vendor's status row from the last rebuild, when there is
             one.
         core_names: The shim names core registers.
@@ -231,7 +231,7 @@ def _status_fields(
 def _configured_entry(
     spec: ManifestSourceSpec, raw_sources: Sequence[Any]
 ) -> Any | None:
-    """The ``shims.sources`` entry that declares *spec*, as written."""
+    """The ``extensions.sources`` entry that declares *spec*, as written."""
     for entry in raw_sources:
         try:
             parsed = parse_source_entry(entry)
@@ -259,10 +259,10 @@ def source_catalogue(
     """Every source with every vendor it publishes.
 
     Args:
-        specs: The sources to read, in ``shims.sources`` order.
-        raw_sources: ``shims.sources`` as written; a spec without an entry
+        specs: The sources to read, in ``extensions.sources`` order.
+        raw_sources: ``extensions.sources`` as written; a spec without an entry
             there is implied (the defaults).
-        selectors: The ``shims.install`` selectors in force.
+        selectors: The ``extensions.install`` selectors in force.
         statuses: The last rebuild's status rows.
         cache_root: The shim cache directory.
         ttl: Seconds a cached manifest is reused.
@@ -342,7 +342,7 @@ def source_catalogue(
 
 
 def _specs_and_selectors(config: Any) -> tuple[list[Any], list[Any], list[Any]]:
-    """The sources to show, the selectors in force, and ``shims.sources`` as written.
+    """The sources to show, the selectors in force, and ``extensions.sources`` as written.
 
     With no declared source, the catalogue's default sources are listed as
     implied, so the panel can offer their vendors before any is selected.
@@ -353,7 +353,7 @@ def _specs_and_selectors(config: Any) -> tuple[list[Any], list[Any], list[Any]]:
     selectors = list(getattr(plan, "selectors", ()) or ())
     raw_sources = list(getattr(shims, "sources", ()) or ())
     if not raw_sources:
-        # The panel shows the catalogue defaults when ``shims.sources`` is
+        # The panel shows the catalogue defaults when ``extensions.sources`` is
         # undeclared, so the catalogue must read them too.  A moved vendor
         # can make the plan non-empty with only one of them (its own source),
         # and then the other default had no row to match its editor block.
