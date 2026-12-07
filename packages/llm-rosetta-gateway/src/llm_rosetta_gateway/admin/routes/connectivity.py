@@ -153,6 +153,23 @@ async def _probe_agent_lane(
     # provider's resolved lane knows.
     key = getattr(pinfo, "transport_key", lane) if pinfo is not None else lane
     transport = admin_context(request).transports().get(key)
+    if transport is None:
+        message = (
+            f"Provider {name!r} declares transport {key!r}, but this gateway has "
+            "no such lane transport. Install or enable the extension that "
+            "provides it, then reload the gateway configuration."
+        )
+        return JSONResponse(
+            {
+                "provider": name,
+                "base_url": base_url,
+                "transport": lane,
+                "reachable": False,
+                "base_error": message,
+                "endpoints": {"agent": {"ok": False, "error": message}},
+                "warnings": [message],
+            }
+        )
     lane_probe = getattr(transport, "probe_provider", None)
     if not callable(lane_probe) or pinfo is None:
         return JSONResponse(

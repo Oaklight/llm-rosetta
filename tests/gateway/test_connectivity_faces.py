@@ -146,6 +146,36 @@ class TestAnAgentLane:
         assert payload["base_error"] == "the agent is not signed in"
         assert any("not signed in" in warning for warning in payload["warnings"])
 
+    @pytest.mark.asyncio
+    async def test_a_lane_with_no_transport_instance_says_so(self, tmp_path):
+        pinfo = SimpleNamespace(
+            config_name="claude",
+            transport="pigeon",
+            transport_owner="acme",
+            transport_key="acme:pigeon",
+            base_url="http://claude.local",
+        )
+        config = SimpleNamespace(
+            _raw_providers={
+                "claude": {
+                    "transport": "pigeon",
+                    "base_url": "http://claude.local",
+                }
+            },
+            providers={"claude": pinfo},
+        )
+        request = SimpleNamespace(
+            app=fake_app(gateway_config=config, transports={}),
+        )
+
+        response = await connectivity.test_provider_connectivity(request, "claude")
+        payload = json.loads(response.body)
+
+        assert payload["reachable"] is False
+        assert "acme:pigeon" in payload["base_error"]
+        assert payload["endpoints"]["agent"]["ok"] is False
+        assert any("acme:pigeon" in warning for warning in payload["warnings"])
+
 
 class TestTheProbeSeesTheFace:
     @pytest.mark.asyncio
@@ -269,6 +299,9 @@ class TestALaneWithNoHost:
                 "transport": "acp",
             },
         )
+        # The real app always has the built-in ACP lane; this probe-less stand-in
+        # keeps the test on the question it asks (no host is dialled).
+        request.app.transports = {"acp": object()}
 
         response = await connectivity.test_provider_connectivity(request, "mix")
         body = json.loads(response.body)

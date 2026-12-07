@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -384,6 +385,7 @@ def _lane_transports(
     transport: Any,
     timeout: float | None,
     config: GatewayConfig,
+    reuse: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the non-HTTP transports a provider may name.
 
@@ -410,6 +412,9 @@ def _lane_transports(
             server-side deadline to inherit.
         config: The gateway config, whose providers say which extension
             transports are in use.
+        reuse: Existing lane instances to keep instead of starting again.
+            A reload passes its current table so an unchanged lane keeps the
+            agent processes behind it.
     """
     from ..transport.registry import build_lane_transports
 
@@ -422,7 +427,73 @@ def _lane_transports(
         timeout=timeout,
         override=transport if ext.transport is not None else None,
         wanted=wanted,
+        reuse=reuse,
     )
+
+
+async def _close_lane_transport(key: str, transport: Any) -> None:
+    """Close one lane transport a reload dropped; a failure does not stop it.
+
+    A transport's ``close`` may be absent, synchronous or asynchronous (an
+    extension author decides), so the reload accepts every shape.  The key is
+    gone from ``app.transports`` either way: keeping a broken instance in the
+    table would serve it with the config that no longer asks for it.
+    """
+    close = getattr(transport, "close", None)
+    if not callable(close):
+        return
+    try:
+        result = close()
+        if inspect.isawaitable(result):
+            await result
+    except Exception:  # noqa: BLE001 - a failed close must not fail the reload
+        logger.warning(
+            "Lane transport %r did not close cleanly during reload",
+            key,
+            exc_info=True,
+        )
+
+
+async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
+    """Bring ``app.transports`` in line with a config a hot reload just built.
+
+    The table is built at app creation from the shims and providers then
+    configured.  A reload may add a provider whose shim names an extension
+    transport, so the table has to follow it; otherwise the request path has
+    no lane and used to fall back to HTTP, dialing a placeholder host.
+
+    A lane whose key survives keeps its instance, because an agent transport
+    owns subprocesses and sessions that a config edit unrelated to it must not
+    interrupt.  A lane the new table no longer contains is closed after the
+    swap.  ``app.transport`` itself is never closed here: the HTTP slot is the
+    caller's, and an embedder may share it with every lane.
+
+    Args:
+        app: The served application.
+        config: The config just built from disk, not yet published.
+    """
+    ext = getattr(app, "gateway_extensions", None)
+    if ext is None:
+        ext = GatewayExtensions()
+    previous = dict(getattr(app, "transports", {}) or {})
+    active = getattr(app, "transport", None)
+    transports = _lane_transports(
+        ext,
+        active,
+        config.upstream_timeout,
+        config,
+        reuse=previous,
+    )
+    setattr(app, "transports", transports)
+
+    closed: set[int] = set()
+    for key, transport in previous.items():
+        if transports.get(key) is transport:
+            continue
+        if transport is active or id(transport) in closed:
+            continue
+        closed.add(id(transport))
+        await _close_lane_transport(key, transport)
 
 
 async def create_app(
@@ -619,6 +690,9 @@ async def create_app(
     # supplies its own transport supplies it for every lane too: the gateway
     # does not silently start local processes behind their back.
     app.transports = transports  # type: ignore
+    # The caller's extension points; a config reload rebuilds the lane table
+    # with the same transport override and config reader the app was built with.
+    app.gateway_extensions = ext  # type: ignore
     app.metadata_store = metadata_store  # type: ignore
     app.internal_token = internal_token  # type: ignore
     app.auth_state = auth_state  # type: ignore
