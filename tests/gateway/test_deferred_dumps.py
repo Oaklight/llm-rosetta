@@ -150,7 +150,9 @@ def _config():
             CircuitBreakerConfig(enabled=False)
         )
 
-        def selection_context(self, model, source_format, pinned_provider=None):
+        def selection_context(
+            self, model, source_format, pinned_provider=None, pinned_upstream=None
+        ):
             return SelectionContext(model, source_format)
 
         def resolve(self, ctx):
