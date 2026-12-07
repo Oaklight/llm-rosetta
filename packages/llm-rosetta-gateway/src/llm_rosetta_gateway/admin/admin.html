@@ -824,16 +824,16 @@
       <div class="shim-page-links">
         <button type="button" class="btn btn-sm" onclick="goToTab('extensions')" data-i18n="extPage.manageExtensions">Manage extensions</button>
       </div>
-      <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory">
-        <span data-i18n="shim.showBuiltin">Built-in shims</span>
-        <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
-      </label>
     </div>
 
     <div id="shimInstalled" class="shims-installed">
       <div class="shim-section-head">
         <span data-i18n="shim.inventory.title">Loaded shims</span>
         <button type="button" class="btn btn-sm" id="shimCheckAllBtn" onclick="checkAllShims(this)" data-i18n="extMgr.checkAll">Check all for updates</button>
+        <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory">
+          <span data-i18n="shim.showBuiltin">Built-in shims</span>
+          <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
+        </label>
       </div>
       <div id="shimGrid" class="shim-grid"></div>
     </div>
