@@ -132,13 +132,26 @@ def job_store(app: Any) -> BatchClientJobStore:
 
 
 def file_store(app: Any) -> ClientFileStore:
-    """The client upload store on this app, built once."""
+    """The client upload/result store on this app, built once.
+
+    ``batch.results.dir`` moves the store; an app whose config reload moved
+    it gets a new store, so a reload cannot keep writing to the old path.
+    """
+    persistence = getattr(app, "persistence", None)
+    if persistence is None:
+        raise NoBatchState
+    config = getattr(app, "gateway_config", None)
+    settings = getattr(config, "batch", None)
+    results = getattr(settings, "results", None)
+    configured = getattr(results, "dir", None)
+    root = (
+        Path(configured)
+        if configured
+        else Path(persistence.db_path).parent / "batch_files"
+    )
     store = getattr(app, "batch_file_store", None)
-    if store is None:
-        persistence = getattr(app, "persistence", None)
-        if persistence is None:
-            raise NoBatchState
-        store = ClientFileStore(Path(persistence.db_path).parent / "batch_files")
+    if store is None or store.root != root:
+        store = ClientFileStore(root)
         app.batch_file_store = store
     return store
 

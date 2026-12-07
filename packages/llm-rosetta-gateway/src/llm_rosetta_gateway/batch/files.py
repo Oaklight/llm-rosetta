@@ -8,14 +8,23 @@ sidecar JSON per file — until the batches create converts it.
 The ids are the gateway's own (``bclf_`` + 32 hex), recognisable on every
 route that also relays a client's upstream ids, and validated on read so a
 client-supplied id cannot walk the filesystem.
+
+A file may carry an expiry (#2000): result files are written once, kept for
+the dialect's retention window, and purged by a background job.  Writes are
+atomic (temp file then ``os.replace``), so a crash leaves either the previous
+file or the complete new one, never a half-written result that a poll would
+serve.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import re
 import time
 import uuid
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,17 +37,38 @@ FILE_PREFIX = "bclf_"
 
 _FILE_ID = re.compile(r"^bclf_[0-9a-f]{32}$")
 
+_META_SUFFIX = ".meta.json"
+_CONTENT_SUFFIX = ".content"
+
+#: A file without a sidecar is a crash leftover; keep it a day before sweeping.
+_ORPHAN_GRACE_SECONDS = 24 * 3600
+
+
+class ResultTooLarge(Exception):
+    """A batch result exceeded the configured materialization ceiling.
+
+    Attributes:
+        limit: The configured byte ceiling.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        super().__init__(f"the batch result exceeds the {limit}-byte limit")
+
 
 @dataclass(frozen=True, slots=True)
 class ClientFile:
-    """One stored upload.
+    """One stored upload or result.
 
     Attributes:
         file_id: The id returned to the client.
         filename: The name the client sent.
-        purpose: The OpenAI purpose the upload declared (``batch``).
+        purpose: The OpenAI purpose the upload declared (``batch``,
+            ``batch_output``).
         size: The body's length in bytes.
         created_at: Unix seconds.
+        expires_at: Unix seconds when the file may be purged, or ``None`` for
+            a file with no explicit deadline (an old record, or an upload).
     """
 
     file_id: str
@@ -46,24 +76,32 @@ class ClientFile:
     purpose: str
     size: int
     created_at: int
+    expires_at: int | None = None
 
 
 class ClientFileStore:
-    """Client uploads, one ``<id>.content`` + ``<id>.meta.json`` pair each."""
+    """Client uploads and results, one content + sidecar pair each."""
 
     def __init__(self, root: str | Path) -> None:
         self._root = Path(root)
 
     @property
     def root(self) -> Path:
-        """The directory the uploads live in."""
+        """The directory the files live in."""
         return self._root
 
     def _content(self, file_id: str) -> Path:
-        return self._root / f"{file_id}.content"
+        return self._root / f"{file_id}{_CONTENT_SUFFIX}"
 
     def _meta(self, file_id: str) -> Path:
-        return self._root / f"{file_id}.meta.json"
+        return self._root / f"{file_id}{_META_SUFFIX}"
+
+    def _atomic_write(self, path: Path, data: bytes) -> None:
+        """Write *data* so a crash leaves the old file or the new one."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
 
     def put(self, data: bytes, *, filename: str, purpose: str) -> ClientFile:
         """Store one upload and return its record.
@@ -84,7 +122,13 @@ class ClientFileStore:
         )
 
     def put_as(
-        self, file_id: str, data: bytes, *, filename: str, purpose: str
+        self,
+        file_id: str,
+        data: bytes,
+        *,
+        filename: str,
+        purpose: str,
+        expires_at: int | None = None,
     ) -> ClientFile:
         """Store *data* under a caller-chosen id.
 
@@ -97,6 +141,7 @@ class ClientFileStore:
             data: The file's bytes.
             filename: The name the file object reports.
             purpose: The declared purpose.
+            expires_at: Unix seconds when the file may be purged.
 
         Returns:
             The stored file's record.
@@ -106,20 +151,87 @@ class ClientFileStore:
         """
         if not _FILE_ID.match(file_id):
             raise ValueError(f"{file_id!r} is not a batch file id")
-        self._root.mkdir(parents=True, exist_ok=True)
         record = ClientFile(
             file_id=file_id,
             filename=filename,
             purpose=purpose,
             size=len(data),
             created_at=int(time.time()),
+            expires_at=expires_at,
         )
-        self._content(file_id).write_bytes(data)
+        self._atomic_write(self._content(file_id), data)
+        self._write_meta(record)
+        return record
+
+    def put_lines(
+        self,
+        file_id: str,
+        lines: Iterable[str],
+        *,
+        filename: str,
+        purpose: str,
+        expires_at: int | None = None,
+        max_bytes: int | None = None,
+    ) -> ClientFile:
+        """Stream *lines* into one file, refusing a body over *max_bytes*.
+
+        The lines are encoded and written one at a time, so a large JSONL
+        result never becomes one string in memory.  The ceiling is checked as
+        the bytes land; an over-limit write leaves no file behind.
+
+        Args:
+            file_id: A ``bclf_`` id.
+            lines: The text lines, without a trailing newline.
+            filename: The name the file object reports.
+            purpose: The declared purpose.
+            expires_at: Unix seconds when the file may be purged.
+            max_bytes: The ceiling, or ``None`` for no ceiling.
+
+        Returns:
+            The stored file's record.
+
+        Raises:
+            ValueError: *file_id* is not a well-formed id.
+            ResultTooLarge: the encoded body exceeded *max_bytes*.
+        """
+        if not _FILE_ID.match(file_id):
+            raise ValueError(f"{file_id!r} is not a batch file id")
+        self._root.mkdir(parents=True, exist_ok=True)
+        tmp = self._content(file_id).with_name(self._content(file_id).name + ".tmp")
+        size = 0
+        try:
+            with tmp.open("wb") as dest:
+                for line in lines:
+                    chunk = (line if line.endswith("\n") else line + "\n").encode(
+                        "utf-8"
+                    )
+                    size += len(chunk)
+                    if max_bytes is not None and size > max_bytes:
+                        raise ResultTooLarge(max_bytes)
+                    dest.write(chunk)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        os.replace(tmp, self._content(file_id))
+        record = ClientFile(
+            file_id=file_id,
+            filename=filename,
+            purpose=purpose,
+            size=size,
+            created_at=int(time.time()),
+            expires_at=expires_at,
+        )
         self._write_meta(record)
         return record
 
     def put_stream(
-        self, source: ReadableBody, *, size: int, filename: str, purpose: str
+        self,
+        source: ReadableBody,
+        *,
+        size: int,
+        filename: str,
+        purpose: str,
+        expires_at: int | None = None,
     ) -> ClientFile:
         """Store *size* bytes read from *source*, copying in bounded chunks.
 
@@ -132,6 +244,7 @@ class ClientFileStore:
             size: The file's exact byte length.
             filename: The name the file object reports.
             purpose: The declared purpose.
+            expires_at: Unix seconds when the file may be purged.
 
         Returns:
             The stored file's record.
@@ -141,36 +254,46 @@ class ClientFileStore:
         """
         file_id = f"{FILE_PREFIX}{uuid.uuid4().hex}"
         self._root.mkdir(parents=True, exist_ok=True)
+        tmp = self._content(file_id).with_name(self._content(file_id).name + ".tmp")
         remaining = size
-        with self._content(file_id).open("wb") as dest:
-            while remaining:
-                chunk = source.read(min(1024 * 1024, remaining))
-                if not chunk:
-                    raise ValueError("a file upload ended before its declared length")
-                dest.write(chunk)
-                remaining -= len(chunk)
+        try:
+            with tmp.open("wb") as dest:
+                while remaining:
+                    chunk = source.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError(
+                            "a file upload ended before its declared length"
+                        )
+                    dest.write(chunk)
+                    remaining -= len(chunk)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        os.replace(tmp, self._content(file_id))
         record = ClientFile(
             file_id=file_id,
             filename=filename,
             purpose=purpose,
             size=size,
             created_at=int(time.time()),
+            expires_at=expires_at,
         )
         self._write_meta(record)
         return record
 
     def _write_meta(self, record: ClientFile) -> None:
         """Write one record's sidecar JSON."""
-        self._meta(record.file_id).write_text(
+        self._atomic_write(
+            self._meta(record.file_id),
             json.dumps(
                 {
                     "filename": record.filename,
                     "purpose": record.purpose,
                     "size": record.size,
                     "created_at": record.created_at,
+                    "expires_at": record.expires_at,
                 }
-            ),
-            encoding="utf-8",
+            ).encode("utf-8"),
         )
 
     def get(self, file_id: str) -> ClientFile | None:
@@ -184,12 +307,14 @@ class ClientFileStore:
             return None
         if not isinstance(stored, dict):
             return None
+        expires_at = stored.get("expires_at")
         return ClientFile(
             file_id=file_id,
             filename=str(stored.get("filename", "")),
             purpose=str(stored.get("purpose", "")),
             size=int(stored.get("size", 0)),
             created_at=int(stored.get("created_at", 0)),
+            expires_at=int(expires_at) if isinstance(expires_at, int) else None,
         )
 
     def read(self, file_id: str) -> bytes:
@@ -202,6 +327,39 @@ class ClientFileStore:
             raise FileNotFoundError(file_id)
         return self._content(file_id).read_bytes()
 
+    def read_chunks(
+        self, file_id: str, chunk_size: int = 1024 * 1024
+    ) -> Iterator[bytes]:
+        """One stored file's bytes, in bounded chunks.
+
+        Raises:
+            FileNotFoundError: the id is unknown or names no stored content.
+        """
+        if self.get(file_id) is None:
+            raise FileNotFoundError(file_id)
+        with self._content(file_id).open("rb") as handle:
+            while True:
+                chunk = handle.read(chunk_size)
+                if not chunk:
+                    return
+                yield chunk
+
+    async def aread_chunks(
+        self, file_id: str, chunk_size: int = 1024 * 1024
+    ) -> AsyncIterator[bytes]:
+        """One stored file's bytes as an async stream for a response body."""
+        if self.get(file_id) is None:
+            raise FileNotFoundError(file_id)
+        handle = self._content(file_id).open("rb")
+        try:
+            while True:
+                chunk = await asyncio.to_thread(handle.read, chunk_size)
+                if not chunk:
+                    return
+                yield chunk
+        finally:
+            await asyncio.to_thread(handle.close)
+
     def delete(self, file_id: str) -> bool:
         """Remove one stored file.  Returns whether anything was removed."""
         if self.get(file_id) is None:
@@ -213,5 +371,66 @@ class ClientFileStore:
                 pass
         return True
 
+    def purge_expired(
+        self, now: int | None = None, *, default_ttl_days: int = 30
+    ) -> int:
+        """Delete expired files, and crash leftovers old enough to be dead.
 
-__all__ = ["FILE_PREFIX", "ClientFile", "ClientFileStore"]
+        A record with no explicit ``expires_at`` (written before this field
+        existed) is treated as kept for *default_ttl_days* from its creation.
+
+        Args:
+            now: Unix seconds; defaults to the wall clock.
+            default_ttl_days: The fallback retention for an old record whose
+                dialect setting was not written on it.
+
+        Returns:
+            How many files were removed.
+        """
+        moment = int(time.time()) if now is None else int(now)
+        removed = 0
+        for meta in self._root.glob(f"*{_META_SUFFIX}"):
+            file_id = meta.name[: -len(_META_SUFFIX)]
+            record = self.get(file_id)
+            if record is None:
+                # An unreadable or half-written sidecar: sweep once it is old.
+                if self._old_enough(meta, moment, default_ttl_days):
+                    self._unlink_pair(file_id)
+                    removed += 1
+                continue
+            expiry = record.expires_at
+            if expiry is None:
+                expiry = record.created_at + default_ttl_days * 86400
+            if expiry <= moment:
+                self._unlink_pair(file_id)
+                removed += 1
+        for content in self._root.glob(f"*{_CONTENT_SUFFIX}"):
+            file_id = content.name[: -len(_CONTENT_SUFFIX)]
+            if not _FILE_ID.match(file_id) or self._meta(file_id).exists():
+                continue
+            if self._old_enough(content, moment, default_ttl_days):
+                content.unlink(missing_ok=True)
+                removed += 1
+        return removed
+
+    def _old_enough(self, path: Path, moment: int, ttl_days: int) -> bool:
+        grace = max(_ORPHAN_GRACE_SECONDS, ttl_days * 86400)
+        try:
+            return path.stat().st_mtime <= moment - grace
+        except OSError:
+            return False
+
+    def _unlink_pair(self, file_id: str) -> None:
+        for path in (self._content(file_id), self._meta(file_id)):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+
+
+__all__ = [
+    "FILE_PREFIX",
+    "ClientFile",
+    "ClientFileStore",
+    "ResultTooLarge",
+]
