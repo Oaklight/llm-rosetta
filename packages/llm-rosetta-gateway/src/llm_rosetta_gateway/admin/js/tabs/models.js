@@ -316,6 +316,19 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
     cb.checked = caps.includes(cap);
     cb.closest('.chip').classList.toggle('active', caps.includes(cap));
   }
+  // A probe needs the entry to exist: the server resolves its lane from the
+  // saved config, so a form that has not been saved — or one adding a lane —
+  // has nothing to probe.
+  document.querySelectorAll('.cap-probe').forEach(b => {
+    const probeable = !!model && !addLane;
+    const base = b.dataset.probeTitle || b.dataset.i18nTitle;
+    b.dataset.probeTitle = base;
+    const key = probeable ? base : 'probe.saveFirst';
+    b.dataset.i18nTitle = key;
+    b.disabled = !probeable;
+    b.title = t(key);
+    b.setAttribute('aria-label', t(key));
+  });
   // flatten_system — read from model config, or infer auto-detect for gemini
   const fsModel = model && S.configData ? S.configData.models[model] : null;
   const fsCfg = fsModel && fsModel.flatten_system;
@@ -429,6 +442,100 @@ function updateReasoningVisibility() {
   const hasReasoning = isLLM && document.getElementById('capReasoning').checked;
   document.getElementById('modelReasoningGroup').style.display = hasReasoning ? '' : 'none';
 }
+
+// ── Capability probe ──
+
+/** Probe one capability of the saved entry the form is editing.
+ *
+ *  The request names the model entry and its lane; the server resolves the
+ *  lane from the saved config and runs the probe through the gateway's own
+ *  route, so the browser never sees a base URL or a credential.  A result
+ *  ticks the chip only on ``supported``; ``unsupported`` is a warning and
+ *  ``unknown`` never narrows the declaration, because a quota, auth or
+ *  network failure says nothing about the model.
+ */
+async function probeCapability(capability, btn) {
+  const name = document.getElementById('modelName').dataset.originalName || '';
+  if (!name) {
+    showToast(t('probe.saveFirst'), 'error');
+    return;
+  }
+  if (btn && btn.dataset.busy === '1') return;
+
+  const provider = document.getElementById('modelProvider').value || '';
+  const upstream = document.getElementById('modelUpstream').value.trim();
+  const body = { capability };
+  if (provider) body.provider = provider;
+  if (upstream) body.upstream_model = upstream;
+
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    btn.classList.add('is-probing');
+    btn.setAttribute('aria-busy', 'true');
+    btn.title = t('probe.running');
+    btn.setAttribute('aria-label', t('probe.running'));
+  }
+  try {
+    const start = await api.post(
+      `/admin/api/config/models/${encodeURIComponent(name)}/probe-capability`,
+      body,
+    );
+    if (!start.ok) {
+      showToast(start.error || t('toast.error'), 'error');
+      return;
+    }
+    const deadline = Date.now() + 125000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const r = await api.post(`/admin/api/test/${encodeURIComponent(start.task_id)}/poll`);
+      if (!r.ok) {
+        showToast(r.error || t('toast.error'), 'error');
+        return;
+      }
+      if (r.status === 'pending') continue;
+      if (r.status !== 'done') {
+        const reason = r.error || (r.probe_result && r.probe_result.reason) || t('probe.unknownReason');
+        showToast(t('probe.unknown', {cap: t('cap.' + capability), reason}), 'error');
+        return;
+      }
+      const probe = r.probe_result || {};
+      if (probe.result === 'supported') {
+        const chipId = {
+          text: 'capText', vision: 'capVision',
+          tools: 'capTools', reasoning: 'capReasoning',
+        }[capability];
+        const cb = document.getElementById(chipId);
+        if (cb) {
+          cb.checked = true;
+          cb.closest('.chip')?.classList.toggle('active', true);
+          if (capability === 'reasoning') updateReasoningVisibility();
+        }
+        showToast(t('probe.supported', {cap: t('cap.' + capability)}));
+      } else if (probe.result === 'unsupported') {
+        showToast(t('probe.unsupported', {cap: t('cap.' + capability)}), 'error');
+      } else {
+        showToast(t('probe.unknown', {
+          cap: t('cap.' + capability),
+          reason: probe.reason || t('probe.unknownReason'),
+        }));
+      }
+      return;
+    }
+    showToast(t('probe.timeout'), 'error');
+  } finally {
+    if (btn) {
+      btn.dataset.busy = '';
+      btn.disabled = false;
+      btn.classList.remove('is-probing');
+      btn.removeAttribute('aria-busy');
+      const title = t(btn.dataset.i18nTitle || 'probe.saveFirst');
+      btn.title = title;
+      btn.setAttribute('aria-label', title);
+    }
+  }
+}
+window.probeCapability = probeCapability;
 
 // ── Model filter / sort / domain ──
 
