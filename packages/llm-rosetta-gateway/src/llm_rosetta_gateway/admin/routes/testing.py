@@ -70,7 +70,7 @@ _CAPABILITY_ERROR_WORDS = {
 #: The probe image's top-left quarter is red.  A vision answer must name that
 #: color: an empty answer, a refusal, or a text-only reply says the image was
 #: not read, which is exactly the case a vision declaration has to catch.
-_VISION_ANSWER_WORDS = ("red", "crimson", "scarlet")
+_VISION_ANSWER_WORDS = ("red", "reddish", "crimson", "scarlet")
 
 
 def _probe_payload(model: str, capability: str) -> dict[str, Any]:
