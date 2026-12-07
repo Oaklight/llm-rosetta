@@ -5,7 +5,7 @@ title: 迁移到 0.14
 # 迁移到 0.14
 
 !!! warning "0.14.0 已移除 `shims.presets`"
-    本页记录的是 0.14。其中提到的 `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 键在 0.14.0 中不再被读取，配置里带着其中任何一个都会在加载时被拒绝。请改在 `shims.install` 中声明服务方（`argonne:alcf`、`argonne:argo`、`argonne:asksage`、`contrib:tag:tier:free`、`contrib:opendesign`），并运行 `llm-rosetta gateway migrate --config <path>` 改写文件。见[已移除的键](shims.md#retired-keys)。
+    本页记录的是 0.14。其中提到的 `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 键在 0.14.0 中不再被读取，配置里带着其中任何一个都会在加载时被拒绝。请改在 `extensions.install` 中声明服务方（`argonne:alcf`、`argonne:argo`、`argonne:asksage`、`contrib:tag:tier:free`、`contrib:opendesign`），并运行 `llm-rosetta gateway migrate --config <path>` 改写文件。见[已移除的键](shims.md#retired-keys)。
 
 0.14.0 移除了 0.13.0 为过渡保留一个版本的已弃用导入路径与类别名（epic [#919](https://github.com/Oaklight/llm-rosetta/issues/919)）。被移除的名字会以普通的 `ImportError`、`ModuleNotFoundError` 或 `AttributeError` 失败；[retired-names](#retired-names) 诊断只覆盖提供方、shim 与模型类型名称，不覆盖 Python 导入路径。本页列出已移除的内容、替代写法，以及仍然可用的部分。要改写网关配置和数据库，请使用 [`llm-rosetta gateway migrate`](#llm-rosetta-migrate)；[升级流程](#upgrade-recipe)给出了步骤顺序。
 
@@ -229,7 +229,7 @@ connection:
 
 shim 包的 `transforms.py`、`auth.py` 与 `quota.py` 只能从 `llm_rosetta.contracts` 导入；见 [shim 可以导入什么](shims.md#what-a-shim-may-import)。
 
-shim 包要和 core 一起升级。shim 包（`alcf`、`argo`、`asksage`、`free`、`opendesign`）不在 PyPI 上：网关通过 `shims.install` 从它们的 GitHub 仓库安装（见 [shim 指南](shims.md)）。为更早的 0.14 开发版构建的副本会导入已经不存在的 `llm_rosetta.transforms` 或 `llm_rosetta.shims.auth_exchange`；加载器会跳过这个包，并记录一条 WARNING，写明缺失的模块并提示升级 shim 包，网关则在没有这些 shim 的情况下运行。升级 core 后，请在管理面板中该包的卡片上更新它，或刷新安装条目。
+shim 包要和 core 一起升级。shim 包（`alcf`、`argo`、`asksage`、`free`、`opendesign`）不在 PyPI 上：网关通过 `extensions.install` 从它们的 GitHub 仓库安装（见 [shim 指南](shims.md)）。为更早的 0.14 开发版构建的副本会导入已经不存在的 `llm_rosetta.transforms` 或 `llm_rosetta.shims.auth_exchange`；加载器会跳过这个包，并记录一条 WARNING，写明缺失的模块并提示升级 shim 包，网关则在没有这些 shim 的情况下运行。升级 core 后，请在管理面板中该包的卡片上更新它，或刷新安装条目。
 
 `llm-rosetta gateway migrate --scan`（PR [#1658](https://github.com/Oaklight/llm-rosetta/pull/1658)）把对本表中已移除路径的导入报告为 `import` 条目，并写出替代路径。只有在已安装的 core 中无法解析的路径才会被报告。本表中的每个路径现在都无法解析，所以扫描会报告它找到的每一个。要直接在源码中查找：
 
@@ -257,17 +257,17 @@ grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observabi
 **网关。** 配置中引用了上述 shim 之一——提供方的 `type:` / `shim:` / 键名、类型化端点
 （`embeddings_shim`、`embeddings: {shim}` 块）、旧式 `<type>_providers` 条目，或
 `quota.probe: openai_codex`——**不会**再被网关自动安装：这个隐式安装是扩展拆分刚推出时
-加的一个出于善意的向后兼容垫片，现已撤销。请自行声明 `shims.install: ["<vendor>"]`，
+加的一个出于善意的向后兼容垫片，现已撤销。请自行声明 `extensions.install: ["<vendor>"]`，
 或运行 `llm-rosetta ext install <vendor>`。已禁用提供方的引用同样计入扫描，因此重新启用
 该提供方时，只要你已经声明了安装，就能找到对应服务方。`openai--*` 提供方上的
 `quota.probe: openai_codex` 会解析到 `openai_chatgpt` 现在携带的探测——前提是已安装。
 没有声明安装时，网关每次 apply 都会记录一条 WARNING，列出每个被引用但未注册的服务方、
-它发布在哪个源，以及能解决它的安装命令或 `shims.install` 条目——并建议如果该配置条目
+它发布在哪个源，以及能解决它的安装命令或 `extensions.install` 条目——并建议如果该配置条目
 已不再需要，不如直接删除。这条文案，经由
 `llm_rosetta_gateway.shims.catalog.external_vendor()`，也正是管理面板上 provider 列表
 显示 `missing_external_shim` 时用的同一句话，不论该服务方是从 core 搬出去的（本表），
 还是本来就在外部（`alcf`、`argo`、`asksage`、`opendesign`、免费层组——两张表各自保留
-自己的数据，但共用这一处查询与这一条警告）。你自己声明的 `shims.install` 条目不受影响：
+自己的数据，但共用这一处查询与这一条警告）。你自己声明的 `extensions.install` 条目不受影响：
 它仍按原来的方式解析，针对已声明或默认的源；`shims.disabled` 开关、manifest 里没有该
 服务方、或安装失败，仍然会被点名为原因。只经由类型化端点（`embeddings_shim:
 siliconflow--embedding`）丢失的提供方，会以同样的措辞禁用该端点。在 `shims.strict:
@@ -282,7 +282,7 @@ shim 时，把该服务方作为扩展安装：`llm-rosetta ext install <vendor>
 还会找出探测 id `openai_codex` 与 `opencode_go`，以及作为完整 `type`/`shim` 值、提供方键名或
 `install` 条目出现的裸名 `xai`、`qwen`、`zhipu`、`moonshot`——
 （“now in the contrib extension repository; install it with `llm-rosetta ext install
-<vendor>` or declare shims.install”），不计入退出码。
+<vendor>` or declare extensions.install”），不计入退出码。
 
 ## 已退役的扩展路径 {#retired-extension-paths}
 
@@ -291,7 +291,7 @@ shim 时，把该服务方作为扩展安装：`llm-rosetta ext install <vendor>
 | 已移除 | 改用 |
 |---------|-------------|
 | `llm_rosetta.shim_providers` entry point 组和 `register_shims` 可调用对象 | 带 `plugin.yaml` 的扩展文件夹，以 `llm_rosetta_ext.<id>` 导入，并使用 `llm_rosetta.extensions` entry point 组。`llm-rosetta ext new <id>` 生成脚手架；`llm-rosetta ext migrate` 把旧的 shim 目录树移到目录树契约上。仍在已退役组里声明 entry point 的包不会运行；`llm-rosetta ext doctor` 与 `llm-rosetta gateway migrate` 会报告它，并指向 `ext new`。 |
-| `shims.paths` 以及目录可以携带的 `shims.yaml` | 装进扩展目录的扩展文件夹，或在 `shims.sources` 里列出的扩展索引。带有非空 `shims.paths` 的配置会在加载时被拒绝。 |
+| `shims.paths` 以及目录可以携带的 `shims.yaml` | 装进扩展目录的扩展文件夹，或在 `extensions.sources` 里列出的扩展索引。带有非空 `shims.paths` 的配置会在加载时被拒绝。 |
 | 脚手架的外部“包外壳”（`shims new --package`：`pyproject.toml`、entry point、CI、README） | `llm-rosetta ext new`，它写出文件夹、`plugin.yaml` 和 `pyproject.toml`。 |
 | 作为 `dist` 分支上 `manifest.json` 发布的 manifest 源（`llm_rosetta.contracts.shim_manifest`） | 扩展索引 `index.json`，每个版本一个 wheel（`llm_rosetta.contracts.extension` 以及 `llm_rosetta.api`：`load_index`、`install_from_index`）。 |
 | `llm-rosetta-gateway shims new`、`shims check`、`shims migrate` | `llm-rosetta ext new`、`ext check`、`ext migrate`；内置 shim 用 `scripts/dev/new_shim.py`。 |
@@ -411,7 +411,7 @@ llm-rosetta gateway migrate --scan src/                            # 仅提示�
 
 `--config`、`--db` 与 `--scan` 可重复使用。三者都不给时，命令会查找网关的配置文件。
 
-**配置。** 编辑在文本层面进行：被改写名称之外的注释、键顺序与排版保持不变。它改写已退役的 `type:` 与 `shim:` 值、模型的 `type:` 与 `capabilities:` 项、`embedding_*` 与 `decision_*` 的键和段（改为复数名），并在 shim 已迁入独立包时添加 `shims.install` 项。它还会把已退役的 `shims.presets`、`include`、`exclude` 键改写成 `shims.install` 选择器和 `shims.disabled`；`remotes` 或 `paths` 条目没有对应的改写，只会被报告。例如 `"type": "openai_chat"` 变为 `"type": "chat_completions"`，`"shim": "argo--openai_chat"` 变为 `"argo--chat_completions"` 并添加 `"shims": {"install": ["argonne:argo"]}`，`embedding_providers` 变为 `embeddings_providers`。
+**配置。** 编辑在文本层面进行：被改写名称之外的注释、键顺序与排版保持不变。它改写已退役的 `type:` 与 `shim:` 值、模型的 `type:` 与 `capabilities:` 项、`embedding_*` 与 `decision_*` 的键和段（改为复数名），并在 shim 已迁入独立包时添加 `extensions.install` 项。它还会把已退役的 `shims.presets`、`include`、`exclude` 键改写成 `extensions.install` 选择器和 `shims.disabled`；`remotes` 或 `paths` 条目没有对应的改写，只会被报告。例如 `"type": "openai_chat"` 变为 `"type": "chat_completions"`，`"shim": "argo--openai_chat"` 变为 `"argo--chat_completions"` 并添加 `"extensions": {"install": ["argonne:argo"]}`，`embedding_providers` 变为 `embeddings_providers`。
 
 **数据库。** 它改写 `request_log.source_provider`、`request_log.target_provider`、`error_dumps.source_provider` 与 `error_dumps.target_provider` 中的退役标签：退役的格式名，以及值 `embedding`（改为 `embeddings`）。它还把 `metrics.counters.by_source_provider["embedding"]` 合并进 `embeddings`。`by_target_provider` 中的 `embedding` 键只作为注记报告、不改写（`--json` 报告把注记列在 `notes` 下，与 `items` 分开），`request_log.model_type` 不变。写入在备份之后的一个事务中完成，另一个进程占用该文件时命令拒绝执行（`--force` 可覆盖）。改写是幂等的。在一份生产规模数据库的副本上（268275 行 `request_log`，775 行 `error_dumps`），334 行标记为 `embedding` 的数据在两列中都变成了 `embeddings`，行数、token 总和、未触及列的校验和以及 `integrity_check` 均未变化，第二次运行没有写入任何内容。
 

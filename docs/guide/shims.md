@@ -422,7 +422,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 !!! note
     core 已经注册的 shim 名称优先：声明该名称的扩展不会被加载，其状态会写明是哪个持有者占用了该名称。
 
-`shims.install` 中未知的 `<source>:` 限定符默认跳过并告警，`shims.strict` 为 `true` 时改为拒绝 —— 因此较新版本写出的配置仍能在较旧版本上启动。配置段形状错误会在加载配置时被拒绝，而不是等到启动时。已移除的键（`presets`、`include`、`exclude`、`remotes`、`paths`）同样会被拒绝；见[已移除的键](#retired-keys)。完整字段、缓存行为、优先级与安全说明见 [Gateway → 外部 Shim 源](../gateway/configuration.md#external-shim-sources)。
+`extensions.install` 中未知的 `<source>:` 限定符默认跳过并告警，`shims.strict` 为 `true` 时改为拒绝 —— 因此较新版本写出的配置仍能在较旧版本上启动。配置段形状错误会在加载配置时被拒绝，而不是等到启动时。已移除的键（`presets`、`include`、`exclude`、`remotes`、`paths`）同样会被拒绝；见[已移除的键](#retired-keys)。完整字段、缓存行为、优先级与安全说明见 [Gateway → 外部 Shim 源](../gateway/configuration.md#external-shim-sources)。
 
 ### Manifest 源 { #manifest-sources }
 
@@ -433,7 +433,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 （免费端点、`opendesign` 等）。索引中每个已发布的扩展版本对应一条：wheel 的 `url` 与 `sha256`、所需的 core（`surface`、`ir`、`requires_python`），以及展示用字段（`name`、`maturity`、`tags`、`shims`、`logo`）。格式见[扩展](extensions.md#the-extension-index)。网关把索引称为 *manifest 源*；这个名称保留在配置和管理面板里。
 
 ```jsonc
-"shims": {
+"extensions": {
   "sources": ["contrib", "argonne"],               // catalog id 或索引 URL
   "install": ["opendesign", "tag:tier:free", "argonne:*"]
 }
@@ -462,16 +462,16 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 
 **索引点名自己的源。** 索引的 `source` 头与它被获取时所用的 catalog id 不同时会被拒绝。该头只是索引自己的声明，不能证明发布者是谁。
 
-**已迁出 core 的服务方会被自动安装。** 配置里引用了已离开 core 的服务方的 shim 或额度探测（[迁移到 0.14](migrating-to-0.14.md#moved-to-contrib)）时，网关会把 `contrib:<vendor>` 加入这次选择，无论有没有 `shims` 段。只有当配置没有声明 `shims.sources` 时才会一并加入 `contrib` 源。显式的 `sources` 列表是运维人员对获取位置的选择（镜像，或完全不出网），所以只加选择器：自称 `contrib` 的已声明源（即镜像）仍能提供该服务方；没有任何已声明源提供它时，启动 WARNING 会指出它发布在 `contrib`。
+**已迁出 core 的服务方会被自动安装。** 配置里引用了已离开 core 的服务方的 shim 或额度探测（[迁移到 0.14](migrating-to-0.14.md#moved-to-contrib)）时，网关会把 `contrib:<vendor>` 加入这次选择，无论有没有 `extensions` 段。只有当配置没有声明 `extensions.sources` 时才会一并加入 `contrib` 源。显式的 `sources` 列表是运维人员对获取位置的选择（镜像，或完全不出网），所以只加选择器：自称 `contrib` 的已声明源（即镜像）仍能提供该服务方；没有任何已声明源提供它时，启动 WARNING 会指出它发布在 `contrib`。
 
 哪些服务方放在核心、哪些放在源，以及服务方如何在两处之间迁移，见 [Shim 归属与成熟度](shim-placement.md)。
 
 #### 添加源 { #adding-a-source }
 
-源是任何发布扩展索引的仓库：`index.json`，每个扩展版本的 wheel 放在其条目给出的 `url` 上（绝对地址，或相对索引的地址）。`shims.sources` 接受三种写法：
+源是任何发布扩展索引的仓库：`index.json`，每个扩展版本的 wheel 放在其条目给出的 `url` 上（绝对地址，或相对索引的地址）。`extensions.sources` 接受三种写法：
 
 ```jsonc
-"shims": {
+"extensions": {
   "sources": [
     "contrib",                                              // 目录 id
     "https://shims.example.org/index.json",                 // 索引 URL
@@ -502,7 +502,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 | `!<vendor>`、`!<source>:<vendor>` | **排除**：无论其他条目如何选择，都不安装该服务方 |
 | `<source>:<vendor>@<version>` | **固定版本**：只安装该版本 |
 
-服务方是安装单位（一个归档、一个版本、一条记录），其中的 shim 是启用单位（`shims.disabled`）。规则是确定的：排除条目无论写在哪里都优先；显式的服务方条目优先于标签或 `*` 条目，固定版本的优先于未固定的；其余情况由第一个匹配的条目决定。只有服务方可以被排除或固定 —— `!tag:…`、`!*`、固定版本的标签和固定版本的排除都会被拒绝。固定版本只安装该版本，即使低于已安装版本，也不会被更新版本替换。固定的版本在 manifest 中不存在，或其 `requires` 与当前核心不匹配时，记录一条 WARNING 并保留正在运行的版本（标为 stale 并写明原因）；若尚未安装，该服务方的状态行失败。同一服务方有两个版本不同的固定条目时同样拒绝，并写明两条，而不是按顺序取其一。被排除条目或其他条目覆盖的条目会写明胜出的条目（*excluded by shims.install ('!contrib:kilo'); removing that entry brings it back*、*already selected by contrib:kilo@0.5.1*），而不是 *not in the manifest*；配置中的服务方引用了被排除的服务方时，会记录一条 WARNING，该服务方的自动停用原因也会写明这条排除。
+服务方是安装单位（一个归档、一个版本、一条记录），其中的 shim 是启用单位（`shims.disabled`）。规则是确定的：排除条目无论写在哪里都优先；显式的服务方条目优先于标签或 `*` 条目，固定版本的优先于未固定的；其余情况由第一个匹配的条目决定。只有服务方可以被排除或固定 —— `!tag:…`、`!*`、固定版本的标签和固定版本的排除都会被拒绝。固定版本只安装该版本，即使低于已安装版本，也不会被更新版本替换。固定的版本在 manifest 中不存在，或其 `requires` 与当前核心不匹配时，记录一条 WARNING 并保留正在运行的版本（标为 stale 并写明原因）；若尚未安装，该服务方的状态行失败。同一服务方有两个版本不同的固定条目时同样拒绝，并写明两条，而不是按顺序取其一。被排除条目或其他条目覆盖的条目会写明胜出的条目（*excluded by extensions.install ('!contrib:kilo'); removing that entry brings it back*、*already selected by contrib:kilo@0.5.1*），而不是 *not in the manifest*；配置中的服务方引用了被排除的服务方时，会记录一条 WARNING，该服务方的自动停用原因也会写明这条排除。
 
 标签由源自由定义。两个精选源使用 `tier:free`、`tier:subscription`、`auth:oauth`、`auth:device`、`auth:account`、`auth:token-exchange`、`org:argonne`、`access:institutional` 和 `network:ssh-tunnel`。适配模块页的服务方卡片列出每个服务方的标签。
 
@@ -520,7 +520,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 - 标签，以及该版本注册的 shim，每个都标明是否已安装；
 - 选中该服务方的 `install` 条目、选中的服务方被跳过的原因（*not in the manifest*、*已提供（由核心或已安装插件）…* 等），以及先提供同一服务方的源。
 
-**安装**把 `<source>:<vendor>` 加入 `shims.install` 并重载，从而安装该服务方。如果声明的 `shims.sources` 没有列出该源，也会把该源写进去。没有 `sources` 键的配置会连同默认源一起写出，这样保存后的文件列出它读取的每个源，不依赖内置的默认列表。
+**安装**把 `<source>:<vendor>` 加入 `extensions.install` 并重载，从而安装该服务方。如果声明的 `extensions.sources` 没有列出该源，也会把该源写进去。没有 `sources` 键的配置会连同默认源一起写出，这样保存后的文件列出它读取的每个源，不依赖内置的默认列表。
 
 **安装** 还会删除该服务方的排除条目，且只有在没有其他条目安装它时才添加条目，因此移除一个由标签选中的服务方再装回，列表会恢复原样（固定版本不会恢复：移除时的提示写明了“固定的版本已取消”）。
 
@@ -528,7 +528,7 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 
 **固定此版本** 写入 `<source>:<vendor>@<已安装版本>`；已固定的服务方上，**更新到 X** 把固定版本移到最新的可安装版本，**跟随最新版本** 取消固定。新的固定版本替换该服务方之前的固定条目。卡片上每个已加载的 shim 都有自己的启用开关（`shims.disabled`）。
 
-**适配模块 → 来源 → 清单来源**同时编辑这两个键。每个源有一个区块，含“全部服务方”（`<source>:*`）、每个标签和每个服务方的复选框。区块下方的输入框用于添加目录 id 或索引 URL；*移除来源*会删掉该源以及带有其 id 前缀的条目。新的 URL 源在第一次保存后才会读取。修改在点击**保存**之前只是草稿；保存时通过配置保存路径（在配置锁内）写入 `shims.sources` 和 `shims.install`，并重载来源。只重建被编辑的源带前缀的条目；其他条目（包括重复项）保持原样。不带前缀的条目（`opendesign`、`tag:tier:free`）读取所有源，所以按原样列出；请在配置文件中修改它。来源列表只要与声明的列表不同就会写入，因此只是隐含默认源的配置会把默认源写出。**重新读取清单**会重新拉取每个索引。
+**适配模块 → 来源 → 清单来源**同时编辑这两个键。每个源有一个区块，含“全部服务方”（`<source>:*`）、每个标签和每个服务方的复选框。区块下方的输入框用于添加目录 id 或索引 URL；*移除来源*会删掉该源以及带有其 id 前缀的条目。新的 URL 源在第一次保存后才会读取。修改在点击**保存**之前只是草稿；保存时通过配置保存路径（在配置锁内）写入 `extensions.sources` 和 `extensions.install`，并重载来源。只重建被编辑的源带前缀的条目；其他条目（包括重复项）保持原样。不带前缀的条目（`opendesign`、`tag:tier:free`）读取所有源，所以按原样列出；请在配置文件中修改它。来源列表只要与声明的列表不同就会写入，因此只是隐含默认源的配置会把默认源写出。**重新读取清单**会重新拉取每个索引。
 
 在面板中保存会把配置文件重写为普通 JSON，注释不会保留。被替换的文件以 `<config>.prev` 保存在同一目录：这是上一次网关写入之前的文件，只保留一份，每次保存都会替换，新建文件时不写。网关从不写 `<config>.bak`，那个名字属于 `llm-rosetta gateway migrate --write`（迁移前的原始文件）以及你自己做的备份。编辑器在区块下方会提示这一点。
 #### 已移除的键 { #retired-keys }
@@ -540,16 +540,16 @@ llm-rosetta ext install ./acme-0.1.0-py3-none-any.whl
 
 | 已移除的键 | 替代写法 |
 |-----------|---------|
-| `shims.presets` | `shims.install` 条目：`alcf` → `argonne:alcf`、`argo` → `argonne:argo`、`asksage` → `argonne:asksage`、`free` → `contrib:tag:tier:free`、`opendesign` → `contrib:opendesign` |
-| `shims.include` | `shims.install` 中显式的 `<source>:<vendor>` 条目；保留的服务方里要关的单个 shim 用 `shims.disabled` |
-| `shims.exclude` | `shims.install` 中的 `!<source>:<vendor>` 条目；单个 shim 用 `shims.disabled` |
-| `shims.remotes` | 没有对应写法：显式归档 URL（`ref`、`sha256`、`mirror`、`path`、`token_env`、`refresh`）在索引中没有等价物。请发布一个扩展索引并写进 `shims.sources`，或把扩展文件夹安装到扩展目录里 |
+| `shims.presets` | `extensions.install` 条目：`alcf` → `argonne:alcf`、`argo` → `argonne:argo`、`asksage` → `argonne:asksage`、`free` → `contrib:tag:tier:free`、`opendesign` → `contrib:opendesign` |
+| `shims.include` | `extensions.install` 中显式的 `<source>:<vendor>` 条目；保留的服务方里要关的单个 shim 用 `shims.disabled` |
+| `shims.exclude` | `extensions.install` 中的 `!<source>:<vendor>` 条目；单个 shim 用 `shims.disabled` |
+| `shims.remotes` | 没有对应写法：显式归档 URL（`ref`、`sha256`、`mirror`、`path`、`token_env`、`refresh`）在索引中没有等价物。请发布一个扩展索引并写进 `extensions.sources`，或把扩展文件夹安装到扩展目录里 |
 | `shims.paths` | 没有对应写法：本地 shim 目录不再是源，其中的 `shims.yaml` 也不再被读取。请把目录变成[扩展文件夹](extensions.md)（`llm-rosetta ext new`，再把目录树移进去）并安装，或通过索引发布 |
 
 运行 `llm-rosetta gateway migrate --config config.jsonc`（试运行）再加 `--write`：每个预设变为其选择器；
 `include` 变为每个保留服务方一条 `<source>:<vendor>`；`exclude` 变为每个被丢弃服务方一条
 `!<source>:<vendor>`；从保留服务方中丢掉的单个 shim 进入 `shims.disabled`。被改写的键之外的注释保持不变。
-只有当没有任何条目按 id 或 catalog manifest URL 点名某个源时，才会把它加入已声明的 `shims.sources`；未知 URL
+只有当没有任何条目按 id 或 catalog manifest URL 点名某个源时，才会把它加入已声明的 `extensions.sources`；未知 URL
 可能是镜像，所以工具只报告它。`remotes` 或 `paths` 条目无法改写：工具会报告它并以退出码 1 结束，交给人决定。
 
 内置 shim 的计划移除机制（公告、`make check-shim-removals` 与 `shim-removal-check` CI 任务）同样已在 0.14.0
@@ -619,9 +619,9 @@ v0.6.3 起一直作为内置 shim 发布。三者均已在 0.14.0 离开核心�
 
 **在卡片上安装服务方。** **网关 → Shims → 可安装** 按源分组，每个源发布的服务方各有一张卡片，
 带服务方的成熟度、版本与标签（见[在管理面板中管理源](#panel)）。**安装**会把 `<source>:<vendor>` 加入
-`shims.install`。手工声明各个包：
+`extensions.install`。手工声明各个包：
 
-| 包 | `shims.install` 条目 |
+| 包 | `extensions.install` 条目 |
 |----|---------------------|
 | ALCF | `argonne:alcf` |
 | Argo | `argonne:argo` |
@@ -639,7 +639,7 @@ v0.6.3 起一直作为内置 shim 发布。三者均已在 0.14.0 离开核心�
 
 旧拼写**不再**解析到 shim：`argo--openai_chat`、`argo--anthropic` 和
 `argo--openai_responses` 是内置 shim 的别名，独立包只注册规范名称。仍写旧值的配置会在加载时
-以 retired-names 错误失败，错误信息写出规范 shim 名称、需要声明的 `shims.install` 项，以及
+以 retired-names 错误失败，错误信息写出规范 shim 名称、需要声明的 `extensions.install` 项，以及
 改写配置的 `llm-rosetta gateway migrate` 命令；参见 [迁移到 0.14](migrating-to-0.14.md#retired-names)。
 
 ## 推理配置 { #reasoning-configuration }
@@ -736,7 +736,7 @@ reasoning:
 
 ```jsonc
 {
-  "shims": { "install": ["argonne:argo"] }
+  "extensions": { "install": ["argonne:argo"] }
 }
 ```
 
@@ -773,7 +773,7 @@ Responses 格式通道，为拒绝 temperature 的 GPT/o 系列模型按模型�
 ```
 
 !!! note
-    默认 URL（`https://apps.inside.anl.gov/argoapi/`）仅在 ANL 内网可达。三个 Argo shim 位于独立的 [`llm-rosetta-ext-argonne`](https://github.com/Oaklight/llm-rosetta-ext-argonne) 源中 —— 声明 `"shims": {"install": ["argonne:argo"]}`，配置中的名称即可继续使用。**网关 → Shims → 可安装** 已将该包作为卡片提供。
+    默认 URL（`https://apps.inside.anl.gov/argoapi/`）仅在 ANL 内网可达。三个 Argo shim 位于独立的 [`llm-rosetta-ext-argonne`](https://github.com/Oaklight/llm-rosetta-ext-argonne) 源中 —— 声明 `"extensions": {"install": ["argonne:argo"]}`，配置中的名称即可继续使用。**网关 → Shims → 可安装** 已将该包作为卡片提供。
 
 ## 能力标志
 

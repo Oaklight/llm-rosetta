@@ -87,7 +87,7 @@ keyless 的 `/zen/v1` 免费池是一个独立 shim：`opencode_zen_free--chat_c
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:tag:tier:free"] },
+  "extensions": { "install": ["contrib:tag:tier:free"] },
   "providers": {
     "zen-free": { "type": "opencode_zen_free--chat_completions" }
   },

@@ -48,16 +48,20 @@ title: 配置
 
 ### 外部 Shim 源 { #external-shim-sources }
 
-shim 不必放在包内。顶层 `shims` 段会读取**扩展索引**并从中安装服务方，于是一套 shim 可以维护在独立仓库里，无需重新构建 gateway 镜像就能使用。源是扩展仓库发布的索引（`index.json`）；安装就是把一个[扩展](../guide/extensions.md) wheel 放进扩展目录。
+shim 不必放在包内。顶层 `extensions` 段会读取**扩展索引**并从中安装服务方，于是一套 shim 可以维护在独立仓库里，无需重新构建 gateway 镜像就能使用。源是扩展仓库发布的索引（`index.json`）；安装就是把一个[扩展](../guide/extensions.md) wheel 放进扩展目录。`shims` 段继续负责单个 shim 开关与缓存设置。
 
 ```jsonc
-"shims": {
+"extensions": {
   // 扩展索引（catalog id 或索引 URL）以及从中安装的服务方：服务方名、
   // tag:<标签>、*，均可加 "<source>:" 前缀；!<source>:<vendor> 表示排除某个服务方。
   // 只写 install 时读取 contrib 与 argonne。
   "sources": ["contrib", "argonne"],
   "install": ["opendesign", "tag:tier:free", "argonne:*"],
 
+  // 整体关闭的扩展 id（包仍保留在磁盘上）。
+  "disabled": ["claude"]
+},
+"shims": {
   // 要关闭的 shim 名称（管理面板里每个 shim 的开关）。
   "disabled": ["argo--messages"],
 
@@ -67,7 +71,7 @@ shim 不必放在包内。顶层 `shims` 段会读取**扩展索引**并从中�
 }
 ```
 
-网关只读取这些键：`sources`、`install`、`disabled`、`cache_dir`、`remote_ttl`、`strict`。
+网关读取的键是：`extensions.sources`、`extensions.install`、`extensions.disabled`、`shims.disabled`、`shims.cache_dir`、`shims.remote_ttl` 和 `shims.strict`。
 
 !!! danger "0.14.0 已移除"
     `shims.presets`、`shims.include`、`shims.exclude`、`shims.remotes` 与 `shims.paths` 不再被读取，
@@ -76,7 +80,7 @@ shim 不必放在包内。顶层 `shims` 段会读取**扩展索引**并从中�
     拒绝发生在 `load_gateway_config`（构建运行时配置的那一步）；纯文档加载器 `load_config` 原样返回文件，供 `migrate` 读取并改写。
     运行 `llm-rosetta gateway migrate --config <path>`（先干跑）再加 `--write`，即可把 `presets`、`include`、`exclude`
     改写成新形式，见 [已移除的键](../guide/shims.md#retired-keys)。`remotes` 条目（显式归档 URL）和 `paths` 目录
-    没有对应的改写：请发布一个扩展索引并写进 `shims.sources`，或把该目录变成
+    没有对应的改写：请发布一个扩展索引并写进 `extensions.sources`，或把该目录变成
     [扩展文件夹](../contributing/adding-an-extension.md)并安装到扩展目录里。
 
 **扩展源。** `sources` 列出扩展索引：catalog id（`contrib`、`argonne`）、索引 URL，
@@ -92,17 +96,17 @@ shim 不必放在包内。顶层 `shims` 段会读取**扩展索引**并从中�
 core（或其他持有者）已注册的 shim 名称不会被替换，扩展的状态会说明是谁持有该名称。
 见 [Manifest 源](../guide/shims.md#manifest-sources)。
 
-已安装的扩展无论 `shims.install` 是否仍选中它都会加载：选择决定安装什么、保持更新什么，`shims.disabled` 决定关闭什么。
-从配置里去掉一个源或整个 `shims` 段，不会卸载任何东西。
+已安装的扩展无论 `extensions.install` 是否仍选中它都会加载：选择决定安装什么、保持更新什么，`shims.disabled` 决定关闭什么。
+从配置里去掉一个源或整个 `extensions` 段，不会卸载任何东西。
 
 **扩展装在哪里。** 网关装到 `<data dir>/extensions`。设置了 `LLM_ROSETTA_EXTENSIONS_DIR` 时它优先，
 `llm-rosetta ext` 命令读取同一个变量，因此用命令安装和由网关提供服务会落在同一个位置。
 Docker 镜像把它设为 `/config/extensions`。
 
 **独立包。** ALCF、AskSage、Argo、免费端点与 Open Design 的 shim 位于 core 之外，在 `argonne` 与
-`contrib` 源里。用 `shims.install` 声明服务方：`argonne:alcf`、`argonne:argo`、`argonne:asksage`、
+`contrib` 源里。用 `extensions.install` 声明服务方：`argonne:alcf`、`argonne:argo`、`argonne:asksage`、
 `contrib:tag:tier:free`（免费端点）、`contrib:opendesign`。若提供方配置仍使用这些 shim 却没有声明源，
-启动时会得到一条错误，指明服务方与应加入的 `shims.install` 条目。已迁出 core 的服务方，在配置里提到其 shim 时会被自动安装。
+启动时会得到一条错误，指明服务方与应加入的 `extensions.install` 条目。已迁出 core 的服务方，在配置里提到其 shim 时会被自动安装。
 
 **缓存与刷新。** 索引与安装记录存放在 `cache_dir`（默认 `<config_dir>/shims-cache`，与配置文件同级），
 索引在 `remote_ttl` 秒内复用。热缓存覆盖传输失败、HTTP 错误、磁盘写不进去和 `token_env` 未设置：
@@ -281,7 +285,7 @@ token 每次使用都会轮换，而交换保存下来的是一个记录而不�
 
 #### Docker 中使用 ALCF 的示例
 
-ALCF 提供方使用 Globus OAuth 令牌，其交换逻辑随 `alcf` 扩展发布（来自 `argonne` 源；声明 `shims.install: ["argonne:alcf"]`），因此只需要挂载令牌文件：
+ALCF 提供方使用 Globus OAuth 令牌，其交换逻辑随 `alcf` 扩展发布（来自 `argonne` 源；声明 `extensions.install: ["argonne:alcf"]`），因此只需要挂载令牌文件：
 
 ```yaml
 # docker-compose.yaml
@@ -807,7 +811,7 @@ keystore（`keys.db`）中。
 
 只接受布尔值：其他任何值（包括字符串 `"false"`）都会让启动失败并指出这个键。每个请求都会读取该开关，所以重载配置即可生效。
 
-它不管 `llm-rosetta ext` 命令行（由运维人员在主机上运行），也不管配置自己用 `shims.sources` 和 `shims.install` 声明的安装；那些在网关启动或重载时执行。
+它不管 `llm-rosetta ext` 命令行（由运维人员在主机上运行），也不管配置自己用 `extensions.sources` 和 `extensions.install` 声明的安装；那些在网关启动或重载时执行。
 
 ## 路由环路检测
 

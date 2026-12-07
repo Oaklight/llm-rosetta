@@ -87,7 +87,7 @@ llm-rosetta ext migrate packages/acme --write    # 执行移动
 
 1. 运行扩展自己的测试：`ext new` 会写出 `tests/test_extension.py`，它从 `llm_rosetta.api` 导入 `run_ext_check`。
 2. 构建 wheel 并安装试用：`llm-rosetta ext install ./dist/<wheel>.whl`，然后 `llm-rosetta ext doctor acme`。
-3. 发布时，扩展仓库把每个 wheel 附在 release 上，并在 wheel 旁边写 `index.json`（[扩展索引](../guide/extensions.md#the-extension-index)）。网关随后在 `shims.sources` 中列出该仓库，并在 `shims.install` 中选择该扩展。两个官方仓库是 `Oaklight/llm-rosetta-ext-contrib` 和 `Oaklight/llm-rosetta-ext-argonne`。
+3. 发布时，扩展仓库把每个 wheel 附在 release 上，并在 wheel 旁边写 `index.json`（[扩展索引](../guide/extensions.md#the-extension-index)）。网关随后在 `extensions.sources` 中列出该仓库，并在 `extensions.install` 中选择该扩展。两个官方仓库是 `Oaklight/llm-rosetta-ext-contrib` 和 `Oaklight/llm-rosetta-ext-argonne`。
 
 扩展必须能在没有 pip 的环境里运行：只依赖标准库和 core。
 

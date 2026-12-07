@@ -13,7 +13,7 @@ Claude 订阅或 Console 账号。请求由 CLI 自己构建并签名，网关�
 
 ```jsonc
 {
-  "shims": { "sources": ["contrib"], "install": ["claude"] },
+  "extensions": { "sources": ["contrib"], "install": ["claude"] },
   "providers": {
     "claude-cli": {
       "type": "claude--messages",

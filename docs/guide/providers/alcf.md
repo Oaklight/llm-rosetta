@@ -5,11 +5,11 @@ ALCF（阿贡领先计算设施）推理服务通过三个 shim 端点提供支�
 !!! warning "以独立包形式发布"
     自 0.14.0 起，三个 ALCF shim 不再内置在 LLM-Rosetta 中，而是由
     [llm-rosetta-ext-argonne](https://github.com/Oaklight/llm-rosetta-ext-argonne)
-    的 `alcf` 扩展提供。通过 `shims.install` 声明后，下面的名称即可继续使用。
+    的 `alcf` 扩展提供。通过 `extensions.install` 声明后，下面的名称即可继续使用。
     **网关 → Shims → 可安装** 提供同一条目的一键安装。
 
     ```jsonc
-    "shims": { "install": ["argonne:alcf"] }
+    "extensions": { "install": ["argonne:alcf"] }
     ```
 
 ## 端点

@@ -31,7 +31,7 @@ Open Design 在三种 API 上都提供每个模型，因此按客户端使用的
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:opendesign"] }
+  "extensions": { "install": ["contrib:opendesign"] }
 }
 ```
 
@@ -39,7 +39,7 @@ Open Design 在三种 API 上都提供每个模型，因此按客户端使用的
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:opendesign"] },
+  "extensions": { "install": ["contrib:opendesign"] },
   "providers": {
     "opendesign": {
       "type": "opendesign--chat_completions",

@@ -22,7 +22,7 @@
 
 ```jsonc
 {
-  "shims": { "install": ["contrib:tag:tier:free"] },
+  "extensions": { "install": ["contrib:tag:tier:free"] },
   "providers": {
     "kilo-free": { "type": "kilo_free--chat_completions" },
     "llm7-free": { "type": "llm7--chat_completions" },
