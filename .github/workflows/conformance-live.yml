@@ -58,10 +58,10 @@ jobs:
           OPENAI_RESPONSES_MODEL: ${{ vars.OPENAI_RESPONSES_MODEL || 'gpt-6-luna' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || 'https://api.anthropic.com' }}
-          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL || 'claude-haiku-4-5' }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL || 'claude-haiku-5-5' }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GOOGLE_BASE_URL: ${{ vars.GOOGLE_BASE_URL || 'https://generativelanguage.googleapis.com' }}
-          GOOGLE_MODEL: ${{ vars.GOOGLE_MODEL || 'gemini-3.7-flash' }}
+          GOOGLE_MODEL: ${{ vars.GOOGLE_MODEL || 'gemini-3.5-flash-lite' }}
         run: >-
           python -m tools.conformance run --suite live
           --timeout 90 --retries 1
