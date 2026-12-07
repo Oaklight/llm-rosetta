@@ -142,6 +142,7 @@ def _clean_process_state(tmp_path: Path) -> Iterator[None]:
     """Leave the registry, the extensions directory and the namespace as found."""
     snapshot = snapshot_registry()
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
     extensions = tmp_path / "extensions"
     extensions.mkdir()
     configure_extensions_dir(extensions)
@@ -149,6 +150,7 @@ def _clean_process_state(tmp_path: Path) -> Iterator[None]:
     configure_extensions_dir(None)
     restore_registry(snapshot)
     sources_mod._source_shims.clear()
+    sources_mod._ever_source_shims.clear()
     for name in [n for n in sys.modules if n.split(".")[0] == "llm_rosetta_ext"]:
         del sys.modules[name]
 
