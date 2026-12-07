@@ -70,11 +70,10 @@ export function rowActions(ext, update, declared) {
     // outside the directory is shadowed by the installed wheel instead.
     replace: orphan ? null : (declared ? 'declared' : (removable ? 'version' : null)),
     versions: removable && update && Array.isArray(update.versions) ? update.versions : [],
-    // A disabled extension is switched off by id in `extensions.disabled`.
-    // A directory install is managed by remove/update, so the switch is only
-    // offered where the row would otherwise be a dead end.  An orphan has no
-    // record to switch by id, so its switch writes `shims.disabled` instead.
-    canToggle: orphan || provenance !== 'directory',
+    // Every real installed extension gets an extension-level switch, including
+    // a directory install.  An orphan has no record to switch by id; its row
+    // writes `shims.disabled` instead.
+    canToggle: !orphan,
     toggleVia: orphan ? 'shims' : 'extension',
   };
 }
@@ -98,8 +97,10 @@ export function updateLine(ext, update) {
 /** The declared-source vendor row that selects *extId* but was skipped, if any. */
 export function skippedDeclaration(catalogue, extId) {
   for (const src of (catalogue && catalogue.sources) || []) {
-    const hit = (src.vendors || []).find((v) => v.vendor === extId && v.skipped);
-    if (hit) return { source: src.id, reason: hit.skipped, selectedBy: hit.selected_by || null };
+    const hit = (src.vendors || []).find((v) => (
+      v.vendor === extId && v.skipped && v.selected_by
+    ));
+    if (hit) return { source: src.id, reason: hit.skipped, selectedBy: hit.selected_by };
   }
   return null;
 }

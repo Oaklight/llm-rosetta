@@ -20,14 +20,16 @@ import {
   DEFAULT_SOURCES, addSource, parseSelector, sameList, sharedSelectors,
   shownSources, sourceEntryKey, sourceSelection, sourceTags, withSourceSelection,
 } from '../core/shim-sources.js';
+import {
+  extensionSection, readSourceCatalog, writeExtensionConfig,
+} from '../core/extension-config.js';
 
 /** The last source catalogue read, and the unsaved edit. */
 let _cat = null;
 let _draft = null;
 
 function _section() {
-  const sec = S.configData && S.configData.shims;
-  return sec && typeof sec === 'object' ? sec : {};
+  return extensionSection();
 }
 
 /** The saved state, in the shape the draft holds. */
@@ -140,8 +142,8 @@ export async function renderShimManifestEditor(refresh = false) {
   if (!_draft) _draft = _saved();
   if (!_cat || refresh) {
     try {
-      const r = await api.get('/admin/api/config/shims/source-catalog' + (refresh ? '?refresh=1' : ''));
-      _cat = r && Array.isArray(r.sources) ? r : null;
+      const catalog = await readSourceCatalog(refresh);
+      _cat = catalog && Array.isArray(catalog.sources) ? catalog : null;
     } catch {
       _cat = null;
     }
@@ -225,14 +227,14 @@ export async function saveShimManifestSources(btn) {
     try {
       // `api.put` resolves with the body on a 400 too: a refused write must
       // fail here, or the toast would report a selection the gateway refused.
-      const w = await api.put('/admin/api/config/shims', body);
+      const w = await writeExtensionConfig(body);
       if (w && (w.ok === false || w.error)) throw new Error(w.error || t('toast.error'));
       const r = await api.post('/admin/api/config/shims/reload', {});
       if (r && (r.ok === false || r.error)) throw new Error(r.error || t('toast.error'));
       await window.loadConfig();
       resetShimManifestEditor();
       // Repaints the page, and with it this group from the saved config.
-      await window.loadShimsPage?.();
+      await window.loadExtensionsPage?.();
       const failures = (r && r.status && r.status.failure_count) || 0;
       showToast(failures
         ? t('toast.shimsReloadFailed', {count: failures})

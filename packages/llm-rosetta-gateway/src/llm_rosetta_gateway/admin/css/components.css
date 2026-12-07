@@ -3142,13 +3142,15 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .tag.is-paid,
 .tag.is-subscription,
 .tag.is-remote,
-.tag.is-plugin { font-size: calc(var(--fs-micro) - 2px); padding: 0 4px; }
+.tag.is-plugin,
+.tag.is-orphan { font-size: calc(var(--fs-micro) - 2px); padding: 0 4px; }
 .tag.is-builtin { color: var(--text-dim); }
 .tag.is-path { color: var(--accent); }
-/* A plugin shim and a fetched one are both external code, so they read as
-   one badge; only the origin key differs. */
+/* A plugin shim, a fetched one and one left loaded without an installation
+   record are all external code, so they read as one badge. */
 .tag.is-remote,
-.tag.is-plugin { color: var(--warn); }
+.tag.is-plugin,
+.tag.is-orphan { color: var(--warn); }
 
 .shim-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 /* A capability checkbox in the provider drawer carries the same icon as the
@@ -3198,6 +3200,24 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .ext-paths { margin: 4px 0 10px; padding-left: 18px; font-size: 12px; }
 .ext-paths code { word-break: break-all; }
 .ext-dlg-note { font-size: 13px; color: var(--text-dim); }
+#extManageModal .modal {
+  font-family: var(--font); font-size: var(--fs-base); line-height: 1.5;
+}
+#extManageModal .modal h3 {
+  margin: 0 0 var(--space-4); font-size: 16px; font-weight: 600; line-height: 1.3;
+}
+#extManageBody { color: var(--text); font-size: var(--fs-base); line-height: 1.5; }
+#extManageBody p { margin: 0 0 var(--space-3); }
+#extManageBody .ext-dlg-note { font-size: var(--fs-sm); color: var(--text-dim); }
+#extManageBody .ext-dlg-warn {
+  font-size: var(--fs-base); color: var(--warn); font-weight: 600;
+}
+#extManageBody .ext-row-line.is-warn { font-size: var(--fs-sm); color: var(--warn); }
+#extManageBody .ext-paths {
+  margin: var(--space-1) 0 var(--space-3); padding-left: 20px;
+  font-size: var(--fs-xs); line-height: 1.5;
+}
+#extManageBody .ext-paths code { font-family: var(--mono); font-size: var(--fs-xs); }
 .ext-status-unknown { color: var(--text-dim); }
 .ext-cmd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--text-muted); }
 .ext-cmd-line {
@@ -3244,7 +3264,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* ── Manifest sources (#1660 S9) ─────────────────────────────────────── */
 /* A source's section head carries its state and its repository link, so a
    source that did not answer is visible where its vendors would be. */
-.shim-source-head { flex-wrap: wrap; }
+.shim-source-head { flex-wrap: wrap; margin-bottom: 6px; }
 .shim-source-head .tag { text-transform: none; letter-spacing: normal; }
 .shim-source-link { margin-left: auto; font-weight: 400; text-transform: none; letter-spacing: normal; }
 .shim-source-error { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--tag-warn); overflow-wrap: anywhere; }
@@ -3390,3 +3410,123 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* A sample is the page's subject, so it reads louder than the inspector's
    JSON: one step larger, taller cap, and the control corner. */
 .example-code { margin-top: 10px; padding: 12px; font-size: 11.5px; max-height: 60vh; border-radius: var(--radius-control); }
+
+/* Experimental: the extension lifecycle lives inside its installed vendor card. */
+.shim-card-ext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-2, rgba(127, 127, 127, .05));
+}
+.shim-card-ext .ext-row-line { flex: 1 0 100%; }
+.shim-card-ext .ext-row-act { width: 100%; }
+.shim-vendor-card.is-disabled { opacity: .6; }
+.shim-card-ext.is-flash,
+.shim-vendor-card.is-flash { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The built-in switch belongs to the loaded-shims heading, not the filter row. */
+#shimInstalled .shim-section-head .shims-sources-toggle {
+  margin-left: auto;
+  margin-right: 0;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Extensions page — installed packages, available releases and sources. */
+.shim-page-links { margin-left: auto; }
+.ext-page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.ext-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface); }
+.ext-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ext-card-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.ext-card-title b { font-size: 14px; }
+.ext-kind { padding: 1px 6px; border-radius: 4px; font-size: 10px; border: 1px solid var(--hairline); color: var(--text-muted); }
+.ext-card-shims { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ext-card-shims .btn { margin-left: auto; }
+.ext-card-source { font-size: 11px; color: var(--text-muted); }
+.ext-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ext-card-actions .sp { flex: 1; }
+.ext-card.is-disabled { opacity: .62; }
+.ext-card.is-flash, .shim-src-card.is-flash { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ext-compat { display: inline-block; margin: 0 0 10px; padding: 2px 8px; font-size: 10px; border: 1px solid var(--warn); border-radius: 4px; color: var(--warn); }
+.ext-compat[hidden] { display: none; }
+.shim-extension-link { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.shim-orphan-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.shim-orphan-actions .ext-row-line { flex: 1 0 100%; }
+#extInstalled[hidden], #extPageAvailable[hidden], #extPageSources[hidden] { display: none; }
+
+/* New round: registry naming/layout, source-only search hint and shared
+   provider-reference note. */
+#tab-shims > .section > #shimPageToolbar {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+}
+#shimPageToolbar > #shimsCount {
+  display: inline-flex; align-items: center; flex: 0 0 auto; height: 28px;
+  margin-left: auto; white-space: nowrap;
+}
+#shimPageToolbar > .shim-page-links {
+  display: inline-flex; align-items: center; flex: 0 0 auto; height: 28px;
+  margin-left: 0;
+}
+#tab-extensions > .section > .section-header {
+  display: flex; align-items: center; justify-content: flex-start;
+  gap: 12px; flex-wrap: wrap;
+}
+#tab-extensions .section-header > #extensionsCount { margin-left: 0; }
+#tab-extensions .section-header > #extCompatBadge {
+  margin: 0; align-self: center; display: inline-flex; white-space: nowrap;
+}
+#tab-extensions .section-header > #extPageSeg { margin-left: auto; flex: 0 0 auto; }
+.ext-card { height: 100%; }
+.ext-card-actions { margin-top: auto; padding-top: 8px; }
+
+.shim-source-hits { grid-column: 1 / -1; display: grid; gap: 8px; }
+.shim-source-hit {
+  display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid var(--hairline);
+  border-radius: var(--radius-control); background: var(--surface);
+}
+.shim-source-hit-name { flex: 0 1 auto; font-weight: 600; font-size: 12.5px; }
+.shim-source-hit-meta { flex: 1 1 280px; min-width: 0; font-size: 12px; color: var(--text-dim); }
+.shim-source-hit-shims { flex: 0 1 auto; font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+.used-by {
+  position: relative; display: inline-flex; align-items: center;
+  gap: 6px; min-width: 0; flex: 1 1 240px;
+  font-size: 11.5px; color: var(--text-dim);
+}
+.ext-row-line .used-by { display: flex; width: 100%; max-width: 100%; }
+.used-by-summary { flex: 0 0 auto; white-space: nowrap; }
+.used-by-list { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; }
+.used-by-item { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.used-by-item:last-child .used-by-sep { display: none; }
+.used-by-name {
+  display: inline-block; max-width: 140px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.used-by-more { flex: 0 0 auto; color: var(--accent); }
+.used-by-more[hidden], .used-by-item[hidden] { display: none; }
+.used-by-popover {
+  display: none; position: absolute; z-index: 30; top: calc(100% + 6px); left: 0;
+  width: max-content; max-width: min(320px, 70vw); max-height: 180px; overflow: auto;
+  padding: 8px 10px; border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control); background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text);
+  font-size: 11.5px; white-space: normal;
+}
+.used-by:hover .used-by-popover,
+.used-by:focus .used-by-popover,
+.used-by:focus-within .used-by-popover { display: block; }
+.used-by-popover ul { margin: 4px 0 0; padding-left: 16px; }
+.used-by-popover li { padding: 1px 0; white-space: nowrap; }
+.used-by-flag { display: inline-block; margin-right: 5px; font-size: 10px; color: var(--text-muted); }
+.used-by-flag.is-on { color: var(--pos); }
+.used-by-flag.is-off { color: var(--warn); }
+.shim-rows .shim-row { flex-wrap: wrap; }
+.shim-rows .shim-row > .used-by { flex: 1 1 100%; }

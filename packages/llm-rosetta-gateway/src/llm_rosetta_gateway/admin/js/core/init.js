@@ -20,6 +20,7 @@ import { loadOpsLog, switchLogView, populateOpsLogFilters } from '../tabs/ops-lo
 import { loadJobs } from '../tabs/jobs.js';
 import { renderShimSources } from '../tabs/shims.js';
 import { loadShimsPage } from '../tabs/shims-page.js';
+import { loadExtensionsPage } from '../tabs/extensions-page.js';
 import { loadRouting, stopRoutingTimer } from '../tabs/routing.js';
 import '../components/test-runner.js';
 import { initLogoPicker } from '../components/logo-picker.js';
@@ -47,6 +48,7 @@ function _tabEnabled(id) {
   // routes are guarded by `logs`.  The server lists both in `disabled_tabs`
   // already; this covers branding written by hand downstream.
   if (id === 'shims') return _dt.indexOf('providers') === -1;
+  if (id === 'extensions') return _dt.indexOf('providers') === -1 && _dt.indexOf('shims') === -1;
   if (id === 'jobs') return _dt.indexOf('logs') === -1 && _dt.indexOf('observability') === -1;
   return true;
 }
@@ -243,6 +245,7 @@ function activateTab(tab, opts = {}) {
   if (id === 'providers') { window.resetProviderListOrder?.(); }
   if (id === 'providers' || id === 'models') { loadConfig(); }
   if (id === 'shims' && _tabEnabled('shims')) { loadShimsPage(); }
+  if (id === 'extensions' && _tabEnabled('extensions')) { loadExtensionsPage(); }
   if (id === 'routing') { loadRouting(); }
   if (id === 'providers') { S.healthTimer = setInterval(applyProviderHealth, 30000); }
   if (id === 'keys' && _tabEnabled('keys')) {
@@ -351,6 +354,8 @@ function _applyRoute() {
   const q = route.params.q || '';
   if (route.tab === 'models') window.applyModelRoute?.(route);
   else if (route.tab === 'observability') window.applyLogRoute?.(route.id);
+  else if (route.tab === 'extensions') window.applyExtensionRoute?.(route.id);
+  else if (route.tab === 'shims') window.applyShimsRoute?.(route.id);
   else if (route.tab === 'providers') {
     const el = document.getElementById('providerSearch');
     if (el && el.value !== q) el.value = q;
