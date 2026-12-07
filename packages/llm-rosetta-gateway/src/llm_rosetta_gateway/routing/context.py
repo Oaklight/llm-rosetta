@@ -89,6 +89,7 @@ class SelectionContext:
         "failover_excluded",
         "lane_excluded",
         "pinned",
+        "pinned_lane",
         "key_affinity",
         "upstream_session_id",
         "headers",
@@ -159,6 +160,10 @@ class SelectionContext:
         # for a specific one.  Every other candidate is excluded, so neither
         # the strategy nor failover can leave the pinned provider.
         self.pinned: str | None = None
+        # One lane of that provider, when the pin names an upstream model as
+        # well.  Two lanes of one provider share a credential but are distinct
+        # candidates, so a provider pin alone cannot answer "this upstream".
+        self.pinned_lane: EntryKey | None = None
         self.key_affinity = True
         self.upstream_session_id: str | None = None
         # The request as the client sent it, for the conversation identity:
@@ -319,13 +324,22 @@ class SelectionContext:
         self.chosen = None
         self.provider_info = None
 
-    def with_pinned_provider(self, name: str | None) -> None:
-        """Serve this request from *name* only.
+    def with_pinned_provider(
+        self, name: str | None, upstream: str | None = None
+    ) -> None:
+        """Serve this request from *name* only, or from one lane of it.
 
         Used by the admin test path to reach one provider of a multi-provider
-        model.  ``None`` clears the pin and restores ordinary routing.
+        model, and by the capability probe to reach one upstream model of that
+        provider.  ``None`` clears the pin and restores ordinary routing; a
+        *name* without *upstream* keeps the whole provider's lanes available.
         """
         self.pinned = name or None
+        self.pinned_lane = (
+            (self.pinned, upstream or None)
+            if self.pinned is not None and upstream is not None
+            else None
+        )
 
     def excluded_providers(self) -> frozenset[EntryKey]:
         """Every candidate selection must skip: ineligible, spent, failed over.
@@ -337,7 +351,7 @@ class SelectionContext:
 
         A pin excludes every other candidate, so a pinned request cannot be
         served by a provider the caller did not name; pinning a provider keeps
-        all of its lanes.
+        all of its lanes, while pinning a lane keeps only that one.
         """
         excluded = frozenset(
             answer.key for answer in self.eligibility.values() if not answer.eligible
@@ -347,6 +361,10 @@ class SelectionContext:
             excluded |= frozenset(p.key for p in self.candidates if p.name in by_name)
         if self.lane_excluded:
             excluded |= self.lane_excluded
+        if self.pinned_lane is not None:
+            return frozenset(
+                {p.key for p in self.candidates if p.key != self.pinned_lane} | excluded
+            )
         if not self.pinned:
             return excluded
         return frozenset(

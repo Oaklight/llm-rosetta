@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -32,6 +33,203 @@ _MAX_TEST_TOOL_TURNS = 3
 #: The synthetic result a test hands back for any tool the model calls.  The
 #: test is about the call, not the tool's data.
 _TEST_TOOL_RESULT = "18C and sunny"
+
+#: A 64x64 PNG, small enough to keep the vision probe cheap and large enough
+#: that providers rejecting tiny images still answer about the content.
+_PROBE_IMAGE = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAXElEQVR42u3PMREAMAzEsMB5OAVb"
+    "OAFRCMWQIZt8JqDqZPXcs3oBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIwBOb36Ww4AAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAYNwHFwPxeHkYibMAAAAASUVORK5CYII="
+)
+
+_PROBE_WEATHER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Get the current weather for a location",
+        "parameters": {
+            "type": "object",
+            "properties": {"location": {"type": "string"}},
+            "required": ["location"],
+        },
+    },
+}
+
+#: Words an upstream error must carry before a 4xx is read as "this model
+#: cannot do that".  A bare 400 is not evidence: it can be a malformed body,
+#: a bad model id, or a provider-specific parameter check.
+_CAPABILITY_ERROR_WORDS = {
+    "vision": ("image", "vision", "multimodal", "media", "content type"),
+    "tools": ("tool", "function", "tool_choice"),
+    "reasoning": ("reasoning", "thinking", "effort", "budget"),
+    "text": (),
+}
+
+
+def _probe_payload(model: str, capability: str) -> dict[str, Any]:
+    """The smallest Chat Completions request that can answer *capability*.
+
+    The gateway is the probe's upstream: it converts this request to the
+    selected lane's dialect, so one payload shape covers every provider.
+    """
+    if capability == "text":
+        return {
+            "model": model,
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": "Reply with exactly OK."}],
+        }
+    if capability == "tools":
+        return {
+            "model": model,
+            "max_tokens": 128,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "What is the weather in San Francisco? You must call the get_weather tool.",
+                }
+            ],
+            "tools": [_PROBE_WEATHER_TOOL],
+            "tool_choice": "required",
+        }
+    if capability == "vision":
+        return {
+            "model": model,
+            "max_tokens": 64,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Describe this image in one short sentence.",
+                        },
+                        {"type": "image_url", "image_url": {"url": _PROBE_IMAGE}},
+                    ],
+                }
+            ],
+        }
+    if capability == "reasoning":
+        return {
+            "model": model,
+            "max_tokens": 256,
+            "reasoning_effort": "low",
+            "messages": [
+                {"role": "user", "content": "What is 15 * 37? Answer briefly."}
+            ],
+        }
+    raise ValueError(f"Unknown capability: {capability!r}")
+
+
+def _body_text(body: Any) -> str:
+    """The body as lowercase text, for the error-word check."""
+    try:
+        return json.dumps(body, ensure_ascii=False).lower()
+    except Exception:
+        return str(body).lower()
+
+
+def _has_choice(body: Any) -> bool:
+    return (
+        isinstance(body, dict)
+        and isinstance(body.get("choices"), list)
+        and bool(body["choices"])
+    )
+
+
+def _has_tool_call(body: Any) -> bool:
+    if not _has_choice(body):
+        return False
+    choice = body["choices"][0]
+    if not isinstance(choice, dict):
+        return False
+    message = choice.get("message")
+    if isinstance(message, dict) and message.get("tool_calls"):
+        return True
+    return choice.get("finish_reason") == "tool_calls"
+
+
+def _has_reasoning(body: Any) -> bool:
+    if not _has_choice(body):
+        return False
+    choice = body["choices"][0]
+    message = choice.get("message") if isinstance(choice, dict) else None
+    if isinstance(message, dict) and (
+        message.get("reasoning_content") or message.get("reasoning")
+    ):
+        return True
+    usage = body.get("usage") if isinstance(body, dict) else None
+    details = (
+        usage.get("completion_tokens_details") if isinstance(usage, dict) else None
+    )
+    return bool(isinstance(details, dict) and details.get("reasoning_tokens"))
+
+
+def interpret_probe(
+    capability: str, status_code: int | None, body: Any
+) -> dict[str, Any]:
+    """Read one probe response as supported, unsupported or unknown.
+
+    The three states are deliberate: a 2xx without the expected field (a model
+    that answered instead of calling the tool, a provider that ignored
+    ``reasoning_effort``) and every authentication, quota or network failure
+    are ``unknown``.  Only a capability-shaped rejection from the upstream is
+    allowed to narrow the entry.
+    """
+    if status_code is None:
+        return {"result": "unknown", "reason": "the probe got no response"}
+    if 200 <= status_code < 300:
+        if capability == "text":
+            ok = _has_choice(body)
+        elif capability == "tools":
+            ok = _has_tool_call(body)
+        elif capability == "vision":
+            ok = _has_choice(body)
+        elif capability == "reasoning":
+            ok = _has_reasoning(body)
+        else:
+            ok = False
+        if ok:
+            return {"result": "supported"}
+        return {
+            "result": "unknown",
+            "reason": "the response did not show the requested capability",
+        }
+    if status_code in (400, 404, 405, 415, 422):
+        text = _body_text(body)
+        words = _CAPABILITY_ERROR_WORDS.get(capability, ())
+        if words and any(word in text for word in words):
+            return {
+                "result": "unsupported",
+                "reason": f"the upstream rejected the request with HTTP {status_code}",
+            }
+    return {
+        "result": "unknown",
+        "reason": f"the upstream answered HTTP {status_code}",
+    }
+
+
+def _record_probe(
+    update: dict[str, Any],
+    probe: str | None,
+    status_code: int | None = None,
+    body: Any = None,
+    reason: str | None = None,
+) -> None:
+    """Attach a probe verdict to a task update, when this is a probe.
+
+    A terminal state that is not a response (cancellation, timeout, transport
+    error) passes *reason*: the probe could not reach a verdict, so it is
+    ``unknown`` rather than a narrowing of the entry.
+    """
+    if not probe:
+        return
+    update["capability"] = probe
+    update["probe_result"] = (
+        {"result": "unknown", "reason": reason}
+        if reason is not None
+        else interpret_probe(probe, status_code, body)
+    )
 
 
 def _response_body(response: Any) -> Any:
@@ -111,6 +309,8 @@ async def _run_test_task(
     internal_token: str,
     proxy_url: str | None,  # noqa: ARG001 — reserved for future use
     provider: str | None = None,
+    probe: str | None = None,
+    upstream: str | None = None,
 ) -> None:
     """Execute an upstream test request via a self-call to the gateway.
 
@@ -136,6 +336,10 @@ async def _run_test_task(
             # of letting the strategy choose.
             if provider:
                 headers["X-Rosetta-Provider-Pin"] = provider
+            if upstream:
+                headers["X-Rosetta-Upstream-Pin"] = upstream
+            if probe:
+                headers["X-Rosetta-Capability-Probe"] = probe
             # A tool-bearing request needs a declared conversation: an ACP
             # lane refuses one without a conversation to carry the tool
             # result back to.  The test names its own; the result is the
@@ -172,35 +376,40 @@ async def _run_test_task(
 
             status_code = resp.status_code
             # A later error outranks the call: it means the lane could not
-            # carry the synthetic result back, which the test must show.
-            if reported is not None and status_code < 400:
+            # carry the synthetic result back, which the test must show.  A
+            # probe is different: the capability was demonstrated by the
+            # first response, and the follow-up is only cleanup for a lane
+            # that holds its turn open.
+            if reported is not None and (status_code < 400 or probe):
                 status_code, body = reported
 
-            _test_tasks[task_id].update(
-                {
-                    "status": "done",
-                    "status_code": status_code,
-                    "body": body,
-                }
-            )
+            update: dict[str, Any] = {
+                "status": "done",
+                "status_code": status_code,
+                "body": body,
+            }
+            _record_probe(update, probe, status_code, body)
+            _test_tasks[task_id].update(update)
         finally:
             await client.aclose()
     except asyncio.CancelledError:
-        _test_tasks[task_id]["status"] = "cancelled"
+        update = {"status": "cancelled"}
+        _record_probe(update, probe, reason="the probe was cancelled")
+        _test_tasks[task_id].update(update)
     except asyncio.TimeoutError:
-        _test_tasks[task_id].update(
-            {
-                "status": "error",
-                "error": f"Test timed out after {_TASK_TIMEOUT}s",
-            }
-        )
+        update = {
+            "status": "error",
+            "error": f"Test timed out after {_TASK_TIMEOUT}s",
+        }
+        _record_probe(update, probe, reason="the probe timed out")
+        _test_tasks[task_id].update(update)
     except Exception as exc:
-        _test_tasks[task_id].update(
-            {
-                "status": "error",
-                "error": str(exc),
-            }
-        )
+        update = {
+            "status": "error",
+            "error": str(exc),
+        }
+        _record_probe(update, probe, reason=str(exc))
+        _test_tasks[task_id].update(update)
 
 
 def _get_gateway_config(request: Any) -> GatewayConfig | None:
@@ -256,6 +465,142 @@ async def start_test(request: Any) -> Response:
     _test_tasks[task_id]["_task_obj"] = asyncio_task
 
     return JSONResponse({"task_id": task_id})
+
+
+async def start_capability_probe(request: Any, **kwargs: Any) -> Response:
+    """Probe one capability of a saved model entry.
+
+    The edit-model drawer calls this after the entry exists: the probe needs a
+    real route, a saved lane and the provider's credential.  The probe runs
+    through the gateway's own chat route (the same self-call the model test
+    uses), pinned to the lane, and its ``X-Rosetta-Capability-Probe`` header
+    keeps the entry's current declaration from hiding the capability being
+    tested.
+
+    POST /admin/api/config/models/<name>/probe-capability
+    Body: ``{capability, provider?, upstream_model?}``
+    """
+    body, err = parse_json_body(request)
+    if err is not None:
+        return err
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "The body must be an object"}, status_code=400)
+
+    name = request.path_params["name"]
+    capability = body.get("capability")
+    known = catalogue().entry_capabilities()
+    if not isinstance(capability, str) or capability not in known:
+        return JSONResponse(
+            {"error": (f"'capability' must be one of {', '.join(sorted(known))}")},
+            status_code=400,
+        )
+
+    config = _get_gateway_config(request)
+    if config is None:
+        return JSONResponse({"error": "No config loaded"}, status_code=500)
+    route = getattr(config, "models", {}).get(name)
+    if route is None:
+        return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
+
+    provider = body.get("provider")
+    upstream = body.get("upstream_model")
+    provider = provider if isinstance(provider, str) and provider else None
+    upstream = upstream if isinstance(upstream, str) else None
+
+    entries = list(getattr(route, "providers", ()) or ())
+    # An entry with no upstream of its own serves the model-level fallback,
+    # exactly as route resolution reads it.  A probe that named that fallback
+    # must find the lane, not miss it because only the model carries the name.
+    fallback = (getattr(config, "model_upstream_names", {}) or {}).get(name)
+
+    def _effective_upstream(entry: Any) -> str:
+        return getattr(entry, "upstream_model", None) or fallback or ""
+
+    candidates = entries
+    if provider:
+        candidates = [
+            entry for entry in candidates if getattr(entry, "name", "") == provider
+        ]
+    if upstream is not None:
+        candidates = [
+            entry for entry in candidates if _effective_upstream(entry) == upstream
+        ]
+    if not candidates:
+        return JSONResponse(
+            {
+                "error": (
+                    f"Model '{name}' has no lane matching provider "
+                    f"{provider or '(any)'} and upstream {upstream or '(any)'}"
+                )
+            },
+            status_code=404,
+        )
+    if len(candidates) > 1:
+        return JSONResponse(
+            {
+                "error": (
+                    "This model has more than one matching lane; name both "
+                    "provider and upstream_model"
+                )
+            },
+            status_code=400,
+        )
+    entry = candidates[0]
+    provider_name = getattr(entry, "name", "")
+    pinfo = getattr(config, "providers", {}).get(provider_name)
+    if pinfo is None:
+        return JSONResponse(
+            {"error": f"Provider '{provider_name}' not found"}, status_code=404
+        )
+    if getattr(pinfo, "credentials_pending", False):
+        return JSONResponse(
+            {
+                "error": (
+                    f"Provider '{provider_name}' is still starting up; retry "
+                    "when its credential is ready"
+                )
+            },
+            status_code=409,
+        )
+
+    internal_token = admin_context(request).internal_token()
+    if not internal_token:
+        return JSONResponse({"error": "No internal token available"}, status_code=500)
+
+    host, port = admin_context(request).bind_address()
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    base_url = f"http://{host}:{port}"
+
+    task_id = uuid.uuid4().hex[:12]
+    _test_tasks[task_id] = {
+        "status": "pending",
+        "started": time.monotonic(),
+        "_base_url": base_url,
+        "capability": capability,
+        "provider": provider_name,
+    }
+    asyncio_task = asyncio.create_task(
+        _run_test_task(
+            task_id,
+            "/v1/chat/completions",
+            _probe_payload(name, capability),
+            internal_token,
+            getattr(config, "proxy", None),
+            provider_name,
+            probe=capability,
+            upstream=getattr(entry, "upstream_model", None),
+        )
+    )
+    _test_tasks[task_id]["_task_obj"] = asyncio_task
+    return JSONResponse(
+        {
+            "task_id": task_id,
+            "model": name,
+            "provider": provider_name,
+            "capability": capability,
+        }
+    )
 
 
 async def get_test_result(request: Any, task_id: str = "") -> Response:

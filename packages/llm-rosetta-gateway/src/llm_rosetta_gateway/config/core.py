@@ -210,9 +210,12 @@ class GatewayConfig:
         model: str,
         source_provider: str,
         pinned_provider: str | None = None,
+        pinned_upstream: str | None = None,
     ) -> SelectionContext:
         """Build the selection context for one request."""
-        return selection_context(self, model, source_provider, pinned_provider)
+        return selection_context(
+            self, model, source_provider, pinned_provider, pinned_upstream
+        )
 
     def resolve(self, ctx: SelectionContext) -> tuple[ResolvedRoute, ProviderInfo]:
         """Pick the provider that serves *ctx*."""

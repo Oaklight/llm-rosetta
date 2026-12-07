@@ -259,6 +259,7 @@ def selection_context(
     model: str,
     source_format: str,
     pinned_provider: str | None = None,
+    pinned_upstream: str | None = None,
 ) -> SelectionContext:
     """Build one request's selection state, carrying this config's tables.
 
@@ -273,6 +274,9 @@ def selection_context(
         pinned_provider: Serve the request from this provider only.  The
             admin test path sets it to reach one provider of a
             multi-provider model; ordinary requests leave it unset.
+        pinned_upstream: Serve the request from this upstream model only, when
+            *pinned_provider* names a provider with more than one lane.
+            Ignored without a provider pin.
 
     Returns:
         A context holding the model's route and this config's provider
@@ -298,7 +302,7 @@ def selection_context(
             for name in config.declared_capability_models
         },
     )
-    ctx.with_pinned_provider(pinned_provider)
+    ctx.with_pinned_provider(pinned_provider, pinned_upstream)
     return ctx
 
 
