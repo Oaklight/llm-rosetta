@@ -229,6 +229,79 @@ class TestAdminConfigRoutes:
         assert _disk(path)["shims"] == {"disabled": ["x"], "strict": True}
 
     @pytest.mark.asyncio
+    async def test_put_validates_install_against_the_saved_sources(
+        self, tmp_path: Path, no_reload: None
+    ) -> None:
+        app, path = _app(
+            tmp_path,
+            {
+                "providers": {},
+                "models": {},
+                "extensions": {"sources": ["contrib"]},
+                "shims": {"strict": True},
+            },
+        )
+        original = _disk(path)
+
+        response = await extensions_route.put_extension_config(
+            _request(app, {"install": ["argonne:alcf"]})
+        )
+
+        assert response.status_code == 400
+        assert "does not declare" in json.loads(response.body)["error"]
+        assert _disk(path)["extensions"] == original["extensions"]
+        assert _disk(path)["shims"] == original["shims"]
+
+    @pytest.mark.asyncio
+    async def test_put_validates_an_install_left_untouched_by_a_source_change(
+        self, tmp_path: Path, no_reload: None
+    ) -> None:
+        app, path = _app(
+            tmp_path,
+            {
+                "providers": {},
+                "models": {},
+                "extensions": {
+                    "sources": ["argonne"],
+                    "install": ["argonne:alcf"],
+                },
+                "shims": {"strict": True},
+            },
+        )
+        original = _disk(path)
+
+        response = await extensions_route.put_extension_config(
+            _request(app, {"sources": ["contrib"]})
+        )
+
+        assert response.status_code == 400
+        assert "does not declare" in json.loads(response.body)["error"]
+        assert _disk(path)["extensions"] == original["extensions"]
+        assert _disk(path)["shims"] == original["shims"]
+
+    @pytest.mark.asyncio
+    async def test_put_refuses_a_selector_outside_saved_sources_without_strict(
+        self, tmp_path: Path, no_reload: None
+    ) -> None:
+        app, path = _app(
+            tmp_path,
+            {
+                "providers": {},
+                "models": {},
+                "extensions": {"sources": ["contrib"]},
+            },
+        )
+        original = _disk(path)
+
+        response = await extensions_route.put_extension_config(
+            _request(app, {"install": ["argonne:alcf"]})
+        )
+
+        assert response.status_code == 400
+        assert "does not declare" in json.loads(response.body)["error"]
+        assert _disk(path)["extensions"] == original["extensions"]
+
+    @pytest.mark.asyncio
     async def test_put_clears_an_empty_declaration(
         self, tmp_path: Path, no_reload: None
     ) -> None:
