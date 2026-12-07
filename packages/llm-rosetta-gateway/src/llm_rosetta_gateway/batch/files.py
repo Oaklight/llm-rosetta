@@ -27,6 +27,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from ..transport._base import ReadableBody
 
@@ -54,6 +55,63 @@ class ResultTooLarge(Exception):
     def __init__(self, limit: int) -> None:
         self.limit = limit
         super().__init__(f"the batch result exceeds the {limit}-byte limit")
+
+
+class PendingFile:
+    """A file being written, committed only when the whole result is ready.
+
+    A batch result spans one or two files (an OpenAI-shaped job has an output
+    and an error file).  Both are written to temp paths and committed
+    together, so a poll never sees one new file beside one stale one, and an
+    overflow in the second file leaves neither behind.
+    """
+
+    __slots__ = (
+        "file_id",
+        "filename",
+        "purpose",
+        "expires_at",
+        "size",
+        "_tmp",
+        "_handle",
+        "_closed",
+    )
+
+    def __init__(
+        self,
+        file_id: str,
+        filename: str,
+        purpose: str,
+        expires_at: int | None,
+        tmp: Path,
+        handle: Any,
+    ) -> None:
+        self.file_id = file_id
+        self.filename = filename
+        self.purpose = purpose
+        self.expires_at = expires_at
+        self.size = 0
+        self._tmp = tmp
+        self._handle = handle
+        self._closed = False
+
+    def write_line(self, line: str) -> int:
+        """Write one line, returning the bytes it added."""
+        return self.write_bytes(
+            (line if line.endswith("\n") else line + "\n").encode("utf-8")
+        )
+
+    def write_bytes(self, data: bytes) -> int:
+        """Write raw bytes, returning their length."""
+        self._handle.write(data)
+        self.size += len(data)
+        return len(data)
+
+    def close(self) -> None:
+        """Flush and close the temp file (idempotent)."""
+        if not self._closed:
+            self._handle.close()
+            self._closed = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,6 +429,63 @@ class ClientFileStore:
                 pass
         return True
 
+    def pending(
+        self,
+        file_id: str,
+        *,
+        filename: str,
+        purpose: str,
+        expires_at: int | None = None,
+    ) -> PendingFile:
+        """Begin a file whose bytes are written in caller-controlled order.
+
+        The temp file is committed by :meth:`commit`; an abandoned one is
+        removed by :meth:`abort`.  Two pending files let a materializer write
+        an OpenAI-shaped batch's output and error files in one pass.
+
+        The temp name is unique per call, so two terminal polls that race each
+        other never write the same bytes into one file: each commits a complete
+        container and ``os.replace`` lets the last whole result win.
+
+        Args:
+            file_id: A ``bclf_`` id.
+            filename: The name the file object reports.
+            purpose: The declared purpose.
+            expires_at: Unix seconds when the file may be purged.
+
+        Returns:
+            The writable handle.
+
+        Raises:
+            ValueError: *file_id* is not a well-formed id.
+        """
+        if not _FILE_ID.match(file_id):
+            raise ValueError(f"{file_id!r} is not a batch file id")
+        self._root.mkdir(parents=True, exist_ok=True)
+        content = self._content(file_id)
+        tmp = content.with_name(f"{content.name}.{uuid.uuid4().hex}.tmp")
+        return PendingFile(file_id, filename, purpose, expires_at, tmp, tmp.open("wb"))
+
+    def commit(self, pending: PendingFile) -> ClientFile:
+        """Turn a pending file into a stored one."""
+        pending.close()
+        os.replace(pending._tmp, self._content(pending.file_id))
+        record = ClientFile(
+            file_id=pending.file_id,
+            filename=pending.filename,
+            purpose=pending.purpose,
+            size=pending.size,
+            created_at=int(time.time()),
+            expires_at=pending.expires_at,
+        )
+        self._write_meta(record)
+        return record
+
+    def abort(self, pending: PendingFile) -> None:
+        """Discard a pending file, leaving nothing behind."""
+        pending.close()
+        pending._tmp.unlink(missing_ok=True)
+
     def purge_expired(
         self, now: int | None = None, *, default_ttl_days: int = 30
     ) -> int:
@@ -432,5 +547,6 @@ __all__ = [
     "FILE_PREFIX",
     "ClientFile",
     "ClientFileStore",
+    "PendingFile",
     "ResultTooLarge",
 ]

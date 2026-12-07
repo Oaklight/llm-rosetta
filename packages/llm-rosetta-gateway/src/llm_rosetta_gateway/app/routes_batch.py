@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from tempfile import SpooledTemporaryFile
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -394,6 +395,16 @@ def _text_response(body: str, request_id: str) -> Response:
     return response
 
 
+def _local_stream(
+    chunks: AsyncIterator[bytes], request_id: str, content_type: str
+) -> StreamingResponse:
+    """A stored file served in bounded chunks (#2000)."""
+    response = StreamingResponse(chunks, status_code=200, content_type=content_type)
+    response.headers["x-request-id"] = request_id
+    response.headers["x-rosetta-conversion"] = "batch-cross"
+    return response
+
+
 def _cross_failure(request: Any, surface: Surface, exc: Exception) -> Response:
     """The client dialect's error envelope for a cross-dialect failure."""
     if isinstance(exc, CrossRefusal):
@@ -455,28 +466,27 @@ def _local_file(request: Any, file_id: str) -> Response | None:
     )
 
 
-def _local_file_content(request: Any, file_id: str) -> Response | None:
+def _local_file_content(
+    request: Any, file_id: str
+) -> Response | StreamingResponse | None:
     if not file_id.startswith("bclf_"):
         return None
     try:
         files = file_store(request.app)
     except NoBatchState as exc:
         return _cross_failure(request, "openai", exc)
-    try:
-        data = files.read(file_id)
-    except FileNotFoundError:
+    if files.get(file_id) is None:
         return error_response_for_source(
             _error_format("openai"),
             404,
             "no such file",
             error_type="invalid_request_error",
         )
-    response = Response(
-        body=data, status_code=200, content_type="text/plain; charset=utf-8"
+    return _local_stream(
+        files.aread_chunks(file_id),
+        get_request_id(request),
+        "text/plain; charset=utf-8",
     )
-    response.headers["x-request-id"] = get_request_id(request)
-    response.headers["x-rosetta-conversion"] = "batch-cross"
-    return response
 
 
 def _local_file_delete(request: Any, file_id: str) -> Response | None:
@@ -920,13 +930,15 @@ async def _anthropic_batches_results(
 ) -> Response | StreamingResponse:
     if _gateway_batch_id(batch_id):
         try:
-            text = await results_body(request, batch_id)
+            body = await results_body(request, batch_id)
         except (CrossRefusal, BatchUpstreamError, NoBatchState) as exc:
             return _cross_failure(request, "anthropic", exc)
-        if text is None:
+        if body is None:
             return _not_found(request, "anthropic")
         _note_cross(batch_id)
-        return _text_response(text, get_request_id(request))
+        if isinstance(body, str):
+            return _text_response(body, get_request_id(request))
+        return _local_stream(body, get_request_id(request), "text/plain; charset=utf-8")
     gate = _gate(request, config, "anthropic")
     if gate is not None:
         return gate

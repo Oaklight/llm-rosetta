@@ -29,6 +29,8 @@ from llm_rosetta.api import register_shim, unregister_shim
 from llm_rosetta.contracts.shim import BatchDeclaration, ProviderShim
 
 from llm_rosetta_gateway.app import create_app
+from llm_rosetta_gateway.app.batch_cross_routes import file_store, result_file_id
+from llm_rosetta_gateway.batch.items import BatchEmulatedItemStore
 from llm_rosetta_gateway.config import GatewayConfig
 
 from .batch_harness import Served
@@ -179,6 +181,7 @@ def config_for(
     url: str,
     tmp_path: Any,
     models: dict[str, Any] | None = None,
+    batch: dict[str, Any] | None = None,
     **limits: Any,
 ) -> dict[str, Any]:
     config: dict[str, Any] = {
@@ -195,6 +198,8 @@ def config_for(
     }
     if limits:
         config["emulated_batch"] = limits
+    if batch is not None:
+        config["batch"] = batch
     return config
 
 
@@ -490,6 +495,85 @@ class TestEmulatedBatch:
                 )
                 assert status == 400
                 assert "batch surface" in json.dumps(refused)
+
+
+class TestEmulatedResultStorage:
+    """The result files are written once, within a ceiling, and expire (#2000)."""
+
+    async def test_a_terminal_poll_writes_the_results_once(
+        self, emulated_shim, tmp_path, monkeypatch
+    ) -> None:
+        reads = 0
+        original = BatchEmulatedItemStore.iter_results
+
+        async def counting(self: Any, batch_id: str) -> AsyncIterator[Any]:
+            nonlocal reads
+            reads += 1
+            async for item in original(self, batch_id):
+                yield item
+
+        monkeypatch.setattr(BatchEmulatedItemStore, "iter_results", counting)
+        with start_chat_upstream(plan=["one"]) as (_fake, url):
+            async with serve(config_for(url, tmp_path)) as (served, _app):
+                file_id = await upload(served, jsonl("first"))
+                created = await create_batch(served, file_id)
+                finished = await wait_terminal(served, created["id"])
+                assert reads == 1
+                output_id = finished["output_file_id"]
+                _, _, first = await served.request(
+                    "GET", f"/v1/files/{output_id}/content"
+                )
+                again = await wait_terminal(served, created["id"])
+                assert again["output_file_id"] == output_id
+                _, _, second = await served.request(
+                    "GET", f"/v1/files/{output_id}/content"
+                )
+                assert first == second
+                # A later terminal poll reuses the files; item rows are not reread.
+                assert reads == 1
+
+    async def test_a_result_above_the_ceiling_is_refused(
+        self, emulated_shim, tmp_path
+    ) -> None:
+        with start_chat_upstream(plan=["one"]) as (_fake, url):
+            async with serve(
+                config_for(url, tmp_path, batch={"results": {"max_bytes": 10}})
+            ) as (served, app):
+                file_id = await upload(served, jsonl("first"))
+                created = await create_batch(served, file_id)
+                deadline = asyncio.get_running_loop().time() + 15.0
+                while True:
+                    status, _, body = await served.json_request(
+                        "GET", f"/v1/batches/{created['id']}"
+                    )
+                    if status == 413:
+                        break
+                    if asyncio.get_running_loop().time() > deadline:
+                        raise AssertionError(f"no refusal; last body: {body}")
+                    await asyncio.sleep(0.05)
+                assert "10-byte" in body["error"]["message"]
+                # The refusal leaves nothing a later download could serve.
+                assert (
+                    file_store(app).get(result_file_id(created["id"], "output")) is None
+                )
+                assert (
+                    file_store(app).get(result_file_id(created["id"], "error")) is None
+                )
+
+    async def test_a_result_file_carries_the_retention_expiry(
+        self, emulated_shim, tmp_path
+    ) -> None:
+        with start_chat_upstream(plan=["one"]) as (_fake, url):
+            async with serve(
+                config_for(url, tmp_path, batch={"results": {"ttl_days": 2}})
+            ) as (served, app):
+                file_id = await upload(served, jsonl("first"))
+                created = await create_batch(served, file_id)
+                finished = await wait_terminal(served, created["id"])
+                record = file_store(app).get(finished["output_file_id"])
+                assert record is not None
+                assert record.expires_at is not None
+                assert record.expires_at > int(time.time()) + 86400
 
 
 class TestEmulatedBatchEdges:

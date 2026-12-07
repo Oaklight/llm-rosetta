@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -33,7 +35,7 @@ from llm_rosetta.api import (
     job_from_provider,
 )
 
-from ..batch.files import ClientFileStore
+from ..batch.files import ClientFileStore, ResultTooLarge
 from ..batch.items import BatchEmulatedItemStore
 from ..batch.store import (
     MODE_EMULATED,
@@ -501,12 +503,14 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
         return None
     if row.mode == MODE_EMULATED:
         job = await _emulated_job(request, row)
-        results: list[BatchResultItem] | None = None
         if job["state"] in _TERMINAL:
-            results = await _materialize_emulated(request, row)
+            materialized = await _materialize_emulated_checked(request, row)
             if row.state != STATE_FINISHED:
                 await store.finish(row.client_batch_id)
-        return _render(row, job, results=results)
+            if materialized is not None:
+                return _render(row, job, results=materialized)
+            return _render(row, job, results_ready=True)
+        return _render(row, job)
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
@@ -514,7 +518,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
     job = job_from_provider(target.format, raw, dialect=target.dialect)
     results: list[BatchResultItem] | None = None
     if job["state"] in _TERMINAL:
-        results = await _materialize_results(request, row, target, raw)
+        results = await _materialize_results_checked(request, row, target, raw)
         if row.state != STATE_FINISHED:
             await store.finish(row.client_batch_id)
     return _render(row, job, results=results)
@@ -540,12 +544,14 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
             await item_store(request.app).mark_remaining(client_batch_id, ITEM_CANCELED)
         refreshed = await store.get(client_batch_id) or row
         job = await _emulated_job(request, refreshed)
-        results: list[BatchResultItem] | None = None
         if job["state"] in _TERMINAL:
-            results = await _materialize_emulated(request, refreshed)
+            materialized = await _materialize_emulated_checked(request, refreshed)
             if refreshed.state != STATE_FINISHED:
                 await store.finish(refreshed.client_batch_id)
-        return _render(refreshed, job, results=results)
+            if materialized is not None:
+                return _render(refreshed, job, results=materialized)
+            return _render(refreshed, job, results_ready=True)
+        return _render(refreshed, job)
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
@@ -553,8 +559,15 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
     return _render(row, job_from_provider(target.format, raw, dialect=target.dialect))
 
 
-async def results_body(request: Any, client_batch_id: str) -> str | None:
-    """The client dialect's results as text, or ``None`` when the id is not ours."""
+async def results_body(
+    request: Any, client_batch_id: str
+) -> str | AsyncIterator[bytes] | None:
+    """The client dialect's results, or ``None`` when the id is not ours.
+
+    A JSONL surface is served as a stream of the stored file's chunks so the
+    whole container is never held in memory; the inline Gemini surface is a
+    single JSON body.
+    """
     store = job_store(request.app)
     row = await store.get(client_batch_id)
     if row is None:
@@ -565,9 +578,20 @@ async def results_body(request: Any, client_batch_id: str) -> str | None:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
-        entries = await _materialize_emulated(request, row)
-        container = render_client_results(row.client_format, entries)
-        return _as_text(container)
+        materialized = await _materialize_emulated_checked(request, row)
+        if materialized is not None:
+            container = render_client_results(row.client_format, materialized)
+            return _as_text(container)
+        files = file_store(request.app)
+        kind = (
+            "output"
+            if row.client_format in ("chat_completions", "open_responses")
+            else "all"
+        )
+        file_id = result_file_id(row.client_batch_id, kind)
+        if files.get(file_id) is None:
+            raise CrossRefusal(410, "the batch results have been purged")
+        return files.aread_chunks(file_id)
     entries = _read_cached(request.app, row)
     if entries is None:
         if not row.upstream_id:
@@ -582,7 +606,7 @@ async def results_body(request: Any, client_batch_id: str) -> str | None:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
-        entries = await _materialize_results(request, row, target, raw)
+        entries = await _materialize_results_checked(request, row, target, raw)
     container = render_client_results(row.client_format, entries)
     return _as_text(container)
 
@@ -663,6 +687,64 @@ def result_file_id(client_batch_id: str, kind: str) -> str:
     return f"bclf_{digest}"
 
 
+def _result_expiry(app: Any, row: BatchClientJob) -> int | None:
+    """Unix seconds a result file may be purged, from ``batch.results``."""
+    config = getattr(app, "gateway_config", None)
+    settings = getattr(getattr(config, "batch", None), "results", None)
+    ttl_for = getattr(settings, "ttl_for", None)
+    if ttl_for is None:
+        return None
+    return int(time.time()) + int(ttl_for(row.client_dialect)) * 86400
+
+
+def _result_limit(app: Any) -> int | None:
+    """The configured ceiling for one batch's result, or ``None``."""
+    config = getattr(app, "gateway_config", None)
+    settings = getattr(getattr(config, "batch", None), "results", None)
+    limit = getattr(settings, "max_bytes", None)
+    return int(limit) if isinstance(limit, int) and limit > 0 else None
+
+
+class _ResultBudget:
+    """Counts result bytes across the files of one batch."""
+
+    def __init__(self, limit: int | None) -> None:
+        self.limit = limit
+        self.used = 0
+
+    def take(self, size: int) -> None:
+        self.used += size
+        if self.limit is not None and self.used > self.limit:
+            raise ResultTooLarge(self.limit)
+
+
+def _item_succeeded(item: Any) -> bool:
+    return item.state == "succeeded" and item.response is not None
+
+
+def _item_lines(client_format: str, item: Any) -> Iterator[str]:
+    """One stored item's lines in the client's own result dialect.
+
+    The container is built one item at a time and read back through the
+    dialect's codec, exactly as a native result line is, so there is no
+    second renderer here.
+    """
+    entries = [
+        entry
+        for entry in batch_results_to_ir(
+            client_format, result_container(client_format, [item])
+        )
+        if not isinstance(entry, BatchReadError)
+    ]
+    rendered = render_client_results(client_format, entries)
+    if isinstance(rendered, str):
+        yield rendered
+    elif isinstance(rendered, dict):
+        yield json.dumps(rendered)
+    else:
+        yield from rendered
+
+
 async def _materialize_results(
     request: Any,
     row: BatchClientJob,
@@ -686,59 +768,168 @@ def _write_result_files(
 ) -> None:
     """Store the client containers under the row's deterministic file ids."""
     files = file_store(request.app)
+    budget = _ResultBudget(_result_limit(request.app))
+    expires_at = _result_expiry(request.app, row)
     if row.client_format in ("chat_completions", "open_responses"):
         successes = [entry for entry in entries if entry.get("response") is not None]
         failures = [entry for entry in entries if entry.get("response") is None]
+        outputs: list[tuple[str, bytes]] = []
         for kind, subset in (("output", successes), ("error", failures)):
-            text = _as_text(render_client_results(row.client_format, subset))
+            encoded = _as_text(render_client_results(row.client_format, subset)).encode(
+                "utf-8"
+            )
+            budget.take(len(encoded))
+            outputs.append((kind, encoded))
+        # Both files are checked before either is written, so a ceiling refusal
+        # leaves no result a later download could serve.
+        for kind, encoded in outputs:
             files.put_as(
                 result_file_id(row.client_batch_id, kind),
-                text.encode("utf-8"),
+                encoded,
                 filename=f"{kind}.jsonl",
                 purpose="batch_output",
+                expires_at=expires_at,
             )
         return
     text = _as_text(render_client_results(row.client_format, entries))
+    encoded = text.encode("utf-8")
+    budget.take(len(encoded))
     files.put_as(
         result_file_id(row.client_batch_id, "all"),
-        text.encode("utf-8"),
+        encoded,
         filename="results.jsonl",
         purpose="batch_output",
+        expires_at=expires_at,
     )
+
+
+async def _materialize_results_checked(
+    request: Any,
+    row: BatchClientJob,
+    target: CrossTarget,
+    raw: dict[str, Any],
+) -> list[BatchResultItem]:
+    """Materialize a converted batch, within the result ceiling."""
+    try:
+        return await _materialize_results(request, row, target, raw)
+    except ResultTooLarge as exc:
+        raise CrossRefusal(413, str(exc)) from exc
 
 
 async def _materialize_emulated(
     request: Any, row: BatchClientJob
-) -> list[BatchResultItem]:
-    """Compose an emulated batch's client containers from its item rows.
+) -> list[BatchResultItem] | None:
+    """Write an emulated batch's client containers, once, with a ceiling.
 
-    The item bodies are already the client's dialect (each item ran through
-    the pipeline), so they are read back the way a native result container is
-    — through the dialect's own codec — and written under the same
-    deterministic file ids a converted batch uses.
+    The JSONL dialects are streamed item by item into their files and return
+    ``None``; the inline Gemini dialect returns the IR results because its
+    poll carries them, and is capped whole.
     """
-    cached = _read_cached(request.app, row)
-    if cached is not None:
-        return cached
-    items = await item_store(request.app).items(row.client_batch_id)
-    entries: list[BatchResultItem] = []
-    for entry in batch_results_to_ir(
-        row.client_format, result_container(row.client_format, items)
-    ):
-        if isinstance(entry, BatchReadError):
-            entries.append(
-                {
-                    "client_ref": entry.client_ref,
-                    "error": {
-                        "code": entry.error["code"],
-                        "message": entry.error["message"],
-                    },
-                }
-            )
-        else:
-            entries.append(entry)
-    _write_result_files(request, row, entries)
-    return entries
+    files = file_store(request.app)
+    if row.client_format == "google_generate":
+        cached = _read_cached(request.app, row)
+        if cached is not None:
+            return cached
+        return await _materialize_gemini(request, row, files)
+    await _materialize_jsonl(request, row, files)
+    return None
+
+
+async def _materialize_emulated_checked(
+    request: Any, row: BatchClientJob
+) -> list[BatchResultItem] | None:
+    """Materialize, turning the result ceiling into the client's error."""
+    try:
+        return await _materialize_emulated(request, row)
+    except ResultTooLarge as exc:
+        raise CrossRefusal(413, str(exc)) from exc
+
+
+async def _materialize_jsonl(
+    request: Any, row: BatchClientJob, files: ClientFileStore
+) -> None:
+    """Stream one finished emulated batch into its JSONL result files."""
+    batch_id = row.client_batch_id
+    if row.client_format in ("chat_completions", "open_responses"):
+        if (
+            files.get(result_file_id(batch_id, "output")) is not None
+            and files.get(result_file_id(batch_id, "error")) is not None
+        ):
+            return
+    elif files.get(result_file_id(batch_id, "all")) is not None:
+        return
+
+    expires_at = _result_expiry(request.app, row)
+    budget = _ResultBudget(_result_limit(request.app))
+    items = item_store(request.app)
+
+    if row.client_format in ("chat_completions", "open_responses"):
+        output = files.pending(
+            result_file_id(batch_id, "output"),
+            filename="output.jsonl",
+            purpose="batch_output",
+            expires_at=expires_at,
+        )
+        error = files.pending(
+            result_file_id(batch_id, "error"),
+            filename="error.jsonl",
+            purpose="batch_output",
+            expires_at=expires_at,
+        )
+        try:
+            async for item in items.iter_results(batch_id):
+                target = output if _item_succeeded(item) else error
+                for line in _item_lines(row.client_format, item):
+                    budget.take(target.write_line(line))
+            files.commit(output)
+            files.commit(error)
+        except BaseException:
+            files.abort(output)
+            files.abort(error)
+            raise
+        return
+
+    whole = files.pending(
+        result_file_id(batch_id, "all"),
+        filename="results.jsonl",
+        purpose="batch_output",
+        expires_at=expires_at,
+    )
+    try:
+        async for item in items.iter_results(batch_id):
+            for line in _item_lines(row.client_format, item):
+                budget.take(whole.write_line(line))
+        files.commit(whole)
+    except BaseException:
+        files.abort(whole)
+        raise
+
+
+async def _materialize_gemini(
+    request: Any, row: BatchClientJob, files: ClientFileStore
+) -> list[BatchResultItem]:
+    """Compose the inline Gemini container, within the result ceiling."""
+    limit = _result_limit(request.app)
+    used = 0
+    inline: list[dict[str, Any]] = []
+    async for item in item_store(request.app).iter_results(row.client_batch_id):
+        entry = result_container("google_generate", [item])[0]
+        used += len(json.dumps(entry, ensure_ascii=False))
+        if limit is not None and used > limit:
+            raise ResultTooLarge(limit)
+        inline.append(entry)
+    payload = json.dumps({"dest": {"inlinedResponses": inline}}, ensure_ascii=False)
+    encoded = payload.encode("utf-8")
+    if limit is not None and len(encoded) > limit:
+        raise ResultTooLarge(limit)
+    files.put_as(
+        result_file_id(row.client_batch_id, "all"),
+        encoded + b"\n",
+        filename="results.jsonl",
+        purpose="batch_output",
+        expires_at=_result_expiry(request.app, row),
+    )
+    return _parse_results("google_generate", [payload + "\n"])
 
 
 def _read_cached(app: Any, row: BatchClientJob) -> list[BatchResultItem] | None:
@@ -814,11 +1005,12 @@ def _render(
     job: BatchJob,
     *,
     results: list[BatchResultItem] | None = None,
+    results_ready: bool = False,
 ) -> dict[str, Any]:
     handles: dict[str, Any] = {}
     if row.client_format in ("chat_completions", "open_responses"):
         handles["input_file_id"] = row.client_file_id
-        if results is not None:
+        if results is not None or results_ready:
             handles["output_file_id"] = result_file_id(row.client_batch_id, "output")
             handles["error_file_id"] = result_file_id(row.client_batch_id, "error")
     if row.client_format == "google_generate" and results is not None:
