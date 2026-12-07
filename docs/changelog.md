@@ -6,6 +6,17 @@ title: Changelog
 
 All notable changes to LLM-Rosetta are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/) conventions.
 
+## v0.14.0.dev52 — 2026-12-07
+
+### Added
+- **Extensions admin page** (PR [#2002](https://github.com/Oaklight/llm-rosetta/pull/2002)): a fourth rail page with Installed, Installable and Sources views. Installed extensions carry their own switch, update and removal actions; source selection and manifest editing stay in one place, while loaded shims and their per-shim switches stay on the Shim Registry. The Sources editor hydrates before latching its draft, so a first login cannot clear `extensions.install`; a plain removal drops the install selector so a later reload cannot reinstall the extension just deleted.
+- **Saved-entry capability probing** (commits `75900ecc`, `aa97e754`): the model drawer can probe a saved provider entry, and the probed lane can be pinned when the answer carries image evidence.
+
+### Fixed
+- The cross-dialect batch reader now accepts a live Gemini long-running Operation, including `metadata.state` and nested `inlinedResponses` (`0070c76e`).
+- Bodyless client refusals and malformed batch creates answer in the client's envelope instead of producing body-parse dumps or 500s (`91677f13`, `752f5368`).
+- The extensions adapter no longer reads a dead legacy config branch; the old inventory half of `tabs/shims.js` and its obsolete controls are gone, and the hidden compat badge no longer writes text nobody can see (`5bc44708`).
+
 ## [Unreleased]
 
 ### Added
