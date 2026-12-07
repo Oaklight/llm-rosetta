@@ -14,10 +14,30 @@ class TestDefaults:
 
         assert settings.results.dir is None
         assert settings.results.ttl_days == 30
-        assert settings.results.ttl_days_by_dialect == {}
+        assert settings.results.ttl_days_by_dialect == {
+            "openai_file": 30,
+            "anthropic_inline": 29,
+            "gemini_inline": 1,
+            "gemini_file": 1,
+        }
         assert settings.results.max_bytes == 16 * 1024 * 1024
         assert settings.cleanup.enabled is True
         assert settings.cleanup.interval_hours == 6
+
+    def test_the_default_retention_follows_the_vendor(self):
+        settings = parse_batch_settings(None)
+
+        assert settings.results.ttl_for("openai_file") == 30
+        assert settings.results.ttl_for("anthropic_inline") == 29
+        assert settings.results.ttl_for("gemini_inline") == 1
+        assert settings.results.ttl_for("gemini_file") == 1
+        assert settings.results.ttl_for("unknown_dialect") == 30
+
+    def test_an_explicit_global_retention_replaces_the_vendor_defaults(self):
+        settings = parse_batch_settings({"results": {"ttl_days": 7}})
+
+        assert settings.results.ttl_for("openai_file") == 7
+        assert settings.results.ttl_for("gemini_inline") == 7
 
     def test_an_empty_section_is_the_defaults(self):
         assert parse_batch_settings({}) == parse_batch_settings(None)
