@@ -69,6 +69,10 @@ class TestInterpretProbe:
             ),
             (
                 "vision",
+                {"choices": [{"message": {"content": "Reddish."}}]},
+            ),
+            (
+                "vision",
                 {
                     "choices": [
                         {
@@ -668,7 +672,18 @@ class TestHandleLlmProbeHeader:
         request.headers = headers
         request.json.return_value = {
             "model": "m",
-            "messages": [{"role": "user", "content": "hello"}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What color is the top-left quarter?"},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": testing._PROBE_IMAGE},
+                        },
+                    ],
+                }
+            ],
         }
         request.app.gateway_config = GatewayConfig(
             {
@@ -696,8 +711,8 @@ class TestHandleLlmProbeHeader:
     @pytest.mark.parametrize(
         ("probe", "expected"),
         [
-            (None, ["text"]),
-            ("vision", ["text", "vision", "tools", "reasoning"]),
+            (None, []),
+            ("vision", [["text", "vision", "tools", "reasoning"]]),
         ],
     )
     @pytest.mark.asyncio
@@ -705,7 +720,7 @@ class TestHandleLlmProbeHeader:
         self,
         monkeypatch: pytest.MonkeyPatch,
         probe: str | None,
-        expected: list[str],
+        expected: list[list[str]],
     ) -> None:
         seen: list[list[str]] = []
         monkeypatch.setattr(routes_llm, "handle_non_streaming", self._capture(seen))
@@ -717,8 +732,10 @@ class TestHandleLlmProbeHeader:
         finally:
             api_key_context_var.reset(token)
 
-        assert response.status_code == 200
-        assert seen == [expected]
+        # Without the probe header the declared text-only lane refuses the
+        # image before any proxy call; with it the gate is skipped entirely.
+        assert response.status_code == (200 if expected else 400)
+        assert seen == expected
 
     @pytest.mark.asyncio
     async def test_a_client_key_cannot_use_the_header(
@@ -733,5 +750,5 @@ class TestHandleLlmProbeHeader:
         finally:
             api_key_context_var.reset(token)
 
-        assert response.status_code == 200
-        assert seen == [["text"]]
+        assert response.status_code == 400
+        assert seen == []
