@@ -56,12 +56,41 @@ logger = get_logger()
 #: a client key cannot pick its own provider.
 PINNED_PROVIDER_HEADER = "x-rosetta-provider-pin"
 
+#: The lane half of an internal pin: one upstream model of the pinned
+#: provider.  Two lanes of one provider are distinct candidates, so a probe
+#: that means "the eco lane" has to say so.
+PINNED_UPSTREAM_HEADER = "x-rosetta-upstream-pin"
+
+#: Header an admin capability probe uses to make one request with the
+#: capability gate and the pipeline's strip passes turned off.  A probe has to
+#: ask the upstream what it accepts; narrowing it by the entry's current
+#: declaration would make the answer describe the config, not the model.
+PROBE_CAPABILITY_HEADER = "x-rosetta-capability-probe"
+
 
 def _pinned_provider(request: Any, key_ctx: Any) -> str | None:
     """The provider this request must be served by, if the caller may pin one."""
     if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
         return None
     return request.headers.get(PINNED_PROVIDER_HEADER) or None
+
+
+def _pinned_upstream(request: Any, key_ctx: Any) -> str | None:
+    """The upstream model the internal pin names, when it names one."""
+    if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
+        return None
+    return request.headers.get(PINNED_UPSTREAM_HEADER) or None
+
+
+def _probe_capability(request: Any, key_ctx: Any) -> str | None:
+    """The capability an internal probe request is checking, if any.
+
+    Honoured only for the internal token, the same condition the provider pin
+    uses: a client key must not be able to turn capability enforcement off.
+    """
+    if key_ctx is None or key_ctx.label != INTERNAL_LABEL:
+        return None
+    return request.headers.get(PROBE_CAPABILITY_HEADER) or None
 
 
 def _unknown_model_response(
@@ -312,6 +341,7 @@ async def _handle_llm(
     # provider selection needs it now, and the upstream credential and session
     # identity will need it again once the request has been converted.
     _kctx = api_key_context_var.get()
+    probe_capability = _probe_capability(request, _kctx)
     # A key may name the models it can call; `*` is every model the gateway
     # serves.  Checked before the model lookup so the refusal does not depend
     # on the model existing — an unconfigured name is refused as surely as a
@@ -328,7 +358,10 @@ async def _handle_llm(
     if model not in config.models:
         return _unknown_model_response(config, source_provider, model, ctx.request_id)
     selection = config.selection_context(
-        model, source_provider, pinned_provider=_pinned_provider(request, _kctx)
+        model,
+        source_provider,
+        pinned_provider=_pinned_provider(request, _kctx),
+        pinned_upstream=_pinned_upstream(request, _kctx),
     )
     selection.with_client(_kctx.key_hash if _kctx else None)
     # The conversation identity is read from the request as the client sent
@@ -342,7 +375,9 @@ async def _handle_llm(
     # The IR is built when a rule will read it, and also when a candidate
     # declares capabilities: the request's own needs (vision, tools,
     # reasoning) are what those declarations are compared against.
-    if _model_rules(config, model) or _entry_capabilities(config, model):
+    if not probe_capability and (
+        _model_rules(config, model) or _entry_capabilities(config, model)
+    ):
         from ..routing import required_capabilities
 
         facts = _rule_facts(source_provider, body, request)
@@ -354,6 +389,16 @@ async def _handle_llm(
     if isinstance(result, Response):
         return result
     route, provider_info = result
+
+    # A probe is deliberately outside the entry's own declaration: the
+    # capability gate above was skipped, and the pipeline would otherwise
+    # strip the image or reasoning field this request exists to test.
+    if probe_capability:
+        from dataclasses import replace
+
+        route = replace(
+            route, model_capabilities=["text", "vision", "tools", "reasoning"]
+        )
 
     # Model alias: replace the model name in the request body with the
     # actual upstream identifier so the converter and upstream provider

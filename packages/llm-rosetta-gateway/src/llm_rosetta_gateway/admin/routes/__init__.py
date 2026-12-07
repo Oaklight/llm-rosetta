@@ -128,6 +128,7 @@ from .testing import (
     cancel_test,
     get_test_result,
     relay_test_stream,
+    start_capability_probe,
     start_test,
 )
 from .updates import apply_update, get_changelog, get_updates, restart_gateway
@@ -265,6 +266,11 @@ def register_admin_routes(app: Any) -> None:
     app.route("/admin/api/test/<task_id>", methods=["GET"])(get_test_result)
     app.route("/admin/api/test/<task_id>/poll", methods=["POST"])(get_test_result)
     app.route("/admin/api/test/<task_id>", methods=["DELETE"])(cancel_test)
+    # Capability probe for one saved model entry: the drawer names the lane,
+    # the server resolves it and runs the probe through the gateway's own route.
+    app.route(
+        "/admin/api/config/models/<path:name>/probe-capability", methods=["POST"]
+    )(_guard("models", start_capability_probe))
     # Provider connectivity test
     app.route("/admin/api/config/providers/<name>/test-connectivity", methods=["POST"])(
         test_provider_connectivity

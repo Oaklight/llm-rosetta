@@ -101,7 +101,8 @@ def reselect_after_lane_refusal(
     reimplemented.  With no sibling left, the pin is lifted and the search
     widens to the rest of the route; a caller's own pin is never widened,
     because the pin is an instruction and a failure is not a licence to leave
-    it.
+    it.  A lane pin is narrower still: it names one upstream model, so neither
+    its siblings nor another provider may be tried.
 
     Args:
         selection: This request's selection state, already installed with the
@@ -123,7 +124,7 @@ def reselect_after_lane_refusal(
     if pinned is not None and pinned != provider:
         return None
 
-    if try_siblings:
+    if try_siblings and selection.pinned_lane is None:
         selection.with_pinned_provider(provider)
         try:
             sibling = _resolve_or_none(selection, resolve)
