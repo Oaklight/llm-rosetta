@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .errors import RetiredConfigName
@@ -98,6 +99,169 @@ def parse_emulated_batch(raw: Any) -> EmulatedBatchLimits:
             raise ValueError(f"emulated_batch.{key} must be a positive integer")
         values[key] = value
     return EmulatedBatchLimits(**values)
+
+
+@dataclass(frozen=True, slots=True)
+class BatchResultsSettings:
+    """Where a batch's stored results live, and how long they are kept.
+
+    Attributes:
+        dir: The directory result files and client uploads are stored in.
+            ``None`` means the gateway's data directory (``batch_files/``
+            beside ``gateway.db``), which is what every deployment used before
+            this section existed.
+        ttl_days: The fallback retention for a result whose dialect has no
+            explicit entry.
+        ttl_days_by_dialect: Per-dialect retention, overriding *ttl_days*.
+            The defaults match the vendor windows the batch records carry
+            (OpenAI 30 days, Anthropic 29, Gemini 24 hours).
+        max_bytes: The largest client-facing result a terminal batch may
+            materialize.  A JSONL result is counted as it is written; a
+            Gemini inline container must be whole in memory, so this is that
+            container's hard ceiling.
+    """
+
+    dir: str | None = None
+    ttl_days: int = 30
+    ttl_days_by_dialect: Mapping[str, int] = field(default_factory=dict)
+    max_bytes: int = 16 * 1024 * 1024
+
+    def ttl_for(self, dialect: str) -> int:
+        """The retention, in days, for *dialect*."""
+        return self.ttl_days_by_dialect.get(dialect, self.ttl_days)
+
+
+@dataclass(frozen=True, slots=True)
+class BatchCleanupSettings:
+    """The periodic purge of expired batch results.
+
+    Attributes:
+        enabled: Run the purge at all.  A deployment that cleans its data
+            directory another way turns this off.
+        interval_hours: How often a successful purge may run again.  The
+            schedule survives a restart through the jobs table.
+    """
+
+    enabled: bool = True
+    interval_hours: int = 6
+
+
+@dataclass(frozen=True, slots=True)
+class BatchSettings:
+    """The ``batch`` section: result storage and its periodic cleanup."""
+
+    results: BatchResultsSettings = field(default_factory=BatchResultsSettings)
+    cleanup: BatchCleanupSettings = field(default_factory=BatchCleanupSettings)
+
+
+_BATCH_KEYS: tuple[str, ...] = ("results", "cleanup")
+_BATCH_RESULTS_KEYS: tuple[str, ...] = (
+    "dir",
+    "ttl_days",
+    "ttl_days_by_dialect",
+    "max_bytes",
+)
+_BATCH_CLEANUP_KEYS: tuple[str, ...] = ("enabled", "interval_hours")
+
+
+def _positive_int(raw: Mapping[str, Any], key: str, where: str) -> int:
+    value = raw[key]
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError(f"{where}.{key} must be a positive integer")
+    return value
+
+
+def _unknown_keys(raw: Mapping[str, Any], known: tuple[str, ...], where: str) -> None:
+    unknown = sorted(set(raw) - set(known))
+    if unknown:
+        raise ValueError(
+            f"{where}: unknown key(s) {', '.join(unknown)}; "
+            f"known keys are {', '.join(known)}"
+        )
+
+
+def parse_batch_settings(raw: Any) -> BatchSettings:
+    """Read the ``batch`` section, or the defaults.
+
+    Args:
+        raw: The section's value, or ``None`` when it is absent.
+
+    Returns:
+        The settings.
+
+    Raises:
+        ValueError: A section is not a mapping, carries an unknown key, or a
+            value has the wrong shape or is not positive.
+    """
+    if raw is None:
+        return BatchSettings()
+    if not isinstance(raw, Mapping):
+        raise ValueError("batch must be a mapping")
+    _unknown_keys(raw, _BATCH_KEYS, "batch")
+
+    raw_results = raw.get("results")
+    if raw_results is None:
+        raw_results = {}
+    if not isinstance(raw_results, Mapping):
+        raise ValueError("batch.results must be a mapping")
+    _unknown_keys(raw_results, _BATCH_RESULTS_KEYS, "batch.results")
+
+    directory = raw_results.get("dir")
+    if directory is not None and (not isinstance(directory, str) or not directory):
+        raise ValueError("batch.results.dir must be a non-empty string")
+
+    ttl_days = (
+        _positive_int(raw_results, "ttl_days", "batch.results")
+        if "ttl_days" in raw_results
+        else 30
+    )
+    max_bytes = (
+        _positive_int(raw_results, "max_bytes", "batch.results")
+        if "max_bytes" in raw_results
+        else 16 * 1024 * 1024
+    )
+    raw_by_dialect = raw_results.get("ttl_days_by_dialect")
+    if raw_by_dialect is None:
+        raw_by_dialect = {}
+    if not isinstance(raw_by_dialect, Mapping):
+        raise ValueError("batch.results.ttl_days_by_dialect must be a mapping")
+    by_dialect: dict[str, int] = {}
+    for dialect, value in raw_by_dialect.items():
+        if not isinstance(dialect, str) or not dialect:
+            raise ValueError(
+                "batch.results.ttl_days_by_dialect keys must be dialect names"
+            )
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(
+                f"batch.results.ttl_days_by_dialect.{dialect} must be a "
+                "positive integer"
+            )
+        by_dialect[dialect] = value
+
+    raw_cleanup = raw.get("cleanup")
+    if raw_cleanup is None:
+        raw_cleanup = {}
+    if not isinstance(raw_cleanup, Mapping):
+        raise ValueError("batch.cleanup must be a mapping")
+    _unknown_keys(raw_cleanup, _BATCH_CLEANUP_KEYS, "batch.cleanup")
+    enabled = raw_cleanup.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("batch.cleanup.enabled must be true or false")
+    interval_hours = (
+        _positive_int(raw_cleanup, "interval_hours", "batch.cleanup")
+        if "interval_hours" in raw_cleanup
+        else 6
+    )
+
+    return BatchSettings(
+        results=BatchResultsSettings(
+            dir=directory,
+            ttl_days=ttl_days,
+            ttl_days_by_dialect=by_dialect,
+            max_bytes=max_bytes,
+        ),
+        cleanup=BatchCleanupSettings(enabled=enabled, interval_hours=interval_hours),
+    )
 
 
 def parse_entry_capabilities(raw: Any, *, label: str) -> tuple[str, ...] | None:

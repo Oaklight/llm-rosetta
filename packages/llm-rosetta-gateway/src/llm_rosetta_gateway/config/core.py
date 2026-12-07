@@ -363,9 +363,12 @@ class GatewayConfig:
         # An emulated batch spends the interactive pool, so its caps are read
         # here like every other load-time setting: a malformed section fails
         # the load, not the first batch create (#1509 B5).
-        from .parse import parse_emulated_batch
+        from .parse import parse_batch_settings, parse_emulated_batch
 
         self.emulated_batch = parse_emulated_batch(raw.get("emulated_batch"))
+        # Result storage and its periodic purge (#2000).  Read here so a
+        # malformed section fails the load rather than the first poll.
+        self.batch = parse_batch_settings(raw.get("batch"))
 
         validate(self, raw.get("models", {}))
 
