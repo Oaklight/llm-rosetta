@@ -176,3 +176,74 @@ class TestRestart:
         assert created is False
         assert second.client_batch_id == job.client_batch_id
         assert await _count(pm) == 1
+
+
+class TestRetention:
+    async def _age(self, pm: PersistenceManager, client_batch_id: str) -> None:
+        await pm.connection.execute(
+            "UPDATE batch_client_jobs SET created_at = ? WHERE client_batch_id = ?",
+            ("2000-01-01T00:00:00+00:00", client_batch_id),
+        )
+        await pm.connection.commit()
+
+    async def test_purge_removes_a_finished_row_and_its_items(self, store, pm):
+        job, _ = await _create(store)
+        await store.finish(job.client_batch_id)
+        await self._age(pm, job.client_batch_id)
+        await pm.connection.execute(
+            "INSERT INTO batch_emulated_items (client_batch_id, item_index, "
+            "client_ref, request, state, attempts) VALUES (?, 0, 'a', '{}', "
+            "'succeeded', 1)",
+            (job.client_batch_id,),
+        )
+        await pm.connection.commit()
+
+        removed = await store.purge_expired(
+            lambda _dialect: "2030-01-01T00:00:00+00:00"
+        )
+
+        assert removed == 1
+        assert await store.get(job.client_batch_id) is None
+        row = await pm.connection.execute_fetchone(
+            "SELECT COUNT(*) FROM batch_emulated_items WHERE client_batch_id = ?",
+            (job.client_batch_id,),
+        )
+        assert row[0] == 0
+
+    async def test_purge_keeps_a_row_inside_its_dialect_cutoff(self, store, pm):
+        old, _ = await _create(store, "old")
+        recent, _ = await _create(store, "recent")
+        await store.finish(old.client_batch_id)
+        await store.finish(recent.client_batch_id)
+        await self._age(pm, old.client_batch_id)
+        await pm.connection.execute(
+            "UPDATE batch_client_jobs SET client_dialect = 'anthropic_inline' "
+            "WHERE client_batch_id = ?",
+            (recent.client_batch_id,),
+        )
+        await pm.connection.commit()
+
+        removed = await store.purge_expired(
+            lambda dialect: (
+                "2030-01-01T00:00:00+00:00"
+                if dialect == "openai_file"
+                else "1990-01-01T00:00:00+00:00"
+            )
+        )
+
+        assert removed == 1
+        assert await store.get(old.client_batch_id) is None
+        assert await store.get(recent.client_batch_id) is not None
+
+    async def test_purge_leaves_an_unfinished_row_alone(self, store, pm):
+        job, _ = await _create(store)
+        await self._age(pm, job.client_batch_id)
+
+        removed = await store.purge_expired(
+            lambda _dialect: "2030-01-01T00:00:00+00:00"
+        )
+
+        assert removed == 0
+        kept = await store.get(job.client_batch_id)
+        assert kept is not None
+        assert kept.state == STATE_SUBMITTING
