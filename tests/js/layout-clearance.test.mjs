@@ -74,3 +74,14 @@ test('only the direct provider link gets the model table overhang', () => {
   assert.match(components.text, /\.model-provider-cell\s*>\s*\.provider-link\s*\{[^}]*margin-left:\s*-20px/);
   assert.doesNotMatch(components.text, /\.model-provider-cell\s+\.provider-link\s*\{[^}]*margin-left/);
 });
+
+test('the multi-provider label starts where a single provider logo starts', () => {
+  // The single link overhangs by 20px; the chip's border and padding take
+  // 11px of that, so its own overhang must be 31px to put its label on the
+  // same x.  A link without a logo needs no second rule: its text is already
+  // at the link's left edge.
+  assert.match(
+    components.text,
+    /\.model-provider-cell\s+\.provider-multi-btn\s*\{\s*margin-left:-31px;/,
+  );
+});
