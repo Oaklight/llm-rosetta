@@ -101,6 +101,16 @@ def parse_emulated_batch(raw: Any) -> EmulatedBatchLimits:
     return EmulatedBatchLimits(**values)
 
 
+#: The retention a batch result gets when its dialect has no setting: the
+#: window the vendor itself keeps the result (Gemini's is 24 hours).
+_VENDOR_TTL_DAYS: Mapping[str, int] = {
+    "openai_file": 30,
+    "anthropic_inline": 29,
+    "gemini_inline": 1,
+    "gemini_file": 1,
+}
+
+
 @dataclass(frozen=True, slots=True)
 class BatchResultsSettings:
     """Where a batch's stored results live, and how long they are kept.
@@ -111,9 +121,10 @@ class BatchResultsSettings:
             beside ``gateway.db``), which is what every deployment used before
             this section existed.
         ttl_days: The fallback retention for a result whose dialect has no
-            explicit entry.
+            explicit entry.  An explicitly configured value also replaces the
+            vendor-matched per-dialect defaults; per-dialect entries still win.
         ttl_days_by_dialect: Per-dialect retention, overriding *ttl_days*.
-            The defaults match the vendor windows the batch records carry
+            Unset, it holds the vendor windows the batch records carry
             (OpenAI 30 days, Anthropic 29, Gemini 24 hours).
         max_bytes: The largest client-facing result a terminal batch may
             materialize.  A JSONL result is counted as it is written; a
@@ -123,7 +134,9 @@ class BatchResultsSettings:
 
     dir: str | None = None
     ttl_days: int = 30
-    ttl_days_by_dialect: Mapping[str, int] = field(default_factory=dict)
+    ttl_days_by_dialect: Mapping[str, int] = field(
+        default_factory=lambda: dict(_VENDOR_TTL_DAYS)
+    )
     max_bytes: int = 16 * 1024 * 1024
 
     def ttl_for(self, dialect: str) -> int:
@@ -225,7 +238,11 @@ def parse_batch_settings(raw: Any) -> BatchSettings:
         raw_by_dialect = {}
     if not isinstance(raw_by_dialect, Mapping):
         raise ValueError("batch.results.ttl_days_by_dialect must be a mapping")
-    by_dialect: dict[str, int] = {}
+    # An explicit global retention replaces the vendor-matched defaults;
+    # per-dialect entries then override either base.
+    by_dialect: dict[str, int] = (
+        {} if "ttl_days" in raw_results else dict(_VENDOR_TTL_DAYS)
+    )
     for dialect, value in raw_by_dialect.items():
         if not isinstance(dialect, str) or not dialect:
             raise ValueError(
