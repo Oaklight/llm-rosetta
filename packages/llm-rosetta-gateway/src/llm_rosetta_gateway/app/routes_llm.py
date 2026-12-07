@@ -473,17 +473,29 @@ async def _handle_llm(
     # Which transport carries this lane: a provider that names one of the
     # app's extra transports gets it, everything else the HTTP transport.
     # ``app.transport`` is read at request time so a replaced attribute
-    # (an embedder's transport, a test's stub) is honoured.
-    lane_transport = (
-        getattr(request.app, "transports", {}).get(
-            getattr(
-                provider_info,
-                "transport_key",
-                getattr(provider_info, "transport", "http"),
-            )
-        )
-        or request.app.transport
+    # (an embedder's transport, a test's stub) is honoured.  A non-HTTP lane
+    # with no instance is a configuration/gateway mismatch, not an HTTP lane:
+    # falling back would dial the lane's placeholder host and report a DNS
+    # failure that says nothing about what is actually missing.
+    transport_key = getattr(
+        provider_info,
+        "transport_key",
+        getattr(provider_info, "transport", "http"),
     )
+    lane_transport = getattr(request.app, "transports", {}).get(transport_key)
+    if lane_transport is None:
+        if transport_key != "http":
+            resp = error_response_for_source(
+                source_provider,
+                503,
+                f"Provider '{route.provider_name}' declares transport "
+                f"'{transport_key}', but this gateway has no such lane transport. "
+                "Install or enable the extension that provides it, then reload "
+                "the gateway configuration.",
+            )
+            resp.headers["x-request-id"] = ctx.request_id
+            return resp
+        lane_transport = request.app.transport
 
     if is_stream:
         preflight_override = get_preflight_tokens_override(request)

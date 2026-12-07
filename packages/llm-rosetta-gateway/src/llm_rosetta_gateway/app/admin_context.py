@@ -201,6 +201,13 @@ class GatewayAdminContext(_AppStateMembers):
         new_config = GatewayConfig(
             raw, maintenance=maintenance, config_path=config_path
         )
+        # A provider the reload adds may name an extension transport that did
+        # not exist in the table built at process start.  Build the new lanes
+        # before publishing the config, so a request never sees one without the
+        # other.  Unchanged lanes keep their instance and its live sessions.
+        from .factory import refresh_lane_transports
+
+        await refresh_lane_transports(app, new_config)
         self.publish_config(new_config)
 
         self._sync_auth(new_config)

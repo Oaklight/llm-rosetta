@@ -26,11 +26,12 @@ server's upstream timeout as ``timeout=`` and returns an
     def __init__(self, *, timeout: float = 300.0) -> None: ...
 
 When the gateway has no timeout to pass it calls the factory with no arguments.
-:func:`build_lane_transports` imports the module once, at app creation, for each
-loaded extension that a shim or a configured provider references, so a broken
-module fails startup (naming the extension) instead of a request.  The instance
-is keyed ``"<extension id>:<transport id>"`` (:func:`lane_key`); a built-in
-keeps its bare id.
+:func:`build_lane_transports` imports the module once, at app creation and
+on each config reload, for each loaded extension that a shim or a configured
+provider references, so a broken module fails startup (naming the extension)
+instead of a request.  The instance is keyed
+``"<extension id>:<transport id>"`` (:func:`lane_key`); a built-in keeps its
+bare id.
 """
 
 from __future__ import annotations
@@ -297,6 +298,7 @@ def build_lane_transports(
     timeout: float | None = None,
     override: Any | None = None,
     wanted: Iterable[tuple[str, str]] = (),
+    reuse: Mapping[str, UpstreamTransport] | None = None,
 ) -> dict[str, UpstreamTransport]:
     """Build the transport instance each non-HTTP lane resolves to.
 
@@ -317,6 +319,11 @@ def build_lane_transports(
             processes behind its back.
         wanted: Further ``(extension id, transport id)`` pairs to build, such
             as the ones the configured providers resolved to.
+        reuse: Existing instances by lane key.  A key found here keeps its
+            instance instead of starting a second one; the factory is still
+            resolved, so a broken extension fails a reload as it fails startup.
+            A reload passes the table it is replacing and closes the keys the
+            new table no longer contains.
 
     Returns:
         One instance per lane key, excluding ``http``.
@@ -337,8 +344,18 @@ def build_lane_transports(
         ]
         return {key: override for key in keys}
 
+    prior = reuse or {}
+
+    def instance(
+        key: str, factory: TransportFactory, *, label: str
+    ) -> UpstreamTransport:
+        existing = prior.get(key)
+        if existing is not None:
+            return existing
+        return _build(factory, timeout, label=label)
+
     transports: dict[str, UpstreamTransport] = {
-        name: _build(factory, timeout, label=repr(name))
+        name: instance(name, factory, label=repr(name))
         for name, factory in BUILTIN_TRANSPORTS.items()
         if name != "http"
     }
@@ -348,8 +365,11 @@ def build_lane_transports(
     for ext_id, name in sorted(pairs):
         if name not in manifests[ext_id].transports:
             continue
-        transports[lane_key(name, ext_id)] = _build(
-            _factory(ext_id, name), timeout, label=f"{name!r} of extension {ext_id!r}"
+        key = lane_key(name, ext_id)
+        transports[key] = instance(
+            key,
+            _factory(ext_id, name),
+            label=f"{name!r} of extension {ext_id!r}",
         )
         logger.debug("Built transport %r of extension %r", name, ext_id)
     return transports
