@@ -18,7 +18,7 @@ from typing import Any
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 
 def _migrate_v0_to_v1(raw: dict[str, Any]) -> None:
@@ -411,12 +411,44 @@ def _migrate_v4_to_v5(raw: dict[str, Any]) -> None:
                 cfg[name] = block
 
 
+def _migrate_v5_to_v6(raw: dict[str, Any]) -> None:
+    """Move the extension install declaration into the ``extensions`` section.
+
+    Before (v5):
+        shims.sources / shims.install   extension-index sources and selectors
+        shims.disabled                  individual shim switches
+
+    After (v6):
+        extensions.sources / extensions.install
+        shims.disabled                  unchanged
+
+    Only the two fields that describe which extensions to install move.  The
+    shim tuning knobs and ``shims.disabled`` stay where they are, because they
+    regulate a loaded shim rather than the extension that ships it.  When a
+    canonical ``extensions`` field is already present it wins: a document that
+    carries both was partly migrated, and its explicit choice is not dropped.
+    """
+    legacy = raw.get("shims")
+    if not isinstance(legacy, dict):
+        return
+    moved = {key: legacy.pop(key) for key in ("sources", "install") if key in legacy}
+    if not moved:
+        return
+    section = raw.get("extensions")
+    if not isinstance(section, dict):
+        section = {}
+        raw["extensions"] = section
+    for key, value in moved.items():
+        section.setdefault(key, value)
+
+
 _MIGRATIONS: list[tuple[int, Any]] = [
     (0, _migrate_v0_to_v1),
     (1, _migrate_v1_to_v2),
     (2, _migrate_v2_to_v3),
     (3, _migrate_v3_to_v4),
     (4, _migrate_v4_to_v5),
+    (5, _migrate_v5_to_v6),
 ]
 
 

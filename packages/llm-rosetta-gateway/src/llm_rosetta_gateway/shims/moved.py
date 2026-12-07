@@ -11,7 +11,7 @@ one lookup both kinds of externalized vendor answer
 (:func:`~llm_rosetta_gateway.shims.catalog.external_vendor`), so validation and
 the admin's "still needed" question see both kinds alike.  As of #1660's
 successor, a reference found here no longer mutates the effective
-``shims.install`` selection by itself — it is read-only, feeding validation
+``extensions.install`` selection by itself — it is read-only, feeding validation
 warnings and the extension-removal confirmation, never an automatic install.
 
 Core owns the table of vendors that moved out of it

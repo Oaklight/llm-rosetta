@@ -376,7 +376,7 @@ def _validate_provider(
                 "choose a registered shim or declare its external source."
             )
             # A spelling the catalogue records gets the canonical name and the
-            # ``shims.install`` entry here as well: the ``shim:`` field does not go through the
+            # ``extensions.install`` entry here as well: the ``shim:`` field does not go through the
             # base_url path that carries the same sentence.
             reason += legacy_shim_migration_advice(cfg["shim"])
             return ProviderIssue(reason, "unknown_shim", cfg["shim"])
@@ -425,7 +425,7 @@ def _missing_dependency(
     ``shims.disabled`` switch, then what the load report says about the
     vendor (installed, skipped with a reason, or failed), and only then the
     source failures.  No vendor here is ever installed automatically; the
-    reason always names the command or ``shims.install`` entry that would.
+    reason always names the command or ``extensions.install`` entry that would.
     """
     source = cfg.get("shim") or cfg.get("type")
     if not isinstance(source, str) or not source:
@@ -452,7 +452,7 @@ def _failure_suffix(report: Any) -> str:
 def _external_vendor_reason(source: str, ref: Any, report: Any) -> str:
     """Why an externalized vendor's shim is not registered, and how to fix it.
 
-    Ends with the install command (or ``shims.install`` entry) that resolves
+    Ends with the install command (or ``extensions.install`` entry) that resolves
     it, and a reminder that the config entry naming it may simply not be
     wanted any more — the same root-cause class as an orphaned, stale
     reference nobody noticed (#1954).
@@ -473,7 +473,7 @@ def _external_vendor_reason(source: str, ref: Any, report: Any) -> str:
         if getattr(status, "vendor", None) == ref.vendor
     ]
     skipped = next((s.skipped for s in statuses if s.skipped), None)
-    if skipped and skipped.startswith("excluded by shims.install"):
+    if skipped and skipped.startswith("excluded by extensions.install"):
         # The operator's own entry keeps it out; nothing failed upstream.
         detail = f"; it is {skipped}"
     elif skipped:
@@ -491,6 +491,6 @@ def _external_vendor_reason(source: str, ref: Any, report: Any) -> str:
     return (
         f"{head}{detail}. Install it with `llm-rosetta ext install "
         f"{ref.install_selector}` or declare "
-        f"shims.install: [{ref.install_selector!r}]; if this provider entry "
+        f"extensions.install: [{ref.install_selector!r}]; if this provider entry "
         "is no longer wanted, remove it instead"
     )

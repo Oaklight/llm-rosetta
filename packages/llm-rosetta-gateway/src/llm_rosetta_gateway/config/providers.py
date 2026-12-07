@@ -1122,7 +1122,7 @@ def _missing_base_url_message(
         message += (
             f" Shim {name!r} is not built in: it ships in the standalone "
             f"package {missing_package.label!r}. Declare "
-            f"`shims.install: [{missing_package.install!r}]`; "
+            f"`extensions.install: [{missing_package.install!r}]`; "
             "Settings -> Shims offers it. If the source is already "
             "declared, check the shim-source status for a load failure."
         )

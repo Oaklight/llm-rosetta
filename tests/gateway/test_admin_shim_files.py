@@ -199,13 +199,17 @@ async def test_disabling_a_shim_a_provider_uses_is_refused(tmp_path):
         body={"enabled": False},
     )
     request.app.gateway_config = SimpleNamespace(
-        provider_shim_names={"p": "deepseek--chat_completions"}
+        raw_providers={
+            "p": {"type": "deepseek--chat_completions"},
+            "paused": {"type": "deepseek--chat_completions", "enabled": False},
+        },
+        provider_shim_names={"p": "deepseek--chat_completions"},
     )
 
     response = await post_shim_enabled(request, "deepseek--chat_completions")
 
     assert response.status_code == 409
-    assert "p" in _body(response)["providers"]
+    assert _body(response)["providers"] == ["p", "paused"]
 
 
 @pytest.mark.asyncio
@@ -234,3 +238,47 @@ async def test_a_shim_with_no_file_and_no_owner_is_an_orphan(tmp_path, monkeypat
         assert "Restart the gateway" in (detail["read_only_reason"] or "")
     finally:
         unregister_shim(name)
+
+
+@pytest.mark.asyncio
+async def test_the_shim_switch_leaves_the_extension_declaration_alone(
+    tmp_path: Path,
+) -> None:
+    """``shims.disabled`` and ``extensions.install`` are orthogonal."""
+    extensions = {"install": ["contrib:acme"], "disabled": ["acme"]}
+    request = _request(
+        tmp_path,
+        {"providers": {}, "models": {}, "extensions": extensions},
+        body={"enabled": False},
+    )
+
+    response = await post_shim_enabled(request, "deepseek--chat_completions")
+
+    assert response.status_code == 200
+    path = Path(request.app.config_path)
+    disk = json.loads(path.read_text(encoding="utf-8"))
+    assert disk["extensions"] == extensions
+    assert disk["shims"]["disabled"] == ["deepseek--chat_completions"]
+
+
+@pytest.mark.asyncio
+async def test_the_inventory_marks_a_disabled_provider_reference(
+    tmp_path: Path,
+) -> None:
+    """A switched-off provider still uses the shim, and the row says so."""
+    request = _request(tmp_path, {"providers": {}, "models": {}})
+    request.app.gateway_config = SimpleNamespace(
+        raw_providers={
+            "off": {"type": "deepseek--chat_completions", "enabled": False},
+            "on": {"type": "deepseek--chat_completions"},
+        },
+        provider_shim_names={"on": "deepseek--chat_completions"},
+    )
+
+    rows = _body(await get_loaded_shims(request))["shims"]
+    row = next(r for r in rows if r["name"] == "deepseek--chat_completions")
+
+    assert row["used_by"] == [
+        {"name": "off", "enabled": False},
+        {"name": "on", "enabled": True},
+    ]

@@ -506,7 +506,10 @@ def parse_disabled_extensions(section: Any) -> tuple[str, ...]:
 
     The record is a config declaration, like ``shims.disabled``: it survives a
     restart with the document, and the admin writes it through the same lock
-    and reload as every other section.
+    and reload as every other section.  ``extensions.sources`` and
+    ``extensions.install`` share the section but are parsed by the shim-source
+    loader; they are accepted and shape-checked here so a write that keeps the
+    disabled record cannot refuse its siblings.
 
     Args:
         section: The ``extensions`` object, or ``None`` when the key is absent.
@@ -515,18 +518,22 @@ def parse_disabled_extensions(section: Any) -> tuple[str, ...]:
         The ids in declaration order, duplicates dropped.
 
     Raises:
-        ValueError: If the section is not an object or an entry is not a
-            non-empty string.
+        ValueError: If the section is not an object, a sibling field is not an
+            array, or a disabled id is not a non-empty string.
     """
     if section is None:
         return ()
     if not isinstance(section, dict):
         raise ValueError(f"config: extensions must be an object, got {section!r}")
-    unknown = set(section) - {"disabled"}
+    unknown = set(section) - {"disabled", "sources", "install"}
     if unknown:
         raise ValueError(
             f"config: extensions has unknown key(s): {', '.join(sorted(unknown))}"
         )
+    for key in ("sources", "install"):
+        value = section.get(key)
+        if value is not None and not isinstance(value, list):
+            raise ValueError(f"config: extensions.{key} must be an array")
     ids = section.get("disabled", [])
     if not isinstance(ids, list) or not all(
         isinstance(item, str) and item.strip() for item in ids

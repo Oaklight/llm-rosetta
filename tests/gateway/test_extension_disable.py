@@ -246,3 +246,31 @@ async def test_a_bad_body_is_refused(ext_dir, tmp_path, body) -> None:
 
     assert response.status_code == 400
     assert "extensions" not in _on_disk(path)
+
+
+@pytest.mark.asyncio
+async def test_the_enable_switch_never_writes_the_install_selection(
+    ext_dir, tmp_path
+) -> None:
+    """An extension switch is orthogonal to the install declaration."""
+    _install(ext_dir, "acme")
+    load_providers()
+    install = ["contrib:acme"]
+    app, path = _app(
+        tmp_path,
+        {
+            "providers": {},
+            "models": {},
+            "extensions": {"install": install, "disabled": []},
+        },
+    )
+
+    disabled = await _post(app, {"enabled": False})
+    assert disabled.status_code == 200
+    assert _on_disk(path)["extensions"]["install"] == install
+    assert _on_disk(path)["extensions"]["disabled"] == ["acme"]
+
+    enabled = await _post(app, {"enabled": True})
+    assert enabled.status_code == 200
+    assert _on_disk(path)["extensions"]["install"] == install
+    assert "disabled" not in _on_disk(path)["extensions"]
