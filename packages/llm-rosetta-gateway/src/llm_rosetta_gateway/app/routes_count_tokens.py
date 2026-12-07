@@ -34,6 +34,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
     Response,
     StreamingResponse,
 )
+from llm_rosetta.api import ProviderType
 
 from ..config import GatewayConfig
 from ..proxy.lifecycle import (
@@ -51,13 +52,14 @@ from ..transport import UpstreamConnectionError, UpstreamTimeoutError
 
 from .routes_llm import (
     _resolve_or_error,
+    lane_transport_for,
     model_allowed,
     unknown_model_note,
 )
 
 logger = get_logger()
 
-SOURCE_FORMAT = "messages"
+SOURCE_FORMAT: ProviderType = "messages"
 
 #: Client-facing route.  Registered beside ``/v1/responses/compact`` in the
 #: app factory rather than in the format catalog: the catalog carries one
@@ -258,16 +260,18 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
         request, request_id, session_header=provider_info.session_header
     )
 
-    if ctx is not None:
-        # The lane is already recorded: ``begin_typed`` notes it with the
-        # provider, before the breaker, so a rejected request carries it too.
-        ctx.note_route(model=model, is_stream=False)
+    _note_lane(ctx, model=model, route=route)
 
     started = time.monotonic()
     status_code = 500
     error_detail: str | None = None
+    lane_transport = lane_transport_for(
+        request, provider_info, SOURCE_FORMAT, request_id
+    )
+    if isinstance(lane_transport, Response):
+        return lane_transport
     try:
-        resp = await request.app.transport.send(
+        resp = await lane_transport.send(
             provider_info,
             upstream_url,
             upstream_body,

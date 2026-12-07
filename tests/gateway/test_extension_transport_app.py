@@ -14,7 +14,7 @@ import pytest
 from _ext_wheels import build_wheel
 from llm_rosetta.api import configure_extensions_dir, install_wheel, load_providers
 from llm_rosetta_gateway.app import create_app
-from llm_rosetta_gateway.app.factory import GatewayExtensions
+from llm_rosetta_gateway.app.factory import GatewayExtensions, close_lane_transports
 from llm_rosetta_gateway.config import GatewayConfig
 from llm_rosetta_gateway.transport import registry
 from llm_rosetta_gateway.transport._base import UpstreamResponse
@@ -46,6 +46,23 @@ def _install(
         ["acme--chat_completions"],
         members={"transport.py": transport_module},
         transport_of={"acme--chat_completions": "pigeon"} if default else None,
+        transports=("pigeon",),
+    )
+    install_wheel(wheel, dest=ext_dir)
+    load_providers()
+
+
+def _install_messages(tmp_path: Path, *, default: bool = True) -> None:
+    """Install an extension whose ``acme--messages`` shim names ``pigeon``."""
+    ext_dir = tmp_path / "extensions"
+    ext_dir.mkdir()
+    configure_extensions_dir(ext_dir)
+    wheel = build_wheel(
+        "acme",
+        "0.1.0",
+        ["acme--messages"],
+        members={"transport.py": TRANSPORT},
+        transport_of={"acme--messages": "pigeon"} if default else None,
         transports=("pigeon",),
     )
     install_wheel(wheel, dest=ext_dir)
@@ -307,3 +324,128 @@ async def test_a_missing_non_http_lane_does_not_fall_back_to_http(tmp_path):
 
     assert status == 503
     assert "acme:pigeon" in json.dumps(payload)
+
+
+_COUNT_TOKENS = {
+    "model": "m",
+    "messages": [{"role": "user", "content": "hi"}],
+}
+
+
+def _messages_raw(tmp_path: Path, provider: dict[str, Any]) -> dict[str, Any]:
+    """A raw config whose one provider speaks Messages (count_tokens' target)."""
+    return {
+        "providers": {"p": provider},
+        "models": {"m": {"providers": [{"name": "p"}]}},
+        "server": {"data_dir": str(tmp_path / "data"), "open_on_no_keys": True},
+    }
+
+
+class _NoHttp:
+    """An HTTP slot that fails the test when a lane wrongly falls back to it."""
+
+    closed = False
+
+    async def send(self, *a, **k):
+        raise AssertionError("the lane must not use the HTTP transport")
+
+    async def close(self):
+        self.closed = True
+
+
+async def test_count_tokens_uses_the_reloaded_lane(tmp_path):
+    """The Claude Code path: count_tokens must follow the provider's lane."""
+    plain = _raw(
+        tmp_path,
+        {
+            "type": "chat_completions",
+            "base_url": "http://127.0.0.1:1/v1",
+            "api_key": "k",
+        },
+    )
+    app: Any = await create_app(GatewayConfig(plain), load_shim_sources=False)
+
+    _install_messages(tmp_path)
+    added = _messages_raw(
+        tmp_path,
+        {"type": "acme--messages", "api_key": "k", "transport": "pigeon"},
+    )
+    app.config_io = SimpleNamespace(load=lambda _path: added)
+    await app.admin.reload_config(str(tmp_path / "config.jsonc"))
+
+    calls: list[tuple[str, str]] = []
+
+    async def send(provider_info, url, body, **kw):
+        calls.append((provider_info.transport_key, url))
+        payload = {"input_tokens": 7}
+        return UpstreamResponse(
+            status_code=200, body=payload, raw_content=json.dumps(payload).encode()
+        )
+
+    app.transports["acme:pigeon"].send = send
+    app.transport = _NoHttp()
+    listener = await asyncio.start_server(app._handle_connection, "127.0.0.1", 0)
+    try:
+        status, payload = await _post(
+            listener.sockets[0].getsockname()[1],
+            "/v1/messages/count_tokens",
+            _COUNT_TOKENS,
+        )
+    finally:
+        listener.close()
+        await listener.wait_closed()
+
+    assert status == 200
+    assert payload["input_tokens"] == 7
+    assert len(calls) == 1
+    assert calls[0][0] == "acme:pigeon"
+    assert calls[0][1].endswith("/count_tokens")
+
+
+async def test_count_tokens_refuses_a_missing_non_http_lane(tmp_path):
+    _install_messages(tmp_path)
+    app: Any = await create_app(
+        GatewayConfig(
+            _messages_raw(
+                tmp_path,
+                {"type": "acme--messages", "api_key": "k", "transport": "pigeon"},
+            )
+        ),
+        load_shim_sources=False,
+    )
+    app.transports.pop("acme:pigeon")
+    app.transport = _NoHttp()
+    listener = await asyncio.start_server(app._handle_connection, "127.0.0.1", 0)
+    try:
+        status, payload = await _post(
+            listener.sockets[0].getsockname()[1],
+            "/v1/messages/count_tokens",
+            _COUNT_TOKENS,
+        )
+    finally:
+        listener.close()
+        await listener.wait_closed()
+
+    assert status == 503
+    assert "acme:pigeon" in json.dumps(payload)
+
+
+async def test_shutdown_closes_every_lane_once_and_leaves_http_alone():
+    class Lane:
+        def __init__(self):
+            self.closed = 0
+
+        def close(self):
+            self.closed += 1
+
+    acp, shared, http = Lane(), Lane(), Lane()
+    app: Any = SimpleNamespace(
+        transport=http,
+        transports={"acp": acp, "acme:pigeon": shared, "alias:pigeon": shared},
+    )
+
+    await close_lane_transports(app)
+
+    assert acp.closed == 1
+    assert shared.closed == 1, "a shared instance is closed once, not per key"
+    assert http.closed == 0, "the HTTP slot belongs to the embedder"
