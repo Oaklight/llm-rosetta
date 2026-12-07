@@ -573,6 +573,10 @@ llm-rosetta-gateway --socket /run/user/$(id -u)/rosetta.sock
 
 带图片的请求需要 `vision`，声明了工具的请求需要 `tools`，指定推理强度的请求需要 `reasoning`。条目声明的列表缺少所需能力时，它**对该请求**不是候选，对其他请求仍是候选。未声明任何能力的条目继承提供方自身的能力，因此配置里没有该字段时行为完全不变。所有候选都缺少所需能力时，路由返回 `400` 并写明缺少的能力 —— 重试无法补上。模型抽屉的每个提供方行都有同一字段，留空表示继承（[管理面板](admin-panel.md)）。
 
+模型自身的 `capabilities` 是**条目级的默认值，不是各 lane 的交集**。某个 lane 的列表只覆盖该 lane，可以更窄，也可以更宽。`deepseek-v4.1-flash` 可以在模型级声明四种能力，而 `opendesign-go` 的 eco lane 只列 `["text", "tools"]`；此时 vision 请求会跳过该 lane，交给声明了 `vision` 的 lane，而不是让整个条目失去 vision。没有写列表的 lane 继承模型级列表。
+
+抽屉里的探测按钮一次测试一个 lane。它通过网关自己的路由发送该能力所需的最小请求，并用表单里的提供方与 upstream 字段锁定该 lane，返回 `supported`、`unsupported` 或 `unknown`。只有 `supported` 会勾选能力；认证、配额、超时或 `5xx` 失败都是 `unknown`，因为它们不能说明模型本身缺什么。探测期间会忽略条目当前的能力声明 —— 否则网关自己的裁剪步骤会先移除待测的图片或推理字段，得到的只是配置的答案，而不是上游的答案。
+
 ### 同一提供方的多个上游模型 { #provider-lanes }
 
 一个模型可以多次列出同一个提供方，每个条目写不同的 `upstream_model`：
