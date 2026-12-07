@@ -1797,10 +1797,38 @@
       <div class="form-group" id="modelCapsGroup">
         <label data-i18n="label.capabilities">Capabilities</label>
         <div class="chip-group">
-          <label class="chip active" onclick="syncCapChip(this,'capText')"><input type="checkbox" id="capText" checked>text</label>
-          <label class="chip" onclick="syncCapChip(this,'capVision')"><input type="checkbox" id="capVision">vision</label>
-          <label class="chip active" onclick="syncCapChip(this,'capTools')"><input type="checkbox" id="capTools" checked>tools</label>
-          <label class="chip" onclick="syncCapChip(this,'capReasoning')"><input type="checkbox" id="capReasoning">reasoning</label>
+          <span class="cap-item">
+            <label class="chip active" onclick="syncCapChip(this,'capText')"><input type="checkbox" id="capText" checked>text</label>
+            <button type="button" class="icon-btn cap-probe" onclick="probeCapability('text',this)"
+                    title="Probe text capability" data-i18n-title="probe.title.text"
+                    aria-label="Probe text capability" data-i18n-aria-label="probe.title.text">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </button>
+          </span>
+          <span class="cap-item">
+            <label class="chip" onclick="syncCapChip(this,'capVision')"><input type="checkbox" id="capVision">vision</label>
+            <button type="button" class="icon-btn cap-probe" onclick="probeCapability('vision',this)"
+                    title="Probe vision capability" data-i18n-title="probe.title.vision"
+                    aria-label="Probe vision capability" data-i18n-aria-label="probe.title.vision">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </button>
+          </span>
+          <span class="cap-item">
+            <label class="chip active" onclick="syncCapChip(this,'capTools')"><input type="checkbox" id="capTools" checked>tools</label>
+            <button type="button" class="icon-btn cap-probe" onclick="probeCapability('tools',this)"
+                    title="Probe tools capability" data-i18n-title="probe.title.tools"
+                    aria-label="Probe tools capability" data-i18n-aria-label="probe.title.tools">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </button>
+          </span>
+          <span class="cap-item">
+            <label class="chip" onclick="syncCapChip(this,'capReasoning')"><input type="checkbox" id="capReasoning">reasoning</label>
+            <button type="button" class="icon-btn cap-probe" onclick="probeCapability('reasoning',this)"
+                    title="Probe reasoning capability" data-i18n-title="probe.title.reasoning"
+                    aria-label="Probe reasoning capability" data-i18n-aria-label="probe.title.reasoning">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </button>
+          </span>
         </div>
       </div>
     </div>
