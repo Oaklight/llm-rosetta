@@ -450,3 +450,63 @@ async def test_the_acp_estimate_row_names_the_lane(tmp_path) -> None:
         "Agy",
         "gemini-pro",
     )
+
+
+class _RecordingLane:
+    """A process lane that records what the route asks it to do."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[Any, ...]] = []
+
+    async def send(self, *args: Any, **kwargs: Any) -> Any:
+        self.sent.append((args, kwargs))
+        raise AssertionError("a count must not run a model turn")
+
+
+def test_a_messages_process_lane_estimates_instead_of_running_a_turn() -> None:
+    """A process lane whose target IS Messages must still not be forwarded.
+
+    ``send`` on a CLI lane runs a whole turn, so forwarding there would relay a
+    completion as the count.  The HTTP sibling exists only on an HTTP lane.
+    """
+    from types import SimpleNamespace
+
+    from llm_rosetta_gateway._vendor.httpserver import Response
+    from llm_rosetta_gateway.app import routes_count_tokens
+
+    lane = _RecordingLane()
+    app = SimpleNamespace(transport=object(), transports={"acme:pigeon": lane})
+    request = SimpleNamespace(app=app)
+    provider_info = SimpleNamespace(name="Pigeon", transport_key="acme:pigeon")
+    route = SimpleNamespace(
+        target_provider="messages",
+        provider_name="Pigeon",
+        upstream_model="pigeon-model",
+    )
+
+    answer = routes_count_tokens._counting_lane(
+        request,
+        provider_info,
+        route,
+        "rid",
+        ctx=None,
+        model="pigeon-model",
+        body=dict(_COUNT_BODY),
+    )
+
+    assert lane.sent == []
+    assert isinstance(answer, Response)
+    assert answer.headers["x-rosetta-token-count"] == "estimate"
+    assert set(json.loads(answer.body)) == {"input_tokens"}
+
+
+def test_a_count_carried_in_body_is_serialized() -> None:
+    """A capability that fills ``body`` must not answer ``{}``."""
+    from llm_rosetta.contracts.transport import UpstreamResponse
+    from llm_rosetta_gateway.app import routes_count_tokens
+
+    served = routes_count_tokens._relay(
+        UpstreamResponse(200, {"input_tokens": 42}, b""), "rid"
+    )
+
+    assert json.loads(served.body) == {"input_tokens": 42}
