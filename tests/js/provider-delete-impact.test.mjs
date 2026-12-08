@@ -109,11 +109,11 @@ test('a string entry is the same single lane as a dict one', () => {
   assert.deepEqual(_entryLanes({ providers: ['a', { name: 'b' }] }), [['a', null], ['b', null]]);
 });
 
-test('the singular provider key wins when an invalid entry carries both', () => {
+test('the lane list wins when the config payload also carries a provider', () => {
   const { _entryLanes } = impact({}, 'gone');
 
   assert.deepEqual(
-    _entryLanes({ provider: 'single', providers: ['listed'] }),
-    [['single', null]],
+    _entryLanes({ provider: 'single', providers: ['listed', 'other'] }),
+    [['listed', null], ['other', null]],
   );
 });

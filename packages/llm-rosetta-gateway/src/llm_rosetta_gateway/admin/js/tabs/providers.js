@@ -3406,12 +3406,13 @@ async function _saveProvider() {
 function _entryLanes(cfg) {
   if (typeof cfg === 'string') return [[cfg, null]];
   if (!cfg || typeof cfg !== 'object') return [];
-  if (cfg.provider) return [[cfg.provider, cfg.upstream_model ?? null]];
+  // The config API adds a normalized ``provider`` to multi-lane models, so
+  // the original lane list must win when both keys are present.
   if (Array.isArray(cfg.providers)) {
     return cfg.providers.map((item) => (typeof item === 'string'
       ? [item, null] : [item.name || '', item.upstream_model ?? null]));
   }
-  return [];
+  return cfg.provider ? [[cfg.provider, cfg.upstream_model ?? null]] : [];
 }
 
 /** The models one provider delete touches, split by what happens to each.
