@@ -376,9 +376,18 @@ def test_fetch_models_names_a_lane_that_has_no_http_list():
         resp = asyncio.run(fetch_upstream_models(request))
     body = json.loads(resp.body)
 
-    assert "served over 'acp'" in body["error"]
+    # Without the lane installed the route refuses by name; with the lane
+    # present but unable to list, the transport's own sentence is used.  In
+    # neither case is the placeholder host dialed.
+    assert "acp" in body["error"]
     assert "agy.local" not in body["error"]
     assert _PROBES == [], "the placeholder host was dialed"
+
+    request.app.transport = object()
+    request.app.transports = {"acp": object()}
+    body = json.loads(asyncio.run(fetch_upstream_models(request)).body)
+    assert "served over 'acp', which has no model list" in body["error"]
+    assert _PROBES == []
 
 
 class _Resp:
