@@ -2061,6 +2061,13 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
   <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="deleteConfirmModalTitle">
     <h3 data-i18n="confirm.deleteProviderTitle" id="deleteConfirmModalTitle">Delete Provider</h3>
     <p id="deleteConfirmMsg" style="margin:8px 0 12px;color:var(--text-dim);font-size:13px"></p>
+    <div class="form-group" id="deleteCascadeChoice" style="display:none">
+      <label for="deleteCascadeMode" data-i18n="confirm.deleteModeLabel">Models using this provider</label>
+      <select id="deleteCascadeMode" onchange="onDeleteCascadeModeChange()">
+        <option value="trim" data-i18n="confirm.deleteModeTrim">Remove only this provider; keep models with other providers</option>
+        <option value="delete" data-i18n="confirm.deleteModeDelete">Delete every affected model whole</option>
+      </select>
+    </div>
     <div id="deleteAffectedModels" style="display:none;margin-bottom:12px;padding:8px 12px;background:var(--bg);border:1px solid var(--hairline);border-radius:var(--radius);font-size:12px;max-height:120px;overflow-y:auto"></div>
     <div class="form-group">
       <input id="deleteConfirmInput" autocomplete="off" spellcheck="false"

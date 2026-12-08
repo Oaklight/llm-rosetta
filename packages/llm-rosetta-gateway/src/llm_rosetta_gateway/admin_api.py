@@ -365,6 +365,10 @@ class AdminConfigDocument(Protocol):
         """Remove every lane of *provider* from *model*."""
         ...
 
+    def remove_provider(self, name: str, *, cascade: str = "refuse") -> Any:
+        """Remove a provider, trimming lanes or deleting models as asked."""
+        ...
+
     def models_using_provider(self, provider: str) -> list[str]:
         """Return the model names that route through *provider*."""
         ...

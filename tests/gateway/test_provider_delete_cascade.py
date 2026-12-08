@@ -22,7 +22,7 @@ from llm_rosetta_gateway.admin.routes.config.providers import delete_provider
 from llm_rosetta_gateway.config import JsoncConfigIO
 
 
-def _request(tmp_path, raw: dict, *, cascade: bool = True) -> SimpleNamespace:
+def _request(tmp_path, raw: dict, *, cascade: str | bool = "trim") -> SimpleNamespace:
     path = tmp_path / "config.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     app = SimpleNamespace(
@@ -34,13 +34,19 @@ def _request(tmp_path, raw: dict, *, cascade: bool = True) -> SimpleNamespace:
         rate_limit_state=None,
     )
     app.admin = GatewayAdminContext(app)
-    query = "?cascade=true" if cascade else ""
+    if cascade is False:
+        query = ""
+        params: dict[str, list[str]] = {}
+    else:
+        mode = "trim" if cascade is True else cascade
+        query = f"?cascade={mode}"
+        params = {"cascade": [mode]}
     return SimpleNamespace(
         app=app,
         path_params={"name": "gone"},
         method="DELETE",
         headers={},
-        query_params={"cascade": ["true"]} if cascade else {},
+        query_params=params,
         query_string=query,
         raw_path=f"/admin/api/config/providers/gone{query}",
     )
@@ -128,6 +134,30 @@ class TestTheCascadeKeepsTheOtherLanes:
 
         assert body["cascade_deleted_models"] == ["m"]
         assert "m" not in _on_disk(request)["models"]
+
+
+class TestTheDeleteCascade:
+    @pytest.mark.asyncio
+    async def test_delete_removes_every_affected_model_whole(self, tmp_path):
+        raw = {
+            "providers": _providers("gone", "a"),
+            "models": {
+                "shared": {"providers": ["gone", "a"]},
+                "only_gone": {"provider": "gone"},
+                "other": {"provider": "a"},
+            },
+        }
+        request = _request(tmp_path, raw, cascade="delete")
+
+        body = json.loads((await delete_provider(request)).body)
+
+        assert body["cascade_deleted_models"] == ["shared", "only_gone"]
+        assert "cascade_trimmed_models" not in body
+        on_disk = _on_disk(request)
+        assert "gone" not in on_disk["providers"]
+        assert "shared" not in on_disk["models"]
+        assert "only_gone" not in on_disk["models"]
+        assert on_disk["models"]["other"] == {"provider": "a"}
 
 
 class TestTheSingleProviderEntry:

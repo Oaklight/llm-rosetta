@@ -28,17 +28,21 @@ def _lane_of(item: Any) -> Lane | None:
 
 
 def _lanes_named(existing: Any, provider: str) -> list[Lane]:
-    """Every lane of *provider* the entry lists, in order."""
+    """Every lane of *provider* the entry lists, in order.
+
+    The singular ``provider`` key wins when an invalid document carries both
+    keys, the same precedence the config document layer uses.
+    """
     if isinstance(existing, str):
         return [lane_key(existing, None)] if existing == provider else []
     if not isinstance(existing, dict):
         return []
-    if "providers" in existing and isinstance(existing["providers"], list):
-        lanes = [_lane_of(item) for item in existing["providers"]]
-        return [lane for lane in lanes if lane is not None and lane[0] == provider]
     if isinstance(existing.get("provider"), str):
         lane = lane_key(existing["provider"], existing.get("upstream_model"))
         return [lane] if lane[0] == provider else []
+    if isinstance(existing.get("providers"), list):
+        lanes = [_lane_of(item) for item in existing["providers"]]
+        return [lane for lane in lanes if lane is not None and lane[0] == provider]
     return []
 
 
@@ -95,18 +99,22 @@ def _remove_provider_from_entry(
             status_code=404,
         )
 
-    if isinstance(existing, str) or (
-        isinstance(existing, dict) and "providers" not in existing
-    ):
+    single = existing.get("provider") if isinstance(existing, dict) else None
+    if isinstance(existing, str) or (isinstance(single, str) and single):
         return _last_lane_refusal(name)
 
     document = catalogue().config_document({"models": models})
     try:
-        document.remove_lane(name, provider, lane[1], exact=True)
+        removed = document.remove_lane(name, provider, lane[1], exact=True)
     except ValueError as exc:
         if getattr(exc, "kind", None) == "last_lane":
             return _last_lane_refusal(name)
         return JSONResponse({"error": str(exc)}, status_code=400)
+    if not removed:
+        return JSONResponse(
+            {"error": f"Provider '{provider}' not found on model '{name}'"},
+            status_code=404,
+        )
     return None
 
 

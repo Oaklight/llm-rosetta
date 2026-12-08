@@ -30,7 +30,7 @@ function impact(models, provider) {
   assert.ok(start !== -1 && end > start, 'the impact helpers are still there');
   const src = PROVIDERS.slice(start, end);
   // eslint-disable-next-line no-new-func
-  const build = new Function('S', `${src}; return { _entryLanes, _providerModelImpact };`);
+  const build = new Function('S', `${src}; return { _entryLanes, _providerModelImpact, _providerModelImpactForMode };`);
   return build({ configData: { models } });
 }
 
@@ -53,6 +53,22 @@ test('a model that keeps other lanes is trimmed, not deleted', () => {
   const { _providerModelImpact } = impact(models, 'gone');
 
   assert.deepEqual(_providerModelImpact('gone'), { deleted: [], trimmed: ['m'] });
+});
+
+test('delete mode moves every affected model into the deleted list', () => {
+  const models = {
+    shared: { providers: ['a', 'gone'] },
+    only_gone: { provider: 'gone' },
+  };
+  const { _providerModelImpact, _providerModelImpactForMode } = impact(models, 'gone');
+  const trim = _providerModelImpact('gone');
+
+  assert.deepEqual(trim, { deleted: ['only_gone'], trimmed: ['shared'] });
+  assert.deepEqual(
+    _providerModelImpactForMode(trim, 'delete'),
+    { deleted: ['only_gone', 'shared'], trimmed: [] },
+  );
+  assert.deepEqual(_providerModelImpactForMode(trim, 'trim'), trim);
 });
 
 test('the same provider twice on one entry still leaves the entry alive', () => {
@@ -91,4 +107,13 @@ test('a string entry is the same single lane as a dict one', () => {
   assert.deepEqual(_entryLanes('gone'), [['gone', null]]);
   assert.deepEqual(_entryLanes({ provider: 'a', upstream_model: 'u' }), [['a', 'u']]);
   assert.deepEqual(_entryLanes({ providers: ['a', { name: 'b' }] }), [['a', null], ['b', null]]);
+});
+
+test('the singular provider key wins when an invalid entry carries both', () => {
+  const { _entryLanes } = impact({}, 'gone');
+
+  assert.deepEqual(
+    _entryLanes({ provider: 'single', providers: ['listed'] }),
+    [['single', null]],
+  );
 });

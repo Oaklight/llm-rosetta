@@ -434,8 +434,14 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
 
         from .._shared import _qp
 
-        cascade = _qp(request, "cascade") in ("true", "1")
-        if referencing and not cascade:
+        cascade_value = _qp(request, "cascade")
+        if cascade_value in ("true", "1", "trim"):
+            cascade = "trim"
+        elif cascade_value == "delete":
+            cascade = "delete"
+        else:
+            cascade = "refuse"
+        if referencing and cascade == "refuse":
             return JSONResponse(
                 {
                     "error": f"Cannot delete provider '{name}': referenced by models: {referencing}"
@@ -443,18 +449,11 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
                 status_code=409,
             )
 
-        # Cascade: drop this provider's lanes, keep the models that others serve
-        cascade_deleted: list[str] = []
-        cascade_trimmed: list[str] = []
-        if referencing and cascade:
-            for model_name in referencing:
-                outcome = document.remove_provider_lanes(model_name, name)
-                if outcome == "deleted":
-                    cascade_deleted.append(model_name)
-                elif outcome == "trimmed":
-                    cascade_trimmed.append(model_name)
-
-        document.delete_provider_entry(name)
+        # Cascade: trim the provider's lanes, or delete the affected models
+        # whole.  The document layer owns both outcomes and the provider entry.
+        removal = document.remove_provider(name, cascade=cascade)
+        cascade_deleted = list(removal.deleted_models)
+        cascade_trimmed = list(removal.trimmed_models)
         ctx.commit()
 
     if ctx.error:

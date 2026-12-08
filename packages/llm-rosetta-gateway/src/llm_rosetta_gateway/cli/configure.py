@@ -368,20 +368,40 @@ def _remove_provider_flow(draft: ConfigDraft) -> None:
         print("Models using this provider: " + ", ".join(sorted(used)))
     if not _ask_bool(f"Remove provider {name!r}?", False):
         return
-    remove_models = False
+    cascade = "refuse"
     if used:
-        remove_models = _ask_bool("Also remove those model entries?", False)
-        if not remove_models:
-            print("Provider kept; remove or reroute the models first.")
+        cascade = _choose(
+            "Models using this provider",
+            [
+                (
+                    "trim",
+                    "Remove only this provider's lanes; keep models with other lanes",
+                ),
+                ("delete", "Delete every affected model whole"),
+                ("keep", "Keep the provider"),
+            ],
+            default=1,
+        )
+        if cascade == "keep":
+            print("Provider kept; no changes written.")
             return
     try:
-        removed = draft.remove_provider(name, remove_models=remove_models)
+        result = draft.remove_provider(name, cascade=cascade)
     except ConfigEditError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return
     print(f"Removed provider {name!r}.")
-    if removed:
-        print("Removed models: " + ", ".join(sorted(removed)))
+    if result.deleted_models:
+        label = (
+            "Deleted models whole: "
+            if cascade == "delete"
+            else "Deleted models with no lane left: "
+        )
+        print(label + ", ".join(sorted(result.deleted_models)))
+    if result.trimmed_models:
+        print(
+            "Removed provider lanes from: " + ", ".join(sorted(result.trimmed_models))
+        )
 
 
 def _provider_menu(draft: ConfigDraft) -> None:

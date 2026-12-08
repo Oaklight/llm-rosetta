@@ -24,7 +24,7 @@ from typing import Any
 
 from llm_rosetta.api import MODEL_TYPES, get_shim, retired_names
 
-from .document import ConfigDocument, ConfigDocumentError
+from .document import ConfigDocument, ConfigDocumentError, ProviderRemoval
 from .io import JsoncConfigIO, config_lock, write_config
 from .loader import PATHS_TO_TRY, discover_config
 from .providers import build_provider_info, known_provider_types
@@ -500,23 +500,25 @@ class ConfigDraft:
         except ConfigDocumentError as exc:
             raise ConfigEditError(str(exc)) from exc
 
-    def remove_provider(self, name: str, *, remove_models: bool = False) -> list[str]:
+    def remove_provider(self, name: str, *, cascade: str = "refuse") -> ProviderRemoval:
         """Remove a provider entry.
 
         Args:
             name: The provider's config key.
-            remove_models: Also delete every model that routes through it.
+            cascade: ``"refuse"`` stops when a model still names the provider;
+                ``"trim"`` removes the provider's lanes and deletes a model
+                only when no lane remains; ``"delete"`` deletes every affected
+                model whole.
 
         Returns:
-            The model names that were removed with the provider.
+            The models that were trimmed or deleted with the provider.
 
         Raises:
-            ConfigEditError: The provider is missing or models still use it.
+            ConfigEditError: The provider is missing, the mode is unknown, or
+                models still use it while *cascade* is ``"refuse"``.
         """
         try:
-            return ConfigDocument(self.data).remove_provider(
-                name, remove_models=remove_models
-            )
+            return ConfigDocument(self.data).remove_provider(name, cascade=cascade)
         except ConfigDocumentError as exc:
             raise ConfigEditError(str(exc)) from exc
 

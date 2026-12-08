@@ -45,7 +45,7 @@ from ..routing import (
 from ..transport import ProviderInfo
 
 from .core import GatewayConfig
-from .document import ConfigDocument, ConfigDocumentError
+from .document import ConfigDocument, ConfigDocumentError, ProviderRemoval
 from .io import ConfigIO, JsoncConfigIO, async_config_lock, config_lock, write_config
 from .loader import (
     PATHS_TO_TRY,
@@ -73,6 +73,7 @@ __all__ = [
     "ProviderEntry",
     "ProviderIdentity",
     "ProviderInfo",
+    "ProviderRemoval",
     "ProviderType",
     "Registry",
     "ResolvedRoute",

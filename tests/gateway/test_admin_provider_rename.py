@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+import llm_rosetta_gateway.admin.routes.config.model_providers as model_providers
 from llm_rosetta_gateway.admin.routes._shared import _handle_provider_rename
 from llm_rosetta_gateway.admin.routes.config.model_providers import (
     _remove_all_lanes_of_provider,
@@ -252,6 +253,25 @@ class TestProviderRemovalKeepsRulesValid:
         assert _remove_all_lanes_of_provider(models, "m", "p") == "trimmed"
 
         assert "routing" not in models["m"]
+
+
+def test_a_lane_the_document_layer_cannot_remove_is_not_a_silent_success(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The route's preview and the document layer must not disagree quietly."""
+    monkeypatch.setattr(
+        model_providers,
+        "_lanes_named",
+        lambda existing, provider: [("p", None)],
+    )
+    models: dict[str, Any] = {"m": {"providers": ["q"]}}
+
+    response = _remove_provider_from_entry(models, "m", "p")
+
+    assert response is not None
+    assert response.status_code == 404
+    assert "not found on model" in json.loads(response.body)["error"]
+    assert models == {"m": {"providers": ["q"]}}
 
 
 class TestRulesMayNameADeclaredButOffProvider:
