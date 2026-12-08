@@ -703,6 +703,17 @@ def extract_model_metadata(value: Any) -> tuple[list[str] | None, str | None]:
     return (list(caps) if caps is not None else None), value.get("upstream_model")
 
 
+def _provider_is_declared(
+    name: str,
+    raw_providers: dict[str, dict[str, str]],
+    known_providers: dict[str, dict[str, str]] | None,
+) -> bool:
+    """Whether the document defines *name*, including a disabled provider."""
+    return name in raw_providers or (
+        known_providers is not None and name in known_providers
+    )
+
+
 def parse_multi_provider(
     model_name: str,
     value: dict[str, Any],
@@ -721,6 +732,13 @@ def parse_multi_provider(
         )
 
     entries: list[ProviderEntry] = []
+    # Every provider the model names and the document still defines, including
+    # the ones a lane or the provider itself switched off.  A routing rule may
+    # name a member that is temporarily off: the rule then promotes or pauses
+    # nothing until it comes back, which is what the operator asked for by
+    # keeping the lane in the entry.  A rule naming a provider the document
+    # does not define at all is still an error.
+    declared: set[str] = set()
     for item in raw_list:
         if isinstance(item, str):
             pname, weight = item, 1
@@ -751,6 +769,8 @@ def parse_multi_provider(
                 f"config: model '{model_name}' provider '{pname}' sets "
                 "'failover_on_error' on a lane; set it on the model entry"
             )
+        if _provider_is_declared(pname, raw_providers, known_providers):
+            declared.add(pname)
         # A provider the operator turned off keeps its place in the list but
         # takes no traffic, so the model can be narrowed without editing the
         # list by hand.
@@ -773,7 +793,7 @@ def parse_multi_provider(
         return None
 
     _reject_duplicate_lanes(entries, f"model '{model_name}'")
-    routing = _model_routing(model_name, value, {entry.name for entry in entries})
+    routing = _model_routing(model_name, value, declared)
     return ModelRoute(entries, model_name, strategy_for(routing), routing=routing)
 
 
@@ -785,8 +805,10 @@ def _model_routing(model_name: str, value: Any, members: set[str]):
     but naming both is a mistake the load refuses rather than a silent
     precedence rule.
 
-    A rule may only promote or drop a member of this model's route; naming
+    A rule may only promote or drop a provider the model declares; naming
     anyone else is a config error here, not a rule that quietly never matches.
+    A declared provider that is switched off (as a lane or as a provider) is
+    still a valid target: the rule is inert until it is switched back on.
     """
     raw_routing = value.get("routing") if isinstance(value, dict) else None
     legacy = value.get("strategy") if isinstance(value, dict) else None

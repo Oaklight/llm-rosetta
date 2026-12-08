@@ -10,6 +10,7 @@ is the supported import.  Behind it:
                               ``load_gateway_config``
 :mod:`config.schema`          the value types the parser produces
 :mod:`config.core`            :class:`GatewayConfig` itself
+:mod:`config.document`        reference-aware raw document mutations
 :mod:`config.parse`           provider / model / typed-pool parsing
 :mod:`config.typed`           the typed (non-LLM) endpoint pools
 :mod:`config.settings`        the server / auth / limits / debug sections
@@ -44,6 +45,7 @@ from ..routing import (
 from ..transport import ProviderInfo
 
 from .core import GatewayConfig
+from .document import ConfigDocument, ConfigDocumentError
 from .io import ConfigIO, JsoncConfigIO, async_config_lock, config_lock, write_config
 from .loader import (
     PATHS_TO_TRY,
@@ -62,6 +64,8 @@ __all__ = [
     "AnchorStage",
     "EligibilityStage",
     "ConfigIO",
+    "ConfigDocument",
+    "ConfigDocumentError",
     "GatewayConfig",
     "JsoncConfigIO",
     "ModelRoute",

@@ -24,9 +24,11 @@ from typing import Any
 
 from llm_rosetta.api import MODEL_TYPES, get_shim, retired_names
 
+from .document import ConfigDocument, ConfigDocumentError
 from .io import JsoncConfigIO, config_lock, write_config
 from .loader import PATHS_TO_TRY, discover_config
 from .providers import build_provider_info, known_provider_types
+from .references import model_provider_names
 from .settings import resolve_data_dir
 
 _ENV_PLACEHOLDER_RE = re.compile(r"\$\{([^}]+)\}")
@@ -183,25 +185,7 @@ def _masked_for_review(document: dict[str, Any], key: bytes) -> dict[str, Any]:
 
 def _model_providers(value: Any) -> list[str]:
     """Return every provider name a model entry names."""
-    if isinstance(value, str):
-        return [value]
-    if not isinstance(value, dict):
-        return []
-    provider = value.get("provider")
-    if isinstance(provider, str) and provider:
-        return [provider]
-    lanes = value.get("providers")
-    if not isinstance(lanes, list):
-        return []
-    names: list[str] = []
-    for lane in lanes:
-        if isinstance(lane, str) and lane:
-            names.append(lane)
-        elif isinstance(lane, dict):
-            name = lane.get("name")
-            if isinstance(name, str) and name:
-                names.append(name)
-    return names
+    return model_provider_names(value)
 
 
 def _provider_section_name(model_type: str) -> str:
@@ -498,11 +482,23 @@ class ConfigDraft:
 
     def models_using_provider(self, name: str) -> list[str]:
         """Return the model names that route through *name*."""
-        return [
-            model
-            for model, value in self.models.items()
-            if name in _model_providers(value)
-        ]
+        return ConfigDocument(self.data).models_using_provider(name)
+
+    def rename_provider(self, rename_from: str, name: str) -> None:
+        """Rename a provider and rewrite every model reference to it.
+
+        Args:
+            rename_from: The provider's current config key.
+            name: The new config key.
+
+        Raises:
+            ConfigEditError: The old provider is missing or the new name is
+                already used.
+        """
+        try:
+            ConfigDocument(self.data).rename_provider(rename_from, name)
+        except ConfigDocumentError as exc:
+            raise ConfigEditError(str(exc)) from exc
 
     def remove_provider(self, name: str, *, remove_models: bool = False) -> list[str]:
         """Remove a provider entry.
@@ -517,19 +513,12 @@ class ConfigDraft:
         Raises:
             ConfigEditError: The provider is missing or models still use it.
         """
-        providers = self.providers
-        if name not in providers:
-            raise ConfigEditError(f"provider {name!r} does not exist")
-        used = self.models_using_provider(name)
-        if used and not remove_models:
-            raise ConfigEditError(
-                f"provider {name!r} is used by models: {', '.join(sorted(used))}"
+        try:
+            return ConfigDocument(self.data).remove_provider(
+                name, remove_models=remove_models
             )
-        if used:
-            for model in used:
-                self.models.pop(model, None)
-        del providers[name]
-        return used
+        except ConfigDocumentError as exc:
+            raise ConfigEditError(str(exc)) from exc
 
     def add_model(
         self,

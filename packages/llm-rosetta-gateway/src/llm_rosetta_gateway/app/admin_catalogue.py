@@ -176,6 +176,12 @@ class GatewayCatalogue:
 
         return async_config_lock(path)
 
+    def config_document(self, data: dict[str, Any]) -> Any:
+        """Wrap a raw config document with reference-aware mutations."""
+        from ..config.document import ConfigDocument
+
+        return ConfigDocument(data)
+
     def provider_preflight_error(
         self, providers: Mapping[str, Any], data_dir: str | None = None
     ) -> str | None:
