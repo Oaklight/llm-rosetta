@@ -91,6 +91,28 @@ class _AppStateMembers:
     def transports(self) -> dict[str, Any]:
         return getattr(self._app, "transports", {}) or {}
 
+    def transport_for(self, provider_name: str) -> Any | None:
+        config = getattr(self._app, "gateway_config", None)
+        info = config.providers.get(provider_name) if config is not None else None
+        if info is None:
+            return None
+        from ..transport import (
+            HttpTransport,
+            MissingLaneTransport,
+            resolver_for_app,
+        )
+
+        try:
+            return resolver_for_app(self._app).for_provider(info)
+        except MissingLaneTransport:
+            return None
+        except RuntimeError:
+            # An app built by hand (a test, an embedder) may hold no HTTP
+            # transport.  The provider still names the HTTP lane, so give the
+            # caller one rather than reporting a lane that was never missing.
+            lane = getattr(info, "transport", "http")
+            return HttpTransport() if lane == "http" else None
+
     def deferred_startup(self) -> Any | None:
         return getattr(self._app, "deferred_startup", None)
 

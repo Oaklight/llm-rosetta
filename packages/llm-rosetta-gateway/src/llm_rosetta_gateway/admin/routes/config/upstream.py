@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -141,41 +142,49 @@ async def fetch_upstream_models(request: Any, **kwargs: Any) -> Response:
             }
         )
 
-    # A lane whose upstream is a local process has no models endpoint to
-    # dial: its ``base_url`` is a placeholder.  Say that, instead of reporting
-    # a connection failure against a host that was never meant to answer.
-    lane_transport = getattr(pinfo, "transport", "http")
-    if lane_transport != "http":
+    # Model listing is a transport capability, not an HTTP-only admin
+    # feature.  The route asks the provider's lane for it, so HTTP and a
+    # process lane take the same path; a lane that cannot list says so in its
+    # own answer.
+    transport = admin_context(request).transport_for(provider_name)
+    if transport is None:
+        lane = getattr(pinfo, "transport", "http")
         return JSONResponse(
             {
                 "error": (
-                    f"Provider '{provider_name}' is served over {lane_transport!r}, "
-                    "which has no HTTP model list. Ask the local agent for its "
+                    f"Provider '{provider_name}' declares transport "
+                    f"'{getattr(pinfo, 'transport_key', lane)}', but this "
+                    "gateway has no such lane transport. Install or enable the "
+                    "extension that provides it, then reload the gateway "
+                    "configuration."
+                )
+            }
+        )
+    list_models = getattr(transport, "list_models", None)
+    if not callable(list_models):
+        lane = getattr(pinfo, "transport", "http")
+        return JSONResponse(
+            {
+                "error": (
+                    f"Provider '{provider_name}' is served over {lane!r}, "
+                    "which has no model list. Ask the local agent for its "
                     "models and add them to the gateway config by hand."
                 )
             }
         )
 
-    # Build the models listing URL.  Explicit ``models_path`` in the
-    # provider config takes precedence (e.g. ``/v1/models`` for Jina).
+    # Explicit ``models_path`` in the provider config takes precedence
+    # (e.g. ``/v1/models`` for Jina).  A lane may ignore the URL and read its
+    # own catalogue; the HTTP lane appends it to ``base_url``.
     raw_cfg = getattr(config, "_raw_providers", {}).get(provider_name, {})
     explicit_path = _resolve_models_path(raw_cfg, config, provider_name)
-    if explicit_path:
-        if explicit_path.startswith(("https://", "http://")):
-            models_url = explicit_path
-        else:
-            models_url = f"{pinfo.base_url}{explicit_path}"
-    else:
-        models_url = f"{pinfo.base_url}{catalogue().default_models_path(ptype)}"
-
-    headers = {**pinfo.extra_headers, **pinfo.auth_headers()}
+    path = explicit_path or catalogue().default_models_path(ptype)
+    models_url = (
+        path if path.startswith(("https://", "http://")) else f"{pinfo.base_url}{path}"
+    )
 
     try:
-        client = catalogue().http_client(timeout=10.0, proxy=pinfo.proxy_url)
-        raw_resp = await client.get(models_url, headers=headers)
-        assert catalogue().is_http_response(raw_resp), "Expected non-streaming response"
-        resp: Any = raw_resp
-        await client.aclose()
+        resp = await list_models(pinfo, path, timeout=10.0)
     except Exception as exc:
         logger.warning("Failed to fetch models from %s: %s", provider_name, exc)
         msg = _format_connection_error(exc, models_url)
@@ -195,7 +204,9 @@ async def fetch_upstream_models(request: Any, **kwargs: Any) -> Response:
         )
 
     try:
-        body = resp.json()
+        body = (
+            resp.body if resp.body is not None else json.loads(resp.raw_content or b"")
+        )
     except Exception:
         return JSONResponse(
             {"error": "Upstream returned non-JSON response"},

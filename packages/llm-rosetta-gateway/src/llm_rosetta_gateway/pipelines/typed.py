@@ -18,9 +18,10 @@ import copy
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
+from llm_rosetta.api import ProviderType
 
 from ..config import GatewayConfig, TypedRoute
 from ..proxy.attempt import attempt_upstream
@@ -28,7 +29,14 @@ from ..proxy.lifecycle import begin_typed, finish_typed
 from ..observability.logging import get_logger
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..transport.provider_readiness import ProviderNotReady
-from ..transport import UpstreamConnectionError, UpstreamTimeoutError, UpstreamTransport
+from ..transport import (
+    MissingLaneTransport,
+    UpstreamConnectionError,
+    UpstreamTimeoutError,
+    UpstreamTransport,
+    resolver_for_app,
+)
+from ..proxy.errors import error_response_for_source
 from ._fidelity import check_same_format_fidelity
 
 logger = get_logger()
@@ -451,6 +459,7 @@ async def handle_typed_request(
 
     source_format = detect_source_format(request, body, config, handler.model_type)
     logger.debug("%s: detected source format: %s", handler.model_type, source_format)
+    resolver = resolver_for_app(request.app)
 
     # One attempt per candidate, at most: a retryable refusal adds the provider
     # that answered it to the excluded set and resolves again.  The lifecycle
@@ -499,7 +508,17 @@ async def handle_typed_request(
 
         upstream_url = _target_url(handler, route, target_body, upstream_model, config)
 
-        transport: UpstreamTransport = request.app.transport
+        try:
+            transport: UpstreamTransport = resolver.for_provider(route.provider_info)
+        except MissingLaneTransport as exc:
+            return with_request_id(
+                error_response_for_source(
+                    cast(ProviderType, source_format),
+                    503,
+                    f"{exc}. Install or enable the extension that provides it, "
+                    "then reload the gateway configuration.",
+                )
+            )
         extra_headers = build_upstream_extra_headers(request, request_id)
 
         t0 = time.monotonic()

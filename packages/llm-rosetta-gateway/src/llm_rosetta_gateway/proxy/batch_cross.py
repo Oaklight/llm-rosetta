@@ -188,6 +188,12 @@ def resolve_cross_target(
     if declaration is None:
         return "unsupported"
     fmt, batch = declaration
+    info = config.providers[provider]
+    # Native batch relay is an HTTP surface; a process lane has no vendor
+    # batch endpoint to dial.  Treat such a target as having no native batch
+    # rather than sending it to a placeholder host.
+    if batch.dialect != "emulated" and getattr(info, "transport_key", "http") != "http":
+        return "unsupported"
     if batch.dialect != "emulated":
         spec = batch_spec_for("llm", fmt)
         if spec is None:

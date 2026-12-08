@@ -139,6 +139,12 @@ def _resolved_for_format(
     batch = _native_batch_declaration(config, name, fmt)
     if batch is None:
         return None
+    # Native batch relay is an HTTP surface: the process lanes have no
+    # vendor batch endpoint to dial, and dialing their placeholder host would
+    # report a misleading connection failure.  Such a provider is simply not
+    # a native-batch candidate.
+    if getattr(config.providers[name], "transport_key", "http") != "http":
+        return None
     spec = batch_spec_for("llm", fmt)
     if spec is None:
         return None

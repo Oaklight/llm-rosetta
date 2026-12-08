@@ -14,8 +14,10 @@ from __future__ import annotations
 from typing import Protocol
 
 from llm_rosetta.contracts.transport import (
+    LaneModelCatalogue,
     LaneProbe,
     LaneReadingSink,
+    LaneTokenCounter,
     TransportProvider,
     UpstreamConnectionError,
     UpstreamResponse,
@@ -25,8 +27,10 @@ from llm_rosetta.contracts.transport import (
 )
 
 __all__ = [
+    "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
+    "LaneTokenCounter",
     "ReadableBody",
     "TransportProvider",
     "UpstreamConnectionError",
