@@ -25,9 +25,11 @@ class _Provider:
         *,
         transport_key: str | None = None,
         transport: str = "http",
+        config_name: str | None = None,
     ) -> None:
         self.name = name
         self.transport = transport
+        self.config_name = config_name
         if transport_key is not None:
             self.transport_key = transport_key
 
@@ -81,6 +83,17 @@ def test_for_provider_falls_back_to_the_transport_name() -> None:
 def test_for_provider_defaults_to_http() -> None:
     http = _Transport("http")
     assert _resolver(http).for_provider(object()) is http
+
+
+def test_for_provider_names_the_configured_provider() -> None:
+    """The refusal names the operator's entry, not the shim behind it."""
+    provider = _Provider(
+        "chat_completions", transport_key="acme:pigeon", config_name="p"
+    )
+    with pytest.raises(MissingLaneTransport) as raised:
+        _resolver().for_provider(provider)
+    assert raised.value.provider_name == "p"
+    assert "Provider 'p' declares transport" in str(raised.value)
 
 
 def test_resolver_for_app_reads_the_current_attributes() -> None:

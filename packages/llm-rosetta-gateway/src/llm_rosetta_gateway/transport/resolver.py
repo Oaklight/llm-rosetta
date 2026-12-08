@@ -96,9 +96,13 @@ class TransportResolver:
             "transport_key",
             getattr(provider_info, "transport", "http"),
         )
-        return self.for_key(
-            str(key), provider_name=str(getattr(provider_info, "name", ""))
+        # ``name`` is the shim name (``chat_completions``); the operator's own
+        # spelling is ``config_name``.  The refusal has to name the entry they
+        # wrote, or two providers on one shim are indistinguishable.
+        provider_name = getattr(provider_info, "config_name", None) or getattr(
+            provider_info, "name", ""
         )
+        return self.for_key(str(key), provider_name=str(provider_name))
 
 
 def resolver_for_app(app: Any) -> TransportResolver:
