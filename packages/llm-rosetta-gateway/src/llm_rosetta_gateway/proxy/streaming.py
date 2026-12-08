@@ -778,25 +778,16 @@ async def _failover_stream(
         return None
     new_route, new_pinfo, retry_body, next_budget = prepared
     sub_profile: dict[str, Any] = {}
-    try:
-        new_transport = (
-            resolver.for_provider(new_pinfo) if resolver is not None else transport
-        )
-    except MissingLaneTransport as exc:
-        response = error_response_for_source(
-            new_route.source_provider,
-            503,
-            f"{exc}. Install or enable the extension that provides it, then "
-            "reload the gateway configuration.",
-        )
-        return response, profile
+    # The lane is resolved inside ``handle_streaming`` (``_lane_for_prepared``),
+    # against the provider it was handed; resolving it here too would be the
+    # same lookup twice, and the first could never be observed.
     try:
         response, sub_profile = await handle_streaming(
             new_route,
             new_pinfo,
             retry_body,
             reported_model=reported_model,
-            transport=new_transport,
+            transport=transport,
             resolver=resolver,
             metadata_store=metadata_store,
             extra_headers=extra_headers,
