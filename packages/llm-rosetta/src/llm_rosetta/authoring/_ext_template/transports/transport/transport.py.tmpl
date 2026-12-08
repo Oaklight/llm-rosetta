@@ -19,6 +19,13 @@ from llm_rosetta.contracts.transport import (
 class {{transport_class}}(UpstreamTransport):
     """Send requests to the {{name}} lane.
 
+    The host calls the optional capabilities too, when the lane implements
+    them: ``probe_provider`` (the admin's connectivity test),
+    ``count_tokens`` (input token counting), ``list_models`` (the admin's
+    model discovery) and ``record_lane_reading`` / ``lane_reading`` (the
+    allowance a lane reports).  Implement the ones this lane can answer;
+    omit the rest, and the host says so by name.
+
     TODO: implement ``send`` and ``send_streaming``.
     """
 

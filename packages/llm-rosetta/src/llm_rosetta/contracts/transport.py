@@ -226,11 +226,13 @@ class LaneTokenCounter(Protocol):
 
 
 class LaneModelCatalogue(Protocol):
-    """Optional capability: read the upstream's model listing.
+    """Optional capability: read the lane's own model vocabulary.
 
-    A lane with an HTTP-like catalogue implements this; a process lane that
-    has no listing simply omits it.  The host reads model limits and the
-    admin panel's "fetch models" action through this interface.
+    Every lane may answer this, whatever carries it: an HTTP lane dials its
+    listing endpoint, a process lane reads its CLI's catalogue.  The host
+    reads model limits and the admin panel's "fetch models" action through
+    this interface, so it never assumes a lane is HTTP.  A lane with no
+    catalogue omits the method, and the host reports that lane by name.
     """
 
     async def list_models(
