@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from _admin_app import fake_app
 
+from llm_rosetta.contracts.transport import UpstreamResponse
 from llm_rosetta_gateway._vendor import httpclient
 from llm_rosetta_gateway.admin.routes import (
     auth,
@@ -597,6 +598,85 @@ async def test_fetch_upstream_models_reports_upstream_errors(fake_upstream) -> N
     assert _body(response)["error"].startswith(
         "Connection refused at https://example.com/v1/models."
     )
+
+
+class _Lane:
+    """A process lane that answers the listing through its own transport."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.calls: list[tuple[str, str, float]] = []
+
+    async def list_models(self, pinfo: Any, path: str, *, timeout: float = 10.0) -> Any:
+        self.calls.append((pinfo.name, path, timeout))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def _lane_pinfo() -> ProviderInfo:
+    return ProviderInfo(
+        name="claude",
+        api_key="",
+        base_url="http://claude.local",
+        auth_header_fn=openai_auth,
+        url_template="{base_url}/v1/messages",
+        keyless=True,
+        transport="claude_cli",
+    )
+
+
+def _lane_request(config: Any, lane: _Lane) -> SimpleNamespace:
+    app = fake_app(
+        gateway_config=config, transport=object(), transports={"claude_cli": lane}
+    )
+    return _request(app, path_params={"name": "claude"}, method="GET")
+
+
+async def test_fetch_upstream_models_asks_the_lane(fake_upstream) -> None:
+    """A process lane answers the listing; the HTTP client is never used."""
+    lane = _Lane(UpstreamResponse(200, {"data": [{"id": "m-b"}, {"id": "m-a"}]}, b""))
+
+    response = await upstream.fetch_upstream_models(
+        _lane_request(_Config({"claude": _lane_pinfo()}), lane)
+    )
+
+    assert response.status_code == 200
+    assert _body(response) == {
+        "provider": "claude",
+        "api_standard": "chat_completions",
+        # The route sorts a listing no shim hook ordered, as it does for HTTP.
+        "models": ["m-a", "m-b"],
+    }
+    assert lane.calls == [("claude", "/models", 10.0)]
+    assert fake_upstream.calls == [], "the HTTP transport was not asked"
+
+
+async def test_fetch_upstream_models_reports_a_lane_failure(fake_upstream) -> None:
+    lane = _Lane(ConnectionError("lane down"))
+
+    response = await upstream.fetch_upstream_models(
+        _lane_request(_Config({"claude": _lane_pinfo()}), lane)
+    )
+
+    assert response.status_code == 200
+    assert _body(response)["error"].startswith(
+        "Failed to connect to upstream: lane down"
+    )
+    assert fake_upstream.calls == []
+
+
+async def test_fetch_upstream_models_reports_a_lane_status(fake_upstream) -> None:
+    lane = _Lane(UpstreamResponse(401, None, b'{"error":"expired"}'))
+
+    response = await upstream.fetch_upstream_models(
+        _lane_request(_Config({"claude": _lane_pinfo()}), lane)
+    )
+
+    assert _body(response) == {
+        "error": "Upstream returned HTTP 401. "
+        "This provider may not support model listing."
+    }
 
 
 async def test_fetch_upstream_models_unknown_provider_and_no_config() -> None:
