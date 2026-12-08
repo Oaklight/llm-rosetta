@@ -110,13 +110,20 @@ def _relay(resp: Any, request_id: str) -> Response:
     # could not parse as JSON (an HTML 502 from a proxy, say) must not be
     # relabelled as JSON.
     content_type = "application/json"
+    raw = resp.raw_content
+    if resp.body is not None and not raw:
+        # A transport that follows the counting contract fills ``body``;
+        # ``raw_content`` is for an answer it could not parse.  Serving the
+        # empty ``raw_content`` would answer ``{}`` to a capability that
+        # returned a count.
+        raw = json.dumps(resp.body).encode()
     if resp.body is None:
         try:
-            json.loads(resp.raw_content or b"")
+            json.loads(raw or b"")
         except ValueError:
             content_type = "text/plain; charset=utf-8"
     response = Response(
-        body=resp.raw_content,
+        body=raw,
         status_code=resp.status_code,
         content_type=content_type,
     )
@@ -167,11 +174,12 @@ def _counting_lane(
     """Resolve the lane and its counting capability, or answer early.
 
     A lane with its own ``count_tokens`` capability counts itself.  A lane
-    without one still forwards to the Messages ``/count_tokens`` sibling when
-    its target speaks Messages, which is how an extension lane carries the
-    endpoint.  A lane whose target is not Messages has no such endpoint to
-    relay and answers a local estimate rather than spending a whole process
-    turn.  A lane the resolver cannot find answers the resolver's refusal.
+    without one forwards to the Messages ``/count_tokens`` sibling only when
+    it is the HTTP lane: that sibling is a route on the vendor's HTTP host.
+    Every other lane answers a local estimate.  A process lane especially must
+    never take the forwarding branch — its ``send`` is a whole model turn, so
+    the "count" would be a completion.  A lane the resolver cannot find
+    answers the resolver's refusal.
 
     Returns:
         ``(transport, count_tokens)`` — ``count_tokens`` is the callable
@@ -181,9 +189,11 @@ def _counting_lane(
     if isinstance(lane, Response):
         return lane
     count_tokens = getattr(lane, "count_tokens", None)
-    if not callable(count_tokens) and route.target_provider != SOURCE_FORMAT:
-        _note_lane(ctx, model=model, route=route)
-        return _estimated(request_id, body)
+    if not callable(count_tokens):
+        lane_key = str(getattr(provider_info, "transport_key", "http"))
+        if lane_key != "http" or route.target_provider != SOURCE_FORMAT:
+            _note_lane(ctx, model=model, route=route)
+            return _estimated(request_id, body)
     return lane, count_tokens
 
 
