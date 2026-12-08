@@ -78,52 +78,35 @@ def _remove_provider_from_entry(
 ) -> Response | None:
     """Remove one lane of *provider* from the model entry *name*.
 
-    Returns a :class:`JSONResponse` error on failure, or ``None`` on
-    success (caller should commit).  ``upstream`` names the lane when the
-    provider appears more than once; without it a multi-lane provider is a
-    409 rather than a guess.
-
-    The last declared lane is refused rather than removed: an entry with no
-    lane is not routable, so removing the last one and deleting the model
-    would be one keystroke apart with no way back but the editor.  The lane
-    can be switched off instead, and deleting is the model delete action.
+    Returns a :class:`JSONResponse` error on failure, or ``None`` on success
+    (the caller should commit).  The reference rules live in the config
+    document layer; this function only maps its outcome to HTTP.
     """
-    existing = models[name]
+    existing = models.get(name)
+    if existing is None:
+        return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
+
     lane, ambiguity = _target_lane(name, existing, provider, upstream)
     if ambiguity is not None:
         return ambiguity
-
-    # Single-provider shorthand (string or dict without "providers"): that one
-    # lane is the whole model, so it is not removable here either.
-    if isinstance(existing, str) or (
-        isinstance(existing, dict) and "providers" not in existing
-    ):
-        if lane is None:
-            return JSONResponse(
-                {"error": f"Provider '{provider}' not found on model '{name}'"},
-                status_code=404,
-            )
-        return _last_lane_refusal(name)
-
-    if not isinstance(existing, dict):
-        return JSONResponse({"error": "Invalid model entry"}, status_code=400)
-
-    # Multi-provider list: drop that one lane, keep its siblings.
-    plist = existing["providers"]
-    new_list = [item for item in plist if _lane_of(item) != lane]
-    if len(new_list) == len(plist):
+    if lane is None:
         return JSONResponse(
             {"error": f"Provider '{provider}' not found on model '{name}'"},
             status_code=404,
         )
 
-    if not new_list:
+    if isinstance(existing, str) or (
+        isinstance(existing, dict) and "providers" not in existing
+    ):
         return _last_lane_refusal(name)
-    if len(new_list) == 1:
-        _collapse_to_single_provider(models, name, existing, new_list[0])
-    else:
-        existing["providers"] = new_list
 
+    document = catalogue().config_document({"models": models})
+    try:
+        document.remove_lane(name, provider, lane[1], exact=True)
+    except ValueError as exc:
+        if getattr(exc, "kind", None) == "last_lane":
+            return _last_lane_refusal(name)
+        return JSONResponse({"error": str(exc)}, status_code=400)
     return None
 
 
@@ -148,12 +131,9 @@ def _remove_all_lanes_of_provider(
 ) -> str | None:
     """Remove every lane of *provider* from the model entry *name*.
 
-    The provider is being deleted, so every lane that names it is unusable;
-    unlike :func:`_remove_provider_from_entry` there is nothing to
-    disambiguate, and all of them go.  The entry survives with its other
-    providers: a cascade that dropped the whole entry took lanes that had
-    nothing to do with the deleted provider, and a model that five other
-    providers were still serving disappeared with one click (#1593).
+    The provider is being deleted, so every lane that names it is unusable.
+    The entry survives with its other providers.  The mutation itself lives
+    in the config document layer.
 
     Args:
         models: The config's ``models`` mapping, changed in place.
@@ -165,100 +145,8 @@ def _remove_all_lanes_of_provider(
         ``"trimmed"`` when it kept the lanes that remain; ``None`` when it
         does not name *provider* at all.
     """
-    existing = models.get(name)
-    if existing is None:
-        return None
-    lanes = _lanes_named(existing, provider)
-    if not lanes:
-        return None
-    if isinstance(existing, str) or (
-        isinstance(existing, dict) and "providers" not in existing
-    ):
-        del models[name]
-        return "deleted"
-    if not isinstance(existing, dict):
-        return None
-    remaining = [item for item in existing["providers"] if _lane_of(item) not in lanes]
-    if not remaining:
-        del models[name]
-        return "deleted"
-    if len(remaining) == 1:
-        _collapse_to_single_provider(models, name, existing, remaining[0])
-    else:
-        existing["providers"] = remaining
-    return "trimmed"
-
-
-def _collapse_to_single_provider(
-    models: dict[str, Any],
-    name: str,
-    existing: dict[str, Any],
-    sole: Any,
-) -> None:
-    """Collapse a multi-provider model to single-provider format.
-
-    The survivor keeps everything the lane row showed: its weight is dropped
-    (one lane takes all the traffic), but the lane's own on/off state and
-    capability override move to the entry, because the collapse happens while
-    other lanes are being removed and silently re-enabling the survivor — or
-    widening its capabilities — would be an edit nobody asked for.
-
-    A lane's ``enabled`` can only *close* the collapsed entry.  The panel writes
-    a closed lane as ``False`` and an open one by deleting the key, so
-    ``True`` is hand-written; letting it clear the entry's own ``enabled:
-    false`` would reopen a model that was closed as a whole, which is the same
-    mistake one scope up.
-
-    ``failover_on_error`` belongs to the model entry, not to a lane — the entry
-    parser reads it there and nowhere else.  It is carried because the model it
-    configures is still that model after a lane is removed.
-
-    The table below is every per-model key the parser reads, plus the legacy
-    spellings it still honours (``strategy``, ``failover_on_quota``) so that an
-    old entry keeps its behaviour.  A key missing from it would be reset by
-    removing an unrelated lane.
-    """
-    sole_name = sole if isinstance(sole, str) else sole.get("name", "")
-    entry: dict[str, Any] = {"provider": sole_name}
-    # A lane that declares no upstream of its own is served by the entry-level
-    # fallback.  The collapsed entry has to carry that value: without it, the
-    # surviving lane would quietly start asking for the model's own name, which
-    # is the implicit edit this step exists to remove.
-    declared = sole.get("upstream_model") if isinstance(sole, dict) else None
-    upstream = declared or existing.get("upstream_model")
-    if upstream:
-        entry["upstream_model"] = upstream
-    for key in (
-        "capabilities",
-        "type",
-        "enabled",
-        "flatten_system",
-        "timeout",
-        "reasoning_override",
-        "url_template",
-        "stream_url_template",
-        "max_tool_description_length",
-        # Routing is the entry's, not a lane's: dropping it would reset the
-        # strategy of a model nobody asked to change.  The legacy spellings go
-        # with their canonical keys: `strategy_for` still reads `strategy`, and
-        # `parse_model_failover` still reads `failover_on_quota`.
-        "routing",
-        "strategy",
-        "failover_on_error",
-        "failover_on_quota",
-    ):
-        if key in existing:
-            entry[key] = existing[key]
-    if isinstance(sole, dict):
-        if sole.get("enabled") is False:
-            entry["enabled"] = False
-        # An empty list on a lane means "inherit", the same thing it means to
-        # `_set_provider_attrs`; the entry's own list is what it inherits, so
-        # the collapse leaves that list alone.
-        caps = sole.get("capabilities")
-        if caps:
-            entry["capabilities"] = caps
-    models[name] = entry
+    document = catalogue().config_document({"models": models})
+    return document.remove_provider_lanes(name, provider)
 
 
 def _entry_name(entry: Any) -> str:

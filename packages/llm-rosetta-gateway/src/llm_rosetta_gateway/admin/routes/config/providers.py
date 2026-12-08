@@ -24,7 +24,6 @@ from .._shared import (
 from .payload import _get_gateway_config
 
 from .bulk import Lane, _merge_outcome, _merge_provider_into_model, lane_key
-from .model_providers import _lanes_named, _remove_all_lanes_of_provider
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -410,17 +409,6 @@ async def put_provider(request: Any, **kwargs: Any) -> Response:
     return JSONResponse(result)
 
 
-def _models_naming(models: dict[str, Any], provider: str) -> list[str]:
-    """The model entries that route through *provider* on any lane.
-
-    Reads the same lane rule the cascade removes with, so the refusal and the
-    cascade can never disagree about which entries the delete touches.
-    """
-    return [
-        model_name for model_name, cfg in models.items() if _lanes_named(cfg, provider)
-    ]
-
-
 async def delete_provider(request: Any, **kwargs: Any) -> Response:
     """Remove a provider entry."""
     name = request.path_params["name"]
@@ -441,8 +429,8 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
             )
 
         # Check if any model still references this provider
-        models = ctx.data.get("models", {})
-        referencing = _models_naming(models, name)
+        document = catalogue().config_document(ctx.data)
+        referencing = document.models_using_provider(name)
 
         from .._shared import _qp
 
@@ -460,13 +448,13 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
         cascade_trimmed: list[str] = []
         if referencing and cascade:
             for model_name in referencing:
-                outcome = _remove_all_lanes_of_provider(models, model_name, name)
+                outcome = document.remove_provider_lanes(model_name, name)
                 if outcome == "deleted":
                     cascade_deleted.append(model_name)
                 elif outcome == "trimmed":
                     cascade_trimmed.append(model_name)
 
-        del providers[name]
+        document.delete_provider_entry(name)
         ctx.commit()
 
     if ctx.error:

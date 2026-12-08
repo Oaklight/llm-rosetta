@@ -816,11 +816,5 @@ def _handle_provider_rename(
             {"error": f"Provider '{name}' already exists"},
             status_code=409,
         )
-    del providers[rename_from]
-    models = data.get("models", {})
-    for model_name, model_val in models.items():
-        if isinstance(model_val, str) and model_val == rename_from:
-            models[model_name] = name
-        elif isinstance(model_val, dict) and model_val.get("provider") == rename_from:
-            model_val["provider"] = name
+    catalogue().config_document(data).rename_provider(rename_from, name)
     return None

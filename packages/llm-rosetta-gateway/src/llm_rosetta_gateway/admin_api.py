@@ -30,6 +30,7 @@ __all__ = [
     "AdminAudit",
     "AdminAuthState",
     "AdminConfigAccess",
+    "AdminConfigDocument",
     "AdminContext",
     "AdminJobs",
     "AdminMaintenance",
@@ -338,8 +339,48 @@ class AdminShimSourceFacts(Protocol):
 
 
 @runtime_checkable
+class AdminConfigDocument(Protocol):
+    """A raw config document that keeps provider references in step."""
+
+    def rename_provider(self, rename_from: str, name: str) -> None:
+        """Rename a provider and rewrite every model reference to it."""
+        ...
+
+    def lanes(self, entry: Any, provider: str) -> list[tuple[str, str | None]]:
+        """Return every lane of *provider* a model entry lists."""
+        ...
+
+    def remove_lane(
+        self,
+        model: str,
+        provider: str,
+        upstream: str | None = None,
+        *,
+        exact: bool = False,
+    ) -> bool:
+        """Remove one provider lane from *model*."""
+        ...
+
+    def remove_provider_lanes(self, model: str, provider: str) -> str | None:
+        """Remove every lane of *provider* from *model*."""
+        ...
+
+    def models_using_provider(self, provider: str) -> list[str]:
+        """Return the model names that route through *provider*."""
+        ...
+
+    def delete_provider_entry(self, name: str) -> Any:
+        """Remove and return one provider entry."""
+        ...
+
+
+@runtime_checkable
 class AdminSupport(Protocol):
     """Vendored helpers, the update check and log vocabularies the panel uses."""
+
+    def config_document(self, data: dict[str, Any]) -> AdminConfigDocument:
+        """Wrap a raw config document with reference-aware mutations."""
+        ...
 
     def http_client(self, **options: Any) -> Any:
         """An async HTTP client; use it as ``async with``."""
