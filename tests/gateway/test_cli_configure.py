@@ -134,6 +134,97 @@ def test_add_model_from_the_models_section(tmp_path, monkeypatch):
     assert data["models"]["gpt-4o"] == {"provider": "openai"}
 
 
+def test_remove_provider_cascades_like_the_admin_panel(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "config.jsonc"
+    provider = {
+        "type": "chat_completions",
+        "base_url": "https://api.example/v1",
+        "api_key": "test-key",
+    }
+    path.write_text(
+        json.dumps(
+            {
+                "providers": {"p": provider, "q": provider},
+                "models": {
+                    "shared": {"providers": ["p", "q"]},
+                    "only_p": {"provider": "p"},
+                },
+                "server": {},
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    _feed(monkeypatch, ["4", "p", "y", "1", "b"])
+
+    code = configure.main(
+        [
+            "--config",
+            str(path),
+            "--section",
+            "providers",
+            "--force",
+            "--yes",
+        ]
+    )
+
+    data = json.loads(path.read_text())
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "p" not in data["providers"]
+    assert data["models"]["shared"] == {"provider": "q"}
+    assert "only_p" not in data["models"]
+    assert "Deleted models with no lane left: only_p" in out
+    assert "Removed provider lanes from: shared" in out
+
+
+def test_remove_provider_can_delete_every_affected_model_whole(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "config.jsonc"
+    provider = {
+        "type": "chat_completions",
+        "base_url": "https://api.example/v1",
+        "api_key": "test-key",
+    }
+    path.write_text(
+        json.dumps(
+            {
+                "providers": {"p": provider, "q": provider},
+                "models": {
+                    "shared": {"providers": ["p", "q"]},
+                    "only_p": {"provider": "p"},
+                    "other": {"provider": "q"},
+                },
+                "server": {},
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    _feed(monkeypatch, ["4", "p", "y", "2", "b"])
+
+    code = configure.main(
+        [
+            "--config",
+            str(path),
+            "--section",
+            "providers",
+            "--force",
+            "--yes",
+        ]
+    )
+
+    data = json.loads(path.read_text())
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "p" not in data["providers"]
+    assert "shared" not in data["models"]
+    assert "only_p" not in data["models"]
+    assert data["models"]["other"] == {"provider": "q"}
+    assert "Deleted models whole: only_p, shared" in out
+
+
 def test_server_section_updates_host_and_port(tmp_path, monkeypatch):
     path, _ = _base_config(tmp_path)
     _feed(monkeypatch, ["127.0.0.1", "9000", "", "", "", "", ""])

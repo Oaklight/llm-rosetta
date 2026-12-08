@@ -13,17 +13,34 @@ same reference rules.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
+from .model_limits import CONTEXT_WINDOW_KEYS, MAX_OUTPUT_TOKENS_KEYS
 from .references import (
     Lane,
     drop_rules_naming,
+    entry_uses_single_provider,
     lane_key,
     lane_of,
     lanes_named,
     model_provider_names,
     rename_model_provider_refs,
 )
+
+
+@dataclass(frozen=True)
+class ProviderRemoval:
+    """What removing one provider did to the models that named it.
+
+    Attributes:
+        deleted_models: Model entries removed because no lane remained.
+        trimmed_models: Model entries that kept the lanes another provider
+            serves.
+    """
+
+    deleted_models: tuple[str, ...] = ()
+    trimmed_models: tuple[str, ...] = ()
 
 
 class ConfigDocumentError(ValueError):
@@ -190,9 +207,7 @@ class ConfigDocument:
             if lanes:
                 target = lanes[0]
 
-        if isinstance(existing, str) or (
-            isinstance(existing, dict) and "providers" not in existing
-        ):
+        if entry_uses_single_provider(existing):
             if target in lanes_named(existing, provider):
                 raise ConfigDocumentError(
                     f"'{model}' has one lane left; turn it off, or delete "
@@ -251,9 +266,7 @@ class ConfigDocument:
         if not lanes:
             return None
         drop_rules_naming(existing, provider)
-        if isinstance(existing, str) or (
-            isinstance(existing, dict) and "providers" not in existing
-        ):
+        if entry_uses_single_provider(existing):
             del models[model]
             return "deleted"
         if not isinstance(existing, dict):
@@ -271,37 +284,57 @@ class ConfigDocument:
             existing["providers"] = remaining
         return "trimmed"
 
-    def remove_provider(self, name: str, *, remove_models: bool = False) -> list[str]:
+    def remove_provider(self, name: str, *, cascade: str = "refuse") -> ProviderRemoval:
         """Remove a provider entry from the document.
 
         Args:
             name: The provider's config key.
-            remove_models: Also delete every model that routes through it.
+            cascade: What to do with models that name the provider.
+                ``"refuse"`` leaves the document untouched and raises
+                ``provider_in_use``; ``"trim"`` removes the provider's lanes
+                and deletes a model only when no lane remains; ``"delete"``
+                deletes every affected model whole.
 
         Returns:
-            The model names that were removed with the provider.
+            The models that were trimmed or deleted with the provider.
 
         Raises:
-            ConfigDocumentError: The provider is missing or models still use
-                it while *remove_models* is false.
+            ConfigDocumentError: The provider is missing, *cascade* is not a
+                known mode, or models still use it while *cascade* is
+                ``"refuse"``.
         """
+        if cascade not in ("refuse", "trim", "delete"):
+            raise ConfigDocumentError(
+                f"unknown cascade {cascade!r}; expected 'refuse', 'trim' or 'delete'",
+                kind="invalid_cascade",
+            )
         providers = self._existing_section("providers")
         if providers is None or name not in providers:
             raise ConfigDocumentError(
                 f"provider {name!r} does not exist", kind="missing_provider"
             )
         used = self.models_using_provider(name)
-        if used and not remove_models:
+        if used and cascade == "refuse":
             raise ConfigDocumentError(
                 f"provider {name!r} is used by models: {', '.join(sorted(used))}",
                 kind="provider_in_use",
             )
-        if used:
+        deleted: list[str] = []
+        trimmed: list[str] = []
+        if cascade == "trim":
+            for model in used:
+                outcome = self.remove_provider_lanes(model, name)
+                if outcome == "deleted":
+                    deleted.append(model)
+                elif outcome == "trimmed":
+                    trimmed.append(model)
+        elif cascade == "delete":
             models = self.models
             for model in used:
                 models.pop(model, None)
-        del providers[name]
-        return used
+                deleted.append(model)
+        self.delete_provider_entry(name)
+        return ProviderRemoval(tuple(deleted), tuple(trimmed))
 
     def delete_provider_entry(self, name: str) -> Any:
         """Remove one provider entry and return it.
@@ -354,6 +387,10 @@ class ConfigDocument:
             "url_template",
             "stream_url_template",
             "max_tool_description_length",
+            # The limits are entry-level fields, not the lane's: dropping
+            # them would silently remove a cap from a model that lost one lane.
+            *CONTEXT_WINDOW_KEYS,
+            *MAX_OUTPUT_TOKENS_KEYS,
             "routing",
             "strategy",
             "failover_on_error",

@@ -51,6 +51,23 @@ def entry_name(item: Any) -> str:
     return ""
 
 
+def entry_uses_single_provider(entry: Any) -> bool:
+    """Return whether *entry* has a usable single-provider declaration.
+
+    The singular ``provider`` key wins when an invalid document carries both
+    keys, matching :func:`model_provider_names` and the parser's precedence.
+    A non-string or empty ``provider`` is not a declaration, so the lane list
+    is read instead.  The structural checks use this helper so they read the
+    same key as the reference helpers.
+    """
+    if isinstance(entry, str):
+        return True
+    if not isinstance(entry, dict):
+        return False
+    provider = entry.get("provider")
+    return isinstance(provider, str) and bool(provider)
+
+
 def model_provider_names(value: Any) -> list[str]:
     """Return every provider name a model entry names.
 
@@ -62,9 +79,8 @@ def model_provider_names(value: Any) -> list[str]:
         return [value] if value else []
     if not isinstance(value, dict):
         return []
-    provider = value.get("provider")
-    if isinstance(provider, str) and provider:
-        return [provider]
+    if entry_uses_single_provider(value):
+        return [value["provider"]]
     lanes = value.get("providers")
     if not isinstance(lanes, list):
         return []
@@ -77,18 +93,23 @@ def model_provider_names(value: Any) -> list[str]:
 
 
 def lanes_named(entry: Any, provider: str) -> list[Lane]:
-    """Return every lane of *provider* the model entry lists, in order."""
+    """Return every lane of *provider* the model entry lists, in order.
+
+    The singular ``provider`` key wins when an invalid document carries both
+    keys, the same precedence :func:`model_provider_names` uses.
+    """
     if isinstance(entry, str):
         return [lane_key(entry, None)] if entry == provider else []
     if not isinstance(entry, dict):
         return []
-    if "providers" in entry and isinstance(entry["providers"], list):
-        lanes = [lane_of(item) for item in entry["providers"]]
-        return [lane for lane in lanes if lane is not None and lane[0] == provider]
-    if isinstance(entry.get("provider"), str):
+    if entry_uses_single_provider(entry):
         lane = lane_key(entry["provider"], entry.get("upstream_model"))
         return [lane] if lane[0] == provider else []
-    return []
+    lanes = entry.get("providers")
+    if not isinstance(lanes, list):
+        return []
+    resolved = [lane_of(item) for item in lanes]
+    return [lane for lane in resolved if lane is not None and lane[0] == provider]
 
 
 def _rename_lane_refs(lanes: Any, rename_from: str, name: str) -> None:

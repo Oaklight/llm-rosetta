@@ -1580,6 +1580,7 @@ function renderFreeSourceButtons() {
 let _editingProviderName = null; // original name when editing (for rename)
 let _providerViewMode = localStorage.getItem('provider-view') || 'grid';
 let _pendingDeleteProvider = '';
+let _pendingDeleteImpact = null;
 let _keyFieldIsMulti = false;
 let _keyFieldVisible = false; // track visibility toggle for multi-key inputs
 
@@ -3405,11 +3406,12 @@ async function _saveProvider() {
 function _entryLanes(cfg) {
   if (typeof cfg === 'string') return [[cfg, null]];
   if (!cfg || typeof cfg !== 'object') return [];
+  if (cfg.provider) return [[cfg.provider, cfg.upstream_model ?? null]];
   if (Array.isArray(cfg.providers)) {
     return cfg.providers.map((item) => (typeof item === 'string'
       ? [item, null] : [item.name || '', item.upstream_model ?? null]));
   }
-  return cfg.provider ? [[cfg.provider, cfg.upstream_model ?? null]] : [];
+  return [];
 }
 
 /** The models one provider delete touches, split by what happens to each.
@@ -3432,17 +3434,19 @@ function _providerModelImpact(name) {
   return { deleted, trimmed };
 }
 
-function deleteProvider(name) {
-  _pendingDeleteProvider = name;
-  document.getElementById('deleteConfirmMsg').innerHTML = t('confirm.typeToConfirm', {name: '<strong>' + esc(name) + '</strong>'});
-  document.getElementById('deleteConfirmInput').value = '';
-  document.getElementById('deleteConfirmBtn').disabled = true;
-  // Which models change, split by what happens to them: an entry that only
-  // this provider serves is deleted, one that others still serve loses a lane.
-  // The dialog used to call every one of them a deletion, and the backend
-  // then deleted them all — a model five providers were serving vanished with
-  // one lane (#1593).
-  const affected = _providerModelImpact(name);
+/** The impact list for the mode the operator picked.
+ *
+ *  ``trim`` keeps the backend's split.  ``delete`` removes every affected
+ *  entry whole, so every model moves into the deleted list.
+ */
+function _providerModelImpactForMode(impact, mode) {
+  if (mode === 'delete') {
+    return { deleted: impact.deleted.concat(impact.trimmed), trimmed: [] };
+  }
+  return impact;
+}
+
+function _renderDeleteImpact(affected) {
   const el = document.getElementById('deleteAffectedModels');
   const blocks = [];
   if (affected.deleted.length > 0) {
@@ -3459,8 +3463,35 @@ function deleteProvider(name) {
   } else {
     el.style.display = 'none';
   }
+}
+
+function _selectedDeleteMode() {
+  const select = document.getElementById('deleteCascadeMode');
+  return select && select.value === 'delete' ? 'delete' : 'trim';
+}
+
+function deleteProvider(name) {
+  _pendingDeleteProvider = name;
+  _pendingDeleteImpact = _providerModelImpact(name);
+  document.getElementById('deleteConfirmMsg').innerHTML = t('confirm.typeToConfirm', {name: '<strong>' + esc(name) + '</strong>'});
+  document.getElementById('deleteConfirmInput').value = '';
+  document.getElementById('deleteConfirmBtn').disabled = true;
+  const choice = document.getElementById('deleteCascadeChoice');
+  const select = document.getElementById('deleteCascadeMode');
+  if (select) select.value = 'trim';
+  // A model served only by this provider is deleted under either mode.  The
+  // choice matters only when at least one model keeps another lane.
+  if (choice) choice.style.display = _pendingDeleteImpact.trimmed.length ? 'block' : 'none';
+  _renderDeleteImpact(_providerModelImpactForMode(_pendingDeleteImpact, 'trim'));
   openModal('deleteConfirmModal');
   document.getElementById('deleteConfirmInput').focus();
+}
+
+function onDeleteCascadeModeChange() {
+  if (!_pendingDeleteImpact) return;
+  _renderDeleteImpact(
+    _providerModelImpactForMode(_pendingDeleteImpact, _selectedDeleteMode())
+  );
 }
 
 function onDeleteConfirmInput() {
@@ -3483,8 +3514,10 @@ function onDeleteConfirmClick() {
 async function confirmDeleteProvider() {
   const name = _pendingDeleteProvider;
   if (!name) return;
-  const res = await api.del(`/admin/api/config/providers/${encodeURIComponent(name)}?cascade=true`);
+  const mode = _selectedDeleteMode();
+  const res = await api.del(`/admin/api/config/providers/${encodeURIComponent(name)}?cascade=${mode}`);
   closeModal('deleteConfirmModal');
+  _pendingDeleteImpact = null;
   if (res.ok) {
     const deleted = res.cascade_deleted_models || [];
     const trimmed = res.cascade_trimmed_models || [];
@@ -3629,7 +3662,7 @@ Object.assign(window, {
   _syncKeyField, _promoteToMultiKey, _addKeyEntry, _removeKeyEntry,
   switchProviderFilter, setProviderView, renderProviders,
   saveProvider, saveProviderAndManageCredential, deleteProvider, providerFormPristine,
-  onDeleteConfirmInput, onDeleteConfirmClick,
+  onDeleteConfirmInput, onDeleteConfirmClick, onDeleteCascadeModeChange,
   confirmDeleteProvider, toggleProvider, editProvider, copyProviderEntry,
   saveServerSettings, runNetDiag, loadConfig,
   goToModelsForProvider, goToProviderFromModel, testProviderConnectivity,

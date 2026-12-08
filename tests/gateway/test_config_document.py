@@ -13,6 +13,7 @@ from llm_rosetta_gateway.config import (
     GatewayConfig,
 )
 from llm_rosetta_gateway.config.edit import ConfigDraft
+from llm_rosetta_gateway.config.references import lanes_named, model_provider_names
 
 PROVIDER = {
     "type": "chat_completions",
@@ -137,10 +138,13 @@ def test_remove_provider_lanes_trims_rules_and_deletes_an_empty_entry():
     assert "deleted" not in data["models"]
 
 
-def test_remove_provider_refuses_or_deletes_referencing_models():
+def test_remove_provider_cascade_trims_lanes_and_keeps_shared_models():
     data: dict[str, Any] = {
-        "providers": {"p": dict(PROVIDER)},
-        "models": {"m": {"provider": "p"}},
+        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "models": {
+            "shared": {"providers": ["p", "q"]},
+            "only_p": {"provider": "p"},
+        },
     }
     document = ConfigDocument(data)
 
@@ -148,9 +152,101 @@ def test_remove_provider_refuses_or_deletes_referencing_models():
         document.remove_provider("p")
     assert used.value.kind == "provider_in_use"
 
-    assert document.remove_provider("p", remove_models=True) == ["m"]
+    result = document.remove_provider("p", cascade="trim")
+
+    assert result.deleted_models == ("only_p",)
+    assert result.trimmed_models == ("shared",)
     assert "p" not in data["providers"]
-    assert "m" not in data["models"]
+    assert data["models"]["shared"] == {"provider": "q"}
+    assert "only_p" not in data["models"]
+
+
+def test_remove_provider_delete_cascade_removes_whole_models():
+    data: dict[str, Any] = {
+        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "models": {
+            "shared": {"providers": ["p", "q"]},
+            "only_p": {"provider": "p"},
+            "other": {"provider": "q"},
+        },
+    }
+    document = ConfigDocument(data)
+
+    result = document.remove_provider("p", cascade="delete")
+
+    assert result.deleted_models == ("shared", "only_p")
+    assert result.trimmed_models == ()
+    assert "p" not in data["providers"]
+    assert "shared" not in data["models"]
+    assert "only_p" not in data["models"]
+    assert data["models"]["other"] == {"provider": "q"}
+
+
+def test_remove_provider_rejects_an_unknown_cascade():
+    document = ConfigDocument({"providers": {"p": dict(PROVIDER)}, "models": {}})
+
+    with pytest.raises(ConfigDocumentError) as bad:
+        document.remove_provider("p", cascade="sometimes")
+
+    assert bad.value.kind == "invalid_cascade"
+    assert "p" in document.data["providers"]
+
+
+def test_collapse_keeps_the_models_declared_token_limits():
+    data: dict[str, Any] = {
+        "providers": {"a": dict(PROVIDER), "b": dict(PROVIDER)},
+        "models": {
+            "m": {
+                "providers": ["a", "b"],
+                "context_window": 200000,
+                "max_output_tokens": 8192,
+            }
+        },
+    }
+    document = ConfigDocument(data)
+
+    assert document.remove_lane("m", "a") is True
+
+    assert data["models"]["m"] == {
+        "provider": "b",
+        "context_window": 200000,
+        "max_output_tokens": 8192,
+    }
+    config = GatewayConfig(data)
+    assert config.model_context_windows["m"] == 200000
+    assert config.model_max_output_tokens["m"] == 8192
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("context_window", 1000),
+        ("contextWindow", 1000),
+        ("max_output_tokens", 100),
+        ("maxOutputTokens", 100),
+        ("max_tokens", 100),
+        ("maxTokens", 100),
+    ],
+)
+def test_collapse_keeps_every_limit_spelling(key, value):
+    data: dict[str, Any] = {"models": {"m": {"providers": ["a", "b"], key: value}}}
+
+    ConfigDocument(data).remove_lane("m", "a")
+
+    assert data["models"]["m"][key] == value
+
+
+def test_provider_key_precedence_is_shared_by_both_reference_helpers():
+    entry = {"provider": "single", "providers": ["listed"]}
+
+    assert model_provider_names(entry) == ["single"]
+    assert lanes_named(entry, "single") == [("single", None)]
+    assert lanes_named(entry, "listed") == []
+
+    malformed = {"provider": None, "providers": ["listed"]}
+
+    assert model_provider_names(malformed) == ["listed"]
+    assert lanes_named(malformed, "listed") == [("listed", None)]
 
 
 def test_gateway_config_accepts_a_document_after_a_rename():

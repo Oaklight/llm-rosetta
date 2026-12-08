@@ -64,10 +64,29 @@ def test_remove_provider_refuses_a_referenced_provider(tmp_path):
     with pytest.raises(ConfigEditError, match="used by models"):
         draft.remove_provider("openai")
 
-    removed = draft.remove_provider("openai", remove_models=True)
-    assert removed == ["gpt-4o"]
+    result = draft.remove_provider("openai", cascade="trim")
+    assert result.deleted_models == ("gpt-4o",)
+    assert result.trimmed_models == ()
     assert "openai" not in draft.providers
     assert "gpt-4o" not in draft.models
+
+
+def test_remove_provider_delete_cascade_removes_every_affected_model(tmp_path):
+    draft = _load(tmp_path)
+    draft.add_provider("openai", "openai--chat_completions")
+    draft.add_provider("backup", "openai--chat_completions")
+    draft.add_model("gpt-4o", "openai")
+    draft.add_model("shared", "openai")
+    draft.data["models"]["shared"] = {"providers": ["openai", "backup"]}
+
+    result = draft.remove_provider("openai", cascade="delete")
+
+    assert result.deleted_models == ("gpt-4o", "shared")
+    assert result.trimmed_models == ()
+    assert "openai" not in draft.providers
+    assert "gpt-4o" not in draft.models
+    assert "shared" not in draft.models
+    assert "backup" in draft.providers
 
 
 def test_commit_detects_a_concurrent_write(tmp_path):
