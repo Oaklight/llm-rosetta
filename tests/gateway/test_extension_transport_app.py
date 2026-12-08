@@ -375,14 +375,17 @@ async def test_count_tokens_uses_the_reloaded_lane(tmp_path):
 
     calls: list[tuple[str, str]] = []
 
-    async def send(provider_info, url, body, **kw):
+    # The capability, not ``send``: a lane forwards a count only when it
+    # declares one.  Its ``send`` may be a whole agent turn that ignores the
+    # URL (``ClaudeCliTransport`` is), so the route never reaches for it here.
+    async def count_tokens(provider_info, url, body, *, extra_headers=None):
         calls.append((provider_info.transport_key, url))
         payload = {"input_tokens": 7}
         return UpstreamResponse(
             status_code=200, body=payload, raw_content=json.dumps(payload).encode()
         )
 
-    app.transports["acme:pigeon"].send = send
+    app.transports["acme:pigeon"].count_tokens = count_tokens
     app.transport = _NoHttp()
     listener = await asyncio.start_server(app._handle_connection, "127.0.0.1", 0)
     try:
