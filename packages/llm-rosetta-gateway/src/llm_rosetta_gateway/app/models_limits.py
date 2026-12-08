@@ -24,7 +24,12 @@ from ..config.model_limits import (
     resolve_advertised,
 )
 from ..observability.logging import get_logger
-from ..transport.http.model_limits import fetch_model_limits, origin_of
+from ..transport import MissingLaneTransport, TransportResolver
+from ..transport.http.model_limits import (
+    fetch_model_limits,
+    normalize_limits,
+    origin_of,
+)
 
 logger = get_logger()
 
@@ -69,14 +74,47 @@ async def _cached(
         return value
 
 
+async def _transport_limits(
+    resolver: TransportResolver, info: Any, path: str
+) -> dict[str, dict[str, int]] | None:
+    """One provider's listing through the transport that serves its lane.
+
+    A lane without the optional model-listing capability declares no limits;
+    that is not an error, because the config and the shim may still carry
+    them.
+    """
+    try:
+        transport = resolver.for_provider(info)
+    except MissingLaneTransport:
+        return None
+    list_models = getattr(transport, "list_models", None)
+    if not callable(list_models):
+        return None
+    try:
+        response = await list_models(info, path, timeout=10.0)
+    except Exception as exc:  # noqa: BLE001 - a missing listing is "no data"
+        logger.debug("models listing for %s failed: %s", info.name, exc)
+        return None
+    if response.status_code >= 400 or response.body is None:
+        return None
+    return normalize_limits(response.body) or None
+
+
 async def _provider_limits(
-    config: Any, provider_name: str
+    config: Any, provider_name: str, resolver: TransportResolver | None = None
 ) -> dict[str, dict[str, int]] | None:
     """One provider's models listing, as limits by upstream model id."""
     info = config.providers.get(provider_name)
     path = config.provider_models_paths.get(provider_name)
     if info is None or not path:
         return None
+    if resolver is not None:
+        lane = getattr(info, "transport_key", "http")
+        # HTTP keeps the origin in the key, as the HTTP-only path always did:
+        # a base-URL change invalidates the entry even within the cache TTL.
+        scope = origin_of(info.base_url) if lane == "http" else str(lane)
+        key = (info.config_name, scope)
+        return await _cached(key, lambda: _transport_limits(resolver, info, path))
     key = (info.config_name, origin_of(info.base_url))
     return await _cached(key, lambda: fetch_model_limits(info, path))
 
@@ -107,13 +145,19 @@ def _needs_reading(
 
 
 async def advertised_limits(
-    config: Any, names: list[str]
+    config: Any,
+    names: list[str],
+    resolver: TransportResolver | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """The limits the listing advertises for *names*.
 
     Args:
         config: The served gateway configuration.
         names: The model names the listing will show.
+        resolver: The app's lane resolver.  When present, each provider's
+            listing is read through its own transport, so a non-HTTP lane can
+            supply limits too.  ``None`` keeps the HTTP-only fallback for
+            callers that have no app.
 
     Returns:
         ``(context_windows, max_output_tokens)``; a model absent from a map
@@ -126,7 +170,7 @@ async def advertised_limits(
     providers = _needs_reading(config, names, explicit)
     if providers:
         readings = await asyncio.gather(
-            *(_provider_limits(config, provider) for provider in providers)
+            *(_provider_limits(config, provider, resolver) for provider in providers)
         )
     else:
         readings = []

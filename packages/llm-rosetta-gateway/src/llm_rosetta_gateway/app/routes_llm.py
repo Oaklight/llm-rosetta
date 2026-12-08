@@ -25,7 +25,12 @@ from ..config import GatewayConfig
 from .google_versions import google_route_paths
 from ..routing import SelectionContext
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
-from ..transport import ProviderInfo
+from ..transport import (
+    MissingLaneTransport,
+    ProviderInfo,
+    TransportResolver,
+    resolver_for_app,
+)
 from ..error_codes.envelopes import (
     detect_api_format_from_provider,
     format_error_response,
@@ -331,6 +336,38 @@ def visible_models(kctx: Any, names: Any) -> list[str]:
     return [name for name in names if model_allowed(kctx, name)]
 
 
+def missing_lane_response(
+    provider_info: ProviderInfo,
+    source_format: ProviderType,
+    request_id: str,
+) -> Response:
+    """Build the 503 for a provider whose lane transport is not installed.
+
+    Args:
+        provider_info: The resolved provider, whose lane is missing.
+        source_format: The client-facing format, for the error envelope.
+        request_id: The request id to put on the refusal.
+
+    Returns:
+        The refusal response.
+    """
+    transport_key = getattr(
+        provider_info,
+        "transport_key",
+        getattr(provider_info, "transport", "http"),
+    )
+    response = error_response_for_source(
+        source_format,
+        503,
+        f"Provider '{getattr(provider_info, 'name', '')}' declares transport "
+        f"'{transport_key}', but this gateway has no such lane transport. "
+        "Install or enable the extension that provides it, then reload "
+        "the gateway configuration.",
+    )
+    response.headers["x-request-id"] = request_id
+    return response
+
+
 def lane_transport_for(
     request: Any,
     provider_info: ProviderInfo,
@@ -356,26 +393,10 @@ def lane_transport_for(
         The lane's transport, or a 503 :class:`Response` when the provider
         names a non-HTTP lane this gateway does not have.
     """
-    transport_key = getattr(
-        provider_info,
-        "transport_key",
-        getattr(provider_info, "transport", "http"),
-    )
-    if transport_key == "http":
-        return request.app.transport
-    transport = getattr(request.app, "transports", {}).get(transport_key)
-    if transport is not None:
-        return transport
-    response = error_response_for_source(
-        source_format,
-        503,
-        f"Provider '{getattr(provider_info, 'name', '')}' declares transport "
-        f"'{transport_key}', but this gateway has no such lane transport. "
-        "Install or enable the extension that provides it, then reload "
-        "the gateway configuration.",
-    )
-    response.headers["x-request-id"] = request_id
-    return response
+    try:
+        return resolver_for_app(request.app).for_provider(provider_info)
+    except MissingLaneTransport:
+        return missing_lane_response(provider_info, source_format, request_id)
 
 
 async def _handle_llm(
@@ -518,12 +539,14 @@ async def _handle_llm(
     capture_state = getattr(request.app, "capture_state", None)
 
     # Which transport carries this lane: a provider that names one of the
-    # app's extra transports gets it, everything else the HTTP transport.
-    lane_transport = lane_transport_for(
-        request, provider_info, source_provider, ctx.request_id
-    )
-    if isinstance(lane_transport, Response):
-        return lane_transport
+    # app's extra transports gets it, everything else the HTTP transport.  The
+    # resolver is passed on so failover resolves the lane of the provider it
+    # moves to, rather than reusing the one that just refused.
+    resolver: TransportResolver = resolver_for_app(request.app)
+    try:
+        lane_transport = resolver.for_provider(provider_info)
+    except MissingLaneTransport:
+        return missing_lane_response(provider_info, source_provider, ctx.request_id)
 
     if is_stream:
         preflight_override = get_preflight_tokens_override(request)
@@ -539,6 +562,7 @@ async def _handle_llm(
             body,
             reported_model=model,
             transport=lane_transport,
+            resolver=resolver,
             metadata_store=store,
             extra_headers=extra_headers,
             entry_id=ctx.entry_id,
@@ -556,6 +580,7 @@ async def _handle_llm(
             provider_info,
             body,
             transport=lane_transport,
+            resolver=resolver,
             metadata_store=store,
             extra_headers=extra_headers,
             persistence=ctx.dump_store,

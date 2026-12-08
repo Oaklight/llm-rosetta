@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from llm_rosetta.contracts.transport import TransportProvider
 
+from llm_rosetta_gateway._vendor import httpclient
 from llm_rosetta_gateway._vendor.httpclient import (
     HttpClientError,
     HttpTimeoutError,
@@ -254,6 +255,82 @@ class HttpTransport:
 
         assert isinstance(resp, HttpStreamingResponse)
         return HttpUpstreamStream(resp)
+
+    async def count_tokens(
+        self,
+        provider_info: TransportProvider,
+        url: str,
+        body: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> UpstreamResponse:
+        """Count a Messages body through the upstream's counting endpoint.
+
+        The HTTP lane has no local tokenizer: the request is the same POST the
+        ordinary send path makes, and the vendor's count is the answer.
+        """
+        return await self.send(provider_info, url, body, extra_headers=extra_headers)
+
+    async def list_models(
+        self,
+        provider_info: TransportProvider,
+        path: str,
+        *,
+        timeout: float = 10.0,
+    ) -> UpstreamResponse:
+        """Read a provider's models listing over its HTTP connection.
+
+        Args:
+            provider_info: The lane's resolved provider config.
+            path: The listing path, or an absolute URL.
+            timeout: Seconds before the read is abandoned.
+
+        Returns:
+            The upstream answer.  A non-2xx status keeps its raw body and
+            leaves ``body`` empty for the same reason :meth:`send` does.
+
+        Raises:
+            UpstreamConnectionError: The listing host could not be reached.
+            UpstreamTimeoutError: The listing read timed out.
+        """
+        from .model_limits import models_url
+
+        provider_info = cast(ProviderInfo, provider_info)
+        url = models_url(provider_info, path)
+        headers = self._build_headers(provider_info)
+        client = httpclient.AsyncClient(timeout=timeout, proxy=provider_info.proxy_url)
+        try:
+            resp = await client.get(url, headers=headers)
+        except TooManyRedirects:
+            raise UpstreamConnectionError(
+                f"Upstream {url} returned a redirect (blocked for security)"
+            )
+        except HttpTimeoutError as exc:
+            raise UpstreamTimeoutError(str(exc)) from exc
+        except HttpClientError as exc:
+            raise UpstreamConnectionError(str(exc)) from exc
+        finally:
+            await client.aclose()
+
+        if not isinstance(resp, HttpResponse):
+            raise UpstreamConnectionError(
+                f"Upstream {url} answered the model listing with a stream"
+            )
+        body: dict[str, Any] | None = None
+        if resp.status_code < 400:
+            try:
+                parsed = resp.json()
+            except (TypeError, ValueError):
+                # A 2xx that is not JSON is still the upstream's answer; the
+                # caller reads ``raw_content`` and reports it.
+                parsed = None
+            if isinstance(parsed, dict):
+                body = parsed
+        return UpstreamResponse(
+            status_code=resp.status_code,
+            body=body,
+            raw_content=resp.content,
+        )
 
     async def send_raw(
         self,

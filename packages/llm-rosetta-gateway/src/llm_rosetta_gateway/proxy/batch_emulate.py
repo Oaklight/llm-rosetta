@@ -27,6 +27,7 @@ from ..jobs.model import (
     JOB_RUNNING,
     JOB_SUCCEEDED,
 )
+from ..transport import MissingLaneTransport, resolver_for_app
 
 logger = logging.getLogger(__name__)
 
@@ -194,11 +195,15 @@ async def run_item(
     except Exception as exc:  # noqa: BLE001 - a refusal is this item's answer
         return STATUS_CLIENT_ERROR, None, str(exc)
     try:
+        transport = resolver_for_app(app).for_provider(pinfo)
+    except MissingLaneTransport as exc:
+        return 503, None, str(exc)
+    try:
         response, _profile = await handle_non_streaming(
             route,
             pinfo,
             body,
-            transport=app.transport,
+            transport=transport,
             selection=ctx,
             config=config,
         )

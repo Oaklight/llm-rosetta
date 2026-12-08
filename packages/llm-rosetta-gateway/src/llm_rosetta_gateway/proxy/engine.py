@@ -31,7 +31,9 @@ from ..routing import (
     SelectionContext,
 )
 from ..transport import (
+    MissingLaneTransport,
     ProviderInfo,
+    TransportResolver,
     UpstreamConnectionError,
     UpstreamTransport,
 )
@@ -91,6 +93,7 @@ async def _connection_failure(
     exc: UpstreamConnectionError,
     target_body: dict[str, Any],
     transport: UpstreamTransport,
+    resolver: TransportResolver | None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     persistence: Any | None,
@@ -113,6 +116,7 @@ async def _connection_failure(
         provider_info=provider_info,
         exc=exc,
         transport=transport,
+        resolver=resolver,
         metadata_store=metadata_store,
         extra_headers=extra_headers,
         persistence=persistence,
@@ -148,6 +152,7 @@ async def _connection_failover(
     provider_info: ProviderInfo,
     exc: UpstreamConnectionError,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     persistence: Any | None,
@@ -186,6 +191,7 @@ async def _connection_failover(
             lane=attempt.lane,
         ),
         transport=transport,
+        resolver=resolver,
         metadata_store=metadata_store,
         extra_headers=extra_headers,
         persistence=persistence,
@@ -204,6 +210,7 @@ async def _failover_response(
     *,
     decision: Any,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     persistence: Any | None,
@@ -228,11 +235,24 @@ async def _failover_response(
     new_route, new_pinfo, retry_body, next_budget = prepared
     sub_profile: dict[str, Any] = {}
     try:
+        new_transport = (
+            resolver.for_provider(new_pinfo) if resolver is not None else transport
+        )
+    except MissingLaneTransport as exc:
+        response = error_response_for_source(
+            new_route.source_provider,
+            503,
+            f"{exc}. Install or enable the extension that provides it, then "
+            "reload the gateway configuration.",
+        )
+        return response, profile
+    try:
         response, sub_profile = await handle_non_streaming(
             new_route,
             new_pinfo,
             retry_body,
-            transport=transport,
+            transport=new_transport,
+            resolver=resolver,
             metadata_store=metadata_store,
             extra_headers=extra_headers,
             persistence=persistence,
@@ -351,6 +371,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     body: dict[str, Any],
     model: str,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     persistence: Any | None,
@@ -443,6 +464,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                 body,
                 decision=decision,
                 transport=transport,
+                resolver=resolver,
                 metadata_store=metadata_store,
                 extra_headers=extra_headers,
                 persistence=persistence,
@@ -575,6 +597,7 @@ async def handle_non_streaming(
     body: dict[str, Any],
     *,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None = None,
     extra_headers: dict[str, str] | None = None,
     persistence: Any | None = None,
@@ -606,6 +629,7 @@ async def handle_non_streaming(
     bridge = bridge_for(route, body, config)
     options: dict[str, Any] = {
         "transport": transport,
+        "resolver": resolver,
         "metadata_store": metadata_store,
         "extra_headers": extra_headers,
         "persistence": persistence,
@@ -849,6 +873,7 @@ async def _non_streaming_step(  # noqa: C901
     body: dict[str, Any],
     *,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None = None,
     extra_headers: dict[str, str] | None = None,
     persistence: Any | None = None,
@@ -914,6 +939,7 @@ async def _non_streaming_step(  # noqa: C901
             body=body,
             model=model,
             transport=transport,
+            resolver=resolver,
             metadata_store=store,
             extra_headers=extra_headers,
             persistence=persistence,
@@ -957,6 +983,7 @@ async def _non_streaming_step(  # noqa: C901
                 exc=exc,
                 target_body=target_body,
                 transport=transport,
+                resolver=resolver,
                 metadata_store=store,
                 extra_headers=extra_headers,
                 persistence=persistence,
@@ -997,6 +1024,7 @@ async def _non_streaming_step(  # noqa: C901
                 body,
                 decision=decision,
                 transport=transport,
+                resolver=resolver,
                 metadata_store=store,
                 extra_headers=extra_headers,
                 persistence=persistence,

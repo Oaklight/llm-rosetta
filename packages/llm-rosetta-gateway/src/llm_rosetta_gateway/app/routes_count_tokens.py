@@ -18,10 +18,14 @@ forwarding a body the upstream would reject.  The upstream URL is the
 ``/count_tokens`` sibling of the target's own Messages endpoint, so a provider
 with a custom base path or a per-model URL template keeps working.
 
-The ACP lane is the one exception with no counting endpoint of its own.  It
-carries the same conversation, so the route answers a local estimate instead
-of refusing every request; ``x-rosetta-token-count: estimate`` marks the
-number as an approximation, because the gateway has no tokenizer.
+The lane's transport may carry the ``count_tokens`` capability, which is where
+a vendor's own counting endpoint lives.  A lane without it still forwards to
+the Messages ``/count_tokens`` sibling when its target speaks Messages.  A
+lane whose target is not Messages (an agent process, say) has no counting
+endpoint to relay: it carries the same conversation, so the route answers a
+local estimate instead of refusing every request; ``x-rosetta-token-count:
+estimate`` marks the number as an approximation, because the gateway has no
+tokenizer.
 """
 
 from __future__ import annotations
@@ -118,6 +122,8 @@ def _relay(resp: Any, request_id: str) -> Response:
     )
     response.headers["x-request-id"] = request_id
     response.headers["x-rosetta-conversion"] = "passthrough"
+    if getattr(resp, "meta", None) and resp.meta.get("token_count") == "estimate":
+        response.headers["x-rosetta-token-count"] = "estimate"
     return response
 
 
@@ -146,6 +152,39 @@ def _estimated(request_id: str, body: dict[str, Any]) -> Response:
     response.headers["x-request-id"] = request_id
     response.headers["x-rosetta-token-count"] = "estimate"
     return response
+
+
+def _counting_lane(
+    request: Any,
+    provider_info: Any,
+    route: Any,
+    request_id: str,
+    *,
+    ctx: Any,
+    model: str,
+    body: dict[str, Any],
+) -> tuple[Any, Any] | Response:
+    """Resolve the lane and its counting capability, or answer early.
+
+    A lane with its own ``count_tokens`` capability counts itself.  A lane
+    without one still forwards to the Messages ``/count_tokens`` sibling when
+    its target speaks Messages, which is how an extension lane carries the
+    endpoint.  A lane whose target is not Messages has no such endpoint to
+    relay and answers a local estimate rather than spending a whole process
+    turn.  A lane the resolver cannot find answers the resolver's refusal.
+
+    Returns:
+        ``(transport, count_tokens)`` — ``count_tokens`` is the callable
+        capability or ``None`` — or the early ``Response``.
+    """
+    lane = lane_transport_for(request, provider_info, SOURCE_FORMAT, request_id)
+    if isinstance(lane, Response):
+        return lane
+    count_tokens = getattr(lane, "count_tokens", None)
+    if not callable(count_tokens) and route.target_provider != SOURCE_FORMAT:
+        _note_lane(ctx, model=model, route=route)
+        return _estimated(request_id, body)
+    return lane, count_tokens
 
 
 def _note_lane(ctx: Any, *, model: str, route: Any) -> None:
@@ -214,17 +253,12 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
 
     ctx = current_lifecycle()
 
-    # An ACP lane drives the conversation over stdio and has no counting
-    # endpoint to relay.  The conversation is the same one the source body
-    # describes, so answer a local estimate rather than refusing.
-    if route.target_provider == "acp":
-        _note_lane(ctx, model=model, route=route)
-        return _estimated(request_id, body)
-
-    # The format check comes before the breaker is acquired: a 501 here is
-    # this route refusing, not the provider failing, and the lifecycle counts
-    # any 5xx that passed the breaker as a provider failure.
-    if route.target_provider != SOURCE_FORMAT:
+    lane_key = getattr(provider_info, "transport_key", "http")
+    # The format check is HTTP-only: the Messages ``/count_tokens`` endpoint
+    # exists only on a Messages upstream.  A non-HTTP lane has no such
+    # endpoint and counts on its own terms — or answers an estimate — so the
+    # target format does not refuse it.
+    if lane_key == "http" and route.target_provider != SOURCE_FORMAT:
         _note_lane(ctx, model=model, route=route)
         return _error(
             request_id,
@@ -232,6 +266,19 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
             "token counting needs a messages upstream; "
             f"provider '{route.provider_name}' speaks {route.target_provider}",
         )
+
+    counted = _counting_lane(
+        request,
+        provider_info,
+        route,
+        request_id,
+        ctx=ctx,
+        model=model,
+        body=body,
+    )
+    if isinstance(counted, Response):
+        return counted
+    lane_transport, count_tokens = counted
 
     rejection = begin_typed(
         request,
@@ -265,18 +312,21 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
     started = time.monotonic()
     status_code = 500
     error_detail: str | None = None
-    lane_transport = lane_transport_for(
-        request, provider_info, SOURCE_FORMAT, request_id
-    )
-    if isinstance(lane_transport, Response):
-        return lane_transport
     try:
-        resp = await lane_transport.send(
-            provider_info,
-            upstream_url,
-            upstream_body,
-            extra_headers=extra_headers,
-        )
+        if callable(count_tokens):
+            resp = await count_tokens(
+                provider_info,
+                upstream_url,
+                upstream_body,
+                extra_headers=extra_headers,
+            )
+        else:
+            resp = await lane_transport.send(
+                provider_info,
+                upstream_url,
+                upstream_body,
+                extra_headers=extra_headers,
+            )
         status_code = resp.status_code
         if resp.is_error:
             error_detail = resp.error_text

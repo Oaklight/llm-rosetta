@@ -24,7 +24,9 @@ from ..routing import (
     SelectionContext,
 )
 from ..transport import (
+    MissingLaneTransport,
     ProviderInfo,
+    TransportResolver,
     UpstreamConnectionError,
     UpstreamTransport,
 )
@@ -45,6 +47,7 @@ from .errors import (
     DumpContext,
     connection_refusal_decision,
     decide_on_refusal,
+    error_response_for_source,
 )
 from .attempt import attempt_upstream
 from .failover import (
@@ -619,6 +622,7 @@ async def _connection_failure_stream(
     target_body: dict[str, Any],
     reported_model: str | None,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     entry_id: str | None,
@@ -645,6 +649,7 @@ async def _connection_failure_stream(
         exc=exc,
         reported_model=reported_model,
         transport=transport,
+        resolver=resolver,
         metadata_store=metadata_store,
         extra_headers=extra_headers,
         entry_id=entry_id,
@@ -685,6 +690,7 @@ async def _connection_failover_stream(
     exc: UpstreamConnectionError,
     reported_model: str | None,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     entry_id: str | None,
@@ -721,6 +727,7 @@ async def _connection_failover_stream(
             lane=attempt.lane,
         ),
         transport=transport,
+        resolver=resolver,
         metadata_store=metadata_store,
         extra_headers=extra_headers,
         entry_id=entry_id,
@@ -743,6 +750,7 @@ async def _failover_stream(
     reported_model: str | None,
     decision: Any,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None,
     extra_headers: dict[str, str] | None,
     entry_id: str | None,
@@ -771,12 +779,25 @@ async def _failover_stream(
     new_route, new_pinfo, retry_body, next_budget = prepared
     sub_profile: dict[str, Any] = {}
     try:
+        new_transport = (
+            resolver.for_provider(new_pinfo) if resolver is not None else transport
+        )
+    except MissingLaneTransport as exc:
+        response = error_response_for_source(
+            new_route.source_provider,
+            503,
+            f"{exc}. Install or enable the extension that provides it, then "
+            "reload the gateway configuration.",
+        )
+        return response, profile
+    try:
         response, sub_profile = await handle_streaming(
             new_route,
             new_pinfo,
             retry_body,
             reported_model=reported_model,
-            transport=transport,
+            transport=new_transport,
+            resolver=resolver,
             metadata_store=metadata_store,
             extra_headers=extra_headers,
             entry_id=entry_id,
@@ -809,6 +830,7 @@ async def _prepare_or_serve_mcp(
     *,
     store: ProviderMetadataStore,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None,
     extra_headers: dict[str, str] | None,
     persistence: Any | None,
     capture_state: CaptureState | None,
@@ -867,6 +889,7 @@ async def _prepare_or_serve_mcp(
         provider_info,
         body,
         transport=transport,
+        resolver=resolver,
         metadata_store=store,
         extra_headers=extra_headers,
         persistence=persistence,
@@ -879,6 +902,49 @@ async def _prepare_or_serve_mcp(
     return None, served
 
 
+def _lane_for_prepared(
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    transport: UpstreamTransport,
+    resolver: TransportResolver | None,
+) -> tuple[UpstreamTransport, Response | None]:
+    """Resolve the lane for the prepared provider, or the 503 to return."""
+    if resolver is None:
+        return transport, None
+    try:
+        return resolver.for_provider(provider_info), None
+    except MissingLaneTransport as exc:
+        response = error_response_for_source(
+            route.source_provider,
+            503,
+            f"{exc}. Install or enable the extension that provides it, "
+            "then reload the gateway configuration.",
+        )
+        return transport, response
+
+
+async def _preflight_tokens_for_stream(
+    enabled: bool,
+    route: ResolvedRoute,
+    transport: UpstreamTransport,
+    provider_info: ProviderInfo,
+    target_body: dict[str, Any],
+    model: str,
+    extra_headers: dict[str, str] | None,
+) -> int | None:
+    """Count the converted input before streaming, when preflight is asked for."""
+    if not enabled or route.source_provider == route.target_provider:
+        return None
+    return await _run_preflight(
+        transport,
+        provider_info,
+        target_body,
+        route.target_provider,
+        model,
+        extra_headers=extra_headers,
+    )
+
+
 async def handle_streaming(  # noqa: C901
     route: ResolvedRoute,
     provider_info: ProviderInfo,
@@ -886,6 +952,7 @@ async def handle_streaming(  # noqa: C901
     *,
     reported_model: str | None = None,
     transport: UpstreamTransport,
+    resolver: TransportResolver | None = None,
     metadata_store: ProviderMetadataStore | None = None,
     extra_headers: dict[str, str] | None = None,
     entry_id: str | None = None,
@@ -935,6 +1002,7 @@ async def handle_streaming(  # noqa: C901
             body,
             store=store,
             transport=transport,
+            resolver=resolver,
             extra_headers=extra_headers,
             persistence=persistence,
             capture_state=capture_state,
@@ -955,17 +1023,25 @@ async def handle_streaming(  # noqa: C901
     extra_headers = with_required_headers(extra_headers, pipeline)
     reported_model = reported_model or model
 
+    # ``prepared.provider_info`` may be a copy with a rewritten upstream URL;
+    # resolve its lane again so a failover to a different provider uses that
+    # provider's transport, not the one that started this request.
+    lane_transport, lane_error = _lane_for_prepared(
+        route, provider_info, transport, resolver
+    )
+    if lane_error is not None:
+        return lane_error, profile
+
     # Preflight: get exact input_tokens before streaming (opt-in)
-    _preflight_input_tokens: int | None = None
-    if preflight_token_count and route.source_provider != route.target_provider:
-        _preflight_input_tokens = await _run_preflight(
-            transport,
-            provider_info,
-            target_body,
-            route.target_provider,
-            model,
-            extra_headers=extra_headers,
-        )
+    _preflight_input_tokens = await _preflight_tokens_for_stream(
+        preflight_token_count,
+        route,
+        lane_transport,
+        provider_info,
+        target_body,
+        model,
+        extra_headers,
+    )
 
     # Phase 3: Open upstream connection and check for immediate errors
     # *before* committing to a 200 StreamingResponse.
@@ -986,7 +1062,7 @@ async def handle_streaming(  # noqa: C901
     for _attempt in range(2):
         t_connect = time.perf_counter()
         try:
-            stream = await transport.send_streaming(
+            stream = await lane_transport.send_streaming(
                 provider_info,
                 upstream_url,
                 target_body,
@@ -1005,7 +1081,8 @@ async def handle_streaming(  # noqa: C901
                 exc=exc,
                 target_body=target_body,
                 reported_model=reported_model,
-                transport=transport,
+                transport=lane_transport,
+                resolver=resolver,
                 metadata_store=store,
                 extra_headers=extra_headers,
                 entry_id=entry_id,
@@ -1059,7 +1136,8 @@ async def handle_streaming(  # noqa: C901
                 body,
                 reported_model=reported_model,
                 decision=decision,
-                transport=transport,
+                transport=lane_transport,
+                resolver=resolver,
                 metadata_store=store,
                 extra_headers=extra_headers,
                 entry_id=entry_id,
@@ -1138,7 +1216,8 @@ async def handle_streaming(  # noqa: C901
                 signal=FirstTokenDeadline(route.provider_name, budget_ms),
                 scope=RefusalScope.LANE,
             ),
-            transport=transport,
+            transport=lane_transport,
+            resolver=resolver,
             metadata_store=store,
             extra_headers=extra_headers,
             entry_id=entry_id,

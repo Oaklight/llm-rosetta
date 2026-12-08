@@ -11,9 +11,10 @@ lane's own options (a CLI command, its environment) are opaque to the
 contract: the host hands them over as ``transport_options`` and the transport
 validates them.
 
-:class:`LaneProbe` and :meth:`UpstreamStream.lane_profile` are optional
-capabilities a host may use when present.  A transport that does not answer a
-probe or report accounting simply omits them.
+:class:`LaneProbe`, :class:`LaneTokenCounter` and
+:class:`LaneModelCatalogue` are optional capabilities a host may use when
+present.  A transport that does not answer a probe, count tokens, list models
+or report accounting simply omits them.
 """
 
 from __future__ import annotations
@@ -190,6 +191,69 @@ class UpstreamTransport(Protocol):
         ...
 
 
+class LaneTokenCounter(Protocol):
+    """Optional capability: count a Messages body's input tokens.
+
+    A lane with its own tokenizer or counting endpoint implements this.  When
+    the method is absent, the host forwards to the Messages ``/count_tokens``
+    sibling if the target speaks Messages, and answers a local estimate
+    otherwise; a process lane never has to run a whole turn just to answer a
+    count.
+
+    The returned :class:`UpstreamResponse` carries the count in
+    ``body["input_tokens"]``.  A lane that can only estimate sets
+    ``meta["token_count"] = "estimate"``; the host marks the relayed answer
+    with ``x-rosetta-token-count: estimate``.
+    """
+
+    async def count_tokens(
+        self,
+        provider_info: TransportProvider,
+        url: str,
+        body: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> UpstreamResponse:
+        """Count the input tokens of *body* for the provider's lane.
+
+        Args:
+            provider_info: The lane's resolved provider config.
+            url: The target's counting URL.  A process lane may ignore it.
+            body: The Messages request body to count.
+            extra_headers: Request-scoped headers the host would forward.
+        """
+        ...
+
+
+class LaneModelCatalogue(Protocol):
+    """Optional capability: read the upstream's model listing.
+
+    A lane with an HTTP-like catalogue implements this; a process lane that
+    has no listing simply omits it.  The host reads model limits and the
+    admin panel's "fetch models" action through this interface.
+    """
+
+    async def list_models(
+        self,
+        provider_info: TransportProvider,
+        path: str,
+        *,
+        timeout: float = 10.0,
+    ) -> UpstreamResponse:
+        """Return the provider's models listing.
+
+        Args:
+            provider_info: The lane's resolved provider config.
+            path: The configured listing path, or an absolute URL.
+            timeout: Seconds before the read is abandoned.
+
+        Returns:
+            The upstream answer.  A non-2xx status or a body that is not a
+            listing is the lane's answer, not an exception.
+        """
+        ...
+
+
 class LaneProbe(Protocol):
     """Optional capability: answer a connectivity test without an HTTP dial.
 
@@ -221,8 +285,10 @@ class LaneReadingSink(Protocol):
 
 
 __all__ = [
+    "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
+    "LaneTokenCounter",
     "TransportProvider",
     "UpstreamConnectionError",
     "UpstreamResponse",

@@ -15,8 +15,10 @@ The official Claude Code CLI is one, shipped by the ``claude`` extension.
 """
 
 from ._base import (
+    LaneModelCatalogue,
     LaneProbe,
     LaneReadingSink,
+    LaneTokenCounter,
     TransportProvider,
     UpstreamConnectionError,
     UpstreamTimeoutError,
@@ -45,6 +47,11 @@ from .registry import (
     reachable_transport_names,
     resolve_lane,
 )
+from .resolver import (
+    MissingLaneTransport,
+    TransportResolver,
+    resolver_for_app,
+)
 from .sse_format import SSE_FORMATTERS, format_sse_done
 
 #: Transport names this distribution ships.  An installed extension adds more,
@@ -63,9 +70,14 @@ __all__ = [
     "lane_key",
     "reachable_transport_names",
     "resolve_lane",
+    "MissingLaneTransport",
+    "TransportResolver",
+    "resolver_for_app",
     # Protocol + response types
+    "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
+    "LaneTokenCounter",
     "TransportProvider",
     "UpstreamConnectionError",
     "UpstreamTimeoutError",

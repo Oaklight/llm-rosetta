@@ -15,7 +15,20 @@ from llm_rosetta_gateway._vendor.httpserver import (
 
 from ..observability.logging import get_logger
 from ..model_types import retired_type_message
+from ..transport import TransportResolver, resolver_for_app
 from .models_limits import advertised_limits
+
+
+def _resolver_for(request: Any) -> TransportResolver | None:
+    """The app's lane resolver, or ``None`` when the app has no transport.
+
+    A bare handler call (a test, an embedder) may hold only a config.  Such a
+    caller keeps the HTTP-only fallback inside :func:`advertised_limits`
+    rather than failing on a transport it never had.
+    """
+    if getattr(request.app, "transport", None) is None:
+        return None
+    return resolver_for_app(request.app)
 
 
 logger = get_logger()
@@ -119,6 +132,7 @@ async def handle_list_models(request: Any) -> Response:
     """
     config = request.app.gateway_config
     assert config is not None
+    resolver = _resolver_for(request)
 
     # Parse optional type filter from query params
     type_filter, rejected = _type_filter(request)
@@ -130,7 +144,7 @@ async def handle_list_models(request: Any) -> Response:
     # LLM models (main pool)
     if type_filter is None or type_filter == "llm":
         names = _visible(sorted(config.models.keys()))
-        windows, outputs = await advertised_limits(config, names)
+        windows, outputs = await advertised_limits(config, names, resolver)
         for name in names:
             model_route = config.models[name]
             provider_name = model_route.providers[0].name
@@ -212,6 +226,7 @@ async def handle_list_models_google(request: Any) -> Response:
     """
     config = request.app.gateway_config
     assert config is not None
+    resolver = _resolver_for(request)
 
     # Parse optional type filter from query params
     type_filter, rejected = _type_filter(request)
@@ -222,7 +237,7 @@ async def handle_list_models_google(request: Any) -> Response:
 
     if type_filter is None or type_filter == "llm":
         names = _visible(sorted(config.models.keys()))
-        windows, outputs = await advertised_limits(config, names)
+        windows, outputs = await advertised_limits(config, names, resolver)
         for name in names:
             google_entry: dict[str, Any] = {
                 "name": f"models/{name}",

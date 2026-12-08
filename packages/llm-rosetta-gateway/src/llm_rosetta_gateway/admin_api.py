@@ -899,6 +899,15 @@ class AdminRuntime(Protocol):
         """The non-HTTP transports by the name a provider declares."""
         ...
 
+    def transport_for(self, provider_name: str) -> Any | None:
+        """The transport serving *provider_name*'s lane, or ``None``.
+
+        This is the admin panel's one lookup for a lane, HTTP included.  A
+        provider that is not configured, or whose named lane is not installed,
+        answers ``None``; the caller reports which one it was.
+        """
+        ...
+
     def deferred_startup(self) -> Any | None:
         """The deferred-startup controller, or ``None`` when startup was not deferred."""
         ...
