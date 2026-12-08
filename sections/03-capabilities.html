@@ -1,0 +1,58 @@
+<h3>为什么有 capability 层</h3>
+<p>“目标模型能不能做这件事”和“这个格式能不能表达这件事”是两个问题。前者来自 shim / gateway 的模型声明,后者来自格式基线。转换管线把这两类事实解析成一份 <code>ResolvedCapabilities</code>,策略层只读这一份;原语层只做与模型能力无关的字段改写。</p>
+
+{{note:caps_actual}}
+{{diagram:caps_actual}}
+
+<h3>声明面</h3>
+<table>
+  <thead><tr><th>来源</th><th>声明什么</th><th>备注</th></tr></thead>
+  <tbody>
+    <tr><td>shim <code>provider.yaml</code> 的 <code>capabilities</code></td><td>按模型 / 类型声明;未声明 = 没有。</td><td></td></tr>
+    <tr><td>gateway 的 provider / 模型条目 <code>capabilities</code></td><td>显式声明;未声明的模型不再有隐式默认(#1930),经 <code>resolve_capabilities()</code> 解析。</td><td><code>/v1/models</code> 的展示也走同一条路径。</td></tr>
+    <tr><td><code>contracts/capabilities.py</code> 的 <code>LLM_FORMAT_BASELINE_CAPABILITIES</code></td><td>格式本身能表达什么;给没有模型信息的库调用。</td><td>不是“某个模型一定能做”,只是格式基线。</td></tr>
+    <tr><td>shim <code>transforms.py</code></td><td><code>pre_ir</code> · <code>post_ir</code> · <code>ir_transforms</code> · <code>response_body_transforms</code>。</td><td></td></tr>
+    <tr><td>converter 的 <code>_INTRINSIC_IR_TRANSFORMS</code></td><td>messages · google_generate · google_interactions。</td><td>格式自己的内建变换。</td></tr>
+  </tbody>
+</table>
+
+<h3>解析顺序</h3>
+<pre class="code">显式声明(空列表也算)
+  &gt; shim.default_capabilities(非空)
+  &gt; 格式基线
+  &gt; 空集</pre>
+<p><code>resolve_capabilities()</code> 永不返回 <code>None</code>。空列表是“明确没有”,不是“没声明”;这条区别是能力门控不静默丢东西的前提。</p>
+
+<h3>策略层</h3>
+<p>策略层按能力改写请求的取舍住在这里,并且三处读同一份 <code>ResolvedCapabilities</code>:</p>
+<table>
+  <thead><tr><th>位置</th><th>负责</th></tr></thead>
+  <tbody>
+    <tr><td><code>pipeline/enforcement.py</code></td><td>reasoning、vision、intrinsic tools、custom tools、reasoning replay。</td></tr>
+    <tr><td><code>ir/passes/</code></td><td>description limit、intrinsic history、tool names、request constraints、MCP history。</td></tr>
+    <tr><td><code>gateway routing/eligibility.py</code></td><td>按能力判断某个条目能不能接这个请求。</td></tr>
+  </tbody>
+</table>
+<p>转换器只应读策略层算好的选项。一个已知的、被有意保留的兜底:单独调用 converter 类(不经 pipeline)时,<code>reasoning_cap</code> 仍从 <code>ctx.options</code> 读;那是 USER 层公开 API 的合法路径,<code>DEFAULT_REASONING_CAPS</code> 让直调路径的推理配置也正确。</p>
+
+<h3>原语层</h3>
+<table>
+  <thead><tr><th>位置</th><th>原语</th></tr></thead>
+  <tbody>
+    <tr><td><code>ir/primitives/body.py</code></td><td><code>strip_fields</code> · <code>rename_field</code> · <code>strip_fields_for_model</code> · <code>flatten_system_content</code></td></tr>
+    <tr><td><code>ir/primitives/ir.py</code> 与 <code>TransformContext</code></td><td><code>hoist_late_system_messages</code> · <code>auto_cache_breakpoints</code> · <code>truncate_images</code> · <code>unwind_parallel_tool_calls</code></td></tr>
+    <tr><td><code>contracts/transform.py</code></td><td>把原语再导出给 shim。</td></tr>
+  </tbody>
+</table>
+<p><code>TransformContext</code> 的 <code>model_capabilities</code> 字段已删:能力由策略层算好,原语层不再自己判断。</p>
+
+<h3>运行顺序</h3>
+<table>
+  <thead><tr><th>方向</th><th>顺序</th></tr></thead>
+  <tbody>
+    <tr><td>请求</td><td>策略 pass → IR 级变换 → body 变换</td></tr>
+    <tr><td>响应</td><td>target body 变换 → target <code>pre_ir</code> → target→IR → IR 级阶段(同一张顺序表)→ IR→source → source <code>post_ir</code></td></tr>
+    <tr><td>流式</td><td>逐 chunk 的 body 变换 + IR 事件阶段;与正文共用同一张顺序表</td></tr>
+  </tbody>
+</table>
+<p>响应腿和流式腿的 IR 级阶段与整条腿的顺序表在同一处声明(#1919);架构测试断言“直接调用阶段”即红。唯一只能对完整 body 做的阶段(<code>restore-mcp-calls</code>)在表里记录原因,并按现状跳过。</p>

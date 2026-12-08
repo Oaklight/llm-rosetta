@@ -1,0 +1,41 @@
+flowchart TB
+  C(["client request"]) --> MW["middleware<br/>request context · hop limit · auth · rate limit · circuit breaker"]
+  MW --> L["instrumented_handler<br/>one lifecycle for every proxy route"]
+  L --> K{"route kind"}
+  K -->|"chat"| CHAT["routes_llm<br/>chat · streaming"]
+  K -->|"typed"| TYPED["routes_typed<br/>embeddings · rerank · decisions"]
+  K -->|"count_tokens"| COUNT["routes_count_tokens"]
+  K -->|"compact"| COMPACT["routes_compact"]
+  K -->|"batch"| BATCH["routes_batch<br/>relay · cross-dialect job · emulation"]
+  K -->|"models"| MODELS["routes_models"]
+  CHAT --> SEL["selection_context → config.resolve"]
+  SEL --> RES["TransportResolver.for_provider"]
+  RES --> PREP["proxy.prepare_request<br/>read_request → IR → resolve MCP → write_request"]
+  PREP --> S{"stream?"}
+  S -->|"no"| ENG["engine.handle_non_streaming"]
+  S -->|"yes"| STR["streaming.handle_streaming"]
+  ENG --> FAIL{"failover?"}
+  STR --> FAIL
+  FAIL -->|"yes: re-resolve the new lane"| RES
+  FAIL -->|"no"| RESP["response in the client's format"]
+  TYPED --> RES
+  TYPED --> SEND["transport.send"]
+  COUNT --> RES
+  COUNT --> CT["transport.count_tokens<br/>else Messages sibling<br/>else local estimate"]
+  MODELS --> RES
+  MODELS --> LM["transport.list_models<br/>or config / shim fallback"]
+  BATCH --> RES
+  BATCH --> RAW["transport.send_raw<br/>HTTP-only raw relay"]
+  COMPACT --> RES
+  COMPACT --> RELAY["transport.send<br/>passthrough"]
+  SEND --> RESP
+  CT --> RESP
+  LM --> RESP
+  RAW --> RESP
+  RELAY --> RESP
+
+  classDef shared fill:#dbeafe,stroke:#2563eb,color:#0b2545
+  classDef notfound fill:#f8d7da,stroke:#c0392b,color:#4a0f14
+  classDef extra fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
+  class RES,PREP,ENG,STR,FAIL shared
+  class RAW extra

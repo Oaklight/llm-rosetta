@@ -1,0 +1,82 @@
+<p class="lede">这张矩阵回答“某个 transport 支持哪些请求路径能力”。必选契约只有 <code>send</code>、<code>send_streaming</code>、<code>close</code>;其余是可选的 Protocol,由 transport 自己决定是否实现。没有实现时的行为写在表后。</p>
+
+<table class="matrix">
+  <thead>
+    <tr>
+      <th>transport</th>
+      <th>chat<br/>非流式</th>
+      <th>chat<br/>流式</th>
+      <th><code>count_tokens</code></th>
+      <th>model listing</th>
+      <th>raw relay<br/>(batch)</th>
+      <th>tools / MCP</th>
+      <th>connectivity<br/>probe</th>
+      <th>lane<br/>allowance</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>HTTP</strong><br/><code>app.transport</code>, key <code>"http"</code></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted">普通 <code>send</code></span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted">GET <code>base_url + path</code></span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted"><code>send_raw</code> / <code>send_raw_streaming</code></span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted">body 承载;原生 MCP 或网关代执行</span></td>
+      <td><span class="pill hot">—</span><br/><span class="muted">admin 走 HTTP 测试路径</span></td>
+      <td><span class="pill hot">—</span><br/><span class="muted">usage 在响应里</span></td>
+    </tr>
+    <tr>
+      <td><strong>ACP</strong><br/><code>app.transports["acp"]</code></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill hot">—</span><br/><span class="muted">当前无能力;target 是 <code>acp</code>,本地估算,标 <code>estimate</code></span></td>
+      <td><span class="pill hot">—</span><br/><span class="muted">显式“不可列”;limits 回退 config / shim</span></td>
+      <td><span class="pill hot">—</span><br/><span class="muted">无 <code>send_raw</code>;batch 走仿真</span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted">loopback MCP bridge;agent 内建工具拒绝</span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted"><code>probe_provider</code></span></td>
+      <td><span class="pill good">✓</span><br/><span class="muted"><code>record_lane_reading</code></span></td>
+    </tr>
+    <tr>
+      <td><strong>扩展 lane</strong><br/>例如 <code>claude_cli</code><br/><code>&lt;extension&gt;:&lt;transport&gt;</code></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill good">✓</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现则用;否则 target=<code>messages</code> 转发 sibling,target≠<code>messages</code> 时估算</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现则可列;否则显式错误</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">除非自己实现 <code>send_raw</code>,否则不可</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">由 lane 决定;声明 <code>tools</code> 前必须有 bridge</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现 <code>LaneProbe</code> 则可测</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现 <code>LaneReadingSink</code> 则可读</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<p class="caption">图例:<span class="pill good">✓</span> 当前实现;<span class="pill hot">◐</span> 可选 / 取决于扩展实现;<span class="pill hot">—</span> 未实现或显式拒绝。</p>
+
+<h3>count_tokens 的解析顺序</h3>
+<ol>
+  <li>lane 有可调用的 <code>count_tokens</code>:调用它。HTTP lane 的实现是普通 <code>send</code>。</li>
+  <li>lane 没有该能力、target format 是 <code>messages</code>:用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。扩展 lane(例如 <code>acme:pigeon</code>)靠这一步承载端点。</li>
+  <li>lane 没有该能力、target format 不是 <code>messages</code>(例如 ACP 的 <code>acp</code>):本地估算,标 <code>x-rosetta-token-count: estimate</code>。</li>
+  <li>HTTP lane 且 target 不是 <code>messages</code>:在能力调用前直接 501;这条格式检查不适用于非 HTTP lane。</li>
+</ol>
+
+<h3>能力与缺失时的行为</h3>
+<table>
+  <thead><tr><th>可选 Protocol</th><th>谁调用</th><th>缺失时</th></tr></thead>
+  <tbody>
+    <tr><td><code>LaneTokenCounter.count_tokens</code></td><td><code>routes_count_tokens.py</code></td><td>target 是 <code>messages</code> 时用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling;target 不是 <code>messages</code> 时本地估算并标 <code>x-rosetta-token-count: estimate</code>。HTTP lane 始终有该能力(它就是 <code>send</code>);HTTP lane 且 target 不是 <code>messages</code> 时在能力调用前直接 501。</td></tr>
+    <tr><td><code>LaneModelCatalogue.list_models</code></td><td>admin 的 fetch models;<code>app/models_limits.py</code> 的 limits 读取</td><td>admin 得到明确错误;<code>/v1/models</code> 的 limits 回退到 config 与 shim 的 <code>model_limits</code>。</td></tr>
+    <tr><td><code>LaneProbe.probe_provider</code></td><td>admin 的 provider 连通性测试(非 HTTP lane)</td><td>报告“不可测试”,不伪造一次 HTTP 拨号。</td></tr>
+    <tr><td><code>LaneReadingSink</code></td><td>lane 自己上报 allowance 时</td><td>host 丢弃这次 reading;不影响请求。</td></tr>
+    <tr><td><code>UpstreamTransport.send_raw</code></td><td>同方言 batch relay</td><td>该 lane 不能做 raw relay;native-batch 解析本来就不把非 HTTP lane 列为候选,batch 只能走逐项仿真(仿真项走 chat 管线,可以使用该 lane)。</td></tr>
+  </tbody>
+</table>
+
+<h3>矩阵的边界</h3>
+<ul>
+  <li>“tools / MCP”列表示这条 lane 能否承载工具语义,不表示工具执行发生在 transport 里。HTTP 的原生 MCP 由上游执行,展开的 MCP 由 gateway 的 <code>mcp_loop</code> 执行;ACP 的客户端工具由 loopback MCP bridge 承载,agent 自己的内建工具被拒绝。</li>
+  <li>streaming 是 chat 的流式响应;batch 的 raw streaming 是另一条路径,只在 HTTP <code>send_raw_streaming</code> 上。</li>
+  <li>extension lane 的“可选”不是缺陷:契约故意把可选能力做成 Protocol,一个进程 lane 不必为了满足接口去实现它没有的 HTTP 语义。</li>
+  <li><code>claude_cli</code> 是设计记录里的后续实现目标;本表不宣称它已经实现 <code>count_tokens</code> 或 <code>list_models</code>。但 target 是 <code>messages</code> 的扩展 lane 即使不实现 <code>count_tokens</code>,也能用 <code>send</code> 转发到 sibling;只有 target 不是 <code>messages</code> 时才退回本地估算。</li>
+</ul>

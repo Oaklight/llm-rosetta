@@ -1,0 +1,116 @@
+<p class="lede">lane 是 gateway 到达上游的一条物理通道:<code>http</code> 是网关自己的 HTTP 槽位,其他 lane(例如 <code>acp</code>,或扩展提供的 <code>claude_cli</code>)由扩展按 <code>&lt;extension&gt;:&lt;transport&gt;</code> 键控。统一的是<strong>查找入口</strong>,不是存储位置:所有请求路径都经 <code>TransportResolver</code> 取 transport,而不是各自读 <code>app.transport</code> 或 <code>app.transports</code>。</p>
+
+{{diagram:lanes}}
+
+<h3>为什么需要 resolver</h3>
+<p>以前请求路径直接读两个位置。结果是:</p>
+<ul>
+  <li>failover 只把 <code>provider_info</code> 换成新的,<code>transport</code> 仍是失败 provider 的实例;混合 HTTP 与 <code>claude_cli</code> / <code>acp</code> 的模型会走错通道。</li>
+  <li>typed route、batch emulation、count_tokens、model listing 各自读 <code>app.transport</code>,新增非 HTTP lane 时每个路径都要单独改。</li>
+  <li>model listing 的实现留在 admin route 里,HTTP 之外的 lane 被 route 特判拒绝;这是结构与职责错位,不是“non-HTTP lane 不支持”。</li>
+</ul>
+
+<h3>统一解析入口,不合并物理存储</h3>
+<pre class="code">for_key("http")                -&gt; app.transport
+for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
+找不到                           -&gt; MissingLaneTransport</pre>
+<p><code>app.transport</code> 仍是 HTTP 的唯一真相;<code>app.transports</code> 只放非 HTTP lane。不把 <code>http</code> 放进 <code>app.transports</code>,原因有四:</p>
+<ul>
+  <li><code>app.transport</code> 是可替换的单例;表里再存一份会成为第二个真相。</li>
+  <li>生命周期不同:HTTP 不随配置热重载重建,非 HTTP lane 会。</li>
+  <li>所有权不同:HTTP 是 gateway 全局槽位,其他 lane 归 extension scope。</li>
+  <li><code>build_lane_transports</code> 故意排除 <code>http</code>,避免重载时关闭或重建 embedder 的 HTTP 实例。</li>
+</ul>
+<p>统一的是查找入口;将来若要把物理存储也合并,只改 resolver 内部,不改调用方。</p>
+
+<h3>所有请求路径都走 resolver</h3>
+<table>
+  <thead><tr><th>路径</th><th>当前实现</th></tr></thead>
+  <tbody>
+    <tr><td>chat / streaming / non-streaming</td><td><code>routes_llm._handle_llm</code> 用 <code>resolver_for_app(request.app)</code> 取 lane,并把 resolver 传给两个 handler。</td></tr>
+    <tr><td>failover</td><td>见下一节:重新解析 <code>new_pinfo</code> 的 lane,不复用旧 transport。</td></tr>
+    <tr><td>typed routes(embeddings、rerank、decision)</td><td><code>pipelines/typed.py</code> 每次 attempt 用 <code>resolver.for_provider(route.provider_info)</code>。</td></tr>
+    <tr><td>compact</td><td><code>routes_compact.py</code> 经 <code>lane_transport_for</code>;后者用 resolver。</td></tr>
+    <tr><td>count_tokens</td><td><code>routes_count_tokens.py</code> 经 <code>lane_transport_for</code> 取 lane;有可选 <code>count_tokens</code> 就调用,没有时按 target 格式决定转发 sibling 还是本地估算(见下)。</td></tr>
+    <tr><td>preflight</td><td><code>handle_streaming</code> 在 preflight 前解析 lane,并把 <code>lane_transport</code> 传给 <code>_run_preflight</code>。</td></tr>
+    <tr><td>batch emulation</td><td><code>proxy/batch_emulate.run_item</code> 用 <code>resolver_for_app(app).for_provider(pinfo)</code>,再走普通 chat 管线。</td></tr>
+    <tr><td>batch 同方言 raw relay</td><td>native-batch 解析只把 HTTP lane 作为候选;relay 仍用 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 走逐项仿真,见第 7 节的矩阵。</td></tr>
+  </tbody>
+</table>
+<p><code>MissingLaneTransport</code> 是配置与运行时不匹配,不是 HTTP 连接失败。路由层把它转成 503,错误信息点名 provider 和 transport key;不会回退到 HTTP 去拨 placeholder host。admin 的 fetch models 在拿不到 lane 时也返回明确错误。</p>
+
+<h3>failover 重新解析新 provider 的 lane</h3>
+<p>failover 的选择结果是 <code>(new_route, new_pinfo, retry_body, next_budget)</code>。此时必须:</p>
+<pre class="code">new_transport = resolver.for_provider(new_pinfo)</pre>
+<p>而不是复用触发 failover 的 <code>transport</code>。新 provider 可能属于另一个 lane;复用旧 transport 会把请求发给错误的进程或错误的上游。递归调用 <code>handle_streaming</code> / <code>handle_non_streaming</code> 时同时传入 <code>resolver</code>,让后续 failover 继续正确解析。解析失败同样是 503,提示安装或启用提供该 lane 的扩展并重载配置。</p>
+
+<h3>count_tokens:可选能力、Messages sibling 与估算</h3>
+<pre class="code">class LaneTokenCounter(Protocol):
+    async def count_tokens(
+        self,
+        provider_info: TransportProvider,
+        url: str,
+        body: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -&gt; UpstreamResponse: ...</pre>
+<p>解析顺序是固定的:</p>
+<ol>
+  <li>lane 实现可选 <code>count_tokens</code> 就调用它;HTTP lane 的实现就是普通 <code>send</code>,因为上游有 <code>/count_tokens</code> 端点。</li>
+  <li>lane 没有该能力、但 provider 的 target format 是 <code>messages</code> 时,仍用 <code>lane.send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling;扩展 lane(例如 <code>acme:pigeon</code>)就是这样承载计数端点的。</li>
+  <li>lane 没有该能力、target format 又不是 <code>messages</code>(例如 ACP lane 的 target 是 <code>acp</code>)时,路由返回本地估算,并标 <code>x-rosetta-token-count: estimate</code>。</li>
+</ol>
+<ul>
+  <li>进程 lane 可以自己实现:本地 tokenizer、CLI 的计数能力,或返回估算。</li>
+  <li>“target 不是 messages 就 501”的格式检查只适用于 HTTP lane,而且发生在能力调用之前:HTTP lane 且 target 不是 <code>messages</code> 时直接 501。非 HTTP lane 永远不走这条 501;它们按上面的能力 / sibling / 估算顺序处理。</li>
+  <li>不会为了计数跑一整轮 CLI turn;估算只发生在 target 不是 <code>messages</code> 且 lane 没有能力的 lane 上。</li>
+  <li>返回值把 count 放在 <code>body["input_tokens"]</code>;只能估算的 lane 在 <code>meta["token_count"]</code> 写 <code>"estimate"</code>。</li>
+</ul>
+
+<h3>model listing:transport 的可选能力</h3>
+<pre class="code">class LaneModelCatalogue(Protocol):
+    async def list_models(
+        self,
+        provider_info: TransportProvider,
+        path: str,
+        *,
+        timeout: float = 10.0,
+    ) -&gt; UpstreamResponse: ...</pre>
+<ul>
+  <li>HTTP lane 用 <code>base_url + path</code> 发 GET;绝对 URL 也接受。</li>
+  <li>其他 lane 可以读自己的目录、CLI 的模型列表,或不实现。</li>
+  <li>admin 的 “fetch models” 不再特判 <code>transport != "http"</code>,而是通过 <code>AdminContext.transport_for(provider)</code> 拿 transport,再调用 <code>list_models</code>。</li>
+  <li>非 HTTP lane 没有该能力时,admin 的 fetch models 返回明确错误;<code>/v1/models</code> 的 limits 视为“没有列表”,回退到 config 与 shim 的 <code>model_limits</code>;route 不再拥有“这个 lane 不能 list”的特判。</li>
+  <li><code>/v1/models</code> 的 token limits 也走同一能力;读不到时回退到 config 和 shim 的 <code>model_limits</code>,不把“没有列表”误报成“没有限制”。</li>
+</ul>
+
+<h3>preflight 不跳过非 HTTP</h3>
+<p>preflight 仍对非 HTTP lane 运行。它使用当前 lane 的 transport 和 <code>provider_info</code>,不因为 <code>transport != "http"</code> 就静默跳过。是否值得发这次请求由 <code>preflight_token_count</code> 决定,不由 lane 类型决定。当前 <code>_run_preflight</code> 构造一个最小 non-streaming body(<code>max_tokens = 1</code>,去掉 thinking / reasoning),用 lane 的 <code>send</code> 取 input tokens;因此进程 lane 的 preflight 可能是一小轮 turn,这是 opt-in 行为的代价,不是 count_tokens 路由的路径。</p>
+
+<h3>存储与生命周期</h3>
+<table>
+  <thead><tr><th>动作</th><th>行为</th></tr></thead>
+  <tbody>
+    <tr><td>app 创建</td><td><code>build_lane_transports</code> 为每个被 shim 或配置 provider 引用的 <code>(extension, transport)</code> 建一个实例;扩展模块只导入一次,坏模块在启动时失败并点名扩展。</td></tr>
+    <tr><td>配置热重载</td><td><code>refresh_lane_transports</code> 重建表;key 仍存在的 lane 保留实例(agent 的 subprocess / session 不被无关配置编辑打断);新表不再包含的 lane 在 swap 后关闭。</td></tr>
+    <tr><td>HTTP 槽位</td><td><code>app.transport</code> 永远不由 lane reload 关闭或重建;embedder 可以替换它,resolver 每次请求读取当前属性。</td></tr>
+    <tr><td>embedder 覆盖</td><td><code>GatewayExtensions.transport</code> 设置时,每个 lane key 都映射到同一个对象,不导入扩展代码;gateway 不在背后启动本地进程。</td></tr>
+  </tbody>
+</table>
+
+<h3>契约与分层</h3>
+<ul>
+  <li><code>llm_rosetta.contracts.transport</code> 只新增可选 Protocol;不改变 <code>UpstreamTransport</code> 的必选方法。</li>
+  <li><code>transport/resolver.py</code> 位于 foundation 层,只依赖 <code>_base</code> 和 <code>provider_info</code>,不导入 app、proxy 或 admin。</li>
+  <li>proxy 通过参数接收 resolver,不导入 app。</li>
+  <li>admin 通过 <code>AdminContext.transport_for()</code> 获取实例,不直接导入 gateway internals,遵守 <code>tests/gateway/test_admin_import_boundary.py</code>。</li>
+</ul>
+
+<h3>非目标与当前缺口</h3>
+<ul>
+  <li>不把 <code>http</code> 作为 lane 放进 <code>app.transports</code>。</li>
+  <li>不让 <code>MissingLaneTransport</code> 回退到 HTTP。</li>
+  <li>不在 route 层为某个具体 lane(<code>acp</code>、<code>claude_cli</code>)写特判。</li>
+  <li>后续实现目标:给 <code>claude_cli</code> 实现 <code>count_tokens</code>,给需要的进程 lane 实现 <code>list_models</code>。resolver、failover、count_tokens、model listing 的 targeted tests 已通过;完整测试套件的状态见第 10 节。</li>
+  <li>native batch relay 仍是 HTTP-only:非 HTTP lane 不作为 native-batch 候选;它们的 batch 逐项走仿真(仿真项经过各自的 lane)。</li>
+</ul>

@@ -11,7 +11,7 @@ flowchart TB
     MW["middleware/<br/>auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/<br/>http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)<br/>ProviderInfo 的 58 个属性是已知现状,决定不拆;acp/lane.py 解析 ACP lane,acp/usage.py 只解码;不导入 quota"]
+    TRANSPORT["transport/<br/>http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)<br/>ProviderInfo 的构造参数很多是已知现状,决定不拆;acp/lane.py 解析 ACP lane,acp/usage.py 只解码;不导入 quota"]
     SURF["surface.py"]
     OBS["observability/<br/>logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]

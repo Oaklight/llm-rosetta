@@ -35,7 +35,7 @@ flowchart TB
     FMT["formats/<br/>catalog · detect · spec · batch"]
     subgraph CONS["contracts/"]
       CXF["transform.py<br/>再导出 ir 原语<br/>contracts 里唯一导入 ir.primitives 的模块"]
-      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · retired_names(都按纯数据);不再导入 formats(方向已反过来:formats 导入 contracts.usage.semantics)"]
+      CDECL["声明层<br/>shim 数据类 · resolver(叶子) · auth · quota · routing · usage · transport(含可选 LaneTokenCounter · LaneModelCatalogue) · command · extension · cli_login · _schema(清单校验用的 schema 解释器)<br/>依赖 ir.model · retired_names(都按纯数据);不再导入 formats(方向已反过来:formats 导入 contracts.usage.semantics)"]
     end
     VOCAB["model_vocabulary · retired_names · conversion_warnings"]
   end

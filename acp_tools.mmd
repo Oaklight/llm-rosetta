@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  participant C as API client
+  participant G as Gateway ACP lane
+  participant A as Agent process
+  C->>G: chat request with tools + conversation id
+  G->>A: session/new (mcpServers: llm_rosetta_tools)
+  G->>A: session/prompt (user turn)
+  A->>G: MCP tools/list over loopback
+  G-->>A: declared tools
+  A->>G: MCP tools/call (name, arguments)
+  Note over G: record the pending call, do not answer yet
+  G-->>C: finish this turn with a tool call
+  Note over A: session/prompt stays in flight
+  C->>G: next request carries the tool result
+  G-->>A: resolve the pending MCP call with that result
+  A->>G: session/update (final answer)
+  G-->>C: response

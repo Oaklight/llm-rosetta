@@ -1,0 +1,69 @@
+<h3>转换管线</h3>
+<pre class="code">Provider A ──→ IR ──→ Provider B</pre>
+<p>每个 chat 格式一个双向转换器(请求 / 响应 / 流式),外加 embedding、rerank、decisions 各自的转换器。转换器不知道具体厂商;厂商差异由 shim 声明。四个编排器(chat、embeddings、rerank、decisions)都在 <code>pipeline/</code>,<code>converters</code> 不导入 <code>pipeline</code>。</p>
+
+{{note:core}}
+{{diagram:core}}
+
+<h3>chat 转换器</h3>
+<table>
+  <thead><tr><th>格式</th><th>API 标准</th><th>模块</th><th>备注</th></tr></thead>
+  <tbody>
+    <tr><td><code>chat_completions</code></td><td>OpenAI Chat Completions</td><td><code>converters/llm/chat_completions/</code></td><td>类名 <code>ChatCompletionsConverter</code>。</td></tr>
+    <tr><td><code>open_responses</code></td><td>Open Responses(厂商中立)</td><td><code>converters/llm/open_responses/</code></td><td><code>OpenResponsesConverter</code> 是基类;<code>OpenAIResponsesConverter</code> 是 OpenAI profile,加 <code>resp_</code> 前缀、<code>store: true</code> 和 OpenAI 回显字段。</td></tr>
+    <tr><td><code>messages</code></td><td>Anthropic Messages</td><td><code>converters/llm/messages/</code></td><td></td></tr>
+    <tr><td><code>google_generate</code></td><td>Google generateContent</td><td><code>converters/llm/google_generate/</code></td><td>流式由 URL 的 <code>:streamGenerateContent</code> 决定。</td></tr>
+    <tr><td><code>google_interactions</code></td><td>Google Interactions</td><td><code>converters/llm/google_interactions/</code></td><td></td></tr>
+    <tr><td><code>acp</code></td><td>Agent Client Protocol(本地 agent CLI,stdio)</td><td><code>converters/llm/acp/</code></td><td>只做上游:agent 是模型端点;没有客户端用 ACP 打 gateway。工具走 MCP,不塞进 prompt。</td></tr>
+  </tbody>
+</table>
+
+<h3>typed 转换器</h3>
+<table>
+  <thead><tr><th>模型类型</th><th>格式</th><th>模块</th></tr></thead>
+  <tbody>
+    <tr><td><code>embeddings</code></td><td><code>openai</code> · <code>cohere</code> · <code>jina</code> · <code>voyage</code> · <code>google_generate</code> · <code>minimax</code></td><td><code>converters/embeddings/</code></td></tr>
+    <tr><td><code>rerank</code></td><td><code>jina</code> · <code>cohere</code> · <code>voyage</code></td><td><code>converters/rerank/</code></td></tr>
+    <tr><td><code>decisions</code></td><td><code>systemone</code> · <code>openai_decisions</code></td><td><code>converters/decisions/</code></td></tr>
+  </tbody>
+</table>
+<p>typed 模型类型不经过 <code>detect_provider()</code> 做来源判断:gateway 的 model-type descriptor 在自己的 typed route 上做来源检测(<code>model_types/source_formats.py</code>),因为 embedding 请求体无法从 model 名字可靠归到厂商。</p>
+
+<h3>格式目录</h3>
+<p><code>formats/catalog.py</code> 为每个 <code>(model_type, format)</code> 保存一条 <code>FormatSpec</code>:wire family、auth builder、URL 模板、SSE formatter、usage shape、chat 路由、默认上游路径、models 列表路径、picker 顺序、检测顺序、是否 <code>upstream_only</code>。模型词汇、gateway 的 provider 表、SSE / error envelope / usage shape 映射、<code>detect_provider</code>、model-type descriptor 的格式列表和 chat 路由都从这份目录派生。</p>
+<p>加一个格式 = 加一条 <code>FormatSpec</code>、在 <code>converters/registry.py</code> 绑定转换器、在 <code>formats/detect.py</code> 加 body detector。空格式 <code>type: &lt;base&gt;</code>(例如 <code>type: open_responses</code>)不带隐含 host 或凭据;必须显式 <code>base_url</code>。厂商的 <code>&lt;vendor&gt;--&lt;base&gt;</code> shim 才提供默认 host / key env。</p>
+
+<h3>IR 类型系统</h3>
+<table>
+  <thead><tr><th>子包</th><th>放什么</th><th>依赖规则</th></tr></thead>
+  <tbody>
+    <tr><td><code>ir/model/</code></td><td>typed dataclass、type guard、校验、helper、<code>IR_VERSION</code>;chat / embedding / rerank / decision 各一套类型。</td><td>只依赖标准库和 <code>_vendor</code>。</td></tr>
+    <tr><td><code>ir/primitives/</code></td><td>body / IR 变换和 stateless helper:<code>strip_fields</code>、<code>hoist_late_system_messages</code>、<code>unwind_parallel_tool_calls</code> 等。</td><td>依赖 <code>ir/model</code>。</td></tr>
+    <tr><td><code>ir/tools/</code></td><td>stateless 工具 helper:intrinsic kind、call id、参数解析、结果配对、orphan 修复、tool search 索引。</td><td>依赖 <code>ir/model</code> 和 <code>_vendor</code>;不依赖 converter。</td></tr>
+    <tr><td><code>ir/passes/</code></td><td>不需要 shim 的 IR pass:内建历史、工具名、描述长度、请求约束、MCP 历史。</td><td>依赖 model / primitives / tools;不导入 <code>converters</code> 或 <code>contracts</code>。</td></tr>
+  </tbody>
+</table>
+<p>读取 shim 声明的 pass(reasoning、vision、custom、intrinsic tools)在 <code>pipeline/enforcement.py</code>;它们不属于 <code>ir/</code>,因为 <code>ir/</code> 不导入 <code>contracts</code>。转换器面向的 <code>BaseToolOps</code>、schema sanitizer 和 content/packing helper 仍在 <code>converters/base/tools/</code>。</p>
+
+<h3>shim 层</h3>
+<table>
+  <thead><tr><th>组件</th><th>文件</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>ProviderShim</code> 与声明数据类</td><td><code>contracts/shim.py</code></td><td>声明用哪个 base converter、连接默认值、字段级 transform;另有 <code>load_providers_from_dir</code>。</td></tr>
+    <tr><td>registry</td><td><code>shims/provider_shim.py</code></td><td><code>register_shim</code>、<code>get_shim</code> 等。</td></tr>
+    <tr><td><code>AuthExchange</code></td><td><code>contracts/auth.py</code></td><td>shim 在 <code>auth.py</code> 里提供的凭据交换。</td></tr>
+    <tr><td><code>QuotaProbe</code></td><td><code>contracts/quota.py</code></td><td>shim 在 <code>quota.py</code> 里提供的额度探测。</td></tr>
+    <tr><td>Transform 类型与原语</td><td><code>contracts/transform.py</code></td><td><code>NamedTransform</code>、<code>strip_fields</code>、<code>hoist_late_system_messages</code> 等;实现位于 <code>ir/primitives/</code>。</td></tr>
+    <tr><td>loader</td><td><code>shims/_loader/</code></td><td>读 shim 树:<code>provider.yaml</code>、sidecar、vendor manifest、schema。</td></tr>
+    <tr><td>内置 shims</td><td><code>shims/builtin/&lt;vendor&gt;/&lt;type&gt;/provider.yaml</code></td><td>按 model type 分组,一个 vendor/format 一个叶。</td></tr>
+    <tr><td>vendor manifest</td><td><code>shims/builtin/&lt;vendor&gt;/provider.yaml</code></td><td>该 vendor 所有叶继承的 <code>connection</code>、<code>logo</code>、<code>group</code> 等。</td></tr>
+    <tr><td>树契约</td><td><code>authoring/_shim_template/</code></td><td>路径规则、文件 allow-list、骨架模板;<code>ext check</code> 报告偏离。</td></tr>
+    <tr><td>外部分发</td><td><code>llm_rosetta_gateway/shims/</code></td><td>extension-index 安装(plan、selection、freshness、install、status)。</td></tr>
+  </tbody>
+</table>
+<p>core 内置 vendor 的放置规则(#1660):模型厂自己的 API + 静态 API key——没有 <code>auth.py</code>,<code>quota.py</code> 探测由自己的 shim 选择。其他 vendor 在 <code>Oaklight/llm-rosetta-ext-contrib</code>;<code>retired_names.MOVED_VENDORS</code> 记录离开 core 的 vendor,配置里还写着它们时只警告,需要 <code>shims.install</code> 或 <code>llm-rosetta ext install</code>。</p>
+
+<h3>扩展与 CLI</h3>
+<p><code>extensions/</code> 负责发现、manifest 校验、加载、卸载、wheel 安装、extension index、<code>ext doctor</code> 的子进程 import probe,以及 <code>ext</code> 命令的实现。安装器拒绝 <code>Requires-Python</code> 不满足当前解释器的 wheel;每个 <code>provides</code> kind 一个 handler,注册 handler 会回放已经加载的扩展。</p>
+<p><code>cli/</code> 是 <code>llm-rosetta</code> 分发器:自己拥有 <code>ext</code>(<code>list</code>、<code>show</code>、<code>install</code>、<code>remove</code>、<code>update</code>、<code>doctor</code>、<code>new</code>、<code>check</code>、<code>migrate</code>)和 <code>help</code>;其他命令来自 <code>llm_rosetta.commands</code> entry point group 或 <code>register_command</code>;扩展命令是 <code>llm-rosetta &lt;id&gt; &lt;verb&gt;</code>。它从不启动 server。</p>
+<p>core 还有 <code>batch/</code>:离线、无网络的 batch codec,把某方言的请求 / 结果容器在 IR 与 JSONL、inline array、Gemini 嵌套之间转换;逐项转换就是该格式自己的 chat converter,<code>batch/</code> 只负责“一个列表怎样装进一个容器”。</p>

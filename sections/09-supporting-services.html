@@ -1,0 +1,63 @@
+<p class="lede">这些服务不参与格式转换,但决定一个请求能不能被接、用哪个凭据、在哪个进程上跑,以及管理动作留下什么记录。它们按 gateway 的 state / foundation 层放置,只能被更高层导入。</p>
+
+<h3>routing:选谁服务</h3>
+<p><code>routing/</code> 拥有选择:<code>SelectionContext</code> 携带请求身份、模型、源格式、pinned provider / lane、conversation identity、规则事实、所需能力;stage 链先做 eligibility、same-format、anchor、key affinity、session affinity,最后由策略从候选里挑一个。策略包括 weighted round-robin、affinity round-robin、least-used、ordered、pace、rotate;默认策略由 <code>DEFAULT_STRATEGY</code> 决定。</p>
+<table>
+  <thead><tr><th>文件</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>routing/context.py</code></td><td><code>SelectionContext</code> 与请求身份。</td></tr>
+    <tr><td><code>routing/eligibility.py</code></td><td>按凭据、配额、能力、初始化状态判断条目是否可接;导出 <code>required_capabilities</code>。</td></tr>
+    <tr><td><code>routing/rules.py</code> / <code>model_routing.py</code></td><td>模型规则、模型路由语法、legacy 转换。</td></tr>
+    <tr><td><code>routing/strategy.py</code></td><td>可插拔策略与 <code>ModelRoute</code> / <code>ProviderEntry</code>。</td></tr>
+    <tr><td><code>routing/failover.py</code></td><td>凭据级 / 内容级 failover 的重新选择。</td></tr>
+    <tr><td><code>routing/session*.py</code> / <code>conversation.py</code></td><td>会话头、conversation id、affinity。</td></tr>
+    <tr><td><code>routing/same_format.py</code></td><td>同格式偏好 / shim group。</td></tr>
+  </tbody>
+</table>
+
+<h3>quota:额度与凭据轮换</h3>
+<p><code>quota/</code> 探测 provider 的额度,并把读数交给 routing 与 admin。它不持久化:重启后从下一次探测重新学习。</p>
+<table>
+  <thead><tr><th>文件</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>quota/service.py</code></td><td>运行探测;调用方从这里导入所有 quota 函数。</td></tr>
+    <tr><td><code>quota/allowance.py</code></td><td>回答 routing 和 admin 读的 allowance。</td></tr>
+    <tr><td><code>quota/signals.py</code></td><td>记录实时请求报告的额度信号。</td></tr>
+    <tr><td><code>quota/lane_allowance.py</code></td><td>每个 app 一个 <code>LaneAllowanceStore</code>,绑定它服务的每个 provider;配置重载后重新绑定。</td></tr>
+    <tr><td><code>quota/lane_command.py</code></td><td>运行 shim 的 <code>quota.local</code> 命令。</td></tr>
+    <tr><td><code>quota/rate_limit.py</code></td><td>rate limit 相关读数。</td></tr>
+    <tr><td><code>transport/acp/usage.py</code></td><td>解码 ACP lane 报告的 usage / allowance。</td></tr>
+  </tbody>
+</table>
+
+<h3>keystore:API key</h3>
+<p><code>keystore/</code> 是 SQLite API key 库:密钥只存 SHA-256 hash,明文从不落盘;内存缓存把 auth 查找保持为 O(1)。它保存 label、创建 / 轮换 / 最后使用时间、usage bucket、allowed models、rate limit。schema 步骤在 <code>keystore/maintenance.py</code>,版本记录在 <code>keys.db</code>;它的 import 路径保持不变,所以 argo-proxy 的 <code>KeyContext</code> 导入仍能解析。认证由 <code>middleware/auth.py</code> 使用;model allowlist、rate limit、admin 的 keys 页都读同一份。</p>
+
+<h3>jobs:后台任务</h3>
+<p><code>jobs/</code> 提供一个持久 envelope、store、queue、worker 和 handler registry。<code>jobs/</code> 本身不知道一个 job “做什么”;handler 在 registry 里。destructive admin 操作(批量删除、清理、rebuild)记录要做什么就返回,worker 分批做、报告进度、可以取消;同一个 envelope 也承载 Batch API 提交。</p>
+<table>
+  <thead><tr><th>概念</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>状态</td><td><code>queued</code> · <code>running</code> · <code>succeeded</code> · <code>failed</code> · <code>cancelled</code>;terminal 状态不可再变。</td></tr>
+    <tr><td>lane</td><td><code>LANE_NETWORK</code> / <code>LANE_SQLITE</code>:网络任务与本地数据库任务分开,避免一个慢上游占满 SQLite 工作。</td></tr>
+    <tr><td>优先级</td><td><code>PRIORITY_INTERACTIVE</code> · <code>PRIORITY_DEFAULT</code> · <code>PRIORITY_MAINTENANCE</code>。</td></tr>
+    <tr><td>租约</td><td>worker 持有 lease;丢失 lease 抛 <code>LeaseLost</code>,避免两个 worker 同时推进一个 job。</td></tr>
+  </tbody>
+</table>
+
+<h3>maintenance 与 startup</h3>
+<p><code>maintenance/</code> 放 store 下面的维护步骤:backfill、dump、startup。key store 的 schema 步骤在 <code>keystore/maintenance.py</code>;config 文件的迁移不在这里,而在 <code>config/migrate/</code>。启动顺序、deferred startup、数据目录解析由 <code>app/factory.py</code> 与 <code>maintenance/startup.py</code> 编排。</p>
+
+<h3>它们怎样接进请求路径</h3>
+<pre class="code">middleware/auth → keystore(KeyContext)
+       ↓
+config.resolve → routing.selection(eligibility · rules · strategy)
+       ↓
+quota.allowance / signals ← live requests, probes
+       ↓
+TransportResolver → transport(lane)
+       ↓
+proxy lifecycle → observability + ops
+       ↓
+jobs / maintenance(异步、管理动作)</pre>
+<p>一个请求的即时路径只读这些服务的当前读数;后台探测、job、维护步骤不阻塞请求。管理动作经 <code>ops/</code> 记录,再由 admin 经 <code>AdminContext</code> 读取;这条边界与第 8 节相同。</p>

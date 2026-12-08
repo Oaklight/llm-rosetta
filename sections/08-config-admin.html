@@ -1,0 +1,58 @@
+<h3>配置抽象</h3>
+<p>gateway 的配置是 JSONC(允许注释),由 <code>config/</code> 加载成不可变的运行时对象。路径是 <code>loader</code> → <code>core</code> → <code>parse</code> / <code>typed</code> / <code>settings</code>,最后 <code>resolve</code>。解析后的 <code>GatewayConfig</code> 是请求路径读的唯一配置对象;一个 app 的已生效配置只有一个家:<code>app.gateway_config</code>。热重载替换它,并通过 <code>AdminContext.reload_config</code> 暴露给 admin。</p>
+<table>
+  <thead><tr><th>配置块</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td><code>server</code></td><td>监听地址、upstream timeout、trusted proxies、extension install 开关、admin 定制等。</td></tr>
+    <tr><td><code>auth</code> / <code>limits</code></td><td>认证、rate limit、circuit breaker 等。</td></tr>
+    <tr><td><code>providers</code></td><td>provider 条目:type、base_url、api key / key ring、transport、capabilities、model_limits、proxy、timeout、headers、ACP 选项等。</td></tr>
+    <tr><td><code>models</code></td><td>模型到 provider 的路由、别名、上游模型名、规则、failover、preflight、token limits、能力覆盖。</td></tr>
+    <tr><td>typed pools</td><td>embeddings、rerank、decisions 的 provider / model 条目,按 model-type descriptor 注册。</td></tr>
+    <tr><td><code>model_defaults</code> / <code>model_context_windows</code> / <code>model_max_output_tokens</code></td><td>列表广告的 limit 来源;缺省时再读上游列表或 shim。</td></tr>
+    <tr><td><code>shims</code></td><td>外部 shim 来源与安装声明。</td></tr>
+  </tbody>
+</table>
+<p>provider 解析顺序是 shim → type → name 回退;<code>config/providers.py</code> 的 <code>build_provider_info</code> 把 shim 配置装配成运行时 <code>ProviderInfo</code>(key rotation、auth header、session header、transport、lane 选项)。<code>ProviderInfo</code> 的构造参数很多,这是已知现状,决定不拆;ACP lane 的解析在 <code>transport/acp/lane.py</code>。空格式 <code>type: &lt;base&gt;</code> 不带隐含 host / 凭据;厂商默认值只来自 <code>&lt;vendor&gt;--&lt;base&gt;</code> shim。</p>
+
+<h3>迁移</h3>
+<table>
+  <thead><tr><th>位置</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>config/migrate/apply.py</code></td><td>加载时的步骤,由文档里的 <code>config_version</code> 记录。</td></tr>
+    <tr><td><code>config/migrate/migrations.py</code></td><td>版本化的 config schema 迁移。</td></tr>
+    <tr><td><code>config/migrate/names.py</code></td><td>拒绝已退休的 provider / shim 名字。</td></tr>
+    <tr><td><code>config/migrate/migrate_0140.py</code></td><td><code>llm-rosetta gateway migrate</code>:按文本编辑 JSONC,并安装离开 core 的 vendor。</td></tr>
+  </tbody>
+</table>
+<p>0.14.0 移除了 0.13.0 的转发包、兼容包和类别名。改名后的 provider type、shim、model type 没有别名:旧拼写会抛错,错误信息点名替换值和 <code>llm-rosetta gateway migrate</code>(<code>retired_names.py</code> 是一张错误表,不是翻译表)。需要退休另一个名字时,在那张表里加一行。</p>
+
+<h3>admin 边界</h3>
+<p><code>admin/**</code> 只允许从 gateway 导入 <code>admin</code>、<code>admin_api</code> 和 <code>_vendor.httpserver</code>;没有 allowlist(<code>tests/gateway/test_admin_import_boundary.py</code> 就是这条规则)。新的需求先成为 <code>admin_api.py</code> 的成员,再在 <code>app/</code> 实现:</p>
+<ul>
+  <li><code>AdminContext</code>(<code>app/admin_context.py</code>):绑定一个 app 的东西——已生效配置、服务、审计行、jobs、maintenance、<code>transport_for</code>、<code>reload_config</code>。</li>
+  <li><code>AdminCatalogue</code>(<code>app/admin_catalogue.py</code>,由 <code>create_app</code> 绑定,<code>admin_api.catalogue()</code> 取):进程级事实——model-type / provider registry、常量、vendored helper。它不持有 per-app / per-config 状态。</li>
+</ul>
+<p>admin 读 app 的 <code>request.app.&lt;attr&gt;</code> 由 <code>tests/gateway/test_admin_app_reads.py</code> 计数,名单只允许缩小;新需求是 <code>AdminContext</code> 的成员。只有 <code>app/factory.py</code> 导入 <code>admin</code>(<code>setup_admin</code>、<code>register_admin_routes</code>)。已生效配置经 <code>AdminContext.served_config()</code> 读,不复制到模块级。</p>
+<p>admin 的 “fetch models” 是这条边界的直接例子:route 不再特判 transport,而是 <code>admin_context(request).transport_for(provider_name)</code> 拿 lane,再调用可选 <code>list_models</code>;拿不到 lane 就返回明确错误。</p>
+
+{{note:admin}}
+{{diagram:admin}}
+
+<h3>可观测与 ops</h3>
+<table>
+  <thead><tr><th>模块</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td><code>observability/logging.py</code></td><td>gateway logger 与 formatter;请求 / 转换日志。</td></tr>
+    <tr><td><code>observability/metrics.py</code></td><td>计数器、活跃流、延迟等。</td></tr>
+    <tr><td><code>observability/request_log.py</code></td><td>请求行:client IP、peer IP、forwarded-for、路由、状态、用量、profile。</td></tr>
+    <tr><td><code>observability/persistence/</code></td><td>SQLite 持久化。</td></tr>
+    <tr><td><code>observability/ops_log.py</code></td><td>管理动作的 ops 日志。</td></tr>
+    <tr><td><code>observability/error_dump.py</code></td><td>错误转储、压缩、body hash、image offload。</td></tr>
+    <tr><td><code>observability/capture.py</code></td><td>请求 / 响应抓包。</td></tr>
+    <tr><td><code>observability/retention.py</code></td><td>数据保留与清理。</td></tr>
+    <tr><td><code>observability/sanitize.py</code></td><td>日志、抓包、转储、警告的脱敏。</td></tr>
+    <tr><td><code>observability/profiling.py</code></td><td>按需 profiler 状态。</td></tr>
+    <tr><td><code>observability/usage/cli.py</code></td><td><code>llm-rosetta gateway usage</code> 命令。</td></tr>
+  </tbody>
+</table>
+<p><code>ops/</code> 是所有管理动作的统一审计层:每个动作是 <code>OpsBase</code> 子类,调用 <code>execute()</code>,基类负责记录;它是唯一的审计写入者。请求生命周期(<code>proxy/lifecycle.py</code>)把每个 proxy route 的 telemetry、profiling、error dump、deferred dump、circuit breaker 统一起来,所以 admin、typed、chat 不会各缺一块。</p>

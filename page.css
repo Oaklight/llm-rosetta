@@ -85,3 +85,33 @@
   pre.error { color: var(--bad); white-space: pre-wrap; }
   .rendered { text-align: center; }
 
+  /* Prose, tables and the unified page's additions. */
+  a { color: var(--accent); }
+  a:hover { text-decoration: underline; }
+  section > p, section > ul, section > ol { max-width: 1080px; }
+  section > ul, section > ol { margin: 8px 0 16px; padding-left: 22px; }
+  section > ul li, section > ol li { margin: 4px 0; }
+  section > table { margin: 10px 0 18px; }
+  pre.code {
+    background: var(--code-bg); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 1.55; margin: 10px 0 16px; white-space: pre-wrap;
+  }
+  .muted { color: var(--muted); font-size: 12px; }
+  .caption { color: var(--muted); font-size: 13px; margin: 6px 0 16px; max-width: 1080px; }
+  .matrix td:not(:first-child), .matrix th:not(:first-child) { text-align: center; }
+  .matrix td { vertical-align: middle; }
+  .matrix td:first-child { white-space: nowrap; }
+  .pill { white-space: nowrap; }
+  .legend .blue { border-color: #2563eb; }
+  .legend .orange { border-color: #e08a00; }
+  .panel { scroll-margin-top: 20px; }
+  .callout strong { color: var(--accent); }
+  .tag + .zoom { margin-top: 2px; }
+  @media (max-width: 720px) {
+    h1 { font-size: 25px; }
+    .wrap { padding-top: 18px; }
+    nav.toc { gap: 6px; }
+  }
+

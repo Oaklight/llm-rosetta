@@ -1,0 +1,45 @@
+<p class="lede">这份文档把 <code>docs_arch</code> 里分散的架构图、设计记录和说明合并成一个可增量维护的总览:core 库、gateway、tools 与 lane/transport 都在同一页。图仍然来自仓库里的 <code>.mmd</code>;正文按主题拆成 <code>sections/*.html</code>,改一节不影响其他节。</p>
+
+<div class="callout">
+  <strong>怎么读:</strong> 先看本节的两发行版与分层;core 的转换、IR、shim 在第 2–3 节;工具与 MCP 在第 4 节;gateway 请求路径在第 5 节;lane 解析与可选能力在第 6–7 节;配置、admin、可观测和支撑服务在第 8–9 节。第 10 节是图源索引和维护命令。
+</div>
+
+<h3>两个发行版</h3>
+<table>
+  <thead><tr><th>发行版</th><th>import 根</th><th>负责什么</th><th>不负责什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>packages/llm-rosetta</code></td><td><code>llm_rosetta</code></td><td>格式目录、转换器、IR、shim 与扩展加载:一个请求怎样被转换。</td><td>不监听 HTTP,不写数据库,不读 gateway 配置。</td></tr>
+    <tr><td><code>packages/llm-rosetta-gateway</code></td><td><code>llm_rosetta_gateway</code></td><td>路由、配置、代理引擎、admin、可观测:一个请求怎样被服务。</td><td>不实现格式转换;只经 <code>llm_rosetta.api</code> 和 <code>llm_rosetta.contracts</code> 进入 core。</td></tr>
+  </tbody>
+</table>
+
+<p>核心问题是 N² 的提供方互转:每个格式只写一个到 IR 的转换器,任意两格式的转换由 hub-and-spoke 自动得到。gateway 把这条转换链放进 HTTP 服务,再加路由、凭据轮换、流式、failover、admin 和审计。</p>
+
+{{diagram:system}}
+
+<h3>分层</h3>
+<p>core 的转换库自上而下是 <code>pipeline</code> → <code>converters</code> → <code>ir</code>。IR 自己再分三层:<code>ir/model</code> 只放数据并只依赖标准库,<code>ir/primitives</code>、<code>ir/tools</code> 在它上面,<code>ir/passes</code> 再上面;转换器不导入 pipeline,<code>ir/</code> 不导入 <code>converters</code>,也不导入 <code>contracts</code>。</p>
+<p>gateway 的包按 <code>tests/gateway/test_layers.py</code> 分层,只能向下导入:</p>
+<table>
+  <thead><tr><th>层</th><th>包 / 根模块</th><th>职责</th></tr></thead>
+  <tbody>
+    <tr><td>foundation</td><td><code>error_codes</code> · <code>model_types</code> · <code>observability</code> · <code>shims</code> · <code>surface</code> · <code>transport</code> · <code>updates</code></td><td>telemetry、错误分类与信封、上游 transport、shim 来源、模型类型注册表。</td></tr>
+    <tr><td>state</td><td><code>batch</code> · <code>jobs</code> · <code>keystore</code> · <code>maintenance</code> · <code>quota</code> · <code>routing</code></td><td>网关记住和据以决策的状态:密钥、任务、配额、路由。</td></tr>
+    <tr><td>policy</td><td><code>config</code> · <code>middleware</code></td><td>配置解析与请求中间件。</td></tr>
+    <tr><td>operations</td><td><code>ops</code></td><td>所有管理动作的统一审计层。</td></tr>
+    <tr><td>engine</td><td><code>pipelines</code> · <code>proxy</code></td><td>代理引擎、流式、failover、typed pipeline。</td></tr>
+    <tr><td>serving</td><td><code>admin</code> · <code>admin_api</code> · <code>app</code></td><td>HTTP app、admin 面板、admin 到 app 的边界。</td></tr>
+    <tr><td>entry</td><td><code>__init__</code> · <code>cli</code></td><td>命令行与包入口。</td></tr>
+  </tbody>
+</table>
+
+<h3>宿主面:api 与 contracts</h3>
+<p>gateway 只允许从两个前缀进入 core:<code>llm_rosetta.api</code>(宿主调用的注册表、加载器、安装器、转换器、<code>run_cli</code>)和 <code>llm_rosetta.contracts</code>(外部实现或接收的东西:shim 数据类、transform、auth、quota、routing、usage、transport、command、extension)。<code>contracts.usage</code> 按包导入,不导入它的子模块;gateway 源码没有 allowlist,私有 core 名字一律不允许。</p>
+<p><code>llm_rosetta.api</code> 只做再导出,core 内部不得导入它(<code>tests/test_core_import_boundary.py</code>)。<code>contracts</code> 里的 <code>SURFACE_VERSION</code> 只在删除或改变含义时上升;gateway 启动时由 <code>surface.py</code> 断言最低版本。<code>IR_VERSION</code> 在 IR 数据模型发生不可读变化时上升。</p>
+
+<h3>扩展模型</h3>
+<p>扩展是一个普通文件夹:<code>plugin.yaml</code> 加代码,按 <code>llm_rosetta_ext.&lt;id&gt;</code> 导入。manifest 声明 <code>requires.surface</code>、<code>requires.ir</code>、可选的 <code>requires.extensions</code>,以及 <code>provides.shims</code>、<code>provides.transports</code>、<code>provides.commands</code>。加载器为每种 <code>provides</code> 注册一个 kind handler;后一个 kind 失败时,前一个 kind 注册的东西可以回滚。</p>
+<p>transport 是“作用域”而不是全局表:一个 shim 的 transport 先找它自己扩展的,再找 gateway 内置的,最后找它 <code>requires.extensions</code> 里列出的扩展。扩展不能占用内置 id;不在扩展里的 shim 只能到内置 transport。transport 解析只读 manifest,所以配置校验不需要导入扩展代码。</p>
+
+<h3>增量维护</h3>
+<p>本页由 <code>build.py</code> 生成:每个 <code>sections/*.html</code> 是一节,<code>&#123;&#123;diagram:key&#125;&#125;</code> 处插入对应 <code>.mmd</code>,TOC 从节标题自动生成。图源、正文和渲染命令各自独立;改一节只动一个文件。具体流程见第 10 节。</p>

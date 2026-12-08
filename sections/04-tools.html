@@ -1,0 +1,83 @@
+<p class="lede">工具不是从一种线上格式直接改写成另一种线上格式。客户端声明先读进 IR 的 <code>ToolDefinition</code> / <code>ToolGroupDecl</code> / <code>ToolCallPart</code> / <code>ToolResultPart</code>,网关在 IR 上解析 MCP 列表、规划原生或展开、做能力与权限门控,最后才由目标格式的 writer 写出。这条规则同时适用于普通 function 工具、客户端声明的 MCP server 和提供方内建(intrinsic)工具。</p>
+
+{{note:tools_actual}}
+{{diagram:tools_actual}}
+
+<h3>工具声明:IR 里的形状</h3>
+<table>
+  <thead><tr><th>IR 类型</th><th>关键字段</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>ToolDefinition</code></td><td><code>type</code> · <code>name</code> · <code>description</code> · <code>parameters</code> · <code>tool_group</code> · <code>intrinsic_kind</code> · <code>strict</code></td><td><code>type</code> 是 <code>function</code> / <code>mcp</code> / <code>custom</code> / <code>intrinsic</code>。工具身份是 <code>(name, tool_group)</code>;组是身份的一部分,不是容器。</td></tr>
+    <tr><td><code>ToolSpec</code></td><td><code>dialect</code> · <code>body</code></td><td>模型被告知的“调用形状”。<code>dialect</code> 为 <code>json_schema</code>、<code>grammar</code> 或 <code>provider_config</code>;spec 是 definition 的视图,不重复存事实。</td></tr>
+    <tr><td><code>IRRequest.tool_groups</code></td><td><code>description</code> · <code>source: McpServerDecl</code> · <code>mode</code> · <code>resolved</code></td><td>组级状态只存一次。MCP server 是带来源的组;Responses 的 namespace 是没有来源的组。</td></tr>
+    <tr><td><code>McpServerDecl</code></td><td><code>origin</code> · <code>auth</code> · <code>allowed_tools</code> · <code>denied_tools</code> · <code>read_only</code> · <code>approval</code> · <code>defer_loading</code></td><td><code>origin</code> 区分 URL、<code>connector_id</code>、<code>tunnel_id</code>;格式说不出的字段保持 absent,不填默认值。</td></tr>
+    <tr><td><code>ToolChoice</code></td><td><code>mode</code> · <code>tool_name</code> · <code>tool_type</code> · <code>tool_group</code> · <code>allowed_tools</code></td><td><code>mode</code> 为 <code>none</code> / <code>auto</code> / <code>any</code> / <code>tool</code>;<code>allowed_tools</code> 把 <code>any</code> 收窄到具名子集。</td></tr>
+    <tr><td><code>ToolCallPart</code> / <code>ToolResultPart</code></td><td><code>tool_call_id</code> · <code>tool_name</code> · <code>tool_input</code> · <code>raw_arguments</code> · <code>tool_type</code> · <code>tool_group</code> · <code>result</code> · <code>is_error</code> · <code>intrinsic_kind</code></td><td>参数解析失败只有一个兜底形状:<code>tool_input = {}</code> + <code>raw_arguments</code>。</td></tr>
+    <tr><td><code>ApprovalRequestPart</code> / <code>ApprovalResponsePart</code></td><td>审批问题与回复</td><td>不是 MCP 专用;流里是 <code>ApprovalRequestEvent</code>,折成部件再展开。没有对应形状的方言记 <code>DROPPED</code>,不静默。</td></tr>
+  </tbody>
+</table>
+
+<h3>五种线上形状</h3>
+<table>
+  <thead><tr><th>格式</th><th>调用</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td><code>open_responses</code></td><td><code>function_call</code>(<code>id</code> + <code>call_id</code> + 字符串 <code>arguments</code>)· <code>custom_tool_call</code> · <code>mcp_call</code> 内联结果 · <code>computer</code> / <code>shell</code> 用单独 <code>*_output</code></td><td><code>function_call_output</code>(<code>call_id</code>)· MCP / 内建工具的结果在目标自己的 item 里</td></tr>
+    <tr><td><code>chat_completions</code></td><td><code>assistant.tool_calls[]</code>:<code>id</code>、<code>function.arguments</code> 字符串,或 <code>custom</code></td><td><code>role: tool</code> 消息(<code>tool_call_id</code>);没有 status、命名空间、内联结果</td></tr>
+    <tr><td><code>messages</code></td><td><code>tool_use</code> 块:<code>id</code> · <code>name</code> · <code>input</code> 对象 · <code>caller</code></td><td>下一条用户消息里的 <code>tool_result</code> 块(<code>tool_use_id</code> · <code>is_error</code> · <code>content</code>);另有 <code>mcp_tool_use</code> / <code>mcp_tool_result</code>、<code>server_tool_use</code> / <code>*_tool_result</code></td></tr>
+    <tr><td><code>google_generate</code></td><td><code>functionCall</code> 部件:<code>name</code> · <code>args</code> 对象 · 可选 <code>id</code></td><td><code>functionResponse</code> 部件:<code>name</code> · <code>id</code> · <code>response</code> 对象;MCP 走 <code>toolCall</code> / <code>toolResponse</code>(带 <code>includeServerSideToolInvocations</code>);代码执行走 <code>executableCode</code> + <code>codeExecutionResult</code></td></tr>
+    <tr><td><code>google_interactions</code></td><td><code>function_call</code> step:<code>id</code> · <code>name</code> · <code>arguments</code> 对象</td><td><code>function_result</code> step:<code>call_id</code> · <code>name</code> · <code>is_error</code> · <code>result</code>;另有 <code>mcp_server_tool_call</code> / <code>result</code>、<code>tool_search</code> step</td></tr>
+  </tbody>
+</table>
+<p>每个格式一个 reader 和一个 writer,读与写共用同一套 IR 类型。目标没有对应形状时,归一对 <code>function_call</code> + <code>function_result</code>,由请求内映射还原;损失进 <code>conversion_warnings</code>,不静默。</p>
+
+<h3>IR 工具 helper</h3>
+<table>
+  <thead><tr><th>模块</th><th>提供</th></tr></thead>
+  <tbody>
+    <tr><td><code>ir/tools/arguments.py</code></td><td><code>arguments_text</code> · <code>object_arguments</code> · <code>parse_tool_arguments</code> · <code>with_raw_arguments</code></td></tr>
+    <tr><td><code>ir/tools/call_id.py</code></td><td><code>prefixed_tool_call_id</code> · <code>sanitize_tool_call_id</code></td></tr>
+    <tr><td><code>ir/tools/result_pairing.py</code></td><td><code>Pairing</code> · <code>pair_results</code>:先按 id,再按顺序;同名并行调用只靠顺序区分时记警告</td></tr>
+    <tr><td><code>ir/tools/orphan_fix.py</code></td><td><code>normalize_tool_pairing</code> · <code>strip_orphaned_tool_config</code> · <code>UnrepairableToolHistory</code></td></tr>
+    <tr><td><code>ir/tools/intrinsic.py</code></td><td>内建工具的 definition / call / result 构造与 kind 读取</td></tr>
+    <tr><td><code>ir/tools/spec.py</code></td><td><code>CUSTOM_TOOL_SYNTH_PARAMS</code> · <code>tool_spec_of</code></td></tr>
+    <tr><td><code>ir/tools/allowed_tools.py</code></td><td><code>allowed_tool_names</code> · <code>allowed_tool_refs</code> · <code>provider_allowed_tools_to_ir</code></td></tr>
+    <tr><td><code>ir/tools/tool_index.py</code> / <code>tool_search.py</code></td><td>tool search 的索引、命中、合成搜索工具</td></tr>
+    <tr><td><code>ir/tools/strict_mode.py</code></td><td><code>ir_strict</code> · <code>write_ir_strict</code></td></tr>
+    <tr><td><code>ir/tools/mcp_listing.py</code> / <code>mcp_groups.py</code> / <code>mcp_call_result.py</code></td><td>MCP 列表读取、组、调用结果</td></tr>
+  </tbody>
+</table>
+<p>入口便捷层 <code>tool_ops.py</code> 为 toolregistry 直接转换工具定义 / 调用 / 结果;它只被 <code>llm_rosetta/__init__</code> 导入,不属于 gateway 的请求路径。</p>
+
+<h3>shim 驱动的工具策略</h3>
+<table>
+  <thead><tr><th>位置</th><th>做什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>pipeline/tool_locations.py</code></td><td>为五种格式读工具声明、tool search 声明、deferred 工具名;这是“声明在 wire 的哪里”的唯一表。</td></tr>
+    <tr><td><code>pipeline/enforcement.py</code></td><td><code>resolve_intrinsic_tools</code> 按 shim 的 <code>tools.intrinsic_tools</code> 提升或丢弃;custom 工具降级带 grammar / 名字限定;<code>drop_nameless_tools</code>;MCP 历史重建;请求约束。</td></tr>
+    <tr><td><code>pipeline/mcp_plan.py</code></td><td><code>plan_mcp_groups</code>:按 <code>ToolsConfig.mcp</code> 的模式表决定原生 / 展开 / 跳过;编译 <code>read_only</code> 与 <code>allowed</code> / <code>denied</code> 过滤,只会更窄。</td></tr>
+    <tr><td><code>proxy/mcp_resolve.py</code></td><td>读完之后、写出之前解析 MCP 工具列表:历史带回的列表 → 缓存 → 实时 <code>tools/list</code>;取不到就 400。</td></tr>
+    <tr><td><code>proxy/mcp_loop.py</code> / <code>mcp_approval.py</code> / <code>mcp_replay.py</code></td><td>上游没有原生执行能力时代位执行;审批拦截;把已完成的响应体重放成流事件。</td></tr>
+    <tr><td><code>proxy/tool_search_bridge.py</code></td><td>可选的 tool search 桥接(#394):默认关闭;打开时注入合成搜索工具,在会话的全量工具集上检索。</td></tr>
+  </tbody>
+</table>
+<p>会放宽权限的损失默认 400;<code>allow_permission_widening</code> 才放行。admin 的 provider 编辑器有这个开关,Settings → MCP tools 可看可改 <code>mcp.fetch.allow_hosts</code> 与 <code>mcp.exec</code> 的边界。公网地址策略只允许公网;主机名解析一次并固定连接地址;只允许 https;不走代理;不跟随重定向;总时限 5 秒。失败信息只写服务器标签和原因类别,不写路径、查询串、请求头、凭据。</p>
+
+<h3>ACP 的 MCP 桥:工具调用与 turn 恢复</h3>
+<p>ACP agent 不能从 prompt 接收工具:prompt 是 content block,工具是 MCP 的事。<code>session/new</code> 能带的是 MCP server 列表,所以 gateway 把请求里的工具做成一个只绑 loopback 的小型 MCP endpoint,名字是 <code>llm_rosetta_tools</code>,每个 session 一个不可猜的路径 token;它给同机 agent 用,不面向网络。</p>
+<p>调用不在 bridge 里直接回答。gateway 遵守普通 tool-calling 契约:模型返回 tool call,客户端执行,下一个请求带回结果。所以 <code>AcpToolBridge.begin_call</code> 记录调用,把 MCP 响应挂起;<code>session/prompt</code> 仍在飞。下一个 HTTP 请求带回匹配结果时,<code>resolve</code> 回答那个 pending MCP call,同一个 prompt 继续。结果一直不来的调用在 session 关闭或 TTL 到期时按错误解决。</p>
+
+{{diagram:acp_tools}}
+
+<p>三条硬规则:</p>
+<ul>
+  <li><strong>session 的 MCP server 列表固定。</strong>ACP 不能在 session 内加 / 删 MCP server。ledger 存 session 工具集的 digest;工具变了(增加、删除、禁用、schema 刷新)就关闭 session,把历史重放成新 session。只有顺序不同不算变化。不要跨 session 共享一个 endpoint:每个 session 的 token 选择自己的 <code>AcpToolBridge</code>。</li>
+  <li><strong>agent 自己的工具保持拒绝。</strong>ACP client 不声明 filesystem / terminal capability;每个非桥接的 permission 请求拒绝;turn 一开始用内建工具就失败。操作者的 <code>acp_argv</code> 覆盖是操作者自担风险,必须写进文档。</li>
+  <li><strong>只有 core 实现了 bridge,shim 才声明 <code>tools</code>。</strong>没有 bridge 的 lane 不得广告 tools。声明了 tools 却没有 conversation id 的请求返回 400,因为结果无法匹配到挂起的 turn。</li>
+</ul>
+
+<h3>tool call 与 tool result:现状与目标</h3>
+<p>下面两页共用 <code>calls.base.mmd</code> 的节点骨架,可以逐组对照。左边是今天的线上映射与缺口,右边是目标;理想页标“草案”的尚未经过确认。</p>
+
+{{compare:calls_actual}}
+
+<p>关键规则:配对先按 <code>call_id</code>,再按顺序;格式没有 id 时由网关生成并记录。<code>done</code> 在真实时刻发;协议没有单调用终止帧的方言只能在 <code>finish</code> 发,这是协议事实不是欠账。内建工具的所有 intrinsic kind 按一类处理:<code>converters/base/tools/intrinsic_catalogue.py</code> 一张 kind×格式目录表,各格式查表读写,统一兜底(表里有就映射 / 同格式透传 / 其余 <code>DROPPED</code> + 警告)。跨格式标志按实机探测写进目录表,能跨的才跨,不能跨的写明原因。</p>

@@ -1,0 +1,49 @@
+<h3>图源索引</h3>
+<p>每张图仍是独立 <code>.mmd</code>,HTML 只嵌入源并在浏览器里渲染。改图只改对应源;改正文只改对应 <code>sections/*.html</code>。下表由 <code>build.py</code> 从同一份图元数据生成,新增图只需在 <code>DIAGRAMS</code> 里加一项。</p>
+
+{{diagram-index}}
+
+<h3>本页怎样生成</h3>
+<pre class="code">architecture.html
+  = build.py
+  + sections/*.html        # 正文,每节一个片段
+  + *.mmd                  # Mermaid 源,内联进 &lt;pre class="mmd-src"&gt;
+  + page.css               # 样式
+  + 浏览器里的 mermaid@11  # CDN,ELK layout 可用时启用</pre>
+<p><code>build.py</code> 负责:TOC、节编号、<code>&#123;&#123;diagram:key&#125;&#125;</code> 面板、<code>&#123;&#123;note:key&#125;&#125;</code> 说明、<code>&#123;&#123;compare:key&#125;&#125;</code> 对照、<code>&#123;&#123;diagram-index&#125;&#125;</code> 表。节的标题在 <code>build.py</code> 的 <code>SECTIONS</code> 里;正文在片段里。这样加一节只动两个地方(片段 + 一行注册),不会碰其它节。</p>
+
+<h3>维护流程</h3>
+<ol>
+  <li>改结构或依赖:先更新对应的 <code>.mmd</code>;需要新图时加一个 <code>.mmd</code>,在 <code>DIAGRAMS</code> 注册,并在片段里放 <code>&#123;&#123;diagram:key&#125;&#125;</code>。</li>
+  <li>改说明:编辑 <code>sections/&lt;NN-name&gt;.html</code>;需要保留的旧说明可以继续用 <code>&#123;&#123;note:key&#125;&#125;</code> 从 <code>notes.json</code> 取。</li>
+  <li>重建:<code>python build.py</code> 写 <code>architecture.html</code>。</li>
+  <li>静态检查:<code>python verify.py .</code> 解析 HTML、检查重复 id、TOC / 内部锚点、Mermaid 源非空且以已知图类型开头。</li>
+  <li>渲染检查:<code>/data/pding/miniforge3/envs/llm-rosetta/bin/python check.py "$PWD"</code>(需要 Playwright 与 <code>/usr/bin/chromium</code>);每张图必须 <code>ok=True</code>,没有 <code>pre.error</code>。</li>
+  <li>如果改了依赖图,按 <code>gen_core.py</code> / <code>gen_gateway.py</code> 的规则更新源;包间边取自 <code>tests/gateway/test_layers.py</code> 的 <code>GATEWAY_EDGES</code>。</li>
+</ol>
+
+<h3>验证状态</h3>
+<table>
+  <thead><tr><th>范围</th><th>结果</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>count_tokens / model limits / batch / lane / typed / transport</td><td>254 passed</td><td>已验证</td></tr>
+    <tr><td>failover / ACP / extension transport / MCP / admin models / typed</td><td>252 passed</td><td>已验证</td></tr>
+    <tr><td>admin boundary / MCP</td><td>323 passed</td><td>已验证</td></tr>
+    <tr><td>layers / surface / admin import boundary</td><td>27 passed</td><td>已验证</td></tr>
+    <tr><td>完整测试套件</td><td>未跑</td><td>未验证</td></tr>
+    <tr><td>完全离线(无 CDN)的 Mermaid 渲染</td><td>未跑</td><td>未验证</td></tr>
+  </tbody>
+</table>
+
+<h3>已知缺口与需要复核的内容</h3>
+<ul>
+  <li><strong>lane 改动的 targeted tests 已通过。</strong>resolver、跨 lane failover、count_tokens、model listing 的测试不再列为缺口;上表给出四组 targeted suites 的最终通过数。完整测试套件仍未在本页跑过。</li>
+  <li><strong>native batch relay 是 HTTP-only。</strong>native-batch 解析只把 HTTP lane 列为候选;同方言 relay 仍读 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 逐项走仿真,仿真项经过各自的 lane。</li>
+  <li><strong>admin 图的右半段仍是“按名字推断”。</strong>旧说明已经写明:API 分组到后端组件的对应关系没有逐行核对;settings 的 JS 接线只确认了文件。</li>
+  <li><strong>capabilities 的 converter 兜底是有意保留。</strong>单独调用 converter 类仍从 <code>ctx.options</code> 读 reasoning cap;pipeline 路径已由策略层算好。这不是遗漏。</li>
+  <li><strong>历史说明的日期是快照。</strong><code>notes.json</code> 保留旧页面里 2026-11-30 / 2026-12-02 的逐 PR 记录;它们描述当时的证据,不自动随代码更新。改代码后请同步改对应节点的说明。</li>
+  <li><strong>仍未验证的范围。</strong>完整测试套件,以及完全离线(无 CDN)时的 Mermaid 渲染,都没有在本页验证;本页的运行时结论来自代码阅读和上表四组 targeted suites,不替代完整 CI。</li>
+</ul>
+
+<h3>状态词</h3>
+<p>本页使用以下状态词:已完成 / 部分完成 / 未开始 / 进行中 / 已验证 / 未验证 / 失败 / 跳过 / 阻塞 / 未确认。图上的“现状 / 目标 / 草案”是内容状态,不是测试状态;测试状态以上表的 targeted suites、仓库 CI 与 <code>check.py</code> 输出为准。</p>

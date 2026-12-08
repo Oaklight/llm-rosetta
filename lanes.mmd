@@ -1,0 +1,29 @@
+flowchart TB
+  REQ(["request"]) --> SEL["route selection<br/>model → ResolvedRoute + provider_info"]
+  SEL --> RES["TransportResolver.for_provider<br/>one lookup for every request path"]
+  RES -->|"transport_key == http"| HTTP["app.transport<br/>the one HTTP slot"]
+  RES -->|"key in app.transports"| LANE["app.transports[key]<br/>extension-owned lane instance"]
+  RES -->|"missing"| MISS["MissingLaneTransport"]
+  MISS --> E503["503<br/>names provider + transport key<br/>no HTTP fallback"]
+  HTTP --> PATH["request path<br/>prepare · convert · send"]
+  LANE --> PATH
+  PATH --> FAIL{"refusal or connection failure?"}
+  FAIL -->|"failover"| NEW["new ResolvedRoute + provider_info"]
+  NEW --> RES
+  PATH --> CAP{"optional capability"}
+  CAP -->|"count_tokens"| CT["LaneTokenCounter<br/>else Messages sibling if target=messages<br/>else local estimate"]
+  CAP -->|"list_models"| LM["LaneModelCatalogue<br/>or an explicit lane error"]
+  CAP -->|"probe_provider"| PR["LaneProbe<br/>admin connectivity test"]
+  CAP -->|"lane reading"| LR["LaneReadingSink<br/>allowance reported by the lane"]
+  BUILD["app creation / config reload<br/>build_lane_transports"] --> TAB["app.transports<br/>http deliberately absent"]
+  TAB --> RES
+  HTTP -.->|"never rebuilt or closed by a lane reload"| BUILD
+
+  classDef http fill:#dbeafe,stroke:#2563eb,color:#0b2545
+  classDef lane fill:#fde8c8,stroke:#e08a00,color:#4a2c00
+  classDef missing fill:#f8d7da,stroke:#c0392b,color:#4a0f14
+  classDef opt fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
+  class HTTP http
+  class LANE,TAB lane
+  class MISS,E503 missing
+  class CT,LM,PR,LR opt

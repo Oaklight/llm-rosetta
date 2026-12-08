@@ -15,7 +15,7 @@ flowchart TB
     MW["middleware/<br/>auth · ratelimit · hop_limit · circuit_breaker · request_context(client_ip 一次解析,server.trusted_proxies)"]
   end
   subgraph FOUNDATION["foundation"]
-    TRANSPORT["transport/<br/>http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)<br/>ProviderInfo 的 58 个属性是已知现状,决定不拆;acp/lane.py 解析 ACP lane,acp/usage.py 只解码;不导入 quota"]
+    TRANSPORT["transport/<br/>http/ · acp/(transport · chunks · ledger · mcp · meta_client · profile · usage) · registry · resolver(TransportResolver · MissingLaneTransport · resolver_for_app) · provider_info · lane_allowance(接收器接口) · provider_readiness(ProviderNotReady) · mcp_fetch(tools/list 与 tools/call,公网地址策略) · mcp_exec(代执行的边界配置)<br/>ProviderInfo 的构造参数很多是已知现状,决定不拆;acp/lane.py 解析 ACP lane,acp/usage.py 只解码;不导入 quota;resolver 只依赖 _base 与 provider_info"]
     SURF["surface.py"]
     OBS["observability/<br/>logging · metrics · request_log(client_ip · peer_ip · forwarded_for) · ops_log · error_dump · capture · retention · usage · persistence"]
     UPD["updates.py"]
@@ -38,7 +38,7 @@ flowchart TB
   subgraph SERVING["serving"]
     ADMINAPI["admin_api.py<br/>AdminContext 协议;不导入 app 与 observability<br/>admin 到 gateway 的唯一通道,含 reload_config"]
     ADMIN["admin/<br/>routes/ · js/ · admin.html<br/>只导入 admin_api / admin;不读 request.app.<attr>,已生效配置经 AdminContext.served_config()"]
-    APP["app/<br/>factory · routes_llm · routes_typed · routes_models · routes_batch<br/>routes_compact · routes_count_tokens · routes_health · tasks · admin_context<br/>Google 路由同一份路径同时挂 /v1 与 /v1beta;共享 URL 按 x-goog-api-key 分流(#1939)<br/>已生效配置只有一个家 app.gateway_config;热重载在这里"]
+    APP["app/<br/>factory · routes_llm · routes_typed · routes_models · routes_batch<br/>routes_compact · routes_count_tokens · routes_health · tasks · admin_context · models_limits<br/>Google 路由同一份路径同时挂 /v1 与 /v1beta;共享 URL 按 x-goog-api-key 分流(#1939)<br/>已生效配置只有一个家 app.gateway_config;热重载在这里;请求路径经 resolver_for_app 取 lane"]
   end
   ADMIN -->|"唯一允许"| ADMINAPI
   APP -.->|"只有 factory.py"| ADMIN

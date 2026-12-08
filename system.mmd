@@ -1,0 +1,58 @@
+flowchart TB
+  subgraph CORE["core distribution: llm_rosetta"]
+    API["llm_rosetta.api<br/>host surface: re-exports only"]
+    CONTRACTS["llm_rosetta.contracts<br/>shim · transform · auth · quota · routing · usage · transport · command · extension"]
+    subgraph IMPL["implementation (internal)"]
+      FMT["formats/<br/>catalog · detect · spec · batch"]
+      CONV["converters/<br/>llm · embeddings · rerank · decisions"]
+      IR["ir/<br/>model · primitives · tools · passes"]
+      PIPE["pipeline/<br/>chat · typed · enforcement · mcp_plan"]
+      SHIMS["shims/<br/>builtin · loader · registry"]
+      EXTS["extensions/<br/>discovery · load · install · index"]
+      AUTHOR["authoring/<br/>ext new · check · migrate"]
+      CLI["cli/<br/>ext · help · command dispatch"]
+    end
+  end
+  subgraph GW["gateway distribution: llm_rosetta_gateway"]
+    APP["app/<br/>routes · factory · admin_context"]
+    PROXY["proxy/<br/>prepare · engine · streaming · failover · mcp"]
+    TRANS["transport/<br/>http · acp · registry · resolver"]
+    SERV["supporting services<br/>config · routing · quota · jobs · keystore · maintenance"]
+    OBS["observability/ · ops/"]
+    ADMIN["admin/ + admin_api.AdminContext"]
+  end
+  CLIENT(["clients<br/>OpenAI · Anthropic · Google"])
+  UPSTREAM(["upstream providers"])
+  EXT(["installed extensions<br/>plugin.yaml: shims · transports · commands"])
+
+  CLIENT -->|HTTP| APP
+  APP --> PROXY
+  APP --> SERV
+  PROXY --> TRANS
+  PROXY --> SERV
+  TRANS --> UPSTREAM
+  APP --> OBS
+  ADMIN -->|AdminContext only| SERV
+  ADMIN --> OBS
+  TRANS -->|builds on| CONTRACTS
+  APP -->|imports only api + contracts| API
+  PROXY -->|imports only api + contracts| API
+  SERV -->|imports only api + contracts| API
+  EXT -->|registers shims and transports| CONTRACTS
+  EXT -->|loaded by| EXTS
+  API --> CONTRACTS
+  API --> PIPE
+  API --> CONV
+  API --> FMT
+  API --> SHIMS
+  API --> EXTS
+  API --> CLI
+  CONTRACTS --> IR
+  PIPE --> CONV
+  PIPE --> IR
+  PIPE --> FMT
+  CONV --> IR
+  SHIMS --> CONTRACTS
+  EXTS --> CONTRACTS
+  AUTHOR --> EXTS
+  CLI --> EXTS
