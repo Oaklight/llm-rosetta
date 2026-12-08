@@ -711,3 +711,36 @@ class TestRestart:
             len([r for r in fake.requests if r.parsed_path == "/v1/messages/batches"])
             == creates_before
         ), "the cut-off submission must not be sent again"
+
+
+def test_a_native_batch_on_a_process_lane_is_unsupported() -> None:
+    """A lane has no vendor batch endpoint to dial.
+
+    The shim still declares its native batch surface, so the format check
+    alone would return a cross target; the transport guard is what refuses
+    it.  Removing that guard would send the create to a placeholder host over
+    the wrong transport.
+    """
+    from llm_rosetta_gateway.proxy.batch_cross import resolve_cross_target
+
+    config = GatewayConfig(
+        raw_config(
+            ("AN", anthropic_provider("http://up")),
+            models={"claude-b": {"provider": "AN", "upstream_model": "claude-up"}},
+        )
+    )
+    on_http = resolve_cross_target(
+        config, client_format="chat_completions", models=["claude-b"]
+    )
+    assert not isinstance(on_http, str), on_http
+
+    info = config.providers["AN"]
+    info.transport = "pigeon"
+    info.transport_owner = "acme"
+
+    assert (
+        resolve_cross_target(
+            config, client_format="chat_completions", models=["claude-b"]
+        )
+        == "unsupported"
+    )

@@ -35,6 +35,7 @@ from llm_rosetta_gateway.transport._base import (
     UpstreamConnectionError,
     UpstreamResponse,
 )
+from llm_rosetta_gateway.transport.resolver import TransportResolver
 
 _OK_BODY: dict[str, Any] = {
     "id": "resp-1",
@@ -194,7 +195,11 @@ def _config(
     return config
 
 
-def _run(config: GatewayConfig, transport: _Transport):
+def _run(
+    config: GatewayConfig,
+    transport: _Transport,
+    resolver: Any | None = None,
+):
     selection = config.selection_context("m", "chat_completions")
     route, pinfo = config.resolve(selection)
     body = dict(_REQUEST)
@@ -210,11 +215,19 @@ def _run(config: GatewayConfig, transport: _Transport):
             body,
             selection=selection,
             transport=transport,
+            resolver=resolver,
             metadata_store=ProviderMetadataStore(),
             config=config,
         )
 
     return asyncio.run(_go())
+
+
+def _as_lane(pinfo: Any, key: str) -> None:
+    """Serve *pinfo* from the lane *key* names, e.g. ``acme:pigeon``."""
+    owner, _, transport = key.partition(":")
+    pinfo.transport_owner = owner
+    pinfo.transport = transport
 
 
 def _stream_required_config() -> GatewayConfig:
@@ -266,6 +279,27 @@ class TestTheFailover:
         assert profile["failover"]["from"] == "a"
         assert profile["failover"]["to"] == "b"
         assert profile["failover"]["reason"] == "allowance spent"
+
+    def test_a_failed_over_request_runs_on_the_new_providers_lane(self):
+        """The retry is carried by *b*'s transport, not the one *a* started on.
+
+        The refused request arrived on the HTTP slot; *b* declares a process
+        lane.  Reusing the original transport would dial ``b.test`` over HTTP
+        and the lane would never see the request.
+        """
+        config = _config()
+        _as_lane(config.providers["b"], "acme:pigeon")
+        http = _Transport(_refused())
+        lane = _Transport(_ok())
+        resolver = TransportResolver(cast(Any, http), {"acme:pigeon": lane})
+
+        response, profile = _run(config, http, resolver)
+
+        assert response.status_code == 200
+        assert http.calls == ["https://a.test"]
+        assert lane.calls == ["https://b.test"]
+        assert profile["failover"]["from"] == "a"
+        assert profile["failover"]["to"] == "b"
 
     def test_an_opted_out_model_keeps_the_refusal(self):
         config = _config(opt_in=False)
@@ -557,7 +591,11 @@ def _stream_refused() -> Any:
     return _ErrorStream(429, _RATE_LIMITED.decode())
 
 
-def _run_stream(config: GatewayConfig, transport: _Transport):
+def _run_stream(
+    config: GatewayConfig,
+    transport: _Transport,
+    resolver: Any | None = None,
+):
     selection = config.selection_context("m", "chat_completions")
     route, pinfo = config.resolve(selection)
     body = {**_REQUEST, "stream": True}
@@ -573,6 +611,7 @@ def _run_stream(config: GatewayConfig, transport: _Transport):
             reported_model="m",
             selection=selection,
             transport=transport,
+            resolver=resolver,
             metadata_store=ProviderMetadataStore(),
             config=config,
         )
@@ -595,6 +634,21 @@ class TestTheStreamFailover:
         assert response.status_code == 200
         assert transport.calls == ["https://a.test", "https://b.test"]
         assert profile["failover"]["from"] == "a"
+        assert profile["failover"]["to"] == "b"
+
+    def test_a_failed_over_stream_runs_on_the_new_providers_lane(self):
+        """The stream twin re-resolves the lane the same way."""
+        config = _config()
+        _as_lane(config.providers["b"], "acme:pigeon")
+        http = _StreamTransport(_stream_refused())
+        lane = _StreamTransport(_EmptyStream())
+        resolver = TransportResolver(cast(Any, http), {"acme:pigeon": lane})
+
+        response, profile = _run_stream(config, http, resolver)
+
+        assert response.status_code == 200
+        assert http.calls == ["https://a.test"]
+        assert lane.calls == ["https://b.test"]
         assert profile["failover"]["to"] == "b"
 
     def test_a_transient_refusal_moves_to_the_sibling_lane(self):

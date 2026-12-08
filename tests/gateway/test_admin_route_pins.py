@@ -679,6 +679,33 @@ async def test_fetch_upstream_models_reports_a_lane_status(fake_upstream) -> Non
     }
 
 
+async def test_fetch_upstream_models_reports_a_missing_lane(fake_upstream) -> None:
+    """A lane the app has no transport for is named, not papered over.
+
+    Asking the HTTP transport instead would dial a host the lane does not
+    own; the answer has to say what is missing.
+    """
+    app = fake_app(
+        gateway_config=_Config({"claude": _lane_pinfo()}),
+        transport=object(),
+        transports={},
+    )
+
+    response = await upstream.fetch_upstream_models(
+        _request(app, path_params={"name": "claude"}, method="GET")
+    )
+
+    assert response.status_code == 200
+    assert _body(response) == {
+        "error": (
+            "Provider 'claude' declares transport 'claude_cli', but this "
+            "gateway has no such lane transport. Install or enable the "
+            "extension that provides it, then reload the gateway configuration."
+        )
+    }
+    assert fake_upstream.calls == []
+
+
 async def test_fetch_upstream_models_unknown_provider_and_no_config() -> None:
     response = await upstream.fetch_upstream_models(_models_request(_Config({})))
     assert response.status_code == 404
