@@ -104,3 +104,38 @@ class TestTransportRedirectBlocking:
                 assert "sk-test-key-12345" not in str(exc_info.value)
 
         asyncio.run(run())
+
+
+class TestModelListRedirectBlocking:
+    def test_list_models_raises_on_redirect(self):
+        """The listing dials with the same zero-redirect rule as the proxy.
+
+        A 302 would otherwise move the read to another host, so the listing
+        would silently describe a catalogue the operator did not configure.
+        """
+        transport = HttpTransport(timeout=10.0)
+        provider = _test_provider()
+        seen: dict[str, object] = {}
+
+        class _Client:
+            def __init__(self, **kwargs: object) -> None:
+                seen.update(kwargs)
+
+            async def get(self, url: str, headers: object = None) -> object:
+                raise TooManyRedirects(url, 0)
+
+            async def aclose(self) -> None:
+                pass
+
+        async def run():
+            with patch(
+                "llm_rosetta_gateway.transport.http.transport.httpclient.AsyncClient",
+                _Client,
+            ):
+                with pytest.raises(
+                    UpstreamConnectionError, match="blocked for security"
+                ):
+                    await transport.list_models(provider, "/v1/models")
+
+        asyncio.run(run())
+        assert seen["max_redirects"] == 0

@@ -298,7 +298,14 @@ class HttpTransport:
         provider_info = cast(ProviderInfo, provider_info)
         url = models_url(provider_info, path)
         headers = self._build_headers(provider_info)
-        client = httpclient.AsyncClient(timeout=timeout, proxy=provider_info.proxy_url)
+        # A listing is dialled the way the proxy dials an upstream: redirects
+        # are refused, so a 302 cannot move the read (and its credential) to
+        # another host.  ``max_redirects=0`` matches ``HttpClientPool``.
+        client = httpclient.AsyncClient(
+            timeout=timeout,
+            proxy=provider_info.proxy_url,
+            max_redirects=0,
+        )
         try:
             resp = await client.get(url, headers=headers)
         except TooManyRedirects:
