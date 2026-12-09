@@ -8,7 +8,8 @@ import { syncAriaSort } from '../core/sort.js';
 import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
 import { mergeReasoningOverride } from '../core/reasoning-override.js';
-import { providerRowsHtml, syncPickerBtn, openPickerMenu } from '../components/provider-picker.js';
+import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from '../components/provider-picker.js';
+import { providerGroupLabel, splitChannelId } from '../core/provider-groups.js';
 import { laneGripHtml, laneSwitchHtml, laneWeightInputHtml } from '../components/provider-row.js';
 import { entryHasLane, findLane, laneBody, laneKey, laneLabel } from '../core/lanes.js';
 import { jsArg, logoUrl } from '../core/html.js';
@@ -225,7 +226,9 @@ function toggleStreamUrl(el) {
 
 /** Show the chosen provider on the form's picker trigger. */
 function _syncModelProviderBtn(name) {
-  syncPickerBtn(document.getElementById('modelProviderBtn'), name, t('label.selectOne'));
+  syncPickerBtn(
+    document.getElementById('modelProviderBtn'), name, t('label.selectOne'), currentGroups(),
+  );
 }
 
 /** Pick the provider from the form's roster menu. */
@@ -267,6 +270,7 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
     providers.map(([name]) => name),
     n => `selectModelProvider(${jsArg(n)})`,
     muted,
+    currentGroups(),
   );
   document.getElementById('modelProvider').value = provider || '';
   _syncModelProviderBtn(provider);
@@ -721,6 +725,10 @@ function _laneOpts(info, detail) {
 /** Label for a provider cell — "<Brand> (Free)" for a free entry, else the name.
  *  The free-entry rule is shared with providers.js via core/utils.js. */
 function _providerLabel(providerName) {
+  const groups = S.configData?.provider_groups;
+  if (splitChannelId(providerName) && groups) {
+    return providerGroupLabel(providerName, groups);
+  }
   const providers = S.configData?.providers;
   const shims = S.configData?.registered_shims;
   if (!isFreeEntry(providers, shims, providerName)) return providerName;
@@ -1468,7 +1476,15 @@ function _providerLogo(name) {
   const cfg = (S.configData.providers || {})[name] || {};
   const shims = S.configData.registered_shims || [];
   const shimLogo = Object.fromEntries(shims.map(s => [s.name, s.logo]));
-  return cfg.logo || shimLogo[name] || shimLogo[providerTypeName(cfg, name)] || '';
+  const split = splitChannelId(name);
+  const group = split ? (S.configData.provider_groups || {})[split.group] : null;
+  const channel = group && group.channels ? group.channels[split.channel] : null;
+  return cfg.logo
+    || (group && group.logo)
+    || shimLogo[channel && channel.shim]
+    || shimLogo[name]
+    || shimLogo[providerTypeName(cfg, name)]
+    || '';
 }
 
 const _capIcons = {

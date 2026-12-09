@@ -3544,3 +3544,71 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .used-by-flag.is-off { color: var(--warn); }
 .shim-rows .shim-row { flex-wrap: wrap; }
 .shim-rows .shim-row > .used-by { flex: 1 1 100%; }
+
+/* ── Provider group cards ─────────────────────────────────────────────
+   One account with several LLM channels.  The card is the only place the
+   compiled `<group>/<channel>` entries are edited, so it shows each channel's
+   own endpoint, status and actions rather than flattening them into the grid. */
+.provider-group-card .pc-head { align-items: flex-start; }
+.pg-kind {
+  flex-shrink: 0; padding: 0 6px; border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline); color: var(--text-dim);
+  font-size: 10px; text-transform: uppercase; letter-spacing: .04em;
+}
+.pg-status {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; color: var(--text-dim); white-space: nowrap;
+}
+.pg-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; }
+.pg-meta .pc-field::before { content: none; }
+.pg-channels { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.pg-channel {
+  border: 1px solid var(--hairline); border-radius: var(--radius-control);
+  padding: 8px 10px; background: var(--bg);
+}
+.pg-channel.is-off { opacity: .62; }
+.pg-channel.is-failed { border-color: color-mix(in srgb, var(--neg) 45%, var(--hairline)); }
+.pg-ch-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pg-ch-name { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-ch-format { font-family: var(--mono); font-size: 10px; }
+.pg-ch-head .toggle { margin-left: auto; }
+.pg-ch-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  margin-top: 2px; font-size: 11px; color: var(--text-dim);
+}
+.pg-ch-meta code {
+  font-family: var(--mono); max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.pg-ch-models { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pg-ch-models::after { content: ' \2192'; opacity: .6; }
+.pg-ch-warning {
+  margin-top: 4px; font-size: 11px; color: var(--tag-warn);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pg-ch-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pg-ch-actions .btn { padding: 1px 8px; font-size: 11px; }
+.btn-danger-text { color: var(--neg); }
+.pg-impact {
+  max-height: 180px; overflow-y: auto; margin-bottom: 12px; padding: 8px 12px;
+  border: 1px solid var(--hairline); border-radius: var(--radius);
+  background: var(--bg); font-size: 12px;
+}
+.pg-impact-lane { color: var(--text-dim); }
+.pg-impact-gone { color: var(--neg); font-weight: 600; }
+.pg-impact-note { margin-top: 6px; color: var(--text-dim); }
+.pg-alias-row {
+  display: grid; grid-template-columns: minmax(140px, 1fr) auto auto;
+  align-items: center; gap: 10px; padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.pg-alias-name { font-family: var(--mono); font-size: 12px; min-width: 0; }
+.pg-alias-lanes { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pg-alias-error { color: var(--neg); font-size: 12px; margin-bottom: 8px; }
+.pp-group-label {
+  padding: 6px 10px 2px; font-size: 10px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; color: var(--text-dim);
+}
+@media (max-width: 640px) {
+  .pg-alias-row { grid-template-columns: 1fr; }
+}

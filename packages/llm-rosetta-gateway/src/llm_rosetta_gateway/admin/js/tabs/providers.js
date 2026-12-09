@@ -38,6 +38,13 @@ import {
   faceRow,
   faceCandidateHosts,
 } from '../core/face-host.js';
+import {
+  splitChannelId,
+  groupStatus,
+  groupCaps,
+  channelModelImpact,
+  sharedModelLanes,
+} from '../core/provider-groups.js';
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -2875,6 +2882,432 @@ function goToProviderFromModel(provName) {
   });
 }
 
+// ── Provider group cards ────────────────────────────────────────────
+//
+// A provider group is one account with several LLM channels.  Its compiled
+// channels do not appear in the flat `providers` payload, so the card is the
+// only place they are editable.  Every action writes the grouped document
+// (never the compiled entries), and a removal or a rename names the lanes it
+// touches before anything is written.
+
+let _pendingChannelDelete = null;
+let _groupAliasCandidates = [];
+let _groupAliasGroup = '';
+let _groupAliasErrors = [];
+
+function _groupEntries() {
+  return Object.entries(S.configData?.provider_groups || {});
+}
+
+function _groupStatusFacet(group) {
+  const status = groupStatus(group);
+  if (status === 'failed') return 'problem';
+  if (status === 'off') return 'off';
+  return 'ok';
+}
+
+function _groupStatusText(status) {
+  if (status === 'failed') return t('group.statusFailed');
+  if (status === 'off') return t('provider.disabled');
+  return t('provider.enabled');
+}
+
+function _channelReason(channel) {
+  const marker = channel && channel._auto_disabled;
+  return marker && typeof marker === 'object' && marker.reason ? marker.reason : '';
+}
+
+function _channelTone(channel) {
+  if (channel.status === 'failed') return 'fail';
+  if (channel.status === 'off') return 'warn';
+  return 'ok';
+}
+
+/** One channel row inside a group card. */
+function _groupChannelRowHtml(groupId, channelId, channel) {
+  const g = jsArg(groupId);
+  const c = jsArg(channelId);
+  const compiled = `${groupId}/${channelId}`;
+  const enabled = channel.enabled !== false;
+  const failed = channel.status === 'failed';
+  const reason = _channelReason(channel);
+  const format = channel.format || channel.shim || channel.type || '';
+  const modelsPath = channel.models_path || '';
+  const modelCount = Number(channel.model_count) || 0;
+  const statusTitle = reason || _groupStatusText(channel.status);
+  return `<div class="pg-channel${enabled ? '' : ' is-off'}${failed ? ' is-failed' : ''}" data-channel="${esc(compiled)}">
+    <div class="pg-ch-head">
+      <span class="dot conn-${_channelTone(channel)}" title="${esc(statusTitle)}"></span>
+      <b class="pg-ch-name" title="${esc(compiled)}">${esc(channelId)}</b>
+      ${format ? `<span class="tag is-square pg-ch-format" title="${esc(channel.shim || format)}">${esc(format)}</span>` : ''}
+      <label class="toggle is-sm" title="${esc(enabled ? t('provider.enabled') : t('provider.disabled'))}">
+        <input type="checkbox" role="switch" ${enabled ? 'checked' : ''} aria-checked="${enabled}" aria-label="${esc(channelId)}" onchange="toggleGroupChannel(${g},${c},this)">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="pg-ch-meta">
+      ${channel.base_url ? `<code title="${esc(channel.base_url)}">${esc(channel.base_url)}</code>` : ''}
+      ${modelsPath ? `<span title="${esc(t('label.modelsPath'))}">${esc(modelsPath)}</span>` : ''}
+      <span class="pg-ch-models" title="${esc(t('group.channelModels'))}">${modelCount}</span>
+    </div>
+    ${failed ? `<div class="pg-ch-warning" role="status">${esc(reason || t('group.statusFailed'))}</div>` : ''}
+    <div class="pg-ch-actions">
+      <button class="btn btn-sm" onclick="testGroupChannel(${g},${c},this)">${esc(t('btn.test'))}</button>
+      <button class="btn btn-sm" onclick="fetchGroupChannelModels(${g},${c})">${esc(t('btn.fetchModels'))}</button>
+      <button class="btn btn-sm" onclick="openGroupChannelModal(${g},${c})">${esc(t('btn.edit'))}</button>
+      <button class="btn btn-sm btn-danger-text" onclick="removeGroupChannel(${g},${c})">${esc(t('btn.remove'))}</button>
+    </div>
+  </div>`;
+}
+
+/** One group card, with every channel and its own status and actions. */
+function _groupCardHtml([groupId, group]) {
+  const status = groupStatus(group);
+  const channels = Object.entries(group.channels || {});
+  const logo = group.logo
+    ? `<img class="pc-logo" src="${esc(logoUrl(group.logo))}" alt="" onerror="this.style.display='none'">`
+    : '<span class="pc-logo pc-logo-empty"></span>';
+  const credential = group.keyless
+    ? t('group.keyless')
+    : (group.credential_source || '');
+  return `<div class="provider-card provider-group-card${status === 'failed' ? ' auto-disabled' : ''}${status === 'off' ? ' disabled' : ''}" data-provider-group="${esc(groupId)}" data-provider="${esc(groupId)}">
+    <div class="pc-head">
+      <div class="pc-name" title="${esc(groupId)}">${logo}<span class="pc-name-text">${esc(group.label || groupId)}</span><span class="pg-kind">${esc(t('group.kind'))}</span></div>
+      <span class="pg-status"><span class="dot conn-${status === 'failed' ? 'fail' : status === 'off' ? 'warn' : 'ok'}"></span>${esc(_groupStatusText(status))}</span>
+    </div>
+    <div class="pg-meta">
+      ${credential ? `<span class="pc-field">${esc(credential)}</span>` : ''}
+      <span class="pc-field">${esc(t('group.channelCount', {count: channels.length}))}</span>
+    </div>
+    <div class="pc-badges">${_capBadgesHtml(groupCaps(group), {compact: true})}</div>
+    <div class="pg-channels">${channels.map(([channelId, channel]) => _groupChannelRowHtml(groupId, channelId, channel)).join('')}</div>
+    <div class="pc-foot">
+      <div class="pc-actions">
+        <button class="btn btn-sm" onclick="openGroupChannelModal(${jsArg(groupId)})">+ ${esc(t('group.addChannel'))}</button>
+        <button class="btn btn-sm" onclick="openGroupAliasModal(${jsArg(groupId)})">${esc(t('group.sharedAlias'))}</button>
+      </div>
+      <span class="pc-models">${esc(t('group.modelCount', {count: Number(group.model_count) || 0}))}</span>
+    </div>
+  </div>`;
+}
+
+/** The group as a table row for the list view: one cell holding the card. */
+function _groupRowHtml(entry) {
+  return `<tr class="provider-group-row" data-provider="${esc(entry[0])}">
+    <td colspan="5">${_groupCardHtml(entry)}</td>
+  </tr>`;
+}
+
+// ── Group channel editor ────────────────────────────────────────────
+
+function _llmShims() {
+  return (S.configData?.registered_shims || []).filter(
+    (shim) => (shim.model_type || 'llm') === 'llm',
+  );
+}
+
+/** The lanes a rename of `group/old` would rewrite, or a removal would touch. */
+function _groupChannelImpact(groupId, channelId) {
+  return channelModelImpact(
+    S.configData?.models || {}, `${groupId}/${channelId}`,
+  );
+}
+
+function _renderGroupRenameImpact() {
+  const note = document.getElementById('gcRenameImpact');
+  if (!note) return;
+  const groupId = document.getElementById('gcGroup').value;
+  const original = document.getElementById('gcOriginal').value;
+  const next = document.getElementById('gcChannel').value.trim();
+  if (!original || !next || next === original) {
+    note.textContent = '';
+    return;
+  }
+  const impact = _groupChannelImpact(groupId, original);
+  if (!impact.lanes.length) {
+    note.textContent = '';
+    return;
+  }
+  const listed = impact.lanes
+    .slice(0, 6)
+    .map((lane) => lane.upstream_model
+      ? `${lane.model} → ${lane.upstream_model}` : lane.model)
+    .join(', ');
+  note.textContent = t('group.renameImpact', {count: impact.lanes.length, lanes: listed});
+}
+
+function onGroupChannelIdInput() {
+  _renderGroupRenameImpact();
+}
+
+/** Open the channel form on one channel, or on an empty one to add. */
+function openGroupChannelModal(groupId, channelId) {
+  const group = (S.configData?.provider_groups || {})[groupId];
+  if (!group) return;
+  const editing = !!channelId;
+  const channel = (group.channels || {})[channelId] || {};
+  document.getElementById('groupChannelModalTitle').textContent =
+    t(editing ? 'group.editChannel' : 'group.addChannel');
+  document.getElementById('gcGroup').value = groupId;
+  document.getElementById('gcOriginal').value = channelId || '';
+  document.getElementById('gcChannel').value = channelId || '';
+  const select = document.getElementById('gcShim');
+  const current = channel.shim || channel.type || '';
+  const shims = _llmShims();
+  const options = shims.map((shim) =>
+    `<option value="${esc(shim.name)}"${shim.name === current ? ' selected' : ''}>`
+    + `${esc(shim.name)}${shim.format ? ' · ' + esc(shim.format) : ''}</option>`);
+  // A bare format is a legal channel identity too; keep it selectable when the
+  // file already names one.
+  if (current && !shims.some((shim) => shim.name === current)) {
+    options.unshift(`<option value="${esc(current)}" selected>${esc(current)}</option>`);
+  }
+  select.innerHTML = `<option value="">${esc(t('group.pickShim'))}</option>${raw(options.join(''))}`;
+  document.getElementById('gcBaseUrl').value = channel.base_url || '';
+  document.getElementById('gcModelsPath').value = channel.models_path || '';
+  document.getElementById('gcUrlTemplate').value = channel.url_template || '';
+  document.getElementById('gcStreamUrlTemplate').value = channel.stream_url_template || '';
+  document.getElementById('gcEnabled').checked = channel.enabled !== false;
+  _renderGroupRenameImpact();
+  openModal('groupChannelModal');
+}
+
+async function saveGroupChannel() {
+  const groupId = document.getElementById('gcGroup').value;
+  const original = document.getElementById('gcOriginal').value;
+  const channelId = document.getElementById('gcChannel').value.trim();
+  if (!channelId) {
+    showToast(t('group.channelIdRequired'), 'error');
+    return;
+  }
+  const body = {
+    base_url: document.getElementById('gcBaseUrl').value.trim(),
+    models_path: document.getElementById('gcModelsPath').value.trim(),
+    url_template: document.getElementById('gcUrlTemplate').value.trim(),
+    stream_url_template: document.getElementById('gcStreamUrlTemplate').value.trim(),
+    enabled: document.getElementById('gcEnabled').checked,
+  };
+  const shim = document.getElementById('gcShim').value;
+  if (shim) body.shim = shim;
+  if (original && original !== channelId) body.rename_from = original;
+  const url = '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`;
+  const res = await api.put(url, body);
+  if (!res.ok) {
+    showToast(res.error || t('toast.error'), 'error');
+    return;
+  }
+  if (Array.isArray(res.renamed_lanes) && res.renamed_lanes.length) {
+    showToast(t('group.renamedLanes', {count: res.renamed_lanes.length}));
+  }
+  closeModal('groupChannelModal');
+  await loadConfig();
+}
+
+async function toggleGroupChannel(groupId, channelId, input) {
+  const res = await api.post(
+    '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/toggle`,
+  );
+  if (!res.ok) {
+    if (input) input.checked = !input.checked;
+    showToast(res.error || t('toast.error'), 'error');
+    return;
+  }
+  await loadConfig();
+}
+
+/** Fetch one channel's model list; the fetch modal owns the add flow. */
+function fetchGroupChannelModels(groupId, channelId) {
+  window.openFetchModelsModal(`${groupId}/${channelId}`);
+}
+
+async function testGroupChannel(groupId, channelId, btn) {
+  const url = '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/test`;
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+  try {
+    const r = await api.post(url, {});
+    const lines = [];
+    const label = `${groupId}/${channelId}`;
+    if (r.reachable) {
+      lines.push(`<div class="conn-row"><span class="dot conn-ok"></span><span class="conn-label">${esc(label)}</span><span class="conn-detail">${t('diag.connected')}</span></div>`);
+    } else {
+      lines.push(`<div class="conn-row"><span class="dot conn-fail"></span><span class="conn-label">${esc(label)}</span><span class="conn-detail">${esc(r.base_error || t('diag.connectionFailed'))}</span></div>`);
+    }
+    for (const [ep, info] of Object.entries(r.endpoints || {})) {
+      if (info.ok) {
+        lines.push(`<div class="conn-row"><span class="dot conn-ok"></span><span class="conn-label">${esc(ep)}</span><span class="conn-detail">ok</span></div>`);
+      } else {
+        const reason = esc(info.status ? `${info.status}` : (info.error || t('diag.failed')));
+        lines.push(`<div class="conn-row"><span class="dot conn-warn"></span><span class="conn-label">${esc(ep)}</span><span class="conn-detail">${reason} ${t('diag.maybeUnsupported')}</span></div>`);
+      }
+    }
+    for (const warning of r.warnings || []) {
+      lines.push(`<div class="conn-row"><span class="dot conn-warn"></span><span class="conn-detail">${esc(warning)}</span></div>`);
+    }
+    showToastHtml(lines.join(''), r.reachable ? 'success' : 'error');
+  } catch (e) {
+    showToast(t('toast.testFailed', {msg: e.message || e}), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t('btn.test'); }
+  }
+}
+
+// ── Group channel removal ───────────────────────────────────────────
+
+function _renderGroupDeleteImpact(impact, mode) {
+  const el = document.getElementById('groupDeleteImpact');
+  const deleted = mode === 'delete' ? impact.deleted.concat(impact.trimmed) : impact.deleted;
+  const trimmed = mode === 'delete' ? [] : impact.trimmed;
+  const blocks = [];
+  if (deleted.length || impact.lanes.length) {
+    const lanes = impact.lanes
+      .filter((lane) => deleted.includes(lane.model) || trimmed.includes(lane.model))
+      .map((lane) => `<div class="pg-impact-lane">• ${esc(lane.model)}${lane.upstream_model ? ` → ${esc(lane.upstream_model)}` : ''}${deleted.includes(lane.model) ? ` <span class="pg-impact-gone">${esc(t('group.willDelete'))}</span>` : ''}</div>`)
+      .join('');
+    if (lanes) blocks.push(lanes);
+  }
+  if (trimmed.length) {
+    blocks.push(`<div class="pg-impact-note">${esc(t('group.willTrim', {count: trimmed.length}))}</div>`);
+  }
+  if (!blocks.length) blocks.push(`<div class="pg-impact-note">${esc(t('group.noImpact'))}</div>`);
+  el.innerHTML = blocks.join('');
+}
+
+function removeGroupChannel(groupId, channelId) {
+  const impact = _groupChannelImpact(groupId, channelId);
+  _pendingChannelDelete = {groupId, channelId, impact};
+  document.getElementById('groupDeleteMsg').textContent = t(
+    'group.deleteChannelMsg', {channel: `${groupId}/${channelId}`},
+  );
+  const select = document.getElementById('groupDeleteCascade');
+  if (select) select.value = 'trim';
+  _renderGroupDeleteImpact(impact, 'trim');
+  openModal('groupChannelDeleteModal');
+}
+
+function onGroupDeleteCascadeChange() {
+  if (!_pendingChannelDelete) return;
+  const mode = document.getElementById('groupDeleteCascade').value;
+  _renderGroupDeleteImpact(_pendingChannelDelete.impact, mode);
+}
+
+async function confirmRemoveGroupChannel() {
+  const pending = _pendingChannelDelete;
+  if (!pending) return;
+  const mode = document.getElementById('groupDeleteCascade').value;
+  const url = '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(pending.groupId)}/channels/${encodeURIComponent(pending.channelId)}`
+    + `?cascade=${encodeURIComponent(mode)}`;
+  const res = await api.del(url);
+  closeModal('groupChannelDeleteModal');
+  _pendingChannelDelete = null;
+  if (!res.ok) {
+    showToast(res.error || t('toast.error'), 'error');
+    return;
+  }
+  const parts = [];
+  if (res.cascade_trimmed_models?.length) {
+    parts.push(t('toast.cascadeTrimmed', {n: res.cascade_trimmed_models.length}));
+  }
+  if (res.cascade_deleted_models?.length) {
+    parts.push(t('toast.cascadeModels', {n: res.cascade_deleted_models.length}));
+  }
+  showToast(t('group.channelDeleted', {channel: pending.channelId})
+    + (parts.length ? ` (${parts.join(', ')})` : ''));
+  await loadConfig();
+}
+
+// ── Shared alias from channels ──────────────────────────────────────
+
+async function _loadGroupAliasCandidates(groupId) {
+  const group = (S.configData?.provider_groups || {})[groupId];
+  if (!group) return;
+  const body = document.getElementById('groupAliasBody');
+  const channels = Object.entries(group.channels || {})
+    .filter(([, channel]) => channel.enabled !== false);
+  const results = await Promise.all(channels.map(async ([channelId]) => {
+    const url = '/admin/api/config/provider-groups/'
+      + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/models`;
+    try {
+      const answer = await api.get(url);
+      if (answer && answer.error) {
+        return {channelId, error: answer.error};
+      }
+      return {channelId, models: (answer && answer.models) || [],
+        upstream_map: (answer && answer.upstream_map) || {}};
+    } catch (e) {
+      return {channelId, error: e.message || String(e)};
+    }
+  }));
+  const fetched = {};
+  _groupAliasErrors = [];
+  for (const result of results) {
+    if (result.error) _groupAliasErrors.push(`${result.channelId}: ${result.error}`);
+    else fetched[result.channelId] = {models: result.models, upstream_map: result.upstream_map};
+  }
+  _groupAliasCandidates = sharedModelLanes(fetched);
+  _renderGroupAliasCandidates();
+  if (!body) return;
+}
+
+function _renderGroupAliasCandidates() {
+  const body = document.getElementById('groupAliasBody');
+  if (!body) return;
+  const errors = _groupAliasErrors.length
+    ? `<p class="pg-alias-error">${_groupAliasErrors.map(esc).join('<br>')}</p>`
+    : '';
+  if (!_groupAliasCandidates.length) {
+    body.innerHTML = errors + `<p class="field-hint">${esc(t('group.noSharedModels'))}</p>`;
+    return;
+  }
+  body.innerHTML = errors + _groupAliasCandidates.map((candidate, index) => {
+    const lanes = candidate.lanes.map((lane) =>
+      `<span class="tag is-pill">${esc(lane.channel)}${lane.upstream_model ? ` → ${esc(lane.upstream_model)}` : ''}</span>`).join('');
+    return `<div class="pg-alias-row">
+      <input id="gaName${raw(index)}" class="pg-alias-name" value="${esc(candidate.model)}" aria-label="${esc(t('group.aliasName'))}">
+      <div class="pg-alias-lanes">${raw(lanes)}</div>
+      <button class="btn btn-sm btn-primary" onclick="createGroupAlias(${raw(index)})">${esc(t('group.createAlias'))}</button>
+    </div>`;
+  }).join('');
+}
+
+function openGroupAliasModal(groupId) {
+  _groupAliasGroup = groupId;
+  _groupAliasCandidates = [];
+  _groupAliasErrors = [];
+  document.getElementById('groupAliasTitle').textContent = t('group.sharedAlias');
+  document.getElementById('groupAliasBody').innerHTML =
+    `<p class="field-hint">${esc(t('group.aliasLoading'))}</p>`;
+  openModal('groupAliasModal');
+  _loadGroupAliasCandidates(groupId);
+}
+
+async function createGroupAlias(index) {
+  const candidate = _groupAliasCandidates[index];
+  if (!candidate) return;
+  const input = document.getElementById(`gaName${index}`);
+  const model = (input && input.value || '').trim();
+  if (!model) {
+    showToast(t('group.aliasNameRequired'), 'error');
+    if (input) input.focus();
+    return;
+  }
+  const url = '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(_groupAliasGroup)}/alias`;
+  const res = await api.post(url, {model, lanes: candidate.lanes});
+  if (!res.ok) {
+    showToast(res.error || t('toast.error'), 'error');
+    return;
+  }
+  showToast(t('group.aliasCreated', {
+    name: res.model, count: (res.added || []).length,
+  }));
+  closeModal('groupAliasModal');
+  await loadConfig();
+}
+
 // ── Main provider rendering ─────────────────────────────────────────
 
 function renderProviders() {
@@ -2883,7 +3316,8 @@ function renderProviders() {
   const grid = document.getElementById('providerGrid');
   const providers = S.configData.providers || {};
   const allEntries = Object.entries(providers);
-  const totalCount = allEntries.length;
+  const allGroups = _groupEntries();
+  const totalCount = allEntries.length + allGroups.length;
 
   // Show search input only when > 6 providers
   document.getElementById('providerSearch').style.display = totalCount > 6 ? '' : 'none';
@@ -2902,6 +3336,7 @@ function renderProviders() {
   // Filter by search query
   const query = (document.getElementById('providerSearch').value || '').trim().toLowerCase();
   let entries = allEntries;
+  let groups = allGroups;
   if (query) {
     entries = entries.filter(([name, cfg]) => {
       const typeName = providerTypeName(cfg, name);
@@ -2909,24 +3344,38 @@ function renderProviders() {
         typeName.toLowerCase().includes(query) ||
         (cfg.base_url || '').toLowerCase().includes(query);
     });
+    groups = groups.filter(([groupId, group]) => {
+      if ((group.label || groupId).toLowerCase().includes(query)) return true;
+      if (groupId.toLowerCase().includes(query)) return true;
+      return Object.entries(group.channels || {}).some(([channelId, channel]) =>
+        channelId.toLowerCase().includes(query)
+        || String(channel.base_url || '').toLowerCase().includes(query)
+        || String(channel.shim || '').toLowerCase().includes(query));
+    });
   }
 
   // Filter by capability
   if (S._providerFilter !== 'all') {
     entries = entries.filter(([name, cfg]) => _getProviderCaps(cfg, name).includes(S._providerFilter));
+    groups = groups.filter(([, group]) => groupCaps(group).includes(S._providerFilter));
   }
 
   // Status facet: counts answer "how many of the rows I am looking at", so
   // they are taken over the slice the other filters left (the same rule the
-  // models page follows).
-  const statusCounts = { all: entries.length, problem: 0, off: 0, ok: 0 };
+  // models page follows).  A group counts once, by its worst channel.
+  const statusCounts = { all: entries.length + groups.length, problem: 0, off: 0, ok: 0 };
   for (const [name, cfg] of entries) {
     statusCounts[providerStatus(cfg, _getProviderCaps(cfg, name))] += 1;
+  }
+  for (const [, group] of groups) {
+    statusCounts[_groupStatusFacet(group)] += 1;
   }
   _buildProviderStatusSeg(statusCounts);
   if (S._providerStatus && S._providerStatus !== 'all') {
     entries = entries.filter(([name, cfg]) =>
       providerStatus(cfg, _getProviderCaps(cfg, name)) === S._providerStatus);
+    groups = groups.filter(([, group]) =>
+      _groupStatusFacet(group) === S._providerStatus);
   }
 
   // Problems first, switched-off last, otherwise the configured order.  A
@@ -2938,12 +3387,19 @@ function renderProviders() {
     (cfg, name) => _getProviderCaps(cfg, name),
     _pinnedOrder,
   );
+  const groupRank = (group) => {
+    const facet = _groupStatusFacet(group);
+    return facet === 'problem' ? 0 : facet === 'off' ? 2 : 1;
+  };
+  // A stable sort keeps the configured order inside a rank.
+  groups = groups.slice().sort((a, b) => groupRank(a[1]) - groupRank(b[1]));
 
   // Update count
   const countEl = document.getElementById('providerCount');
   if (totalCount > 6) {
-    countEl.textContent = query ? t('provider.count', {shown: entries.length, total: totalCount})
-                                : t('provider.countTotal', {total: totalCount});
+    countEl.textContent = query
+      ? t('provider.count', {shown: entries.length + groups.length, total: totalCount})
+      : t('provider.countTotal', {total: totalCount});
   } else {
     countEl.textContent = '';
   }
@@ -2952,7 +3408,7 @@ function renderProviders() {
   const shimLogo = Object.fromEntries(registeredShims.map(s => [s.name, s.logo]));
   const shimDefaults = Object.fromEntries(registeredShims.map(s => [s.name, s]));
 
-  if (entries.length === 0) {
+  if (entries.length === 0 && groups.length === 0) {
     _setProvidersMessageHtml(filteredEmptyHtml('clearProviderSearch()'));
     return;
   }
@@ -3083,10 +3539,19 @@ function renderProviders() {
     ? `<tr class="provider-section-row"><td colspan="5">${esc(label)}</td></tr>`
     : `<div class="provider-section-head">${esc(label)}</div>`;
   const parts = [];
+  // Accounts first: a group is one object the operator configures, and its
+  // channels are runtime candidates.  Flattening them into the flat grid is
+  // the one thing this card exists to prevent.
+  if (groups.length) {
+    const groupRender = isList ? _groupRowHtml : _groupCardHtml;
+    parts.push(sectionHead(t('group.section')), ...groups.map(groupRender));
+  }
   if (freeEntries.length) {
     parts.push(sectionHead(t('free.section')), ...freeEntries.map(render));
   }
-  if (freeEntries.length && regularEntries.length) parts.push(sectionHead(t('provider.section')));
+  if ((groups.length || freeEntries.length) && regularEntries.length) {
+    parts.push(sectionHead(t('provider.section')));
+  }
   parts.push(...regularEntries.map(render));
   _setProviderMarkup(parts.join(''));
 }
@@ -3676,6 +4141,10 @@ Object.assign(window, {
   _activateSegChild,
   openFreeProvider, refreshFreeModels, revealProviderKey,
   refreshShimHint,
+  openGroupChannelModal, onGroupChannelIdInput, saveGroupChannel,
+  toggleGroupChannel, fetchGroupChannelModels, testGroupChannel,
+  removeGroupChannel, onGroupDeleteCascadeChange, confirmRemoveGroupChannel,
+  openGroupAliasModal, createGroupAlias,
 });
 
 // ── Provider health indicators ───────────────────────────────────────
