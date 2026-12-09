@@ -171,7 +171,7 @@ def _has_reasoning(body: Any) -> bool:
     usage = usage_object("chat_completions", body if isinstance(body, dict) else None)
     if usage is None:
         return False
-    return "reasoning_tokens" in read_usage("chat_completions", usage)
+    return bool(read_usage("chat_completions", usage).get("reasoning_tokens"))
 
 
 def _has_vision(body: Any) -> bool:

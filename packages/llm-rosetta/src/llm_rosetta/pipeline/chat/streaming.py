@@ -9,8 +9,7 @@ from llm_rosetta.ir.passes import ToolNameMap
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
 from .response_order import ResponseState, apply_event_stages
 from llm_rosetta.conversion_warnings import recording_to
-from llm_rosetta.contracts.usage.reader import read_usage, read_usage_any
-from llm_rosetta.contracts.usage.semantics import GOOGLE_METADATA
+from llm_rosetta.contracts.usage.reader import read_usage_any, read_usage_google
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 
 logger = logging.getLogger("llm_rosetta.pipeline.chat")
@@ -136,7 +135,7 @@ class BaselineStreamProcessor:
         # Google format
         um = chunk.get("usageMetadata") or chunk.get("usage_metadata")
         if isinstance(um, dict):
-            result = read_usage(GOOGLE_METADATA, um)
+            result = read_usage_google(um)
             return result if result else None
         return None
 

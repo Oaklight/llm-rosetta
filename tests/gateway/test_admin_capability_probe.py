@@ -115,6 +115,16 @@ class TestInterpretProbe:
         assert result["result"] == "unknown"
         assert "did not show" in result["reason"]
 
+    def test_a_zero_reasoning_count_is_not_evidence(self) -> None:
+        """A reported zero is the same as no reasoning reported."""
+        body = {
+            "choices": [{"message": {"content": "555"}}],
+            "usage": {"completion_tokens_details": {"reasoning_tokens": 0}},
+        }
+        result = testing.interpret_probe("reasoning", 200, body)
+        assert result["result"] == "unknown"
+        assert "did not show" in result["reason"]
+
     @pytest.mark.parametrize(
         ("capability", "error"),
         [

@@ -18,7 +18,7 @@ from llm_rosetta.contracts.usage import (
     token_total,
     usage_object,
 )
-from llm_rosetta.contracts.usage.reader import read_usage_any
+from llm_rosetta.contracts.usage.reader import read_usage_any, read_usage_google
 
 #: One recorded non-streaming body per dialect, with what the ledger keeps.
 _CAPTURES: dict[str, tuple[dict[str, Any], dict[str, int]]] = {
@@ -206,9 +206,62 @@ def test_the_unnamed_dialect_reader_tries_every_headline_spelling():
     }
 
 
+def test_the_unnamed_dialect_reader_keeps_the_old_last_spelling_preference():
+    """A later spelling wins, as the baseline's explicit tuple always did."""
+    assert read_usage_any({"prompt_tokens": 5, "input_tokens": 7}) == {
+        "prompt_tokens": 7
+    }
+    assert read_usage_any(
+        {"input_tokens": 7, "total_input_tokens": 9, "prompt_tokens": 5}
+    ) == {"prompt_tokens": 9}
+
+
+def test_the_unnamed_dialect_reader_does_not_read_google_from_usage():
+    """A Google spelling belongs under ``usageMetadata``, not under ``usage``."""
+    assert read_usage_any({"promptTokenCount": 9}) == {}
+    assert read_usage_any({"prompt_tokens": 5, "promptTokenCount": 9}) == {
+        "prompt_tokens": 5
+    }
+
+
+def test_the_unnamed_dialect_reader_does_not_coerce_a_numeric_string():
+    """Its record has always accepted only a JSON number."""
+    assert read_usage_any({"input_tokens": "3"}) == {}
+
+
+def test_the_google_scan_keeps_the_old_last_spelling_preference():
+    assert read_usage_google({"promptTokenCount": 5, "prompt_token_count": 9}) == {
+        "prompt_tokens": 9
+    }
+
+
+def test_the_format_reader_reads_a_numeric_string_as_its_number():
+    """The old preflight and emulated batch coerced with ``int()``."""
+    assert read_body_usage("chat_completions", {"usage": {"prompt_tokens": "12"}}) == {
+        "prompt_tokens": 12
+    }
+    assert read_usage("messages", {"input_tokens": "7", "output_tokens": "2"}) == {
+        "prompt_tokens": 7,
+        "completion_tokens": 2,
+    }
+
+
 def test_a_body_with_no_usage_object_reads_empty():
     assert read_body_usage("chat_completions", {}) == {}
     assert read_body_usage("google_generate", {"usage": {"prompt_tokens": 1}}) == {}
+
+
+def test_an_empty_usage_location_falls_through_to_a_later_one():
+    body = {"usageMetadata": {}, "usage_metadata": {"promptTokenCount": 5}}
+
+    assert usage_object("google_generate", body) == {"promptTokenCount": 5}
+    assert read_body_usage("google_generate", body) == {"prompt_tokens": 5}
+
+
+def test_an_empty_usage_object_is_still_an_object():
+    """Compact records zeros for an empty usage; do not lose the object."""
+    assert usage_object("messages", {"usage": {}}) == {}
+    assert read_body_usage("messages", {"usage": {}}) == {}
 
 
 def test_an_unknown_format_or_shape_reads_empty():
@@ -217,7 +270,7 @@ def test_an_unknown_format_or_shape_reads_empty():
 
 
 def test_a_counter_that_is_not_a_count_is_left_out():
-    body = {"usage": {"prompt_tokens": "12", "completion_tokens": True}}
+    body = {"usage": {"prompt_tokens": "not a number", "completion_tokens": True}}
 
     assert read_body_usage("chat_completions", body) == {}
 
