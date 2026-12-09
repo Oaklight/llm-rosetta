@@ -15,13 +15,8 @@ import re
 from typing import Any
 
 from ..transport.acp.lane import resolve_acp_lane
-from ..transport.provider_info import (
-    ProviderInfo,
-    anthropic_auth,
-    google_auth,
-    no_auth,
-    openai_auth,
-)
+from ..transport.credential_schemes import auth_header_fn
+from ..transport.provider_info import ProviderInfo, no_auth, openai_auth
 from ..transport.resolver import provider_transport_name
 
 from llm_rosetta.api import FORMAT_SPECS, spec_for
@@ -43,20 +38,15 @@ logger = logging.getLogger("llm-rosetta-gateway")
 # Provider registry — known provider types and their characteristics
 # ---------------------------------------------------------------------------
 
-_AUTH_BUILDERS = {
-    "openai": openai_auth,
-    "anthropic": anthropic_auth,
-    "google": google_auth,
-}
-
 # Derived from the format catalog (``llm_rosetta.formats``).  The registry key
-# is the format.
+# is the format; ``auth`` is the credential-scheme key the factory turns into a
+# header builder at build time, so the one scheme table stays authoritative.
 _PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {}
 for _spec in FORMAT_SPECS:
     if _spec.model_type != "llm" or _spec.url_template is None:
         continue
     _entry: dict[str, Any] = {
-        "auth_header_fn": _AUTH_BUILDERS[_spec.auth or "openai"],
+        "auth": _spec.auth,
         "url_template": _spec.url_template,
     }
     if _spec.stream_url_template:
@@ -905,7 +895,7 @@ def build_provider_info(
     reg = _PROVIDER_REGISTRY.get(base_type)
 
     if reg:
-        auth_fn = reg["auth_header_fn"]
+        auth_fn = auth_header_fn(reg["auth"])
         url_tpl = reg["url_template"]
         stream_tpl = reg.get("stream_url_template")
     else:
