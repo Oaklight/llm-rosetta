@@ -9,7 +9,7 @@ import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
 import { mergeReasoningOverride } from '../core/reasoning-override.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from '../components/provider-picker.js';
-import { providerGroupLabel, splitChannelId } from '../core/provider-groups.js';
+import { providerGroupLabel, splitChannelId, runtimeProviderNames, providerIsDisabled } from '../core/provider-groups.js';
 import { laneGripHtml, laneSwitchHtml, laneWeightInputHtml } from '../components/provider-row.js';
 import { entryHasLane, findLane, laneBody, laneKey, laneLabel } from '../core/lanes.js';
 import { jsArg, logoUrl } from '../core/html.js';
@@ -260,17 +260,20 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
   document.getElementById('modelName').value = model || '';
   document.getElementById('modelName').dataset.originalName = model || '';
   document.getElementById('modelUpstream').value = upstreamModel || '';
-  // Populate the provider picker from config.  Every provider is listed, the
-  // disabled ones dimmed: a model may still point at one.
-  const providers = S.configData ? Object.entries(S.configData.providers) : [];
+  // Populate the provider picker from config.  Every runtime provider is
+  // listed — the flat ones and each group channel — with the disabled ones
+  // dimmed: a model may still point at one.
+  const providers = (S.configData && S.configData.providers) || {};
+  const groups = currentGroups();
+  const providerNames = S.configData ? runtimeProviderNames(providers, groups) : [];
   const muted = new Set(
-    providers.filter(([, cfg]) => cfg.enabled === false).map(([name]) => name),
+    providerNames.filter((name) => providerIsDisabled(name, providers, groups)),
   );
   document.getElementById('modelProviderMenu').innerHTML = providerRowsHtml(
-    providers.map(([name]) => name),
+    providerNames,
     n => `selectModelProvider(${jsArg(n)})`,
     muted,
-    currentGroups(),
+    groups,
   );
   document.getElementById('modelProvider').value = provider || '';
   _syncModelProviderBtn(provider);
@@ -595,22 +598,9 @@ function goToModelsForProvider(provName) {
   renderModels();
 }
 
-function goToProviderFromModel(provName) {
-  const provTab = document.querySelector('[data-tab="providers"]');
-  if (provTab) { provTab.click(); }
-  S._providerFilter = 'all';
-  const allSeg = document.querySelector('#providerSeg > div:first-child');
-  if (allSeg) _activateSegChild(allSeg);
-  window.renderProviders();
-  requestAnimationFrame(() => {
-    const card = document.querySelector(`[data-provider="${provName}"]`);
-    if (card) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      card.classList.add('highlight');
-      setTimeout(() => card.classList.remove('highlight'), 2000);
-    }
-  });
-}
+// `goToProviderFromModel` lives in the providers tab, which knows how to land
+// on a group channel inside its account's card; its window binding is the one
+// inline handlers on this page resolve.
 
 // ── Test menu helpers ──
 
@@ -1901,7 +1891,7 @@ Object.assign(window, {
   switchModelDomain, resetModelFilters, sortModels,
   renderModels, saveModel, toggleModel, editModel, cloneModel,
   selectAllModels, updateModelBulk, bulkModels, toggleMoreMenu,
-  deleteModel, goToModelsForProvider, goToProviderFromModel,
+  deleteModel, goToModelsForProvider,
   removeProviderFromModel, updateProviderWeight, toggleProviderCapability, toggleCapMenu,
   _buildTypeSegControls,
   toggleModelProvider,

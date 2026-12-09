@@ -360,6 +360,10 @@ class AdminConfigDocument(Protocol):
         """Return one provider entry, or ``None`` when it is not configured."""
         ...
 
+    def runtime_provider_entry(self, name: str) -> Any:
+        """The entry a model may name: a flat provider or a compiled group id."""
+        ...
+
     def set_provider(self, name: str, entry: Any) -> Any:
         """Store *entry* under *name* in the ``providers`` section."""
         ...

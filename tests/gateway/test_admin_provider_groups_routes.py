@@ -20,8 +20,10 @@ from llm_rosetta_gateway.admin.routes.config.payload import _provider_groups_pay
 from llm_rosetta_gateway.admin.routes.config.provider_groups import (
     create_group_alias,
     delete_group_channel,
+    delete_provider_group,
     get_group_channel_impact,
     put_group_channel,
+    put_provider_group,
     toggle_group_channel,
 )
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
@@ -424,3 +426,84 @@ def test_group_payload_reports_a_failed_channel():
     assert channel["status"] == "failed"
     assert channel["_auto_disabled"]["category"]
     assert payload["argo"]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_group_settings_update_only_the_group_entry(tmp_path: Path):
+    request = _request(
+        tmp_path,
+        _group_document(),
+        path_params={"group": "argo"},
+        body={"label": "Argo Two", "models_path": "/v2/models"},
+    )
+
+    payload = json.loads((await put_provider_group(request)).body)
+
+    assert payload == {"ok": True, "group": "argo"}
+    group = _on_disk(request)["provider_groups"]["argo"]
+    assert group["label"] == "Argo Two"
+    assert group["models_path"] == "/v2/models"
+    # The channels and the credential are untouched by the settings form.
+    assert group["api_key"] == "sk-group-secret"
+    assert set(group["channels"]) == {"chat", "resp"}
+
+
+def _group_with_models() -> dict[str, Any]:
+    raw = _group_document()
+    raw["providers"] = {
+        "flat": {
+            "type": "openai--chat_completions",
+            "base_url": "https://flat.test",
+            "api_key": "sk-flat",
+        }
+    }
+    raw["models"] = {
+        "shared": {"providers": ["argo/chat", "flat"]},
+        "only": "argo/resp",
+    }
+    return raw
+
+
+@pytest.mark.asyncio
+async def test_delete_group_refuses_by_default_then_trims_on_request(tmp_path: Path):
+    raw = _group_with_models()
+    refusal = await delete_provider_group(
+        _request(tmp_path, raw, path_params={"group": "argo"}, method="DELETE")
+    )
+
+    assert refusal.status_code == 409
+    assert "shared" in json.loads(refusal.body)["error"]
+
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"group": "argo"},
+        query={"cascade": ["trim"]},
+        method="DELETE",
+    )
+    payload = json.loads((await delete_provider_group(request)).body)
+
+    assert payload["ok"] is True
+    assert payload["cascade_deleted_models"] == ["only"]
+    assert payload["cascade_trimmed_models"] == ["shared"]
+    on_disk = _on_disk(request)
+    assert "argo" not in on_disk["provider_groups"]
+    assert "argo/chat" not in json.dumps(on_disk["models"])
+    assert _accepts(request).models["shared"].providers[0].name == "flat"
+
+
+@pytest.mark.asyncio
+async def test_delete_group_sees_a_typed_model_naming_the_group_id(tmp_path: Path):
+    raw = _group_document()
+    raw["provider_groups"]["argo"]["embeddings"] = {
+        "format": "openai",
+        "base_url": "https://embed.test",
+    }
+    raw["models"] = {"embed": {"provider": "argo", "type": "embeddings"}}
+
+    response = await delete_provider_group(
+        _request(tmp_path, raw, path_params={"group": "argo"}, method="DELETE")
+    )
+
+    assert response.status_code == 409
+    assert "embed" in json.loads(response.body)["error"]

@@ -22,15 +22,22 @@
   //     discovery alone. A model on several channels is never assumed to be
   //     the same model.
   //
-  // Vendor shims (`argo--*`, `alcf_*--chat_completions`) ship in extension
-  // sources; install them with `llm-rosetta ext install <source>` or declare
-  // `shims.install` below.
+  // Vendor shims (`argo--*`, `alcf_*--chat_completions`) ship outside core in
+  // the argonne source (#1660), so register that source and the two vendors
+  // this file uses.  The gateway reads the source's manifest, installs the
+  // newest release this core can run (sha256-checked) and caches it; the
+  // admin's Extensions page installs the same releases into `extensions:`.
+  "shims": {
+    "sources": ["argonne"],
+    "install": ["argonne:argo", "argonne:alcf"]
+  },
 
   "provider_groups": {
     // Argo exposes three LLM protocols under one account and one host.
+    // `logo` is an absolute https URL (the admin's logo picker writes one),
+    // never an icon name: the panel renders the value as an image source.
     "argo": {
       "label": "Argo",
-      "logo": "argo",
       "api_key": "${ARGO_API_KEY}",
       "models_path": "/v1/models",
       "channels": {
@@ -56,7 +63,6 @@
     // so one alias below routes across both.
     "alcf": {
       "label": "ALCF",
-      "logo": "argonne",
       "channels": {
         "minerva": {
           "shim": "alcf_minerva--chat_completions"
