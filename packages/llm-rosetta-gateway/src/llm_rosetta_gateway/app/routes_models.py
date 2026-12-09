@@ -129,6 +129,7 @@ async def handle_list_models(request: Any) -> Response:
     * ``type=embeddings`` — only embeddings models (the retired
       ``type=embedding`` is answered with 400 and its replacement)
     * ``type=rerank`` — only rerank models
+    * ``type=decisions`` — only decision models
     * ``type=all`` or omitted — all model types
     """
     config = request.app.gateway_config
@@ -208,6 +209,25 @@ async def handle_list_models(request: Any) -> Response:
                 }
             )
 
+    # Decision models
+    if type_filter is None or type_filter == "decisions":
+        for name in _visible(sorted(config.decisions_models.keys())):
+            provider_name = config.decisions_models[name]
+            api_standard = config.provider_types.get(provider_name, "unknown")
+            data.append(
+                {
+                    "id": name,
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": provider_name,
+                    "api_standard": api_standard,
+                    "capabilities": ["decisions"],
+                    "type": "decisions",
+                    "display_name": name,
+                    "created_at": "1970-01-01T00:00:00Z",
+                }
+            )
+
     all_ids = [d["id"] for d in data]
     return JSONResponse(
         {
@@ -273,6 +293,16 @@ async def handle_list_models_google(request: Any) -> Response:
                     "name": f"models/{name}",
                     "displayName": name,
                     "supportedGenerationMethods": ["rerank"],
+                }
+            )
+
+    if type_filter is None or type_filter == "decisions":
+        for name in _visible(sorted(config.decisions_models.keys())):
+            models_list.append(
+                {
+                    "name": f"models/{name}",
+                    "displayName": name,
+                    "supportedGenerationMethods": ["decisions"],
                 }
             )
 
