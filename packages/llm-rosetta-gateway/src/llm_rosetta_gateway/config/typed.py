@@ -226,6 +226,42 @@ class _TypedKeys:
         )
 
 
+def declares_typed_endpoint(cfg: Any, descriptor: ModelTypeDescriptor) -> bool:
+    """Whether a unified provider entry declares *descriptor*'s endpoint.
+
+    This is the loader's participation rule (``require_declared_format=True``):
+    an enabled entry joins the typed pool when it names the type's format or
+    shim, and the unified entry then wins over a same-named legacy
+    ``<type>_providers`` entry.  An entry that declares neither is a *different*
+    account for that type, so renaming or deleting it must leave the legacy
+    entry alone.
+
+    Args:
+        cfg: A ``providers:`` entry, as written in the config file.
+        descriptor: The model type whose endpoint is asked about.
+
+    Returns:
+        ``True`` when the entry participates in that type's pool.
+    """
+    if not isinstance(cfg, dict) or cfg.get("enabled") is False:
+        return False
+    keys = _TypedKeys.for_descriptor(descriptor)
+    if face_value(cfg, keys.enabled_key, keys.type_name) is False:
+        return False
+    if face_value(cfg, keys.format_key, keys.type_name):
+        return True
+    # The provider-wide ``shim`` / ``type`` also declares a typed endpoint
+    # when its category matches; a retired or unknown name disables the
+    # endpoint instead of raising here (the loader reports it).
+    try:
+        shim = resolve_endpoint_shim(
+            cfg, type_name=keys.type_name, shim_key=keys.shim_key
+        )
+    except Exception:
+        return False
+    return shim is not None
+
+
 def _typed_descriptors() -> list[ModelTypeDescriptor]:
     """The registered model types that carry a typed (non-LLM) endpoint.
 

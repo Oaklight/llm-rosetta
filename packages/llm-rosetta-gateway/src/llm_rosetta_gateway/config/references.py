@@ -219,55 +219,89 @@ def make_model_entry(
     return entry
 
 
-def legacy_model_sections(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def legacy_types_shadowed_by(data: dict[str, Any], provider: str) -> tuple[str, ...]:
+    """The typed model types whose legacy entry the unified *provider* shadows.
+
+    The loader merges the unified pool and a legacy ``<type>_providers``
+    section per type, with the unified entry winning **only when it declares
+    that type's endpoint**.  A chat-only entry and a same-named
+    ``embeddings_providers`` entry are therefore two different accounts: the
+    legacy one is live, and a rename or removal of the chat entry must not
+    touch it.
+
+    Args:
+        data: The raw config document.
+        provider: A unified ``providers:`` key.
+
+    Returns:
+        The type names the unified entry participates in, in registry order.
+    """
+    from .typed import _typed_descriptors, declares_typed_endpoint
+
+    providers = data.get("providers")
+    cfg = providers.get(provider) if isinstance(providers, dict) else None
+    if not isinstance(cfg, dict):
+        return ()
+    return tuple(
+        descriptor.name
+        for descriptor in _typed_descriptors()
+        if declares_typed_endpoint(cfg, descriptor)
+    )
+
+
+def _legacy_types(types: tuple[str, ...] | None) -> tuple[str, ...]:
+    """The legacy section type names to read; every registered type for ``None``."""
+    if types is not None:
+        return types
+    from .typed import _typed_descriptors
+
+    return tuple(descriptor.name for descriptor in _typed_descriptors())
+
+
+def legacy_model_sections(
+    data: dict[str, Any], types: tuple[str, ...] | None = None
+) -> list[tuple[str, dict[str, Any]]]:
     """Return each legacy ``<type>_models`` section paired with its type name.
 
     Only registered model types are read, so an unrelated top-level key that
-    happens to end in ``_models`` is left alone.  The section maps a model name
-    to the same provider-reference shapes the main ``models`` section uses.
+    happens to end in ``_models`` is left alone.
 
-    The legacy sections are a separate provider namespace, keyed by the same
-    name only by coincidence.  A rename or removal treats a same-named entry
-    as the same account: the loader merges both namespaces with the unified
-    entry winning, so a shadowed legacy entry would otherwise become live the
-    moment the unified one left.
+    Args:
+        data: The raw config document.
+        types: The type names to read; every registered type when ``None``.
+
+    Returns:
+        ``(type_name, section)`` for each section the document has.
     """
-    types = _legacy_model_types()
     sections: list[tuple[str, dict[str, Any]]] = []
-    for type_name in types:
+    for type_name in _legacy_types(types):
         models = data.get(f"{type_name}_models")
         if isinstance(models, dict):
             sections.append((type_name, models))
     return sections
 
 
-def legacy_provider_sections(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def legacy_provider_sections(
+    data: dict[str, Any], types: tuple[str, ...] | None = None
+) -> list[tuple[str, dict[str, Any]]]:
     """Return each legacy ``<type>_providers`` section paired with its type."""
-    types = _legacy_model_types()
     sections: list[tuple[str, dict[str, Any]]] = []
-    for type_name in types:
+    for type_name in _legacy_types(types):
         providers = data.get(f"{type_name}_providers")
         if isinstance(providers, dict):
             sections.append((type_name, providers))
     return sections
 
 
-def _legacy_model_types() -> tuple[str, ...]:
-    """The registered non-chat model types whose config sections are legacy."""
-    from llm_rosetta.api import MODEL_TYPES
-
-    return tuple(name for name in MODEL_TYPES if name != "llm")
-
-
 def rename_legacy_refs(data: dict[str, Any], rename_from: str, name: str) -> None:
-    """Rewrite every legacy ``<type>_models`` reference to *rename_from*.
+    """Rewrite the legacy ``<type>_models`` references that follow the rename.
 
-    The sections keep their own provider namespace, but a model entry that
-    names the provider being renamed must follow it; the loader resolves these
-    entries against the merged typed pool, so a stale name would silently drop
-    the lane.
+    Only the types the unified entry shadows are rewritten: a legacy section
+    for a type the entry does not participate in names the *legacy* account,
+    which keeps its name.
     """
-    for _type_name, models in legacy_model_sections(data):
+    types = legacy_types_shadowed_by(data, rename_from)
+    for _type_name, models in legacy_model_sections(data, types):
         for model_name, value in models.items():
             if isinstance(value, str):
                 if value == rename_from:
@@ -277,18 +311,25 @@ def rename_legacy_refs(data: dict[str, Any], rename_from: str, name: str) -> Non
 
 
 def rename_legacy_provider(data: dict[str, Any], rename_from: str, name: str) -> None:
-    """Move a same-named legacy provider entry onto the new name.
+    """Move a shadowed legacy provider entry onto the new name.
+
+    Only the types the unified entry participates in are considered.  Every
+    section is checked before any is changed, so a conflict leaves the
+    document untouched.
 
     Raises:
-        ValueError: A legacy section already defines *name*, so moving the
-            old entry onto it would replace an account.  The caller maps this
+        ValueError: A shadowed legacy section already defines *name*, so the
+            rename would silently replace an account.  The caller maps this
             to its own conflict response.
     """
-    for type_name, providers in legacy_provider_sections(data):
-        if rename_from not in providers:
-            continue
+    types = legacy_types_shadowed_by(data, rename_from)
+    sections = legacy_provider_sections(data, types)
+    for type_name, providers in sections:
         if name in providers:
             raise ValueError(f"{type_name}_providers already defines {name!r}")
+    for _type_name, providers in sections:
+        if rename_from not in providers:
+            continue
         items = list(providers.items())
         providers.clear()
         for key, value in items:
@@ -296,8 +337,18 @@ def rename_legacy_provider(data: dict[str, Any], rename_from: str, name: str) ->
 
 
 def drop_legacy_provider(data: dict[str, Any], name: str) -> None:
-    """Remove a same-named entry from every legacy provider section."""
-    for _type_name, providers in legacy_provider_sections(data):
+    """Remove the shadowed same-named legacy provider entries.
+
+    A legacy entry the unified entry does not shadow is a live, distinct
+    account and stays.
+
+    Args:
+        data: The raw config document.  The unified entry must still be
+            present, because it decides which types are shadowed.
+        name: The unified ``providers:`` key being removed.
+    """
+    types = legacy_types_shadowed_by(data, name)
+    for _type_name, providers in legacy_provider_sections(data, types):
         providers.pop(name, None)
 
 

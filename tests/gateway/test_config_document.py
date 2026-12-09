@@ -291,10 +291,10 @@ def test_config_draft_rename_uses_the_document_layer(tmp_path):
     assert draft.data["models"]["m"]["routing"]["rules"][0]["use"] == "new"
 
 
-def test_rename_cascades_into_the_legacy_typed_sections():
-    """A same-named legacy entry follows the unified rename."""
+def test_rename_cascades_into_a_shadowed_legacy_entry():
+    """A legacy entry the unified one outranks for its type follows the rename."""
     data: dict[str, Any] = {
-        "providers": {"old": dict(PROVIDER)},
+        "providers": {"old": {**PROVIDER, "embeddings_format": "openai"}},
         "models": {"m": {"provider": "old"}},
         "embeddings_providers": {
             "old": {"format": "openai", "base_url": "https://e.test"}
@@ -311,9 +311,12 @@ def test_rename_cascades_into_the_legacy_typed_sections():
     GatewayConfig(data)
 
 
-def test_remove_provider_cascades_into_the_legacy_typed_sections():
+def test_remove_provider_cascades_into_a_shadowed_legacy_entry():
     data: dict[str, Any] = {
-        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "providers": {
+            "p": {**PROVIDER, "embeddings_format": "openai"},
+            "q": dict(PROVIDER),
+        },
         "models": {
             "trimmed": {"providers": ["p", "q"]},
             "only_p": {"provider": "p"},
@@ -332,6 +335,70 @@ def test_remove_provider_cascades_into_the_legacy_typed_sections():
     assert "p" not in data["embeddings_providers"]
     assert "embed" not in data["embeddings_models"]
     GatewayConfig(data)
+
+
+def test_rename_leaves_a_legacy_entry_the_unified_entry_does_not_shadow():
+    """A chat-only provider and a same-named embeddings account are distinct.
+
+    The loader only lets the unified entry win a type it declares, so renaming
+    the chat provider must not move the live embeddings account.
+    """
+    data: dict[str, Any] = {
+        "providers": {"old": dict(PROVIDER)},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "old": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "old"},
+    }
+
+    ConfigDocument(data).rename_provider("old", "new")
+
+    assert data["models"]["m"]["provider"] == "new"
+    assert "old" in data["embeddings_providers"]
+    assert "new" not in data["embeddings_providers"]
+    assert data["embeddings_models"]["embed"] == "old"
+    assert GatewayConfig(data).embeddings_models["embed"] == "old"
+
+
+def test_remove_provider_leaves_a_legacy_entry_it_does_not_shadow():
+    """Deleting the chat provider must not refuse or delete a live embeddings lane."""
+    data: dict[str, Any] = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {},
+        "embeddings_providers": {
+            "p": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "p"},
+    }
+    document = ConfigDocument(data)
+
+    removal = document.remove_provider("p")  # default cascade="refuse"
+
+    assert removal.deleted_models == ()
+    assert "p" not in data["providers"]
+    assert "p" in data["embeddings_providers"]
+    assert data["embeddings_models"]["embed"] == "p"
+    assert GatewayConfig(data).embeddings_models["embed"] == "p"
+
+
+def test_rename_refuses_to_shadow_a_legacy_name_and_changes_nothing():
+    """A rename onto a live legacy account of a shadowed type is a conflict."""
+    data: dict[str, Any] = {
+        "providers": {"old": {**PROVIDER, "embeddings_format": "openai"}},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "new": {"format": "openai", "base_url": "https://other.test"}
+        },
+    }
+
+    with pytest.raises(ConfigDocumentError) as caught:
+        ConfigDocument(data).rename_provider("old", "new")
+
+    assert caught.value.kind == "legacy_conflict"
+    assert "old" in data["providers"]
+    assert "new" not in data["providers"]
+    assert data["models"]["m"]["provider"] == "old"
 
 
 def test_add_lane_converts_a_single_provider_entry_and_keeps_its_upstream():
