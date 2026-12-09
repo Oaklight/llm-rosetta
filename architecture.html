@@ -1113,32 +1113,29 @@ flowchart TB
     <div class="scroll"><div class="stage" id="stage-lanes"><pre class="mmd-src" id="m-lanes">flowchart TB
   REQ(["request"]) --&gt; SEL["route selection&lt;br/&gt;model → ResolvedRoute + provider_info"]
   SEL --&gt; RES["TransportResolver.for_provider&lt;br/&gt;one lookup for every request path"]
-  RES --&gt;|"transport_key == http"| HTTP["app.transport&lt;br/&gt;the one HTTP slot"]
-  RES --&gt;|"key in app.transports"| LANE["app.transports[key]&lt;br/&gt;extension-owned lane instance"]
+  RES --&gt;|"http slot"| HTTP["app.transport&lt;br/&gt;the one HTTP slot"]
+  RES --&gt;|"lane key"| LANE["app.transports[key]&lt;br/&gt;extension-owned lane instance"]
   RES --&gt;|"missing"| MISS["MissingLaneTransport"]
   MISS --&gt; E503["503&lt;br/&gt;names provider + transport key&lt;br/&gt;no HTTP fallback"]
   HTTP --&gt; PATH["request path&lt;br/&gt;prepare · convert · send"]
   LANE --&gt; PATH
   PATH --&gt; FAIL{"refusal or connection failure?"}
-  FAIL --&gt;|"failover"| NEW["new ResolvedRoute + provider_info"]
-  NEW --&gt; RES
+  FAIL --&gt;|"failover: re-resolve the new provider"| RES
   PATH --&gt; CAP{"optional capability"}
   CAP --&gt;|"count_tokens"| CT["LaneTokenCounter&lt;br/&gt;else on HTTP: Messages sibling&lt;br/&gt;else local estimate"]
   CAP --&gt;|"list_models"| LM["LaneModelCatalogue&lt;br/&gt;or an explicit lane error"]
   CAP --&gt;|"probe_provider"| PR["LaneProbe&lt;br/&gt;admin connectivity test"]
   CAP --&gt;|"lane reading"| LR["LaneReadingSink&lt;br/&gt;allowance reported by the lane"]
-  BUILD["app creation / config reload&lt;br/&gt;build_lane_transports"] --&gt; TAB["app.transports&lt;br/&gt;http deliberately absent"]
-  TAB --&gt; RES
-  HTTP -.-&gt;|"never rebuilt or closed by a lane reload"| BUILD
+  RELOAD["app creation / config reload&lt;br/&gt;build_lane_transports swaps the table&lt;br/&gt;http is never rebuilt or closed"] -.-&gt; RES
 
   classDef http fill:#dbeafe,stroke:#2563eb,color:#0b2545
   classDef lane fill:#fde8c8,stroke:#e08a00,color:#4a2c00
   classDef missing fill:#f8d7da,stroke:#c0392b,color:#4a0f14
   classDef opt fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   class HTTP http
-  class LANE,TAB lane
+  class LANE lane
   class MISS,E503 missing
-  class CT,LM,PR,LR opt
+  class CT,LM,PR,LR,RELOAD opt
 </pre></div></div>
   </div>
 
@@ -1146,7 +1143,7 @@ flowchart TB
   <span><i class="sw http"></i>HTTP 槽位(<code>app.transport</code>)</span>
   <span><i class="sw lane"></i>扩展 lane / <code>app.transports</code> 表</span>
   <span><i class="sw missing"></i>配置与运行时不匹配:缺失 lane → 503,不回退 HTTP</span>
-  <span><i class="sw optional"></i>可选能力 Protocol(虚线描边)</span>
+  <span><i class="sw optional"></i>可选能力 Protocol / 注解节点(虚线描边)</span>
 </p>
 <p class="caption">颜色表示节点类别,不表示完成度;某个 lane 是否实现了某能力见第 7 节的矩阵。</p>
 
