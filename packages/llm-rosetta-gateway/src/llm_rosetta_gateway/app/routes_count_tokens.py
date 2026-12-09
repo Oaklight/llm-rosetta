@@ -50,7 +50,7 @@ from ..proxy.lifecycle import (
 from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
-from ..proxy import error_response_for_source, relay_response
+from ..proxy import error_response_for_source, extract_model, relay_response
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
 from ..transport import (
     UpstreamConnectionError,
@@ -207,7 +207,7 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
     if not isinstance(body, dict):
         return _error(request_id, 400, "Invalid JSON body")
 
-    model = body.get("model")
+    model = extract_model(SOURCE_FORMAT, body)
     if not model:
         return _error(request_id, 400, "Missing 'model' in request body")
 

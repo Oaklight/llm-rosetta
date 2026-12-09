@@ -29,6 +29,7 @@ from llm_rosetta.api import (
     BatchJob,
     BatchResultItem,
     BatchSpec,
+    ProviderType,
     batch_results_to_ir,
     batch_spec_for,
     ir_to_batch,
@@ -63,7 +64,7 @@ CrossFailure = Literal[
 ]
 
 #: The OpenAI client surface's two formats, chosen by the create's endpoint.
-_OPENAI_ENDPOINTS: dict[str, str] = {
+_OPENAI_ENDPOINTS: dict[str, ProviderType] = {
     "/v1/chat/completions": "chat_completions",
     "/v1/responses": "open_responses",
 }
@@ -77,7 +78,7 @@ BATCH_TERMINAL_STATES = frozenset(
 )
 
 
-def openai_client_format(endpoint: Any) -> str:
+def openai_client_format(endpoint: Any) -> ProviderType:
     """The client format an OpenAI create's ``endpoint`` names."""
     if isinstance(endpoint, str) and endpoint in _OPENAI_ENDPOINTS:
         return _OPENAI_ENDPOINTS[endpoint]

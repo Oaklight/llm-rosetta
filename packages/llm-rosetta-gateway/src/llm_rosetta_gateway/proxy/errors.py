@@ -57,6 +57,17 @@ from ..transport.token_refresh import force_refresh
 logger = get_logger()
 
 
+def _client_model(body: dict[str, Any], route: ResolvedRoute) -> str:
+    """The model the client named, for the error row and the capture record.
+
+    The reader lives in :mod:`proxy.prepare`; the import is local because
+    that module imports this one for its refusal responses.
+    """
+    from .prepare import extract_model
+
+    return extract_model(route.source_provider, body) or ""
+
+
 async def _upstream_error_passthrough(
     resp_status: int,
     resp_error_text: str,
@@ -103,7 +114,7 @@ async def _upstream_error_passthrough(
         request_body=body,
         response_text=resp_error_text,
         converted_body=target_body,
-        model=body.get("model", ""),
+        model=_client_model(body, route),
         source_provider=route.source_provider,
         target_provider=route.target_provider,
         provider_name=route.provider_name,
@@ -122,7 +133,7 @@ async def _upstream_error_passthrough(
                 request_id=(
                     extra_headers.get("x-request-id", "") if extra_headers else ""
                 ),
-                model=body.get("model", ""),
+                model=_client_model(body, route),
                 source_provider=route.source_provider,
                 target_provider=route.target_provider,
                 is_stream=False,
@@ -222,7 +233,7 @@ async def _connection_error_response(
         request_body=body,
         response_text=str(exc),
         converted_body=target_body,
-        model=body.get("model", ""),
+        model=_client_model(body, route),
         source_provider=route.source_provider,
         target_provider=route.target_provider,
         provider_name=route.provider_name,
@@ -239,7 +250,7 @@ async def _connection_error_response(
                 request_id=(
                     extra_headers.get("x-request-id", "") if extra_headers else ""
                 ),
-                model=body.get("model", ""),
+                model=_client_model(body, route),
                 source_provider=route.source_provider,
                 target_provider=route.target_provider,
                 is_stream=False,
@@ -289,7 +300,7 @@ async def _first_token_timeout_response(
         request_body=body,
         response_text=message,
         converted_body=target_body,
-        model=body.get("model", ""),
+        model=_client_model(body, route),
         source_provider=route.source_provider,
         target_provider=route.target_provider,
         provider_name=route.provider_name,
@@ -304,7 +315,7 @@ async def _first_token_timeout_response(
                 original_request=body,
                 converted_body=target_body,
                 request_id="",
-                model=body.get("model", ""),
+                model=_client_model(body, route),
                 source_provider=route.source_provider,
                 target_provider=route.target_provider,
                 is_stream=True,

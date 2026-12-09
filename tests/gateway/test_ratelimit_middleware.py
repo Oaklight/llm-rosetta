@@ -22,6 +22,7 @@ from llm_rosetta_gateway.middleware.request_context import (
     resolve_client_ip,
     request_context_var,
 )
+from llm_rosetta_gateway.proxy import extract_model
 
 
 # ---------------------------------------------------------------------------
@@ -146,15 +147,15 @@ class TestExtractClientIp:
 class TestExtractModel:
     def test_from_body(self):
         req = FakeRequest(body={"model": "gpt-4"})
-        assert _extract_model(req) == "gpt-4"
+        assert _extract_model(req, extract_model) == "gpt-4"
 
     def test_from_google_url(self):
         req = FakeRequest(path="/v1beta/models/gemini-pro:generateContent", body={})
-        assert _extract_model(req) == "gemini-pro"
+        assert _extract_model(req, extract_model) == "gemini-pro"
 
     def test_no_model(self):
         req = FakeRequest(path="/v1/chat/completions", body={})
-        assert _extract_model(req) is None
+        assert _extract_model(req, extract_model) is None
 
 
 # ---------------------------------------------------------------------------
@@ -273,42 +274,42 @@ class TestRateLimitHook:
 
     def test_disabled_returns_none(self):
         state = self._make_state(enabled=False)
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest()
         result = _run(hook(req))
         assert result is None
 
     def test_options_skipped(self):
         state = self._make_state(enabled=True, global_quota="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest(method="OPTIONS")
         result = _run(hook(req))
         assert result is None
 
     def test_health_excluded(self):
         state = self._make_state(enabled=True, global_quota="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest(path="/health")
         result = _run(hook(req))
         assert result is None
 
     def test_admin_excluded(self):
         state = self._make_state(enabled=True, global_quota="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest(path="/admin/api/config")
         result = _run(hook(req))
         assert result is None
 
     def test_allows_under_limit(self):
         state = self._make_state(enabled=True, global_quota="100/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest()
         result = _run(hook(req))
         assert result is None
 
     def test_denies_over_global_limit(self):
         state = self._make_state(enabled=True, global_quota="2/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         _run(hook(FakeRequest()))
         _run(hook(FakeRequest()))
         result = _run(hook(FakeRequest()))
@@ -317,7 +318,7 @@ class TestRateLimitHook:
 
     def test_per_ip_isolation(self):
         state = self._make_state(enabled=True, per_ip="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
 
         def _run_with_ip(ip: str):
             ctx = RequestContext(
@@ -339,7 +340,7 @@ class TestRateLimitHook:
 
     def test_per_model_isolation(self):
         state = self._make_state(enabled=True, per_model="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         r1 = _run(hook(FakeRequest(body={"model": "gpt-4"})))
         assert r1 is None
         r2 = _run(hook(FakeRequest(body={"model": "claude"})))
@@ -349,7 +350,7 @@ class TestRateLimitHook:
 
     def test_no_model_skips_per_model(self):
         state = self._make_state(enabled=True, per_model="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         r1 = _run(hook(FakeRequest(path="/v1/models", method="GET", body={})))
         assert r1 is None
         r2 = _run(hook(FakeRequest(path="/v1/models", method="GET", body={})))
@@ -360,7 +361,7 @@ class TestRateLimitHook:
         from llm_rosetta_gateway.keystore import KeyContext
 
         state = self._make_state(enabled=True, per_key="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         ctx = KeyContext(
             label="user-a",
         )
@@ -378,7 +379,7 @@ class TestRateLimitHook:
         from llm_rosetta_gateway.middleware.auth import api_key_context_var
 
         state = self._make_state(enabled=True, per_key="1/m")
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         token = api_key_context_var.set(None)
         try:
             r1 = _run(hook(FakeRequest()))
@@ -550,7 +551,7 @@ class TestRateLimitStateComposite:
         config = FakeConfig(enabled=True, global_quota=["2/m", "100/h"])
         state.rebuild(cast(GatewayConfig, config))
 
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         req = FakeRequest(path="/v1/chat/completions")
 
         assert _run(hook(req)) is None
