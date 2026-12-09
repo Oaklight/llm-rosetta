@@ -1167,6 +1167,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
   <li><code>build_lane_transports</code> 故意排除 <code>http</code>,避免重载时关闭或重建 embedder 的 HTTP 实例。</li>
 </ul>
 <p>统一的是查找入口;将来若要把物理存储也合并,只改 resolver 内部,不改调用方。</p>
+<p>resolver 的构造不要求 HTTP 槽位存在:没有 <code>app.transport</code> 时 lane 查找照常,只有查 <code>"http"</code> 才抛错。这样 admin 列模型时不需要凭空创建一个 HTTP transport。判定“这个 provider 属于哪条 lane”的规则只有一处:<code>transport/resolver.py</code> 的 <code>provider_lane_key</code>(<code>transport_key</code> → <code>transport</code> → <code>"http"</code>);admin 不能引 transport 层,经 <code>AdminContext.provider_lane_key</code> 取同一答案。</p>
 
 <h3>所有请求路径都走 resolver</h3>
 <table>
@@ -1182,7 +1183,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
     <tr><td>batch 同方言 raw relay</td><td>native-batch 解析只把 HTTP lane 作为候选;relay 仍用 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 走逐项仿真,见第 7 节的矩阵。</td></tr>
   </tbody>
 </table>
-<p><code>MissingLaneTransport</code> 是配置与运行时不匹配,不是 HTTP 连接失败。路由层把它转成 503,错误信息点名 provider 和 transport key;不会回退到 HTTP 去拨 placeholder host。admin 的 fetch models 在拿不到 lane 时也返回明确错误。</p>
+<p><code>MissingLaneTransport</code> 是配置与运行时不匹配,不是 HTTP 连接失败。路由层把它转成 503,错误信息点名 provider 和 transport key;不会回退到 HTTP 去拨 placeholder host。这句文案由 <code>lane_missing_message</code> 一处构造,聊天路由、failover、typed pipeline 与 admin 使用同一句;admin 的 fetch models 在拿不到 lane 时也返回它。</p>
 
 <h3>failover 重新解析新 provider 的 lane</h3>
 <p>failover 的选择结果是 <code>(new_route, new_pinfo, retry_body, next_budget)</code>。此时必须:</p>
@@ -1380,11 +1381,11 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
 <h3>admin 边界</h3>
 <p><code>admin/**</code> 只允许从 gateway 导入 <code>admin</code>、<code>admin_api</code> 和 <code>_vendor.httpserver</code>;没有 allowlist(<code>tests/gateway/test_admin_import_boundary.py</code> 就是这条规则)。新的需求先成为 <code>admin_api.py</code> 的成员,再在 <code>app/</code> 实现:</p>
 <ul>
-  <li><code>AdminContext</code>(<code>app/admin_context.py</code>):绑定一个 app 的东西——已生效配置、服务、审计行、jobs、maintenance、<code>transport_for</code>、<code>reload_config</code>。</li>
+  <li><code>AdminContext</code>(<code>app/admin_context.py</code>):绑定一个 app 的东西——已生效配置、服务、审计行、jobs、maintenance、<code>transport_for</code>、<code>provider_lane_key</code>、<code>missing_lane_message</code>、<code>reload_config</code>。</li>
   <li><code>AdminCatalogue</code>(<code>app/admin_catalogue.py</code>,由 <code>create_app</code> 绑定,<code>admin_api.catalogue()</code> 取):进程级事实——model-type / provider registry、常量、vendored helper。它不持有 per-app / per-config 状态。</li>
 </ul>
 <p>admin 读 app 的 <code>request.app.&lt;attr&gt;</code> 由 <code>tests/gateway/test_admin_app_reads.py</code> 计数,名单只允许缩小;新需求是 <code>AdminContext</code> 的成员。只有 <code>app/factory.py</code> 导入 <code>admin</code>(<code>setup_admin</code>、<code>register_admin_routes</code>)。已生效配置经 <code>AdminContext.served_config()</code> 读,不复制到模块级。</p>
-<p>admin 的 “fetch models” 是这条边界的直接例子:route 不再特判 transport,而是 <code>admin_context(request).transport_for(provider_name)</code> 拿 lane,再调用可选 <code>list_models</code>;拿不到 lane 就返回明确错误。</p>
+<p>admin 的 “fetch models” 是这条边界的直接例子:route 不再特判 transport,而是 <code>admin_context(request).transport_for(provider_name)</code> 拿 lane,再调用可选 <code>list_models</code>;拿不到 lane 就返回 <code>missing_lane_message</code> 的同一句话。面板不会为一个 HTTP provider 凭空创建 transport:没有 HTTP 槽位的 app 只会让 HTTP 查找失败,lane 查找照常。</p>
 
 <p class="sub">已核对:页面→脚本、脚本→API 分组(来自各 JS 里的 /admin/api 调用)、9 个标签页及子区域(admin.html)。</p><details class="notes"><summary>说明(3 条)</summary><ul><li>2026-11-30 复核:自上次起 JS 与 html 只有 providers.js(登出提示)和 i18n 的小改动,页面结构未变;后端组件现在只经 AdminContext 访问。</li><li>未核对:右半段“API 分组→后端组件”按名字推断;settings 页的 JS 接线只确认了文件;components/ 是否也被 models 等其他页使用。</li><li>2026-12-01:settings 增加 MCP tools 面板,provider 编辑器增加 allow permission widening 开关(#1922)。</li></ul></details>
 <div class="panel" id="diagram-admin">
@@ -1627,7 +1628,7 @@ jobs / maintenance(异步、管理动作)</pre>
     <tr><td>failover / ACP / extension transport / MCP / admin models / typed</td><td>252 passed</td><td>已验证</td></tr>
     <tr><td>admin boundary / MCP</td><td>323 passed</td><td>已验证</td></tr>
     <tr><td>layers / surface / admin import boundary</td><td>27 passed</td><td>已验证</td></tr>
-    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2015 merge head)</td><td>已验证</td></tr>
+    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2016 merge head)</td><td>已验证</td></tr>
     <tr><td>完全离线(无 CDN)的 Mermaid 渲染</td><td>未跑</td><td>未验证</td></tr>
   </tbody>
 </table>

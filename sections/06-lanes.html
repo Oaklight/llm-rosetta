@@ -30,6 +30,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
   <li><code>build_lane_transports</code> 故意排除 <code>http</code>,避免重载时关闭或重建 embedder 的 HTTP 实例。</li>
 </ul>
 <p>统一的是查找入口;将来若要把物理存储也合并,只改 resolver 内部,不改调用方。</p>
+<p>resolver 的构造不要求 HTTP 槽位存在:没有 <code>app.transport</code> 时 lane 查找照常,只有查 <code>"http"</code> 才抛错。这样 admin 列模型时不需要凭空创建一个 HTTP transport。判定“这个 provider 属于哪条 lane”的规则只有一处:<code>transport/resolver.py</code> 的 <code>provider_lane_key</code>(<code>transport_key</code> → <code>transport</code> → <code>"http"</code>);admin 不能引 transport 层,经 <code>AdminContext.provider_lane_key</code> 取同一答案。</p>
 
 <h3>所有请求路径都走 resolver</h3>
 <table>
@@ -45,7 +46,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
     <tr><td>batch 同方言 raw relay</td><td>native-batch 解析只把 HTTP lane 作为候选;relay 仍用 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 走逐项仿真,见第 7 节的矩阵。</td></tr>
   </tbody>
 </table>
-<p><code>MissingLaneTransport</code> 是配置与运行时不匹配,不是 HTTP 连接失败。路由层把它转成 503,错误信息点名 provider 和 transport key;不会回退到 HTTP 去拨 placeholder host。admin 的 fetch models 在拿不到 lane 时也返回明确错误。</p>
+<p><code>MissingLaneTransport</code> 是配置与运行时不匹配,不是 HTTP 连接失败。路由层把它转成 503,错误信息点名 provider 和 transport key;不会回退到 HTTP 去拨 placeholder host。这句文案由 <code>lane_missing_message</code> 一处构造,聊天路由、failover、typed pipeline 与 admin 使用同一句;admin 的 fetch models 在拿不到 lane 时也返回它。</p>
 
 <h3>failover 重新解析新 provider 的 lane</h3>
 <p>failover 的选择结果是 <code>(new_route, new_pinfo, retry_body, next_budget)</code>。此时必须:</p>

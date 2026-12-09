@@ -29,11 +29,11 @@
 <h3>admin 边界</h3>
 <p><code>admin/**</code> 只允许从 gateway 导入 <code>admin</code>、<code>admin_api</code> 和 <code>_vendor.httpserver</code>;没有 allowlist(<code>tests/gateway/test_admin_import_boundary.py</code> 就是这条规则)。新的需求先成为 <code>admin_api.py</code> 的成员,再在 <code>app/</code> 实现:</p>
 <ul>
-  <li><code>AdminContext</code>(<code>app/admin_context.py</code>):绑定一个 app 的东西——已生效配置、服务、审计行、jobs、maintenance、<code>transport_for</code>、<code>reload_config</code>。</li>
+  <li><code>AdminContext</code>(<code>app/admin_context.py</code>):绑定一个 app 的东西——已生效配置、服务、审计行、jobs、maintenance、<code>transport_for</code>、<code>provider_lane_key</code>、<code>missing_lane_message</code>、<code>reload_config</code>。</li>
   <li><code>AdminCatalogue</code>(<code>app/admin_catalogue.py</code>,由 <code>create_app</code> 绑定,<code>admin_api.catalogue()</code> 取):进程级事实——model-type / provider registry、常量、vendored helper。它不持有 per-app / per-config 状态。</li>
 </ul>
 <p>admin 读 app 的 <code>request.app.&lt;attr&gt;</code> 由 <code>tests/gateway/test_admin_app_reads.py</code> 计数,名单只允许缩小;新需求是 <code>AdminContext</code> 的成员。只有 <code>app/factory.py</code> 导入 <code>admin</code>(<code>setup_admin</code>、<code>register_admin_routes</code>)。已生效配置经 <code>AdminContext.served_config()</code> 读,不复制到模块级。</p>
-<p>admin 的 “fetch models” 是这条边界的直接例子:route 不再特判 transport,而是 <code>admin_context(request).transport_for(provider_name)</code> 拿 lane,再调用可选 <code>list_models</code>;拿不到 lane 就返回明确错误。</p>
+<p>admin 的 “fetch models” 是这条边界的直接例子:route 不再特判 transport,而是 <code>admin_context(request).transport_for(provider_name)</code> 拿 lane,再调用可选 <code>list_models</code>;拿不到 lane 就返回 <code>missing_lane_message</code> 的同一句话。面板不会为一个 HTTP provider 凭空创建 transport:没有 HTTP 槽位的 app 只会让 HTTP 查找失败,lane 查找照常。</p>
 
 {{note:admin}}
 {{diagram:admin}}
