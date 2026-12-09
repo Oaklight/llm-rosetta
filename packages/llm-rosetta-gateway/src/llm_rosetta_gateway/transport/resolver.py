@@ -44,6 +44,26 @@ def provider_lane_key(provider_info: Any) -> str:
     )
 
 
+def provider_transport_name(provider_info: Any) -> str:
+    """The transport *name* *provider_info* declares, without its owner.
+
+    This answers the name question (``"acp"``, ``"http"``), not the lane
+    question :func:`provider_lane_key` answers: an extension-owned lane's name
+    is ``"acp"`` while its key is ``"acme:acp"``.  Use it where the code means
+    "which protocol", and the lane key where it means "which lane instance".
+
+    A duck-typed provider — a test stand-in, an embedder's object — may carry
+    only ``transport``; a provider that names neither is HTTP.
+
+    Args:
+        provider_info: A resolved provider, or a stand-in with the same fields.
+
+    Returns:
+        The transport name.
+    """
+    return str(getattr(provider_info, "transport", "http"))
+
+
 def lane_missing_message(provider_name: str, transport_key: str) -> str:
     """The one sentence a boundary reports for a lane it does not hold.
 
@@ -176,5 +196,6 @@ __all__ = [
     "TransportResolver",
     "lane_missing_message",
     "provider_lane_key",
+    "provider_transport_name",
     "resolver_for_app",
 ]

@@ -22,6 +22,7 @@ import hashlib
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from ..transport.resolver import provider_transport_name
 from .prefix import compute_affinity_identity, extract_prefix_from_ir
 from .stage import RoutingStage
 
@@ -51,7 +52,7 @@ class SessionHeaderAffinity(RoutingStage):
         provider_info = ctx.provider_info
         if provider_info is None:
             return
-        if getattr(provider_info, "transport", "http") == "acp":
+        if provider_transport_name(provider_info) == "acp":
             _serve_agent_lane(ctx, provider_info)
             return
         if not provider_info.session_header:
