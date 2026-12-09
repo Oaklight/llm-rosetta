@@ -103,3 +103,16 @@ class TestTimeoutWiring:
         cfg = GatewayConfig(_minimal_raw())
         app = await create_app(cfg)
         assert app.read_timeout == 300.0
+
+
+def test_the_transports_use_the_one_default():
+    """A literal 300.0 in a transport would still pass a value-only test."""
+    import inspect
+
+    from llm_rosetta_gateway.transport.defaults import DEFAULT_UPSTREAM_TIMEOUT
+    from llm_rosetta_gateway.transport.http.client_pool import HttpClientPool
+    from llm_rosetta_gateway.transport.http.transport import HttpTransport
+
+    for cls in (HttpTransport, HttpClientPool):
+        default = inspect.signature(cls.__init__).parameters["timeout"].default
+        assert default is DEFAULT_UPSTREAM_TIMEOUT

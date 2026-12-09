@@ -611,3 +611,18 @@ def test_the_unit_graph_has_no_cycle():
 
     cycles = [found for unit in CORE_EDGES if (found := cycle_from(unit, (unit,)))]
     assert cycles == []
+
+
+def test_model_types_is_one_object_everywhere() -> None:
+    """The tuple is defined once; every consumer imports that object.
+
+    A re-introduced literal copy with equal contents would pass a value-only
+    test, so this asserts identity across the leaf and every re-export.
+    """
+    import llm_rosetta.model_types as canonical
+    from llm_rosetta import formats, model_vocabulary
+    from llm_rosetta.contracts.usage import normalize
+
+    assert formats.MODEL_TYPES is canonical.MODEL_TYPES
+    assert model_vocabulary.MODEL_TYPES is canonical.MODEL_TYPES
+    assert normalize.MODEL_TYPES is canonical.MODEL_TYPES
