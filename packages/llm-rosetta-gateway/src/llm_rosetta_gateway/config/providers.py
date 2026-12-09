@@ -28,6 +28,7 @@ __all__ = [
     "build_provider_info",
     "duplicate_profile_errors",
     "managed_auth_state_dir",
+    "share_group_credential",
     "validate_provider_profiles",
 ]
 
@@ -821,6 +822,7 @@ def build_provider_info(
     shim_name: str | None = None,
     data_dir: str | None = None,
     config_name: str | None = None,
+    credential_scope: str | None = None,
     quiet: bool = False,
 ) -> ProviderInfo:
     """Create a :class:`ProviderInfo` from a provider config dict.
@@ -858,6 +860,12 @@ def build_provider_info(
     ``token_command`` executable check, the exchange notice) at their normal
     level.  The admin's pre-write validation rebuilds every enabled provider
     on each save, and those lines describe the provider rather than that save.
+
+    *credential_scope* names the account a group channel belongs to.  A shim
+    exchange keys its record directory and its ``AuthContext.provider`` on it,
+    so every channel of one ``provider_groups`` entry resolves to one sign-in
+    while keeping its own config name, ACP profile and telemetry identity.
+    ``None`` keeps the one-scope-per-entry behaviour every flat provider has.
 
     For known provider types the auth and URL logic is looked up from the
     registry.  Unknown types fall back to Bearer-token auth and a simple
@@ -969,6 +977,9 @@ def build_provider_info(
     # The config key, when the caller has one: two providers of the same shim
     # are two accounts, and the exchange must be able to tell them apart.
     provider_key = config_name or shim_name or provider_type
+    # A group's channels are one account: they share the record directory and
+    # the name the exchange sees, while the config key above stays theirs.
+    credential_key = credential_scope or provider_key
 
     # Which transport carries this lane, how its agent starts and where its
     # profile lives.  A name with no transport behind it, or a malformed lane
@@ -1004,14 +1015,14 @@ def build_provider_info(
     auth_cfg = dict(cfg)
     auth_cfg["transport_options"] = lane.transport_options
     auth_context, auth_account_id = _bind_auth_exchange(
-        provider_key, auth_cfg, exchange, data_dir, lane.acp_env
+        credential_key, auth_cfg, exchange, data_dir, lane.acp_env
     )
 
     # Which shim-exchange record directory this entry owns, for the admin
     # lifecycle: the lane resolved its ACP home above, where it knows whether
     # the path was chosen by the gateway or written by the operator.
     managed_auth_home = (
-        _auth_state_dir(data_dir, provider_key) if exchange is not None else None
+        _auth_state_dir(data_dir, credential_key) if exchange is not None else None
     )
 
     return ProviderInfo(
@@ -1219,4 +1230,59 @@ def share_credential(target: ProviderInfo, owner: ProviderInfo) -> None:
         setattr(target, field, getattr(owner, field))
     # ``token_status`` reads through this link rather than copying the dict:
     # a copy would stop describing the credential the moment it refreshed.
+    target.credential_owner = owner
+
+
+#: The credential state a group's non-owner channel reads from the owner.
+#: Unlike :data:`_CREDENTIAL_FIELDS`, this list does **not** include the
+#: minting declaration: a second channel must not seed or refresh a second
+#: credential, so it keeps ``token_command``/``auth_exchange`` empty and lets
+#: the owner's loop write the shared key ring.
+_GROUP_CREDENTIAL_FIELDS: tuple[str, ...] = (
+    "keyless",
+    "credential_token",
+    "credential_source",
+    "quota_identity",
+)
+
+
+def share_group_credential(target: ProviderInfo, owner: ProviderInfo) -> None:
+    """Make one group channel read the group's single credential.
+
+    Every channel of a ``provider_groups`` entry is a separate runtime
+    candidate with its own shim, host, health and telemetry identity, but the
+    group has exactly one credential scope.  The owner channel owns the
+    credential; every other channel:
+
+    * shares the **key ring object**, so the owner's mint and refresh reach it
+      without a second loop;
+    * keeps its own ``config_name``, ACP profile and quota *measurement*, so
+      health, sessions and probes stay per channel;
+    * loses its minting declaration, so startup seeds and the scheduled
+      refresher see one sign-in per group rather than one per channel;
+    * reads ``token_status`` and account/quota identity through the owner.
+
+    A 401 on a non-owner channel is answered by refreshing the owner (see
+    ``proxy.errors._handle_401``), which is why clearing ``token_command``
+    here does not leave the channel unable to renew.
+
+    Args:
+        target: A group channel other than the credential owner.
+        owner: The group's credential-owner channel.
+    """
+    target.key_ring = owner.key_ring
+    for field in _GROUP_CREDENTIAL_FIELDS:
+        setattr(target, field, getattr(owner, field))
+    target.quota_provider_blocked = owner.quota_provider_blocked
+    # The owner is the one entry that mints; the others report through it.
+    target.token_command = None
+    target.token_command_env = None
+    target.token_input = ""
+    target.token_refresh_interval = owner.token_refresh_interval
+    target.auth_exchange = None
+    target.auth_context = None
+    # One sign-in record belongs to the owner.  Leaving a path here would let
+    # a later delete of one channel remove the group's credential.
+    target.managed_auth_state_dir = None
+    # ``token_status`` reads through this link rather than copying the dict.
     target.credential_owner = owner

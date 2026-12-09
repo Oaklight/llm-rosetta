@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any
 from llm_rosetta_gateway.observability.maintenance import Registry
 from llm_rosetta.contracts.routing import ResolvedRoute
 
-from .providers import build_provider_info
+from .providers import build_provider_info, share_group_credential
+from .groups import (
+    GroupCompilation,
+    group_account_token,
+    parse_provider_groups,
+)
 from ..routing import (
     AnchorStage,
     EligibilityStage,
@@ -73,6 +78,52 @@ if TYPE_CHECKING:
     from ..transport.mcp_fetch import FetchPolicy
 
 
+def _compile_provider_groups(
+    config: GatewayConfig, raw: dict[str, Any], flat_providers: dict[str, Any]
+) -> tuple[dict[str, Any], GroupCompilation]:
+    """Merge ``provider_groups`` into the flat entries the runtime pools read.
+
+    The document itself is never touched: compiled ids exist only in the
+    runtime pool, so saving the document cannot flatten a group.  The grouped
+    document and its admin-safe view are kept on the config.
+    """
+    config.raw_provider_groups = raw.get("provider_groups")
+    compilation = parse_provider_groups(config.raw_provider_groups, flat_providers)
+    config.provider_groups = compilation.groups
+    config.credential_scopes = compilation.scope_of
+    config.provider_group_members = compilation.members
+    entries = {**flat_providers, **compilation.runtime_entries()}
+    return entries, compilation
+
+
+def _share_group_credentials(
+    providers: dict[str, ProviderInfo], compilation: GroupCompilation
+) -> None:
+    """Make every group channel read the group's one credential.
+
+    The owner channel mints and refreshes; the others read the same key ring,
+    account token and quota identity without starting a second sign-in.  This
+    runs before quota binding (which re-derives the identity from the
+    credential) and before the login-profile check (a non-owner has no exchange
+    of its own, so it does not look like a duplicate profile).
+    """
+    for group_id, owner_id in compilation.credential_owners.items():
+        owner = providers.get(owner_id)
+        if owner is None:  # pragma: no cover - scope_of covers every entry
+            continue
+        # A group is one account even before an exchange can name it: give it
+        # a stable identity so tier-2 routing and quota ownership do not fall
+        # back to one identity per channel.
+        if owner.credential_token is None and not owner.keyless:
+            owner.credential_token = group_account_token(group_id)
+        for member_id in compilation.members.get(group_id, ()):
+            if member_id == owner_id:
+                continue
+            target = providers.get(member_id)
+            if target is not None:
+                share_group_credential(target, owner)
+
+
 class GatewayConfig:
     """Parsed and validated gateway configuration."""
 
@@ -98,7 +149,16 @@ class GatewayConfig:
     default_decisions_format: str
 
     # Runtime state, filled by the parsing and resolution modules.
-    _raw_providers: dict[str, dict[str, str]]
+    _raw_providers: dict[str, Any]
+    # ``provider_groups`` as written, kept so the grouped document survives a
+    # load/save round trip; ``provider_groups`` below is the admin-safe
+    # compiled view (label, logo, channel ids), never the raw credentials.
+    raw_provider_groups: dict[str, Any] | None
+    provider_groups: dict[str, dict[str, Any]]
+    # The credential scope of each compiled channel, keyed by runtime id, and
+    # the enabled runtime ids of each group, owner first.
+    credential_scopes: dict[str, str]
+    provider_group_members: dict[str, tuple[str, ...]]
     # Every lane each model names, disabled providers included: the Routing
     # board reads this so a lane the gateway took out does not disappear.
     declared_model_lanes: dict[str, list[dict[str, Any]]]
@@ -159,7 +219,7 @@ class GatewayConfig:
     rate_limit_per_ip: str | list[str] | None
     rate_limit_per_key: str | list[str] | None
     rate_limit_per_model: str | list[str] | None
-    raw_providers: dict[str, dict[str, str]]
+    raw_providers: dict[str, Any]
     read_timeout: float
     request_log: dict[str, Any]
     root_redirect: str | None
@@ -256,17 +316,18 @@ class GatewayConfig:
         self.shims = parse_shims_section(raw_shims, config_path, document=raw)
         self.shims_signature = shims_signature(raw)
 
-        all_providers: dict[str, dict[str, str]] = raw.get("providers", {})
+        flat_providers: dict[str, Any] = raw.get("providers", {})
+        all_providers, groups = _compile_provider_groups(self, raw, flat_providers)
 
         # The unfiltered view, for consumers that have to see a *disabled*
         # provider too: the shim-removal advisory warns about a config that would
-        # break the moment it is switched back on.  It is the caller's mapping,
-        # so `_resolve_provider_types` correcting legacy names in place is
-        # visible here as well.
-        self.raw_providers: dict[str, dict[str, str]] = all_providers
+        # break the moment it is switched back on.  It holds the flat entries
+        # and the compiled ``provider_groups`` channels; the document itself is
+        # not this mapping, so a group is never flattened into it.
+        self.raw_providers: dict[str, Any] = all_providers
 
         # Filter out disabled providers (enabled defaults to True)
-        self._raw_providers: dict[str, dict[str, str]] = {
+        self._raw_providers: dict[str, Any] = {
             name: cfg
             for name, cfg in all_providers.items()
             if cfg.get("enabled", True) is not False
@@ -389,10 +450,15 @@ class GatewayConfig:
                 global_proxy=self.proxy,
                 shim_name=self.provider_shim_names.get(name),
                 config_name=name,
+                credential_scope=self.credential_scopes.get(name),
                 data_dir=self.data_dir,
             )
             for name, cfg in self._raw_providers.items()
         }
+
+        # One group is one credential scope; see _share_group_credentials for
+        # why this runs before quota binding and the login-profile check.
+        _share_group_credentials(self.providers, groups)
 
         # Two entries may not resolve to one login profile: a sign-in would
         # then serve both, which is the one thing a persistent profile must

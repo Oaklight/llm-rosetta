@@ -25,6 +25,7 @@ from typing import Any
 from llm_rosetta.api import MODEL_TYPES, get_shim, retired_names
 
 from .document import ConfigDocument, ConfigDocumentError, ProviderRemoval
+from .groups import parse_provider_groups
 from .io import JsoncConfigIO, config_lock, write_config
 from .loader import PATHS_TO_TRY, discover_config
 from .providers import build_provider_info, known_provider_types
@@ -704,9 +705,19 @@ class ConfigDraft:
         return errors
 
     def _validate_models(
-        self, models: dict[str, Any], providers: dict[str, Any]
+        self,
+        models: dict[str, Any],
+        providers: dict[str, Any],
+        extra_providers: set[str] | None = None,
     ) -> list[str]:
-        """Validate every model's type and provider references."""
+        """Validate every model's type and provider references.
+
+        *extra_providers* holds the runtime ids ``provider_groups`` compiles
+        (``<group>/<channel>`` and the group-level typed-face entry), which a
+        model may name even though the document's ``providers`` does not list
+        them.
+        """
+        extra = extra_providers or set()
         errors: list[str] = []
         for name, value in models.items():
             refs = _model_providers(value)
@@ -732,7 +743,7 @@ class ConfigDraft:
             if not isinstance(section, dict):
                 section = {}
             for provider in refs:
-                if provider not in section:
+                if provider not in section and provider not in extra:
                     errors.append(
                         f"model {name!r} names provider {provider!r}, which is "
                         f"not configured for {model_type}"
@@ -778,8 +789,22 @@ class ConfigDraft:
         provider_result = self._validate_providers(providers, server)
         errors.extend(provider_result.errors)
         warnings.extend(provider_result.warnings)
+        # ``provider_groups`` is additive; validate its ids, keys and channel
+        # references here so a headless edit is refused before the write, the
+        # same way the admin preflight refuses a flat provider.  A valid
+        # compilation also tells the model check about the compiled channel
+        # ids a model may name.
+        group_ids: set[str] = set()
+        try:
+            group_ids = set(
+                parse_provider_groups(
+                    self.data.get("provider_groups"), providers
+                ).runtime_entries()
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
         errors.extend(self._validate_server(server))
-        errors.extend(self._validate_models(models, providers))
+        errors.extend(self._validate_models(models, providers, group_ids))
         errors.extend(self._validate_debug(debug))
 
         if not providers:
