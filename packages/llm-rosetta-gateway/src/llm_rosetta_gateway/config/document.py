@@ -19,12 +19,22 @@ from typing import Any
 from .model_limits import CONTEXT_WINDOW_KEYS, MAX_OUTPUT_TOKENS_KEYS
 from .references import (
     Lane,
+    drop_legacy_provider,
     drop_rules_naming,
+    entry_lanes as entry_lanes_of,
+    entry_name,
     entry_uses_single_provider,
+    lane_hidden,
     lane_key,
     lane_of,
+    lane_outcome as lane_outcome_of,
     lanes_named,
+    legacy_model_sections,
+    make_lane,
+    make_model_entry,
     model_provider_names,
+    rename_legacy_provider,
+    rename_legacy_refs,
     rename_model_provider_refs,
 )
 
@@ -95,19 +105,380 @@ class ConfigDocument:
         return [name for name in self.providers if isinstance(name, str)]
 
     def models_using_provider(self, provider: str) -> list[str]:
-        """Return the model names that route through *provider* on any lane."""
+        """Return the model names that route through *provider* on any lane.
+
+        The legacy ``<type>_models`` sections are included: a same-named entry
+        is the same account, because the loader merges the typed pools with the
+        unified one winning over the legacy name.
+        """
+        names: list[str] = []
         models = self.data.get("models")
-        if not isinstance(models, dict):
-            return []
-        return [
-            str(model)
-            for model, value in models.items()
-            if provider in model_provider_names(value)
-        ]
+        if isinstance(models, dict):
+            names.extend(
+                str(model)
+                for model, value in models.items()
+                if provider in model_provider_names(value)
+            )
+        for _type_name, section in legacy_model_sections(self.data):
+            names.extend(
+                str(model)
+                for model, value in section.items()
+                if provider in model_provider_names(value)
+            )
+        return list(dict.fromkeys(names))
 
     def lanes(self, entry: Any, provider: str) -> list[Lane]:
         """Return every lane of *provider* a model entry lists."""
         return lanes_named(entry, provider)
+
+    def provider_entry(self, name: str) -> Any:
+        """Return one provider entry, or ``None`` when it is not configured."""
+        providers = self._existing_section("providers")
+        if providers is None:
+            return None
+        return providers.get(name)
+
+    def set_provider(self, name: str, entry: Any) -> Any:
+        """Store *entry* under *name* in the ``providers`` section."""
+        self.providers[name] = entry
+        return entry
+
+    def model_names(self) -> list[str]:
+        """Return the configured model names in document order."""
+        models = self._existing_section("models")
+        return [str(name) for name in models] if models is not None else []
+
+    def has_model(self, name: str) -> bool:
+        """Whether the document defines model *name*."""
+        models = self._existing_section("models")
+        return models is not None and name in models
+
+    def model_entry(self, name: str) -> Any:
+        """Return one model entry, or ``None`` when it is not defined."""
+        models = self._existing_section("models")
+        if models is None:
+            return None
+        return models.get(name)
+
+    def entry_lanes(self, entry: Any) -> list[Lane]:
+        """Return every lane a model entry declares, in declared order."""
+        return entry_lanes_of(entry)
+
+    def model_lanes(self, model: str, provider: str) -> list[Lane]:
+        """Return every lane of *provider* model *model* declares."""
+        return lanes_named(self.model_entry(model), provider)
+
+    def lane_outcome(
+        self, model: str, provider: str, upstream: str | None = None
+    ) -> str:
+        """Say what adding one lane to *model* would do, without changing it.
+
+        Returns ``"merged"`` when the lane can be added, ``"skipped"`` when it
+        is already there, or ``"ignored"`` when the entry cannot hold a lane.
+        """
+        return lane_outcome_of(self.model_entry(model), lane_key(provider, upstream))
+
+    def normalize_model(self, name: str) -> Any:
+        """Return model *name* as an object, converting a bare provider name.
+
+        Returns ``None`` when the model is not defined.  An entry of any other
+        non-object shape is returned unchanged for the caller to refuse.
+        """
+        models = self._existing_section("models")
+        if models is None or name not in models:
+            return None
+        entry = models[name]
+        if isinstance(entry, str):
+            entry = make_model_entry(entry)
+            models[name] = entry
+        return entry
+
+    def set_model(
+        self,
+        name: str,
+        provider: str,
+        *,
+        upstream_model: str | None = None,
+        fields: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Write a single-provider model entry.
+
+        *fields* carries every non-reference field the caller decided
+        (capabilities, type, templates, limits).  The provider and its
+        upstream are written here so no caller spells the reference.
+        """
+        entry = make_model_entry(provider, upstream=upstream_model, fields=fields)
+        self.models[name] = entry
+        return entry
+
+    def set_model_enabled(self, name: str, enabled: bool) -> bool:
+        """Turn model *name* on or off, converting a bare provider name.
+
+        Returns ``False`` when the model is not defined or is not an entry the
+        switch can be written on.
+        """
+        entry = self.normalize_model(name)
+        if not isinstance(entry, dict):
+            return False
+        if enabled:
+            entry.pop("enabled", None)
+        else:
+            entry["enabled"] = False
+        return True
+
+    def delete_model(self, name: str) -> bool:
+        """Remove model *name*, returning whether it was there."""
+        models = self._existing_section("models")
+        if models is None or name not in models:
+            return False
+        del models[name]
+        return True
+
+    def set_model_routing(self, model: str, routing: Any) -> None:
+        """Write or clear model *model*'s ``routing`` block.
+
+        A bare provider name is promoted to the object form the block needs.
+        The route validates the block before calling this; here it is only
+        stored, or removed for ``None`` / ``{}``.
+
+        Raises:
+            ConfigDocumentError: The model is missing or is not an object.
+        """
+        entry = self.normalize_model(model)
+        if entry is None:
+            raise ConfigDocumentError(f"Unknown model: '{model}'", kind="missing_model")
+        if not isinstance(entry, dict):
+            raise ConfigDocumentError(
+                f"Model '{model}' is not an object entry", kind="invalid_model"
+            )
+        if routing in (None, {}):
+            entry.pop("routing", None)
+        else:
+            entry["routing"] = routing
+
+    def add_lane(
+        self,
+        model: str,
+        provider: str,
+        *,
+        upstream: str | None = None,
+        weight: int | None = None,
+        capabilities: list[str] | None = None,
+        string_capabilities: list[str] | None = None,
+    ) -> str:
+        """Add one provider lane to *model*, converting the entry if needed.
+
+        A bare name or a single-provider entry becomes a ``providers[]`` entry
+        so the lane it already serves keeps its upstream.  A provider may join
+        several times, each with its own upstream model; only the same lane
+        twice is skipped.
+
+        Args:
+            model: The model entry's name.
+            provider: The provider the new lane names.
+            upstream: The lane's upstream model, or ``None``.
+            weight: The new lane's weight.  ``None`` writes no weight, which is
+                how the editor's own lane add leaves the default.
+            capabilities: Capabilities for the new lane; written only when
+                non-empty.
+            string_capabilities: Capabilities written when a bare string entry
+                becomes a provider list; it stores no capabilities of its own.
+
+        Returns:
+            ``"merged"`` when the lane was added, ``"skipped"`` when it was
+            already there, ``"ignored"`` when the entry cannot hold a lane.
+        """
+        models = self._existing_section("models")
+        if models is None or model not in models:
+            return "ignored"
+        existing = models[model]
+        outcome = lane_outcome_of(existing, lane_key(provider, upstream))
+        if outcome != "merged":
+            return outcome
+        link = make_lane(provider, upstream, weight=weight, capabilities=capabilities)
+        if isinstance(existing, str):
+            old = make_lane(existing, None, weight=1 if weight is None else weight)
+            models[model] = {
+                "providers": [old, link],
+                "capabilities": list(string_capabilities or ["text"]),
+            }
+            return "merged"
+        if not isinstance(existing, dict):
+            return "ignored"
+        if isinstance(existing.get("providers"), list):
+            existing["providers"].append(link)
+            return "merged"
+        provider_name = existing.get("provider")
+        if isinstance(provider_name, str) and provider_name:
+            old_upstream = existing.pop("upstream_model", None)
+            existing.pop("provider")
+            existing["providers"] = [
+                make_lane(provider_name, old_upstream, weight=1),
+                link,
+            ]
+            return "merged"
+        return "ignored"
+
+    def resolve_lane(
+        self, model: str, provider: str, upstream: str | None = None
+    ) -> Lane:
+        """Return the lane a request addresses, or raise why it cannot.
+
+        A provider that appears on several lanes needs *upstream*: guessing
+        would edit or remove a lane the operator did not mean.
+
+        Raises:
+            ConfigDocumentError: The model is missing, the provider is not on
+                it, or the name alone is ambiguous.
+        """
+        entry = self.model_entry(model)
+        if entry is None:
+            raise ConfigDocumentError(
+                f"Model '{model}' not found", kind="missing_model"
+            )
+        lanes = lanes_named(entry, provider)
+        if upstream is not None:
+            lane = lane_key(provider, upstream)
+            if lane in lanes:
+                return lane
+            raise ConfigDocumentError(
+                f"Provider '{provider}' not found on model '{model}'",
+                kind="missing_lane",
+            )
+        if len(lanes) > 1:
+            listed = ", ".join(
+                repr(lane[1]) if lane[1] else "no upstream" for lane in lanes
+            )
+            raise ConfigDocumentError(
+                f"Provider '{provider}' appears on {len(lanes)} lanes of "
+                f"model '{model}' ({listed}); send 'upstream_model' to name one",
+                kind="ambiguous_lane",
+            )
+        if not lanes:
+            raise ConfigDocumentError(
+                f"Provider '{provider}' not found on model '{model}'",
+                kind="missing_lane",
+            )
+        return lanes[0]
+
+    def set_lane_attrs(
+        self,
+        model: str,
+        provider: str,
+        *,
+        upstream: str | None = None,
+        weight: int | None = None,
+        enabled: bool | None = None,
+        capabilities: Any = None,
+        set_capabilities: bool = False,
+    ) -> bool:
+        """Change one lane's weight, switch or capability override.
+
+        A provider entry turned off keeps its place in the list with
+        ``enabled: false``, so the operator can turn it back on instead of
+        re-adding it.  ``enabled`` true removes the key, which is the default.
+        A lane stored as a bare name is promoted to an object to hold the
+        value.
+
+        Returns:
+            ``True`` when the lane was found, ``False`` otherwise.
+
+        Raises:
+            ConfigDocumentError: The model is missing or cannot hold lanes.
+        """
+        entry = self.model_entry(model)
+        if not isinstance(entry, dict) or not isinstance(entry.get("providers"), list):
+            raise ConfigDocumentError(
+                "Weights are only supported for multi-provider models",
+                kind="not_multi_provider",
+            )
+        target = lane_key(provider, upstream)
+        for index, item in enumerate(entry["providers"]):
+            if lane_of(item) != target:
+                continue
+            if isinstance(item, str):
+                item = make_lane(item)
+                entry["providers"][index] = item
+            if weight is not None:
+                if weight == 1:
+                    item.pop("weight", None)
+                else:
+                    item["weight"] = weight
+            if enabled is not None:
+                if enabled:
+                    item.pop("enabled", None)
+                else:
+                    item["enabled"] = False
+            if set_capabilities:
+                if capabilities:
+                    item["capabilities"] = list(capabilities)
+                else:
+                    item.pop("capabilities", None)
+            return True
+        return False
+
+    def reorder_lanes(self, model: str, providers: Any) -> None:
+        """Put a model's provider lanes in the order given.
+
+        Two lists are legal.  One names every entry and is written as given, so
+        the Models page's menu can carry a switched-off lane too.  The other
+        names only the lanes the Routing board reads; a hidden lane keeps the
+        slot it already holds.
+
+        Raises:
+            ConfigDocumentError: The entry has no lane list, the order is not a
+                list of names, a name is not on the model, or the list is not a
+                permutation of the visible lanes.
+        """
+        entry = self.model_entry(model)
+        if not isinstance(entry, dict) or "providers" not in entry:
+            raise ConfigDocumentError(
+                "Order is only supported for multi-provider models",
+                kind="not_multi_provider",
+            )
+        if not isinstance(providers, list) or not all(
+            isinstance(item, str) for item in providers
+        ):
+            raise ConfigDocumentError(
+                "'providers' must be a list of provider names",
+                kind="invalid_order",
+            )
+        raw = entry["providers"]
+        if not isinstance(raw, list):
+            raise ConfigDocumentError(
+                "Order is only supported for multi-provider models",
+                kind="not_multi_provider",
+            )
+        by_name = {entry_name(item): item for item in raw}
+        if len(providers) == len(by_name) and set(providers) == set(by_name):
+            entry["providers"] = [by_name[name] for name in providers]
+            return
+        raw_providers = self._existing_section("providers")
+        visible = [item for item in raw if not lane_hidden(item, raw_providers)]
+        visible_names = {entry_name(item) for item in visible}
+        unknown = [name for name in providers if name not in visible_names]
+        if unknown:
+            raise ConfigDocumentError(
+                f"Provider '{unknown[0]}' is not on model '{model}'",
+                kind="unknown_provider",
+            )
+        if len(providers) != len(visible) or len(set(providers)) != len(providers):
+            missing = sorted(visible_names - set(providers))
+            detail = (
+                f"missing {', '.join(repr(item) for item in missing)}"
+                if missing
+                else "a name appears twice"
+            )
+            raise ConfigDocumentError(
+                f"The new order must name every provider of model "
+                f"'{model}' once: {detail}",
+                kind="invalid_order",
+            )
+        wanted = iter([str(item) for item in providers])
+        entry["providers"] = [
+            by_name[next(wanted)] if not lane_hidden(item, raw_providers) else item
+            for item in raw
+        ]
 
     def rename_provider(self, rename_from: str, name: str) -> None:
         """Rename one provider and rewrite every model reference to it.
@@ -144,14 +515,23 @@ class ConfigDocument:
             providers[name if key == rename_from else key] = value
 
         models = self.data.get("models")
-        if not isinstance(models, dict):
-            return
-        for model_name, value in models.items():
-            if isinstance(value, str):
-                if value == rename_from:
-                    models[model_name] = name
-            else:
-                rename_model_provider_refs(value, rename_from, name)
+        if isinstance(models, dict):
+            for model_name, value in models.items():
+                if isinstance(value, str):
+                    if value == rename_from:
+                        models[model_name] = name
+                else:
+                    rename_model_provider_refs(value, rename_from, name)
+
+        # The legacy typed sections are a separate namespace, but a same-named
+        # entry is shadowed by the unified one, so it follows the rename.  A
+        # legacy section that already defines the new name would have its
+        # account replaced; refuse instead.
+        try:
+            rename_legacy_provider(self.data, rename_from, name)
+        except ValueError as exc:
+            raise ConfigDocumentError(str(exc), kind="legacy_conflict") from exc
+        rename_legacy_refs(self.data, rename_from, name)
 
     def remove_lane(
         self,
@@ -239,7 +619,9 @@ class ConfigDocument:
         ):
             drop_rules_naming(existing, provider)
         if len(remaining) == 1:
-            self._collapse_to_single_provider(model, existing, remaining[0])
+            self._collapse_to_single_provider(
+                self.models, model, existing, remaining[0]
+            )
         else:
             existing["providers"] = remaining
         return True
@@ -259,7 +641,13 @@ class ConfigDocument:
         models = self._existing_section("models")
         if models is None:
             return None
-        existing = models.get(model)
+        return self._remove_provider_lanes_from(models, model, provider)
+
+    def _remove_provider_lanes_from(
+        self, section: dict[str, Any], model: str, provider: str
+    ) -> str | None:
+        """Remove every lane of *provider* from one section's model entry."""
+        existing = section.get(model)
         if existing is None:
             return None
         lanes = lanes_named(existing, provider)
@@ -267,7 +655,7 @@ class ConfigDocument:
             return None
         drop_rules_naming(existing, provider)
         if entry_uses_single_provider(existing):
-            del models[model]
+            del section[model]
             return "deleted"
         if not isinstance(existing, dict):
             return None
@@ -276,10 +664,10 @@ class ConfigDocument:
             return None
         remaining = [item for item in raw_lanes if lane_of(item) not in lanes]
         if not remaining:
-            del models[model]
+            del section[model]
             return "deleted"
         if len(remaining) == 1:
-            self._collapse_to_single_provider(model, existing, remaining[0])
+            self._collapse_to_single_provider(section, model, existing, remaining[0])
         else:
             existing["providers"] = remaining
         return "trimmed"
@@ -319,25 +707,55 @@ class ConfigDocument:
                 f"provider {name!r} is used by models: {', '.join(sorted(used))}",
                 kind="provider_in_use",
             )
+        deleted, trimmed = self._cascade_provider_removal(name, cascade)
+        self.delete_provider_entry(name)
+        return ProviderRemoval(
+            tuple(dict.fromkeys(deleted)), tuple(dict.fromkeys(trimmed))
+        )
+
+    def _cascade_provider_removal(
+        self, name: str, cascade: str
+    ) -> tuple[list[str], list[str]]:
+        """Remove the provider's lanes or affected models from every section.
+
+        The main model section and the legacy typed sections both name the
+        provider.  A same-named legacy entry is the same account: the loader
+        merges the typed pools with the unified one winning, so it must not
+        become live when the unified entry leaves.
+        """
         deleted: list[str] = []
         trimmed: list[str] = []
-        if cascade == "trim":
-            for model in used:
-                outcome = self.remove_provider_lanes(model, name)
+        sections: list[dict[str, Any]] = []
+        main_models = self._existing_section("models")
+        if main_models is not None:
+            sections.append(main_models)
+        sections.extend(
+            section for _type_name, section in legacy_model_sections(self.data)
+        )
+        for section in sections:
+            affected = [
+                str(model)
+                for model, value in section.items()
+                if name in model_provider_names(value)
+            ]
+            for model in affected:
+                if cascade == "delete":
+                    section.pop(model, None)
+                    deleted.append(model)
+                    continue
+                outcome = self._remove_provider_lanes_from(section, model, name)
                 if outcome == "deleted":
                     deleted.append(model)
                 elif outcome == "trimmed":
                     trimmed.append(model)
-        elif cascade == "delete":
-            models = self.models
-            for model in used:
-                models.pop(model, None)
-                deleted.append(model)
-        self.delete_provider_entry(name)
-        return ProviderRemoval(tuple(deleted), tuple(trimmed))
+        return deleted, trimmed
 
     def delete_provider_entry(self, name: str) -> Any:
         """Remove one provider entry and return it.
+
+        A same-named entry in a legacy ``<type>_providers`` section goes with
+        it, for the same reason: it is shadowed while the unified entry exists
+        and would otherwise start serving when that entry is deleted.
 
         Raises:
             ConfigDocumentError: The provider is missing.
@@ -347,7 +765,9 @@ class ConfigDocument:
             raise ConfigDocumentError(
                 f"Provider '{name}' not found", kind="missing_provider"
             )
-        return providers.pop(name)
+        entry = providers.pop(name)
+        drop_legacy_provider(self.data, name)
+        return entry
 
     def _existing_section(self, key: str) -> dict[str, Any] | None:
         value = self.data.get(key)
@@ -363,7 +783,7 @@ class ConfigDocument:
         return value
 
     def _collapse_to_single_provider(
-        self, name: str, existing: dict[str, Any], sole: Any
+        self, section: dict[str, Any], name: str, existing: dict[str, Any], sole: Any
     ) -> None:
         """Collapse a multi-provider model to the single-provider format.
 
@@ -404,4 +824,4 @@ class ConfigDocument:
             caps = sole.get("capabilities")
             if caps:
                 entry["capabilities"] = caps
-        self.models[name] = entry
+        section[name] = entry

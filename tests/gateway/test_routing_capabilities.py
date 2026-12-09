@@ -414,35 +414,34 @@ class TestTheEdge:
 class TestTheAdminWrite:
     """The drawer's field writes the entry, and a blank clears it."""
 
-    def test_setting_capabilities_writes_the_entry(self):
-        from llm_rosetta_gateway.admin.routes.config.model_providers import (
-            _set_provider_attrs,
-        )
+    @staticmethod
+    def _document(plist: list) -> Any:
+        from llm_rosetta_gateway.config import ConfigDocument
 
+        return ConfigDocument({"models": {"m": {"providers": plist}}})
+
+    def test_setting_capabilities_writes_the_entry(self):
         plist = [{"name": "a"}]
 
-        assert _set_provider_attrs(plist, "a", None, None, ["text", "vision"])
+        assert self._document(plist).set_lane_attrs(
+            "m", "a", capabilities=["text", "vision"], set_capabilities=True
+        )
         assert plist[0]["capabilities"] == ["text", "vision"]
 
     def test_a_blank_field_removes_the_declaration(self):
-        from llm_rosetta_gateway.admin.routes.config.model_providers import (
-            _set_provider_attrs,
-        )
-
         plist = [{"name": "a", "capabilities": ["text"]}]
 
-        assert _set_provider_attrs(plist, "a", None, None, [])
+        assert self._document(plist).set_lane_attrs(
+            "m", "a", capabilities=[], set_capabilities=True
+        )
         assert "capabilities" not in plist[0]
 
     def test_an_unsent_field_leaves_the_entry_alone(self):
-        from llm_rosetta_gateway.admin.routes.config.model_providers import (
-            _set_provider_attrs,
-        )
-
         plist = [{"name": "a", "capabilities": ["text"]}]
 
-        assert _set_provider_attrs(plist, "a", 3, None)
+        assert self._document(plist).set_lane_attrs("m", "a", weight=3)
         assert plist[0]["capabilities"] == ["text"]
+        assert plist[0]["weight"] == 3
 
 
 class _Upstream:

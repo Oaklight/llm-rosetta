@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
@@ -13,69 +12,23 @@ from .._shared import (
     config_mutate,
     parse_json_body,
 )
-from .bulk import Lane, lane_key
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
 
-def _lane_of(item: Any) -> Lane | None:
-    """The lane one provider item describes (a bare name has no upstream)."""
-    if isinstance(item, str):
-        return lane_key(item, None)
-    if isinstance(item, dict) and isinstance(item.get("name"), str):
-        return lane_key(item["name"], item.get("upstream_model"))
-    return None
-
-
-def _lanes_named(existing: Any, provider: str) -> list[Lane]:
-    """Every lane of *provider* the entry lists, in order.
-
-    The singular ``provider`` key wins when an invalid document carries both
-    keys, the same precedence the config document layer uses.
-    """
-    if isinstance(existing, str):
-        return [lane_key(existing, None)] if existing == provider else []
-    if not isinstance(existing, dict):
-        return []
-    if isinstance(existing.get("provider"), str):
-        lane = lane_key(existing["provider"], existing.get("upstream_model"))
-        return [lane] if lane[0] == provider else []
-    if isinstance(existing.get("providers"), list):
-        lanes = [_lane_of(item) for item in existing["providers"]]
-        return [lane for lane in lanes if lane is not None and lane[0] == provider]
-    return []
-
-
-def _target_lane(
-    name: str, existing: Any, provider: str, upstream: str | None
-) -> tuple[Lane | None, Response | None]:
-    """The lane a request addresses, or a 409 when the name is not enough.
-
-    A provider may appear on several lanes.  Naming only the provider is
-    unambiguous while it appears once; with several lanes the caller has to
-    send ``upstream_model`` too, because guessing would edit or remove a lane
-    the operator did not mean.
-    """
-    lanes = _lanes_named(existing, provider)
-    if upstream is not None:
-        lane = lane_key(provider, upstream)
-        return (lane, None) if lane in lanes else (None, None)
-    if len(lanes) > 1:
-        listed = ", ".join(
-            repr(lane[1]) if lane[1] else "no upstream" for lane in lanes
-        )
-        return None, JSONResponse(
-            {
-                "error": f"Provider '{provider}' appears on {len(lanes)} lanes of "
-                f"model '{name}' ({listed}); send 'upstream_model' to name one"
-            },
-            status_code=409,
-        )
-    return (lanes[0], None) if lanes else (None, None)
+def _target_lane_error(name: str, provider: str, exc: ValueError) -> Response:
+    """Map a lane-resolution refusal from the document layer to HTTP."""
+    kind = getattr(exc, "kind", None)
+    if kind == "ambiguous_lane":
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    return JSONResponse(
+        {"error": f"Provider '{provider}' not found on model '{name}'"},
+        status_code=404,
+    )
 
 
 def _remove_provider_from_entry(
-    models: dict[str, Any],
+    document: Any,
     name: str,
     provider: str,
     upstream: str | None = None,
@@ -86,24 +39,19 @@ def _remove_provider_from_entry(
     (the caller should commit).  The reference rules live in the config
     document layer; this function only maps its outcome to HTTP.
     """
-    existing = models.get(name)
+    existing = document.model_entry(name)
     if existing is None:
         return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
 
-    lane, ambiguity = _target_lane(name, existing, provider, upstream)
-    if ambiguity is not None:
-        return ambiguity
-    if lane is None:
-        return JSONResponse(
-            {"error": f"Provider '{provider}' not found on model '{name}'"},
-            status_code=404,
-        )
+    try:
+        lane = document.resolve_lane(name, provider, upstream)
+    except ValueError as exc:
+        return _target_lane_error(name, provider, exc)
 
     single = existing.get("provider") if isinstance(existing, dict) else None
     if isinstance(existing, str) or (isinstance(single, str) and single):
         return _last_lane_refusal(name)
 
-    document = catalogue().config_document({"models": models})
     try:
         removed = document.remove_lane(name, provider, lane[1], exact=True)
     except ValueError as exc:
@@ -135,7 +83,7 @@ def _last_lane_refusal(name: str) -> JSONResponse:
 
 
 def _remove_all_lanes_of_provider(
-    models: dict[str, Any], name: str, provider: str
+    document: Any, name: str, provider: str
 ) -> str | None:
     """Remove every lane of *provider* from the model entry *name*.
 
@@ -144,7 +92,7 @@ def _remove_all_lanes_of_provider(
     in the config document layer.
 
     Args:
-        models: The config's ``models`` mapping, changed in place.
+        document: The reference-aware document, changed in place.
         name: The model entry to trim.
         provider: The provider being removed from the document.
 
@@ -153,128 +101,29 @@ def _remove_all_lanes_of_provider(
         ``"trimmed"`` when it kept the lanes that remain; ``None`` when it
         does not name *provider* at all.
     """
-    document = catalogue().config_document({"models": models})
     return document.remove_provider_lanes(name, provider)
 
 
-def _entry_name(entry: Any) -> str:
-    """The provider an entry names, whether it is a string or an object."""
-    return entry if isinstance(entry, str) else entry.get("name", "")
-
-
-def _lane_hidden(entry: Any, raw_providers: dict[str, Any] | None) -> bool:
-    """Whether the selector skips this entry, so the board does not show it.
-
-    A lane is off the route when the operator turned the entry off, or when
-    the provider behind it is not in the document at all — a disabled provider
-    is dropped before the route is built, and the model entry it leaves behind
-    is inert.
-    """
-    if isinstance(entry, dict) and entry.get("enabled") is False:
-        return True
-    if raw_providers is None:
-        return False
-    provider = raw_providers.get(_entry_name(entry))
-    if provider is None:
-        return True
-    return isinstance(provider, dict) and provider.get("enabled") is False
-
-
-def _reorder_request_error(name: str, existing: Any, providers: Any) -> Response | None:
-    """The shape checks: the model has a list, and so does the request."""
-    if not isinstance(existing, dict) or "providers" not in existing:
-        return JSONResponse(
-            {"error": "Order is only supported for multi-provider models"},
-            status_code=400,
-        )
-    if not isinstance(providers, list) or not all(
-        isinstance(item, str) for item in providers
-    ):
-        return JSONResponse(
-            {"error": "'providers' must be a list of provider names"},
-            status_code=400,
-        )
-    return None
-
-
-def _permutation_error(
-    name: str, providers: list[str], visible_names: set[str]
-) -> Response:
-    """Refuse a list that is not a permutation of the lanes the board shows."""
-    missing = sorted(visible_names - set(providers))
-    detail = (
-        f"missing {', '.join(repr(item) for item in missing)}"
-        if missing
-        else "a name appears twice"
-    )
-    return JSONResponse(
-        {
-            "error": f"The new order must name every provider of model "
-            f"'{name}' once: {detail}"
-        },
-        status_code=400,
-    )
-
-
-def _reorder_visible(
-    existing: dict[str, Any],
-    name: str,
-    providers: list[str],
-    raw: list[Any],
-    raw_providers: dict[str, Any] | None,
-    by_name: dict[str, Any],
-) -> Response | None:
-    """Reorder the lanes the board shows, leaving the hidden ones in place."""
-    visible = [entry for entry in raw if not _lane_hidden(entry, raw_providers)]
-    visible_names = {_entry_name(entry) for entry in visible}
-    unknown = [entry for entry in providers if entry not in visible_names]
-    if unknown:
-        return JSONResponse(
-            {"error": f"Provider '{unknown[0]}' is not on model '{name}'"},
-            status_code=400,
-        )
-    # A permutation, not a list: a dropped name would silently remove a lane
-    # from the route, which is what the remove-provider route is for.
-    if len(providers) != len(visible) or len(set(providers)) != len(providers):
-        return _permutation_error(name, providers, visible_names)
-    wanted: Iterator[str] = iter(providers)
-    existing["providers"] = [
-        by_name[next(wanted)] if not _lane_hidden(entry, raw_providers) else entry
-        for entry in raw
-    ]
-    return None
-
-
 def _reorder_providers(
-    models: dict[str, Any],
+    document: Any,
     name: str,
     providers: Any,
-    raw_providers: dict[str, Any] | None = None,
 ) -> Response | None:
     """Put a model's providers in the order given, or say why not.
 
     The order is the route the selector reads — the first eligible provider of
     an ``ordered`` model, the tie-break of every other strategy — so it is
-    written where the route is declared, not kept in the panel.
+    written where the route is declared, not kept in the panel.  The document
+    layer owns the shape checks and the hidden-lane rule.
 
     Returns a :class:`JSONResponse` error, or ``None`` on success (the caller
     commits).
     """
-    existing = models[name]
-    error = _reorder_request_error(name, existing, providers)
-    if error is not None:
-        return error
-    raw = existing["providers"]
-    by_name = {_entry_name(entry): entry for entry in raw}
-    # Two lists are legal.  The full one names every entry — the Models page's
-    # provider menu shows the switched-off ones too — and is written as given.
-    # The short one names only the lanes the selector reads, because the
-    # Routing board does not show a lane the operator turned off; those keep
-    # the slots they already hold.
-    if len(providers) == len(by_name) and set(providers) == set(by_name):
-        existing["providers"] = [by_name[entry] for entry in providers]
-        return None
-    return _reorder_visible(existing, name, providers, raw, raw_providers, by_name)
+    try:
+        document.reorder_lanes(name, providers)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return None
 
 
 async def reorder_model_providers(request: Any, **kwargs: Any) -> Response:
@@ -288,14 +137,13 @@ async def reorder_model_providers(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
-        models = ctx.data.get("models", {})
-        if name not in models:
+        if not document.has_model(name):
             return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
 
-        err_resp = _reorder_providers(
-            models, name, body.get("providers"), ctx.data.get("providers", {})
-        )
+        err_resp = _reorder_providers(document, name, body.get("providers"))
         if err_resp is not None:
             return err_resp
 
@@ -346,12 +194,13 @@ async def remove_model_provider(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
-        models = ctx.data.get("models", {})
-        if name not in models:
+        if not document.has_model(name):
             return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
 
-        err_resp = _remove_provider_from_entry(models, name, provider, upstream)
+        err_resp = _remove_provider_from_entry(document, name, provider, upstream)
         if err_resp is not None:
             return err_resp
 
@@ -399,54 +248,46 @@ def _validate_weight(raw: Any) -> tuple[int | None, Response | None]:
 _UNSET: Any = object()
 
 
-def _set_provider_attrs(
-    plist: list[Any],
+def _apply_lane_update(
+    document: Any,
+    name: str,
     provider: str,
+    upstream: str | None,
     weight: int | None,
     enabled: bool | None,
-    capabilities: Any = _UNSET,
-    upstream: str | None = None,
-) -> bool:
-    """Find the addressed lane in *plist* and apply the given attributes.
-
-    A provider may appear on several lanes; ``upstream`` picks one.  When it
-    is ``None`` the caller has already established that the provider appears
-    once, so the name is enough.
-
-    A provider entry turned off keeps its place in the list with
-    ``enabled: false``, so the operator can turn it back on instead of
-    re-adding it.  ``enabled`` true removes the key, which is the default.
-
-    Returns True if the lane was found.
-    """
-    target = lane_key(provider, upstream)
-    for i, entry in enumerate(plist):
-        lane = _lane_of(entry)
-        if lane != target:
-            continue
-        if isinstance(entry, str):
-            new_entry: dict[str, Any] = {"name": entry}
-            plist[i] = new_entry
-            entry = new_entry
-        if weight is not None:
-            if weight == 1:
-                entry.pop("weight", None)
-            else:
-                entry["weight"] = weight
-        if enabled is not None:
-            if enabled:
-                entry.pop("enabled", None)
-            else:
-                entry["enabled"] = False
-        if capabilities is not _UNSET:
-            # ``None`` or an empty list clears the declaration, which puts the
-            # entry back to inheriting the provider's own capabilities.
-            if capabilities:
-                entry["capabilities"] = list(capabilities)
-            else:
-                entry.pop("capabilities", None)
-        return True
-    return False
+    capabilities: Any,
+) -> Response | None:
+    """Apply one lane's weight, switch or capabilities, or say why not."""
+    if not document.has_model(name):
+        return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
+    existing = document.model_entry(name)
+    if not isinstance(existing, dict) or "providers" not in existing:
+        return JSONResponse(
+            {"error": "Weights are only supported for multi-provider models"},
+            status_code=400,
+        )
+    try:
+        lane = document.resolve_lane(name, provider, upstream)
+    except ValueError as exc:
+        return _target_lane_error(name, provider, exc)
+    try:
+        found = document.set_lane_attrs(
+            name,
+            provider,
+            upstream=lane[1],
+            weight=weight,
+            enabled=enabled,
+            capabilities=capabilities,
+            set_capabilities=capabilities is not _UNSET,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    if not found:
+        return JSONResponse(
+            {"error": f"Provider '{provider}' not found on model '{name}'"},
+            status_code=404,
+        )
+    return None
 
 
 async def update_model_provider(request: Any, **kwargs: Any) -> Response:
@@ -504,33 +345,14 @@ async def update_model_provider(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
-        models = ctx.data.get("models", {})
-        if name not in models:
-            return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
-
-        existing = models[name]
-        if not isinstance(existing, dict) or "providers" not in existing:
-            return JSONResponse(
-                {"error": "Weights are only supported for multi-provider models"},
-                status_code=400,
-            )
-
-        lane, ambiguity = _target_lane(name, existing, provider, upstream)
-        if ambiguity is not None:
-            return ambiguity
-        if lane is None or not _set_provider_attrs(
-            existing["providers"],
-            provider,
-            weight,
-            enabled,
-            capabilities,
-            upstream=lane[1],
-        ):
-            return JSONResponse(
-                {"error": f"Provider '{provider}' not found on model '{name}'"},
-                status_code=404,
-            )
+        err_resp = _apply_lane_update(
+            document, name, provider, upstream, weight, enabled, capabilities
+        )
+        if err_resp is not None:
+            return err_resp
 
         ctx.commit()
 

@@ -6,11 +6,17 @@ from typing import Any
 
 import pytest
 
+from llm_rosetta_gateway.config import ConfigDocument
 from llm_rosetta_gateway.admin.routes.config import (
     _add_new_models,
     _append_provider_to_model,
     _merge_provider_into_model,
 )
+
+
+def _document(models):
+    """Wrap the test mapping in the reference-aware document layer."""
+    return ConfigDocument({"models": models})
 
 
 class TestAppendProviderToModel:
@@ -19,7 +25,7 @@ class TestAppendProviderToModel:
     def test_string_entry_to_multi(self):
         models = {"gpt-4o": "provider_a"}
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
         )
         assert result == "appended"
         entry = models["gpt-4o"]
@@ -38,7 +44,7 @@ class TestAppendProviderToModel:
             }
         }
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
         )
         assert result == "appended"
         entry = models["gpt-4o"]
@@ -59,7 +65,7 @@ class TestAppendProviderToModel:
             }
         }
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
         )
         assert result == "appended"
         entry = models["gpt-4o"]
@@ -80,7 +86,7 @@ class TestAppendProviderToModel:
             }
         }
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_c", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_c", "gpt-4o", "", {}, ["text"]
         )
         assert result == "appended"
         assert len(models["gpt-4o"]["providers"]) == 3
@@ -95,7 +101,7 @@ class TestAppendProviderToModel:
             }
         }
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
         )
         assert result == "skipped"
         assert len(models["gpt-4o"]["providers"]) == 1
@@ -108,7 +114,7 @@ class TestAppendProviderToModel:
             }
         }
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
         )
         assert result == "skipped"
 
@@ -116,7 +122,7 @@ class TestAppendProviderToModel:
         """A second copy of one provider under one model name is never right."""
         models = {"gpt-4o": "provider_a"}
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_a", "gpt-4o", "", {}, ["text"]
         )
         assert result == "skipped"
         assert models["gpt-4o"] == "provider_a"
@@ -124,7 +130,13 @@ class TestAppendProviderToModel:
     def test_prefix_adds_upstream(self):
         models = {"gpt-4o": {"provider": "provider_a", "capabilities": ["text"]}}
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_b", "gpt-4o-base", "pfx/", {}, ["text"]
+            _document(models),
+            "gpt-4o",
+            "provider_b",
+            "gpt-4o-base",
+            "pfx/",
+            {},
+            ["text"],
         )
         assert result == "appended"
         new_p = models["gpt-4o"]["providers"][-1]
@@ -134,7 +146,7 @@ class TestAppendProviderToModel:
     def test_upstream_map(self):
         models = {"gpt-4o": {"provider": "provider_a", "capabilities": ["text"]}}
         result = _append_provider_to_model(
-            models,
+            _document(models),
             "gpt-4o",
             "provider_b",
             "gpt-4o",
@@ -150,7 +162,7 @@ class TestAppendProviderToModel:
     def test_non_dict_ignored(self):
         models = {"gpt-4o": 42}  # type: ignore[dict-item]
         result = _append_provider_to_model(
-            models, "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
+            _document(models), "gpt-4o", "provider_b", "gpt-4o", "", {}, ["text"]
         )
         assert result == "ignored"
 
@@ -161,7 +173,9 @@ class TestMergeProviderIntoModel:
     def test_merge_into_string_entry(self):
         models = {"gpt-4o": "provider_a"}
         new_p = {"name": "provider_b", "weight": 1, "upstream_model": "openai/gpt-4o"}
-        result = _merge_provider_into_model(models, "gpt-4o", new_p, ["text", "tools"])
+        result = _merge_provider_into_model(
+            _document(models), "gpt-4o", new_p, ["text", "tools"]
+        )
         assert result == "merged"
         entry = models["gpt-4o"]
         assert "providers" in entry
@@ -178,7 +192,9 @@ class TestMergeProviderIntoModel:
             }
         }
         new_p = {"name": "provider_b", "weight": 1, "upstream_model": "openai/gpt-4o"}
-        result = _merge_provider_into_model(models, "gpt-4o", new_p, ["text"])
+        result = _merge_provider_into_model(
+            _document(models), "gpt-4o", new_p, ["text"]
+        )
         assert result == "merged"
         entry = models["gpt-4o"]
         assert "providers" in entry
@@ -196,7 +212,9 @@ class TestMergeProviderIntoModel:
             }
         }
         new_p = {"name": "provider_b", "weight": 1}
-        result = _merge_provider_into_model(models, "gpt-4o", new_p, ["text"])
+        result = _merge_provider_into_model(
+            _document(models), "gpt-4o", new_p, ["text"]
+        )
         assert result == "merged"
         entry = models["gpt-4o"]
         old_p = entry["providers"][0]
@@ -215,7 +233,9 @@ class TestMergeProviderIntoModel:
             }
         }
         new_p = {"name": "provider_c", "weight": 1}
-        result = _merge_provider_into_model(models, "gpt-4o", new_p, ["text"])
+        result = _merge_provider_into_model(
+            _document(models), "gpt-4o", new_p, ["text"]
+        )
         assert result == "merged"
         assert len(models["gpt-4o"]["providers"]) == 3
         assert models["gpt-4o"]["providers"][-1] == new_p
@@ -231,7 +251,8 @@ class TestMergeProviderIntoModel:
         }
         new_p = {"name": "provider_a", "weight": 1, "upstream_model": "x"}
         assert (
-            _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "skipped"
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "skipped"
         )
         assert len(models["gpt-4o"]["providers"]) == 1
 
@@ -246,7 +267,10 @@ class TestMergeProviderIntoModel:
             }
         }
         new_p = {"name": "provider_a", "weight": 1, "upstream_model": "y"}
-        assert _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "merged"
+        assert (
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "merged"
+        )
         assert [lane["upstream_model"] for lane in models["gpt-4o"]["providers"]] == [
             "x",
             "y",
@@ -256,7 +280,8 @@ class TestMergeProviderIntoModel:
         models = {"gpt-4o": "provider_a"}
         new_p = {"name": "provider_a", "weight": 1}
         assert (
-            _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "skipped"
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "skipped"
         )
         assert models["gpt-4o"] == "provider_a"
 
@@ -265,7 +290,10 @@ class TestMergeProviderIntoModel:
         models: dict[str, Any] = {}
         models["gpt-4o"] = "provider_a"
         new_p = {"name": "provider_a", "weight": 1, "upstream_model": "x"}
-        assert _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "merged"
+        assert (
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "merged"
+        )
         entry: Any = models["gpt-4o"]
         assert [lane.get("upstream_model") for lane in entry["providers"]] == [
             None,
@@ -276,7 +304,8 @@ class TestMergeProviderIntoModel:
         models = {"gpt-4o": {"provider": "provider_a", "capabilities": ["text"]}}
         new_p = {"name": "provider_a", "weight": 1}
         assert (
-            _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "skipped"
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "skipped"
         )
         assert "providers" not in models["gpt-4o"]
         assert models["gpt-4o"]["provider"] == "provider_a"
@@ -285,7 +314,8 @@ class TestMergeProviderIntoModel:
         models = {"gpt-4o": 42}  # type: ignore[dict-item]
         new_p = {"name": "provider_b", "weight": 1}
         assert (
-            _merge_provider_into_model(models, "gpt-4o", new_p, ["text"]) == "ignored"
+            _merge_provider_into_model(_document(models), "gpt-4o", new_p, ["text"])
+            == "ignored"
         )
         assert models["gpt-4o"] == 42
 
@@ -296,7 +326,7 @@ class TestAddNewModels:
     def test_add_new(self):
         models: dict = {}
         added, skipped = _add_new_models(
-            models,
+            _document(models),
             ["model-a", "model-b"],
             "prov",
             "",
@@ -310,7 +340,7 @@ class TestAddNewModels:
     def test_skip_existing(self):
         models = {"model-a": {"provider": "old"}}
         added, skipped = _add_new_models(
-            models,
+            _document(models),
             ["model-a"],
             "prov",
             "",
@@ -324,7 +354,7 @@ class TestAddNewModels:
     def test_prefix_and_upstream(self):
         models: dict = {}
         added, _ = _add_new_models(
-            models,
+            _document(models),
             ["gpt-4o"],
             "prov",
             "pfx/",

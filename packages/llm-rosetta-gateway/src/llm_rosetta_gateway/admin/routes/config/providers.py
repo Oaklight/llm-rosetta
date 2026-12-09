@@ -23,7 +23,7 @@ from .._shared import (
 )
 from .payload import _get_gateway_config
 
-from .bulk import Lane, _merge_outcome, _merge_provider_into_model, lane_key
+from .bulk import Lane
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -334,6 +334,8 @@ async def put_provider(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
         existing_providers = ctx.data.get("providers", {})
         resolve_name = body.get("rename_from", name) or name
@@ -362,14 +364,15 @@ async def put_provider(request: Any, **kwargs: Any) -> Response:
             # reaches the config file, with the field named.
             return JSONResponse({"error": str(exc)}, status_code=400)
 
-        # Handle rename: remove old entry and update model references
+        # Handle rename: the document rewrites the old entry and every model
+        # reference to it in one place.
         rename_from = body.get("rename_from")
         if rename_from and rename_from != name:
-            rename_err = _handle_provider_rename(ctx.data, rename_from, name)
+            rename_err = _handle_provider_rename(document, rename_from, name)
             if rename_err is not None:
                 return rename_err
 
-        ctx.data.setdefault("providers", {})[name] = provider_entry
+        document.set_provider(name, provider_entry)
 
         # Write only what the loader will accept.  Saving first and reloading
         # second left a rejected document on disk, and the next process start
@@ -421,15 +424,15 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
-        providers = ctx.data.get("providers", {})
-        if name not in providers:
+        if document.provider_entry(name) is None:
             return JSONResponse(
                 {"error": f"Provider '{name}' not found"}, status_code=404
             )
 
         # Check if any model still references this provider
-        document = catalogue().config_document(ctx.data)
         referencing = document.models_using_provider(name)
 
         from .._shared import _qp
@@ -487,30 +490,32 @@ async def toggle_provider(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
+        document = ctx.document
+        assert document is not None
 
-        providers = ctx.data.get("providers", {})
-        if name not in providers:
+        provider = document.provider_entry(name)
+        if not isinstance(provider, dict):
             return JSONResponse(
                 {"error": f"Provider '{name}' not found"}, status_code=404
             )
 
         # Toggle: if currently enabled (or unset → default True), disable; otherwise enable
-        currently_enabled = providers[name].get("enabled", True)
+        currently_enabled = provider.get("enabled", True)
         new_enabled = not currently_enabled
 
         if new_enabled:
             # Remove the key entirely when re-enabling (True is the default).
             # A prior automatic disable is no longer authoritative after an
             # explicit operator action; the next reload will revalidate it.
-            providers[name].pop("enabled", None)
-            providers[name].pop("_auto_disabled", None)
+            provider.pop("enabled", None)
+            provider.pop("_auto_disabled", None)
             # Enabling is the moment a broken entry becomes loadable — or
             # fatal.  Validate before the switch is written, not after.
             load_error = _config_preflight_error(ctx.data, resolved_data_dir)
             if load_error is not None:
                 return JSONResponse({"error": load_error}, status_code=400)
         else:
-            providers[name]["enabled"] = False
+            provider["enabled"] = False
 
         ctx.commit()
 
@@ -632,7 +637,7 @@ def _rename_merge_conflict(
 
 
 def _handle_rename_merge(
-    models: dict[str, Any],
+    document: Any,
     name: str,
     rename_from: str,
     body: dict[str, Any],
@@ -642,9 +647,11 @@ def _handle_rename_merge(
 
     Returns a 409 JSONResponse if the merge cannot happen or was not
     requested, or ``None`` after performing the merge (caller should save and
-    reload).  A 409 leaves both models untouched.
+    reload).  A 409 leaves both models untouched.  The lane is judged and
+    written by the document layer, so the pre-check and the mutation cannot
+    disagree about which upstream model the new lane asks for.
     """
-    existing = models[name]
+    existing = document.model_entry(name)
     # The lane this merge would add is decided once, here, and the same value
     # is judged and then written — the pre-check and the mutation cannot
     # disagree about which upstream model the new lane asks for.
@@ -653,11 +660,13 @@ def _handle_rename_merge(
         # Omitting the field means "keep what the source lane asked for".  The
         # source model's name is only the last resort, for a source that names
         # no upstream at all — it is usually not a model the provider serves.
-        upstream = _source_upstream(models[rename_from], provider) or rename_from
+        upstream = (
+            _source_upstream(document.model_entry(rename_from), provider) or rename_from
+        )
     else:
         upstream = raw_upstream
-    lane = lane_key(provider, upstream)
-    outcome = _merge_outcome(existing, lane)
+    lane = (provider, upstream or None)
+    outcome = document.lane_outcome(name, provider, upstream)
     if outcome != "merged":
         return _rename_merge_conflict(
             name, rename_from, provider, existing, outcome, lane
@@ -672,15 +681,16 @@ def _handle_rename_merge(
             },
             status_code=409,
         )
-    new_p: dict[str, Any] = {"name": provider, "weight": 1}
-    if upstream:
-        new_p["upstream_model"] = upstream
-    merged = _merge_provider_into_model(
-        models, name, new_p, body.get("capabilities", ["text"])
+    merged = document.add_lane(
+        name,
+        provider,
+        upstream=upstream,
+        weight=1,
+        string_capabilities=body.get("capabilities", ["text"]),
     )
     if merged != "merged":  # defensive: the entry changed shape under us
         return _rename_merge_conflict(
             name, rename_from, provider, existing, merged, lane
         )
-    del models[rename_from]
+    document.delete_model(rename_from)
     return None

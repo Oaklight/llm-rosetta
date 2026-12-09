@@ -16,7 +16,7 @@ from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 from ...admin_api import admin_context, catalogue
 
 if TYPE_CHECKING:
-    from ...admin_api import ConfigIO, GatewayConfig
+    from ...admin_api import AdminConfigDocument, ConfigIO, GatewayConfig
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -202,16 +202,20 @@ class ConfigMutationContext:
 
     Attributes:
         data: The raw config dict loaded from disk.  Mutate in place.
+        document: The same document wrapped by the reference-aware layer.
+            Every provider or lane reference is written through it; the route
+            never constructs one itself.
         error: Set by the context manager if load/save/reload fails.
             Callers should check this after the ``with`` block.
         new_config: The reloaded :class:`GatewayConfig` after a
             successful commit.  ``None`` until commit + reload completes.
     """
 
-    __slots__ = ("data", "error", "new_config", "warnings", "_committed")
+    __slots__ = ("data", "document", "error", "new_config", "warnings", "_committed")
 
     def __init__(self) -> None:
         self.data: dict[str, Any] = {}
+        self.document: AdminConfigDocument | None = None
         self.error: Response | None = None
         self.new_config: GatewayConfig | None = None
         self.warnings: list[dict[str, Any]] = []
@@ -257,6 +261,10 @@ async def config_mutate(
             )
             yield ctx
             return
+
+        # One construction point: the route edits through this wrapper, so the
+        # reference rules live in the config layer rather than in each handler.
+        ctx.document = catalogue().config_document(ctx.data)
 
         # The raw document is the only faithful before-image: a GatewayConfig
         # has already dropped fields the panel can edit.  Keep the copy only
@@ -802,19 +810,23 @@ def _resolve_models_path(provider_cfg: dict, config: Any, name: str) -> str | No
 
 
 def _handle_provider_rename(
-    data: dict[str, Any], rename_from: str, name: str
+    document: Any, rename_from: str, name: str
 ) -> Response | None:
-    """Handle provider rename: remove old entry, update model refs."""
-    providers = data.get("providers", {})
-    if rename_from not in providers:
-        return JSONResponse(
-            {"error": f"Original provider '{rename_from}' not found"},
-            status_code=404,
-        )
-    if name in providers:
-        return JSONResponse(
-            {"error": f"Provider '{name}' already exists"},
-            status_code=409,
-        )
-    catalogue().config_document(data).rename_provider(rename_from, name)
+    """Rename a provider through *document*, mapping its refusal to HTTP.
+
+    The document owns the reference rewrite; this only translates the refusal
+    kind into the response the panel already shows.
+    """
+    try:
+        document.rename_provider(rename_from, name)
+    except ValueError as exc:
+        kind = getattr(exc, "kind", None)
+        if kind == "missing_provider":
+            return JSONResponse(
+                {"error": f"Original provider '{rename_from}' not found"},
+                status_code=404,
+            )
+        if kind in ("provider_exists", "legacy_conflict"):
+            return JSONResponse({"error": str(exc)}, status_code=409)
+        return JSONResponse({"error": str(exc)}, status_code=400)
     return None

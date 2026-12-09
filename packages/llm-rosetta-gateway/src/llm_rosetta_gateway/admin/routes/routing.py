@@ -567,23 +567,14 @@ async def put_model_routing(request: Any, **kwargs: Any) -> Response:
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
-        models = ctx.data.setdefault("models", {})
-        entry = models.get(model)
-        if entry is None:
+        document = ctx.document
+        assert document is not None
+        if not document.has_model(model):
             return JSONResponse({"error": f"Unknown model: '{model}'"}, status_code=404)
-        if isinstance(entry, str):
-            # The bare-string form has nowhere to put a block.
-            entry = {"provider": entry}
-            models[model] = entry
-        if not isinstance(entry, dict):
-            return JSONResponse(
-                {"error": f"Model '{model}' is not an object entry"},
-                status_code=400,
-            )
-        if routing in (None, {}):
-            entry.pop("routing", None)
-        else:
-            entry["routing"] = routing
+        try:
+            document.set_model_routing(model, routing)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
         ctx.commit()
 
     if ctx.error:

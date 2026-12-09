@@ -19,7 +19,7 @@ import pytest
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
 from llm_rosetta_gateway.admin.routes.config.models import put_model
 from llm_rosetta_gateway.admin.routes.config.providers import _handle_rename_merge
-from llm_rosetta_gateway.config import JsoncConfigIO
+from llm_rosetta_gateway.config import ConfigDocument, JsoncConfigIO
 
 PROVIDER = {"type": "openai", "base_url": "https://a.example/v1"}
 
@@ -327,7 +327,11 @@ def test_the_handler_refuses_without_touching_the_models(
     before = json.loads(json.dumps(models, default=str))
 
     response = _handle_rename_merge(
-        models, TARGET, SOURCE, {"provider": "p", "merge": True}, "p"
+        ConfigDocument({"models": models}),
+        TARGET,
+        SOURCE,
+        {"provider": "p", "merge": True},
+        "p",
     )
 
     assert response is not None

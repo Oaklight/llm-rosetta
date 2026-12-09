@@ -289,3 +289,85 @@ def test_config_draft_rename_uses_the_document_layer(tmp_path):
 
     assert draft.data["models"]["m"]["providers"] == ["new"]
     assert draft.data["models"]["m"]["routing"]["rules"][0]["use"] == "new"
+
+
+def test_rename_cascades_into_the_legacy_typed_sections():
+    """A same-named legacy entry follows the unified rename."""
+    data: dict[str, Any] = {
+        "providers": {"old": dict(PROVIDER)},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "old": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "old"},
+    }
+
+    ConfigDocument(data).rename_provider("old", "new")
+
+    assert "old" not in json.dumps(data)
+    assert "new" in data["embeddings_providers"]
+    assert data["embeddings_models"]["embed"] == "new"
+    # A document the gateway accepts after the cascade.
+    GatewayConfig(data)
+
+
+def test_remove_provider_cascades_into_the_legacy_typed_sections():
+    data: dict[str, Any] = {
+        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "models": {
+            "trimmed": {"providers": ["p", "q"]},
+            "only_p": {"provider": "p"},
+        },
+        "embeddings_providers": {
+            "p": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "p"},
+    }
+
+    removal = ConfigDocument(data).remove_provider("p", cascade="trim")
+
+    assert set(removal.deleted_models) == {"only_p", "embed"}
+    assert removal.trimmed_models == ("trimmed",)
+    assert "p" not in data["providers"]
+    assert "p" not in data["embeddings_providers"]
+    assert "embed" not in data["embeddings_models"]
+    GatewayConfig(data)
+
+
+def test_add_lane_converts_a_single_provider_entry_and_keeps_its_upstream():
+    data: dict[str, Any] = {
+        "providers": {"a": dict(PROVIDER), "b": dict(PROVIDER)},
+        "models": {
+            "m": {
+                "provider": "a",
+                "upstream_model": "a-model",
+                "capabilities": ["text", "vision"],
+            }
+        },
+    }
+
+    assert ConfigDocument(data).add_lane("m", "b", upstream="b-model") == "merged"
+
+    entry = data["models"]["m"]
+    assert entry["providers"] == [
+        {"name": "a", "weight": 1, "upstream_model": "a-model"},
+        {"name": "b", "upstream_model": "b-model"},
+    ]
+    assert entry["capabilities"] == ["text", "vision"]
+    GatewayConfig(data)
+
+
+def test_set_model_routing_promotes_a_bare_provider_name():
+    data: dict[str, Any] = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {"m": "p"},
+    }
+
+    ConfigDocument(data).set_model_routing("m", {"strategy": "ordered"})
+
+    assert data["models"]["m"] == {
+        "provider": "p",
+        "routing": {"strategy": "ordered"},
+    }
+    config = GatewayConfig(data)
+    assert config.models["m"].routing.strategy == "ordered"
