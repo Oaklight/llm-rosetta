@@ -73,11 +73,11 @@ def _read(
 ) -> int | None:
     """The non-negative int at *path* inside *payload*, or ``None``.
 
-    With *coerce*, a string that spells an integer is a count too — the same
-    leniency :func:`~llm_rosetta.contracts.usage.normalize.token_total` applies
-    to a stored usage, so a caller reading a provider's numeric string does not
-    lose the counter.  The baseline stream reader does not coerce, because its
-    record has always accepted only a JSON number.
+    With *coerce*, a string that spells an integer and a finite float are
+    counts too: ``int(...)`` yielded the same value for the callers that used
+    it, and the stored usage's own total applies the string leniency.  The
+    baseline stream reader does not coerce, because its record has always
+    accepted only a JSON integer.
     """
     current: Any = payload
     for key in path:
@@ -88,12 +88,19 @@ def _read(
         return None
     if isinstance(current, int):
         return current if current >= 0 else None
-    if coerce and isinstance(current, str):
-        try:
-            value = int(current)
-        except ValueError:
-            return None
-        return value if value >= 0 else None
+    if coerce:
+        if isinstance(current, float):
+            try:
+                value = int(current)
+            except (ValueError, OverflowError):
+                return None
+            return value if value >= 0 else None
+        if isinstance(current, str):
+            try:
+                value = int(current)
+            except ValueError:
+                return None
+            return value if value >= 0 else None
     return None
 
 
@@ -154,9 +161,10 @@ class UsageShape:
 
         Args:
             payload: The usage object, already located on the wire.
-            coerce_strings: Read a numeric string as the number it spells.
-                Off for the baseline stream record, which has always accepted
-                only a JSON number; on for the format-directed reader.
+            coerce_strings: Read a numeric string or float as the integer it
+                yields, in the headline and extended counters alike.  Off for
+                the baseline stream record, which has always accepted only a
+                JSON integer; on for the format-directed reader.
 
         Returns:
             A ledger-view dict, holding only the counters that are present.
@@ -172,11 +180,19 @@ class UsageShape:
             value = _first(payload, paths, coerce=coerce_strings)
             if value is not None:
                 found[column] = value
-        found.update(self.extended(payload))
+        found.update(self.extended(payload, coerce=coerce_strings))
         return found
 
-    def extended(self, payload: Mapping[str, Any]) -> dict[str, int]:
+    def extended(
+        self, payload: Mapping[str, Any], *, coerce: bool = False
+    ) -> dict[str, int]:
         """The cache and reasoning counters this shape finds in *payload*.
+
+        Args:
+            payload: The usage object, already located on the wire.
+            coerce: Read a numeric string or finite float as the integer it
+                yields, the same leniency :meth:`read` applies to the headline
+                counters when it is directed at a known format.
 
         Returns:
             A ledger-column dict, holding only the counters that are present.
@@ -188,7 +204,7 @@ class UsageShape:
             ("reasoning_tokens", self.reasoning),
         ):
             for path in paths:
-                value = _read(payload, path)
+                value = _read(payload, path, coerce=coerce)
                 if value is not None:
                     found[column] = value
                     break
@@ -254,6 +270,12 @@ GOOGLE_INTERACTIONS = UsageShape(
 #: The ACP agent's per-turn tally: its adapter names the halves in camelCase,
 #: a v2 agent in snake_case, and the cache counters are additional to the
 #: input (a ``usage_update`` reports the context size, not this split).
+#:
+#: ``cache_additive`` is declared to match the Messages shape this mirrors, but
+#: it is intentionally unobserved: ACP is upstream-only, so no API standard is
+#: registered against this shape and no repair derives its total.  The
+#: transport's own total fallback (prompt + completion + cache) is local to
+#: :func:`_usage_chunk_of`.
 ACP_TOKENS = UsageShape(
     name="acp-tokens",
     location=(),

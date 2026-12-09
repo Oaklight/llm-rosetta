@@ -225,8 +225,12 @@ def test_the_unnamed_dialect_reader_does_not_read_google_from_usage():
 
 
 def test_the_unnamed_dialect_reader_does_not_coerce_a_numeric_string():
-    """Its record has always accepted only a JSON number."""
+    """Its record has always accepted only a JSON integer."""
     assert read_usage_any({"input_tokens": "3"}) == {}
+
+
+def test_the_unnamed_dialect_reader_does_not_coerce_a_float():
+    assert read_usage_any({"prompt_tokens": 12.5}) == {}
 
 
 def test_the_google_scan_keeps_the_old_last_spelling_preference():
@@ -246,22 +250,56 @@ def test_the_format_reader_reads_a_numeric_string_as_its_number():
     }
 
 
+def test_the_format_reader_coerces_the_extended_counters_too():
+    """``reasoning_tokens: "8"`` was truthy on master's probe."""
+    assert read_usage(
+        "chat_completions",
+        {
+            "prompt_tokens_details": {"cached_tokens": "4"},
+            "completion_tokens_details": {"reasoning_tokens": "8"},
+        },
+    ) == {"cache_read_tokens": 4, "reasoning_tokens": 8}
+
+
+def test_the_format_reader_truncates_a_float_like_int():
+    """``int(12.9)`` is 12, which the old callers recorded."""
+    assert read_body_usage("chat_completions", {"usage": {"prompt_tokens": 12.9}}) == {
+        "prompt_tokens": 12
+    }
+
+
+def test_a_bool_is_never_a_count():
+    assert read_usage("chat_completions", {"prompt_tokens": True}) == {}
+
+
 def test_a_body_with_no_usage_object_reads_empty():
     assert read_body_usage("chat_completions", {}) == {}
     assert read_body_usage("google_generate", {"usage": {"prompt_tokens": 1}}) == {}
 
 
-def test_an_empty_usage_location_falls_through_to_a_later_one():
+def test_an_empty_google_location_falls_through_then_is_absent():
+    """The old ``or`` chain: a later spelling wins; all empty means none."""
     body = {"usageMetadata": {}, "usage_metadata": {"promptTokenCount": 5}}
 
     assert usage_object("google_generate", body) == {"promptTokenCount": 5}
     assert read_body_usage("google_generate", body) == {"prompt_tokens": 5}
+    assert usage_object("google_generate", {"usageMetadata": {}}) is None
+    assert (
+        usage_object("google_generate", {"usageMetadata": {}, "usage_metadata": {}})
+        is None
+    )
 
 
 def test_an_empty_usage_object_is_still_an_object():
     """Compact records zeros for an empty usage; do not lose the object."""
     assert usage_object("messages", {"usage": {}}) == {}
     assert read_body_usage("messages", {"usage": {}}) == {}
+
+
+def test_a_non_mapping_usage_field_is_treated_as_absent():
+    """Typed input: a malformed field is not passed through as if it were usage."""
+    assert usage_object("messages", {"usage": ["not", "a", "mapping"]}) is None
+    assert read_body_usage("messages", {"usage": ["not", "a", "mapping"]}) == {}
 
 
 def test_an_unknown_format_or_shape_reads_empty():
