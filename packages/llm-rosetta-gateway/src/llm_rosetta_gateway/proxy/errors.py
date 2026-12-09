@@ -342,8 +342,10 @@ async def _handle_401(
     """
     # A group channel holds no minting declaration of its own; the credential
     # owner does.  Renew the owner's credential and retry on this channel: the
-    # key ring is shared, so the refreshed credential is already here.
-    minting = provider_info.credential_owner or provider_info
+    # key ring is shared, so the refreshed credential is already here.  The
+    # owner can itself be a link (a typed face points at its group entry,
+    # which points at the channel that signs in), so walk the chain.
+    minting = provider_info.minting_owner()
     if status_code != 401 or not minting.mints_credential:
         return False, None
     kind = classify_auth_error(status_code, error_text)

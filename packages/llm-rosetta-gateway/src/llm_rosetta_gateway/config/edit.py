@@ -704,46 +704,91 @@ class ConfigDraft:
             )
         return errors
 
+    @staticmethod
+    def _declared_model_type(value: Any) -> str:
+        """The model type a model entry declares, ``llm`` when it names none."""
+        if isinstance(value, dict):
+            declared = value.get("type", "llm")
+            if isinstance(declared, str) and declared:
+                return declared
+        return "llm"
+
+    def _provider_is_known(
+        self,
+        model_type: str,
+        provider: str,
+        providers: dict[str, Any],
+        section: dict[str, Any],
+        llm_ids: set[str],
+        typed_ids: dict[str, set[str]],
+        descriptor: Any,
+    ) -> bool:
+        """Whether *provider* can serve *model_type* in this document."""
+        if model_type == "llm":
+            return provider in providers or provider in llm_ids
+        if provider in section or provider in typed_ids.get(model_type, set()):
+            return True
+        if descriptor is None:
+            return False
+        from .typed import declares_typed_endpoint
+
+        cfg = providers.get(provider)
+        return cfg is not None and declares_typed_endpoint(cfg, descriptor)
+
     def _validate_models(
         self,
         models: dict[str, Any],
         providers: dict[str, Any],
-        extra_providers: set[str] | None = None,
+        llm_extra: set[str] | None = None,
+        typed_extra: dict[str, set[str]] | None = None,
     ) -> list[str]:
         """Validate every model's type and provider references.
 
-        *extra_providers* holds the runtime ids ``provider_groups`` compiles
-        (``<group>/<channel>`` and the group-level typed-face entry), which a
-        model may name even though the document's ``providers`` does not list
-        them.
+        *llm_extra* holds the LLM runtime ids ``provider_groups`` compiles
+        (``<group>/<channel>``), and *typed_extra* maps a typed model type to
+        the group ids that declare its face.  A typed model may name a group
+        id only for the type the group actually declares, and an LLM model may
+        not name one at all: the group id is a typed-face entry, not a chat
+        provider.
+
+        A typed model may also name a unified ``providers:`` entry that
+        declares that type's endpoint; the loader admits it to the typed pool
+        even though it is not in the legacy ``<type>_providers`` section.
         """
-        extra = extra_providers or set()
+        from ..model_types import get_model_type
+
+        llm_ids = llm_extra or set()
+        typed_ids = typed_extra or {}
         errors: list[str] = []
         for name, value in models.items():
             refs = _model_providers(value)
             if not refs:
                 errors.append(f"model {name!r} names no provider")
                 continue
-            model_type = "llm"
-            if isinstance(value, dict):
-                declared = value.get("type", "llm")
-                if isinstance(declared, str) and declared:
-                    model_type = declared
+            model_type = self._declared_model_type(value)
             if model_type not in MODEL_TYPES:
                 errors.append(
                     f"model {name!r}: unknown type {model_type!r}; expected one "
                     "of " + ", ".join(MODEL_TYPES)
                 )
                 continue
-            section = (
-                providers
-                if model_type == "llm"
-                else self.data.get(_provider_section_name(model_type)) or {}
-            )
-            if not isinstance(section, dict):
-                section = {}
+            if model_type == "llm":
+                section: dict[str, Any] = providers
+                descriptor = None
+            else:
+                raw_section = self.data.get(_provider_section_name(model_type)) or {}
+                section = raw_section if isinstance(raw_section, dict) else {}
+                descriptor = get_model_type(model_type)
             for provider in refs:
-                if provider not in section and provider not in extra:
+                if not self._provider_is_known(
+                    model_type,
+                    provider,
+                    providers,
+                    section,
+                    llm_ids,
+                    typed_ids,
+                    descriptor,
+                ):
                     errors.append(
                         f"model {name!r} names provider {provider!r}, which is "
                         f"not configured for {model_type}"
@@ -794,20 +839,23 @@ class ConfigDraft:
         # same way the admin preflight refuses a flat provider.  A valid
         # compilation also tells the model check about the compiled channel
         # ids a model may name.
-        group_ids: set[str] = set()
+        llm_ids: set[str] = set()
+        typed_ids: dict[str, set[str]] = {}
         try:
-            group_ids = set(
-                parse_provider_groups(
-                    self.data.get("provider_groups"), providers
-                ).runtime_entries()
+            compilation = parse_provider_groups(
+                self.data.get("provider_groups"), providers
             )
+            llm_ids = set(compilation.compiled)
+            for group_id, meta in compilation.groups.items():
+                for type_name in meta.get("typed_faces") or ():
+                    typed_ids.setdefault(type_name, set()).add(group_id)
         except ValueError as exc:
             errors.append(str(exc))
         errors.extend(self._validate_server(server))
-        errors.extend(self._validate_models(models, providers, group_ids))
+        errors.extend(self._validate_models(models, providers, llm_ids, typed_ids))
         errors.extend(self._validate_debug(debug))
 
-        if not providers:
+        if not providers and not self.data.get("provider_groups"):
             warnings.append("no providers configured")
         if not models:
             warnings.append("no models configured")

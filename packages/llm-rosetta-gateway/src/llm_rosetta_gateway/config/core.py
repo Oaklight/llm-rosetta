@@ -96,8 +96,87 @@ def _compile_provider_groups(
     return entries, compilation
 
 
+def _credential_mechanism(pinfo: ProviderInfo, shim_name: str | None) -> Any:
+    """What obtains this entry's credential, as a value two entries can compare.
+
+    The shim's ``auth.py`` exchange is identified by the shim that ships it;
+    an argv ``token_command`` by its command.  ``None`` for an entry that does
+    not mint.
+    """
+    if pinfo.auth_exchange is not None:
+        return ("auth_exchange", shim_name or type(pinfo.auth_exchange).__name__)
+    command = pinfo.token_command
+    if command is None:
+        return None
+    return (
+        "token_command",
+        tuple(command) if isinstance(command, (list, tuple)) else (command,),
+    )
+
+
+def _group_members(
+    group_id: str,
+    providers: dict[str, ProviderInfo],
+    compilation: GroupCompilation,
+) -> list[tuple[str, ProviderInfo]]:
+    """The built entries of one group, owner candidates included."""
+    return [
+        (member_id, providers[member_id])
+        for member_id in compilation.members.get(group_id, ())
+        if member_id in providers
+    ]
+
+
+def _choose_group_owner(
+    members: list[tuple[str, ProviderInfo]],
+    compiled_owner_id: str,
+    providers: dict[str, ProviderInfo],
+) -> tuple[str, ProviderInfo | None]:
+    """The first member that mints the credential, else the compiled owner."""
+    for member_id, pinfo in members:
+        if pinfo.mints_credential:
+            return member_id, pinfo
+    return compiled_owner_id, providers.get(compiled_owner_id)
+
+
+def _check_group_credentials(
+    group_id: str,
+    members: list[tuple[str, ProviderInfo]],
+    owner_id: str,
+    owner: ProviderInfo,
+    shim_names: dict[str, str | None],
+) -> None:
+    """Refuse a group whose channels cannot share one credential.
+
+    Raises:
+        ValueError: A member disagrees with the owner on being keyless, or
+            mints through a different mechanism.
+    """
+    owner_mechanism = _credential_mechanism(owner, shim_names.get(owner_id))
+    for member_id, member in members:
+        if member_id == owner_id:
+            continue
+        if member.keyless != owner.keyless:
+            raise ValueError(
+                f"provider group {group_id!r}: channel {member_id!r} is "
+                f"{'keyless' if member.keyless else 'credentialed'} while "
+                f"its credential owner {owner_id!r} is not; a group is one "
+                "credential"
+            )
+        if member.mints_credential and (
+            _credential_mechanism(member, shim_names.get(member_id)) != owner_mechanism
+        ):
+            raise ValueError(
+                f"provider group {group_id!r}: channels {owner_id!r} and "
+                f"{member_id!r} mint credentials by different mechanisms; "
+                "a group is one sign-in"
+            )
+
+
 def _share_group_credentials(
-    providers: dict[str, ProviderInfo], compilation: GroupCompilation
+    providers: dict[str, ProviderInfo],
+    compilation: GroupCompilation,
+    shim_names: dict[str, str | None] | None = None,
 ) -> None:
     """Make every group channel read the group's one credential.
 
@@ -106,21 +185,44 @@ def _share_group_credentials(
     runs before quota binding (which re-derives the identity from the
     credential) and before the login-profile check (a non-owner has no exchange
     of its own, so it does not look like a duplicate profile).
+
+    The owner is the first enabled channel that *mints*.  A channel's shim can
+    ship an exchange while another's does not, and taking the first enabled
+    channel regardless silently dropped the only sign-in the group had.  If
+    two minting channels disagree about the mechanism (two different exchanges,
+    or an exchange against a command), the group has no single credential
+    source and the load is refused rather than picking one silently.
+
+    Args:
+        providers: The built LLM pool, keyed by compiled runtime id.
+        compilation: The group compilation that names the members.
+        shim_names: The shim each runtime id resolved to, for naming a
+            credential mechanism.  ``None`` falls back to the exchange class.
+
+    Raises:
+        ValueError: A group's channels disagree on being keyless or on how
+            they mint.
     """
-    for group_id, owner_id in compilation.credential_owners.items():
-        owner = providers.get(owner_id)
-        if owner is None:  # pragma: no cover - scope_of covers every entry
+    names = shim_names or {}
+    for group_id, compiled_owner_id in list(compilation.credential_owners.items()):
+        members = _group_members(group_id, providers, compilation)
+        if not members:
+            continue  # pragma: no cover - scope_of covers every entry
+        owner_id, owner = _choose_group_owner(members, compiled_owner_id, providers)
+        if owner is None:  # pragma: no cover - members is non-empty
             continue
+        _check_group_credentials(group_id, members, owner_id, owner, names)
+        compilation.credential_owners[group_id] = owner_id
+        group_meta = compilation.groups.get(group_id)
+        if group_meta is not None:
+            group_meta["credential_owner"] = owner_id
         # A group is one account even before an exchange can name it: give it
         # a stable identity so tier-2 routing and quota ownership do not fall
         # back to one identity per channel.
         if owner.credential_token is None and not owner.keyless:
             owner.credential_token = group_account_token(group_id)
-        for member_id in compilation.members.get(group_id, ()):
-            if member_id == owner_id:
-                continue
-            target = providers.get(member_id)
-            if target is not None:
+        for member_id, target in members:
+            if member_id != owner_id:
                 share_group_credential(target, owner)
 
 
@@ -458,7 +560,7 @@ class GatewayConfig:
 
         # One group is one credential scope; see _share_group_credentials for
         # why this runs before quota binding and the login-profile check.
-        _share_group_credentials(self.providers, groups)
+        _share_group_credentials(self.providers, groups, self.provider_shim_names)
 
         # Two entries may not resolve to one login profile: a sign-in would
         # then serve both, which is the one thing a persistent profile must
