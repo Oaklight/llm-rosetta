@@ -54,7 +54,7 @@ from ..jobs.model import (
     PRIORITY_INTERACTIVE,
 )
 from ..proxy.batch_cross import (
-    TERMINAL_STATES,
+    BATCH_TERMINAL_STATES,
     BatchUpstreamError,
     CrossTarget,
     cancel,
@@ -79,7 +79,7 @@ from ..proxy.batch_emulate import (
     result_container,
     wire_bodies,
 )
-from ..proxy.batch_surfaces import ERROR_FORMAT, is_file_surface_format
+from ..proxy.batch_surfaces import ERROR_FORMAT, Surface, is_file_surface_format
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class NoBatchState(Exception):
     """The app runs without persistence, so no batch mapping exists."""
 
 
-def surface_format(surface: str) -> ProviderType:
+def surface_format(surface: Surface) -> ProviderType:
     """The format whose error envelope answers for *surface*."""
     return ERROR_FORMAT[surface]
 
@@ -493,7 +493,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
         return None
     if row.mode == MODE_EMULATED:
         job = await _emulated_job(request, row)
-        if job["state"] in TERMINAL_STATES:
+        if job["state"] in BATCH_TERMINAL_STATES:
             materialized = await _materialize_emulated_checked(request, row)
             if row.state != STATE_FINISHED:
                 await store.finish(row.client_batch_id)
@@ -507,7 +507,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
     raw = await read_job(request.app.transport, target, row.upstream_id or "")
     job = job_from_provider(target.format, raw, dialect=target.dialect)
     results: list[BatchResultItem] | None = None
-    if job["state"] in TERMINAL_STATES:
+    if job["state"] in BATCH_TERMINAL_STATES:
         results = await _materialize_results_checked(request, row, target, raw)
         if row.state != STATE_FINISHED:
             await store.finish(row.client_batch_id)
@@ -534,7 +534,7 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
             await item_store(request.app).mark_remaining(client_batch_id, ITEM_CANCELED)
         refreshed = await store.get(client_batch_id) or row
         job = await _emulated_job(request, refreshed)
-        if job["state"] in TERMINAL_STATES:
+        if job["state"] in BATCH_TERMINAL_STATES:
             materialized = await _materialize_emulated_checked(request, refreshed)
             if refreshed.state != STATE_FINISHED:
                 await store.finish(refreshed.client_batch_id)
@@ -564,7 +564,7 @@ async def results_body(
         return None
     if row.mode == MODE_EMULATED:
         job = await _emulated_job(request, row)
-        if job["state"] not in TERMINAL_STATES:
+        if job["state"] not in BATCH_TERMINAL_STATES:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
@@ -588,7 +588,7 @@ async def results_body(
         target = _target_for(row, request.app.gateway_config)
         raw = await read_job(request.app.transport, target, row.upstream_id or "")
         job = job_from_provider(target.format, raw, dialect=target.dialect)
-        if job["state"] not in TERMINAL_STATES:
+        if job["state"] not in BATCH_TERMINAL_STATES:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
