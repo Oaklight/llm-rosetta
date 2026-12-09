@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from llm_rosetta.api import default_format, default_path
+
 from llm_rosetta_gateway.config.parse import declared_model_type
 from llm_rosetta_gateway.model_types import (
     ModelTypeDescriptor,
@@ -311,6 +313,45 @@ class TestDecisionDescriptor:
         desc = get_model_type("decisions")
         assert desc is not None
         assert desc.color == "var(--purple)"
+
+
+# ---------------------------------------------------------------------------
+# Catalog-derived defaults
+# ---------------------------------------------------------------------------
+
+
+class TestTypedDefaultsComeFromTheCatalog:
+    """A typed type's default format, path and route are the catalog's.
+
+    The descriptor used to restate them, so a catalog change (a reordered
+    format list, a new default path) reached the converters but not the typed
+    routes and the admin payload.  These assertions make a divergence fail.
+    """
+
+    #: The catalog's typed model types, the ones with a typed descriptor.
+    TYPED = ("embeddings", "rerank", "decisions")
+
+    def test_every_typed_descriptor_is_covered(self) -> None:
+        registered = {desc.name for desc in all_model_types() if desc.config_format_key}
+        assert registered == set(self.TYPED)
+
+    @pytest.mark.parametrize("name", TYPED)
+    def test_default_format_is_the_catalogs(self, name: str) -> None:
+        desc = get_model_type(name)
+        assert desc is not None
+        assert desc.default_format == default_format(name)
+
+    @pytest.mark.parametrize("name", TYPED)
+    def test_default_path_is_the_catalogs(self, name: str) -> None:
+        desc = get_model_type(name)
+        assert desc is not None
+        assert desc.default_path == default_path(name)
+
+    @pytest.mark.parametrize("name", TYPED)
+    def test_the_type_serves_its_default_path(self, name: str) -> None:
+        desc = get_model_type(name)
+        assert desc is not None
+        assert default_path(name) in [route.path for route in desc.routes]
 
 
 # ---------------------------------------------------------------------------

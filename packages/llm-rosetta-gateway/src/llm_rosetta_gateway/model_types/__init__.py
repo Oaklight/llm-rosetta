@@ -17,10 +17,11 @@ pipelines and names none of them.  A type registered from outside points its
 descriptor's ``pipeline`` at its own handler.
 
 Every descriptor takes its format list from the format catalog
-(:mod:`llm_rosetta.formats`), and the LLM route list from each format's
-``route_path``, rather than restating either — so one catalog record offers a
-new format everywhere: config validation, the admin payload, the provider card
-and the chat routes.
+(:mod:`llm_rosetta.formats`), the LLM route list from each format's
+``route_path``, and a typed type's ``default_format`` / ``default_path`` from
+the catalog's own helpers, rather than restating them — so one catalog record
+offers a new format everywhere: config validation, the admin payload, the
+provider card, the chat routes and the typed endpoints.
 """
 
 from __future__ import annotations
@@ -211,12 +212,36 @@ def _default_paths(model_type: str) -> dict[str, str]:
     }
 
 
+def _catalog_default_path(model_type: str, format_name: str | None = None) -> str:
+    """The catalog's own upstream path for *model_type*, as a route needs it.
+
+    With *format_name*, that format's path; without it, the path of the type's
+    default format.  A typed type also serves the path of a format it declares
+    (decisions answers ``/v1/decisions`` for the OpenAI format), and every one
+    of these is a catalog fact, so the descriptor derives it rather than
+    restating it.
+
+    Raises:
+        KeyError: The catalog declares no path for the pair, so there is no
+            route to serve.
+    """
+    from llm_rosetta.api import default_format, spec_for
+
+    name = format_name or default_format(model_type)
+    spec = spec_for(model_type, name)
+    if spec is None or not spec.default_path:
+        raise KeyError(
+            f"the format catalog declares no default path for {model_type}/{name}"
+        )
+    return spec.default_path
+
+
 def _register_builtins() -> None:
     """Register the built-in model types: llm, embedding, rerank."""
 
     # The format catalog is the single source of truth for formats and their
     # routes; the converter registry supplies the class each one binds to.
-    from llm_rosetta.api import FORMAT_SPECS
+    from llm_rosetta.api import FORMAT_SPECS, default_format
 
     from .source_formats import detect_embedding_source, detect_rerank_source
 
@@ -254,17 +279,15 @@ def _register_builtins() -> None:
     register_model_type(
         ModelTypeDescriptor(
             name="embeddings",
-            routes=[
-                RouteSpec("/v1/embeddings"),
-            ],
+            routes=[RouteSpec(_catalog_default_path("embeddings"))],
             formats=formats_of("embeddings"),
             supports_streaming=False,
             badge_class="cap-badge-embedding",
             config_format_key="embeddings_format",
             config_path_key="embeddings_path",
             config_shim_key="embeddings_shim",
-            default_format="openai",
-            default_path="/v1/embeddings",
+            default_format=default_format("embeddings"),
+            default_path=_catalog_default_path("embeddings"),
             default_paths=_default_paths("embeddings"),
             detect_source_format=detect_embedding_source,
             icon_svg=(
@@ -286,7 +309,9 @@ def _register_builtins() -> None:
         ModelTypeDescriptor(
             name="rerank",
             routes=[
-                RouteSpec("/v1/rerank"),
+                # The type's own path, then the client-only alias some
+                # rerank callers post to.
+                RouteSpec(_catalog_default_path("rerank")),
                 RouteSpec("/v2/rerank"),
             ],
             formats=formats_of("rerank"),
@@ -295,8 +320,8 @@ def _register_builtins() -> None:
             config_format_key="rerank_format",
             config_path_key="rerank_path",
             config_shim_key="rerank_shim",
-            default_format="jina",
-            default_path="/v1/rerank",
+            default_format=default_format("rerank"),
+            default_path=_catalog_default_path("rerank"),
             default_paths=_default_paths("rerank"),
             detect_source_format=detect_rerank_source,
             icon_svg=(
@@ -320,7 +345,7 @@ def _register_decision() -> None:
     LLM-backed decision (via structured output) uses the chat pipeline, not
     this route.
     """
-    from llm_rosetta.api import FORMAT_SPECS
+    from llm_rosetta.api import FORMAT_SPECS, default_format
 
     from .source_formats import detect_decision_source
 
@@ -331,9 +356,11 @@ def _register_decision() -> None:
         ModelTypeDescriptor(
             name="decisions",
             routes=[
+                # Client-only aliases first, then the OpenAI format's own
+                # upstream path and the type's default.
                 RouteSpec("/v1/decision"),
-                RouteSpec("/v1/decisions"),
-                RouteSpec("/v1/systemone"),
+                RouteSpec(_catalog_default_path("decisions", "openai_decisions")),
+                RouteSpec(_catalog_default_path("decisions")),
             ],
             formats=formats_of("decisions"),
             supports_streaming=False,
@@ -341,8 +368,8 @@ def _register_decision() -> None:
             config_format_key="decisions_format",
             config_path_key="decisions_path",
             config_shim_key="decisions_shim",
-            default_format="systemone",
-            default_path="/v1/systemone",
+            default_format=default_format("decisions"),
+            default_path=_catalog_default_path("decisions"),
             default_paths=_default_paths("decisions"),
             detect_source_format=detect_decision_source,
             icon_svg=(
