@@ -52,7 +52,11 @@ from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy import error_response_for_source
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
-from ..transport import UpstreamConnectionError, UpstreamTimeoutError
+from ..transport import (
+    UpstreamConnectionError,
+    UpstreamTimeoutError,
+    provider_lane_key,
+)
 
 from .routes_llm import (
     _resolve_or_error,
@@ -190,8 +194,8 @@ def _counting_lane(
         return lane
     count_tokens = getattr(lane, "count_tokens", None)
     if not callable(count_tokens):
-        lane_key = str(getattr(provider_info, "transport_key", "http"))
-        if lane_key != "http" or route.target_provider != SOURCE_FORMAT:
+        key = provider_lane_key(provider_info)
+        if key != "http" or route.target_provider != SOURCE_FORMAT:
             _note_lane(ctx, model=model, route=route)
             return _estimated(request_id, body)
     return lane, count_tokens
@@ -263,7 +267,7 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
 
     ctx = current_lifecycle()
 
-    lane_key = getattr(provider_info, "transport_key", "http")
+    lane_key = provider_lane_key(provider_info)
     # The format check is HTTP-only: the Messages ``/count_tokens`` endpoint
     # exists only on a Messages upstream.  A non-HTTP lane has no such
     # endpoint and counts on its own terms — or answers an estimate — so the

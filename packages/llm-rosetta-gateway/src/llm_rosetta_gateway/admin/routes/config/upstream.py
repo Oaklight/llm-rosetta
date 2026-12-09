@@ -148,17 +148,8 @@ async def fetch_upstream_models(request: Any, **kwargs: Any) -> Response:
     # own answer.
     transport = admin_context(request).transport_for(provider_name)
     if transport is None:
-        lane = getattr(pinfo, "transport", "http")
         return JSONResponse(
-            {
-                "error": (
-                    f"Provider '{provider_name}' declares transport "
-                    f"'{getattr(pinfo, 'transport_key', lane)}', but this "
-                    "gateway has no such lane transport. Install or enable the "
-                    "extension that provides it, then reload the gateway "
-                    "configuration."
-                )
-            }
+            {"error": admin_context(request).missing_lane_message(provider_name)}
         )
     list_models = getattr(transport, "list_models", None)
     if not callable(list_models):

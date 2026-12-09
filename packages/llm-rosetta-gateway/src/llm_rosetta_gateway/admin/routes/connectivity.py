@@ -151,14 +151,11 @@ async def _probe_agent_lane(
     """
     # A transport is keyed by its owning extension too, which only the
     # provider's resolved lane knows.
-    key = getattr(pinfo, "transport_key", lane) if pinfo is not None else lane
-    transport = admin_context(request).transports().get(key)
+    context = admin_context(request)
+    key = context.provider_lane_key(pinfo) if pinfo is not None else lane
+    transport = context.transports().get(key)
     if transport is None:
-        message = (
-            f"Provider {name!r} declares transport {key!r}, but this gateway has "
-            "no such lane transport. Install or enable the extension that "
-            "provides it, then reload the gateway configuration."
-        )
+        message = context.missing_lane_message(name)
         return JSONResponse(
             {
                 "provider": name,

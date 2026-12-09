@@ -29,6 +29,8 @@ from ..transport import (
     MissingLaneTransport,
     ProviderInfo,
     TransportResolver,
+    lane_missing_message,
+    provider_lane_key,
     resolver_for_app,
 )
 from ..error_codes.envelopes import (
@@ -351,18 +353,11 @@ def missing_lane_response(
     Returns:
         The refusal response.
     """
-    transport_key = getattr(
-        provider_info,
-        "transport_key",
-        getattr(provider_info, "transport", "http"),
-    )
+    transport_key = provider_lane_key(provider_info)
     response = error_response_for_source(
         source_format,
         503,
-        f"Provider '{getattr(provider_info, 'name', '')}' declares transport "
-        f"'{transport_key}', but this gateway has no such lane transport. "
-        "Install or enable the extension that provides it, then reload "
-        "the gateway configuration.",
+        lane_missing_message(str(getattr(provider_info, "name", "")), transport_key),
     )
     response.headers["x-request-id"] = request_id
     return response

@@ -24,7 +24,11 @@ from ..config.model_limits import (
     resolve_advertised,
 )
 from ..observability.logging import get_logger
-from ..transport import MissingLaneTransport, TransportResolver
+from ..transport import (
+    MissingLaneTransport,
+    TransportResolver,
+    provider_lane_key,
+)
 from ..transport.http.model_limits import (
     fetch_model_limits,
     normalize_limits,
@@ -109,7 +113,7 @@ async def _provider_limits(
     if info is None or not path:
         return None
     if resolver is not None:
-        lane = getattr(info, "transport_key", "http")
+        lane = provider_lane_key(info)
         # HTTP keeps the origin in the key, as the HTTP-only path always did:
         # a base-URL change invalidates the entry even within the cache TTL.
         scope = origin_of(info.base_url) if lane == "http" else str(lane)

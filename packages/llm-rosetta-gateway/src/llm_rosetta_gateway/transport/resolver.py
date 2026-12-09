@@ -20,6 +20,51 @@ from typing import Any
 from ._base import UpstreamTransport
 
 
+def provider_lane_key(provider_info: Any) -> str:
+    """The key of *provider_info*'s lane in ``app.transports``.
+
+    ``transport_key`` is the resolved spelling (``<owner>:<transport>``).  A
+    duck-typed provider — a test stand-in, an embedder's object — may carry
+    only ``transport``; a provider that names neither is the HTTP lane.  This
+    is the one place the rule lives: the resolver, the routes and the admin
+    panel all compare against its answer.
+
+    Args:
+        provider_info: A resolved provider, or a stand-in with the same fields.
+
+    Returns:
+        The lane key.
+    """
+    return str(
+        getattr(
+            provider_info,
+            "transport_key",
+            getattr(provider_info, "transport", "http"),
+        )
+    )
+
+
+def lane_missing_message(provider_name: str, transport_key: str) -> str:
+    """The one sentence a boundary reports for a lane it does not hold.
+
+    The chat routes, the failover paths, the typed pipelines and the admin
+    panel each used to assemble this text themselves, so the remedy grew
+    apart from the diagnosis.  One builder keeps them identical.
+
+    Args:
+        provider_name: The configured provider, as the operator wrote it.
+        transport_key: The lane key that has no transport.
+
+    Returns:
+        The user-facing sentence, remedy included.
+    """
+    return (
+        f"Provider '{provider_name}' declares transport '{transport_key}', "
+        "but this gateway has no such lane transport. Install or enable the "
+        "extension that provides it, then reload the gateway configuration."
+    )
+
+
 class MissingLaneTransport(LookupError):
     """A provider names a non-HTTP lane the app has no transport for.
 
@@ -41,13 +86,15 @@ class TransportResolver:
     """Resolve provider lanes from one app's transport table.
 
     Args:
-        http: The app's HTTP transport.
+        http: The app's HTTP transport.  ``None`` when the app has none (a
+            stand-in built by a test or an embedder); asking for the HTTP lane
+            then raises, while a lane lookup still works.
         lanes: The non-HTTP transports, keyed by ``ProviderInfo.transport_key``.
     """
 
     def __init__(
         self,
-        http: UpstreamTransport,
+        http: UpstreamTransport | None,
         lanes: Mapping[str, UpstreamTransport],
     ) -> None:
         self._http = http
@@ -68,8 +115,11 @@ class TransportResolver:
         Raises:
             MissingLaneTransport: The key is not the HTTP slot and the app has
                 no such lane.
+            RuntimeError: The HTTP slot is the key and the app has none.
         """
         if transport_key == "http":
+            if self._http is None:
+                raise RuntimeError("the app has no HTTP transport")
             return self._http
         transport = self._lanes.get(transport_key)
         if transport is None:
@@ -80,9 +130,8 @@ class TransportResolver:
         """Return the transport that serves *provider_info*'s lane.
 
         Args:
-            provider_info: The resolved provider.  Its ``transport_key`` is
-                read when present, so an extension-owned transport keeps its
-                own instance.
+            provider_info: The resolved provider.  :func:`lane_key` names its
+                lane, so an extension-owned transport keeps its own instance.
 
         Returns:
             The lane's transport.
@@ -90,19 +139,18 @@ class TransportResolver:
         Raises:
             MissingLaneTransport: The provider names a lane the app has no
                 transport for.
+            RuntimeError: The provider is on the HTTP lane and the app has no
+                HTTP transport.
         """
-        key = getattr(
-            provider_info,
-            "transport_key",
-            getattr(provider_info, "transport", "http"),
-        )
         # ``name`` is the shim name (``chat_completions``); the operator's own
         # spelling is ``config_name``.  The refusal has to name the entry they
         # wrote, or two providers on one shim are indistinguishable.
         provider_name = getattr(provider_info, "config_name", None) or getattr(
             provider_info, "name", ""
         )
-        return self.for_key(str(key), provider_name=str(provider_name))
+        return self.for_key(
+            provider_lane_key(provider_info), provider_name=str(provider_name)
+        )
 
 
 def resolver_for_app(app: Any) -> TransportResolver:
@@ -111,20 +159,22 @@ def resolver_for_app(app: Any) -> TransportResolver:
     Args:
         app: The serving app.  ``transport`` is the HTTP slot and
             ``transports`` the non-HTTP table; both are read now, so a
-            replacement made before this call is honoured.
+            replacement made before this call is honoured.  An app with no
+            HTTP slot still resolves lanes; only an HTTP lookup fails.
 
     Returns:
         A resolver over the app's current table.
     """
-    http = getattr(app, "transport", None)
-    if http is None:
-        raise RuntimeError("the app has no HTTP transport")
-    lanes = getattr(app, "transports", None) or {}
-    return TransportResolver(http, lanes)
+    return TransportResolver(
+        getattr(app, "transport", None),
+        getattr(app, "transports", None) or {},
+    )
 
 
 __all__ = [
     "MissingLaneTransport",
     "TransportResolver",
+    "lane_missing_message",
+    "provider_lane_key",
     "resolver_for_app",
 ]

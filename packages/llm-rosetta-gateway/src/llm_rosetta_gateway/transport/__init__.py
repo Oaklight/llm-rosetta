@@ -50,6 +50,8 @@ from .registry import (
 from .resolver import (
     MissingLaneTransport,
     TransportResolver,
+    lane_missing_message,
+    provider_lane_key,
     resolver_for_app,
 )
 from .sse_format import SSE_FORMATTERS, format_sse_done
@@ -72,6 +74,8 @@ __all__ = [
     "resolve_lane",
     "MissingLaneTransport",
     "TransportResolver",
+    "lane_missing_message",
+    "provider_lane_key",
     "resolver_for_app",
     # Protocol + response types
     "LaneModelCatalogue",
