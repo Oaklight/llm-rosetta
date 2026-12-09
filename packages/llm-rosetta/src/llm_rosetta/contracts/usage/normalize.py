@@ -7,9 +7,9 @@ from, and which single value counts as "the total".
 A column does not carry the same IR field name for every model type.  Chat asks
 the provider for ``prompt_tokens``; the decision IR reports ``input_tokens``
 already.  So the field map is declared per model type, and the four types are
-the registry's own vocabulary (``gateway.model_types``); this package cannot
-import the registry, so the names are restated here and a test pins them
-together.
+the registry's own vocabulary (``gateway.model_types``).  This package cannot
+import the registry or the format catalog, so it reads the canonical tuple from
+the dependency-free :mod:`llm_rosetta.model_types` module instead.
 
 A count is an integer, or a string that spells one.  Anything else refuses the
 usage whole rather than yielding a total that is quietly short.
@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from llm_rosetta import retired_names
+from llm_rosetta.model_types import MODEL_TYPES
 
 __all__ = [
     "DEFAULT_MODEL_TYPE",
@@ -49,13 +50,6 @@ LEDGER_COLUMNS: tuple[str, ...] = (
 #: What a ledger row is about when it does not say.  Rows written before the
 #: column existed were chat, and the column's own default is the same value.
 DEFAULT_MODEL_TYPE = "llm"
-
-#: The model types whose usage this module can normalize, matching the names
-#: ``gateway.model_types`` registers — ``llm``, ``embeddings``, ``rerank``,
-#: ``decisions``.  A column value outside this set is a writer's bug, not a
-#: usage shape to guess at.  A legacy spelling (``embedding``, ``decision``)
-#: is translated at the call boundary so older rows still normalize.
-MODEL_TYPES: tuple[str, ...] = ("llm", "embeddings", "rerank", "decisions")
 
 #: Ledger column -> the IR usage field behind it, per model type.
 #:

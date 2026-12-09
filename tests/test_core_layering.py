@@ -118,12 +118,14 @@ def test_the_extension_loader_imports_neither_the_shim_layer_nor_the_converters(
 #: What a contract module may import from the rest of core, besides other
 #: contracts and the vendored helpers.  Each entry is data, never behaviour:
 #: ``ir.model`` (the IR dataclasses and enums a declaration names),
-#: ``formats`` (the catalog records), ``retired_names`` (the table of retired
-#: spellings a declaration is refused with).  None of them imports a converter,
-#: the pipeline, the shim layer or the extension layer.
+#: ``formats`` (the catalog records), ``model_types`` (the dependency-free
+#: model-type vocabulary), ``retired_names`` (the table of retired spellings a
+#: declaration is refused with).  None of them imports a converter, the
+#: pipeline, the shim layer or the extension layer.
 CONTRACT_DATA_DEPENDENCIES = (
     "llm_rosetta.ir.model",
     "llm_rosetta.formats",
+    "llm_rosetta.model_types",
     "llm_rosetta.retired_names",
 )
 
@@ -268,7 +270,8 @@ def test_every_converter_pair_converts_without_the_shim_layer():
 #: module; ``<root>`` is ``llm_rosetta/__init__.py``) into another, module level
 #: and function-local alike, ``_vendor`` left out.  The layers, bottom to top:
 #:
-#: * foundation: ``types``, ``ir``, ``retired_names``, ``conversion_warnings``;
+#: * foundation: ``types``, ``ir``, ``retired_names``, ``model_types``,
+#:   ``conversion_warnings``;
 #: * ``contracts``: what an outside party implements or receives;
 #: * the catalog: ``formats``, ``model_vocabulary``;
 #: * conversion: ``converters``, ``pipeline``, ``fidelity``, ``profiling``;
@@ -320,6 +323,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "contracts": (
         "ir",
+        "model_types",
         "retired_names",
     ),
     "converters": (
@@ -341,8 +345,10 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
     "formats": (
         "contracts",
         "ir",
+        "model_types",
     ),
     "ir": ("conversion_warnings",),
+    "model_types": (),
     "model_vocabulary": ("formats",),
     "pipeline": (
         "contracts",
@@ -359,6 +365,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "extensions",
         "formats",
         "ir",
+        "model_types",
         "model_vocabulary",
         "retired_names",
     ),
@@ -562,14 +569,15 @@ def test_the_table_lists_no_import_that_has_gone():
 
 
 #: What a declaration module of ``contracts`` may import from ``llm_rosetta``,
-#: besides the standard library: itself, the IR data model (standard library
-#: only) and the table of retired names (standard library only).  The list may
-#: only shrink.  This loosens "``contracts`` is a leaf" by those two data
-#: modules; ``contracts/transform.py`` is the one module that imports more,
-#: because it re-exports the IR primitives for shim authors (#1706).
+#: besides the standard library: itself and the dependency-free data leaves —
+#: the IR data model, the model-type vocabulary and the table of retired names.
+#: This loosens "``contracts`` is a leaf" by those data modules;
+#: ``contracts/transform.py`` is the one module that imports more, because it
+#: re-exports the IR primitives for shim authors (#1706).
 CONTRACT_DECLARATION_IMPORTS = (
     "llm_rosetta.contracts",
     "llm_rosetta.ir.model",
+    "llm_rosetta.model_types",
     "llm_rosetta.retired_names",
 )
 

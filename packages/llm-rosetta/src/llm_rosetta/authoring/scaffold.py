@@ -31,8 +31,6 @@ from llm_rosetta.contracts import AUTH_MODULE, QUOTA_MODULE, TRANSFORMS_MODULE
 
 from .tree_contract import TYPE_DIR_NAMES, yaml_document
 
-MODEL_TYPES = ("llm", "embeddings", "rerank", "decisions")
-
 
 #: The template this module renders.  A shim's shape is documentation first:
 #: the files below are what the guide shows and what the scaffold writes, so
@@ -295,7 +293,7 @@ def scaffold(
         root: The directory a gateway scans: the built-in ``providers`` tree.
         vendor: Vendor directory name, e.g. ``together``.
         format_: Wire format, e.g. ``chat_completions``.
-        model_type: One of :data:`MODEL_TYPES`.
+        model_type: One of :data:`~llm_rosetta.model_vocabulary.MODEL_TYPES`.
         lane: A named instance of the vendor (ALCF's clusters), written between
             the vendor and its type directories.
         base_url: Upstream base URL.  A placeholder is written when omitted, so
