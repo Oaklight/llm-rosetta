@@ -2286,9 +2286,9 @@ class TestModelTypeDirectories:
 
     The type directory is named after the endpoint the type serves
     (``embeddings``, ``rerank``, ``decisions``), not after the registry key,
-    so the loader keeps an explicit mapping.  Chat keeps the format level
-    because a vendor serves several chat dialects; a non-chat vendor normally
-    serves one, so the type directory is the leaf.
+    so the loader derives its mapping from the one model-type tuple.  Chat
+    keeps the format level because a vendor serves several chat dialects; a
+    non-chat vendor normally serves one, so the type directory is the leaf.
     """
 
     @staticmethod

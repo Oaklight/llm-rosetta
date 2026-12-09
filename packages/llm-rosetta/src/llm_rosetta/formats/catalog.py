@@ -3,9 +3,8 @@
 Adding a format means adding one :class:`FormatSpec` here.  Everything that
 used to keep its own table derives from this list: the converter binding, the
 gateway's auth/URL tables, the SSE formatter and error-envelope maps, the
-usage-shape map, the detection order and the model-type vocabulary (the
-canonical tuple lives in :mod:`llm_rosetta.model_types` and is re-exported
-here).
+usage-shape map and the detection order.  The model-type vocabulary itself
+lives in :mod:`llm_rosetta.model_types` and is re-exported here.
 
 The module is a leaf: it imports nothing from ``converters``, ``gateway`` or
 ``shims``, so the shim loader can read it while the package is still

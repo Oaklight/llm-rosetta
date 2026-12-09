@@ -240,9 +240,10 @@ class TestTheModelTypesAreTheRegistrys:
     """The column's values are the gateway registry's canonical names.
 
     ``gateway.model_types`` owns the vocabulary and this package may not
-    import it, so the names are restated in ``normalize`` and pinned here —
-    both as literals, which say what the vocabulary is, and against the live
-    registry, which fails on a rename on either side.
+    import it, so ``normalize`` imports the canonical tuple from
+    ``llm_rosetta.model_types``, the dependency-free leaf both sides share.
+    The names are pinned here both as literals, which say what the vocabulary
+    is, and against the live registry, which fails on a rename on either side.
     """
 
     def test_the_canonical_names(self):
