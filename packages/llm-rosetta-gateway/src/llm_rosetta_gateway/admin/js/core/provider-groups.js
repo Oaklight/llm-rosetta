@@ -56,10 +56,42 @@ export function groupCaps(group) {
   return caps.length ? caps : ['llm'];
 }
 
+/**
+ * Every runtime provider name: the flat providers, then each group channel.
+ *
+ * A model may name any of them.  The picker's roster otherwise shows only the
+ * flat `providers` keys, so a grouped channel can never be chosen, even though
+ * the runtime pool has it and the route accepts it.
+ */
+export function runtimeProviderNames(providers, groups) {
+  const names = Object.keys(providers || {});
+  for (const [groupId, meta] of Object.entries(groups || {})) {
+    for (const channelId of Object.keys((meta && meta.channels) || {})) {
+      const id = `${groupId}/${channelId}`;
+      if (!names.includes(id)) names.push(id);
+    }
+  }
+  return names;
+}
+
+/** Whether one runtime provider is turned off in the config. */
+export function providerIsDisabled(name, providers, groups) {
+  const split = splitChannelId(name);
+  if (split && groups && groups[split.group]) {
+    const channel = (groups[split.group].channels || {})[split.channel];
+    return !!(channel && channel.enabled === false);
+  }
+  const cfg = (providers || {})[name];
+  return !!(cfg && cfg.enabled === false);
+}
+
 /** Every lane a model entry declares, as `[provider, upstream]` pairs. */
 function entryLanes(entry) {
   if (typeof entry === 'string') return [[entry, '']];
   if (!entry || typeof entry !== 'object') return [];
+  // The singular key wins when an invalid entry carries both, matching
+  // `model_provider_names` / `entry_lanes` in the config layer.
+  if (entry.provider) return [[entry.provider, entry.upstream_model || '']];
   if (Array.isArray(entry.providers)) {
     return entry.providers.map((item) => (
       typeof item === 'string'
@@ -67,7 +99,6 @@ function entryLanes(entry) {
         : [item.name || '', item.upstream_model || '']
     ));
   }
-  if (entry.provider) return [[entry.provider, entry.upstream_model || '']];
   return [];
 }
 

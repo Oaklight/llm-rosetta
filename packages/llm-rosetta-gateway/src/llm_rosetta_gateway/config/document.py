@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .groups import parse_provider_groups
 from .model_limits import CONTEXT_WINDOW_KEYS, MAX_OUTPUT_TOKENS_KEYS
 from .references import (
     Lane,
@@ -860,6 +861,53 @@ class ConfigDocument:
         """The compiled runtime id of one channel."""
         return f"{group_id}/{channel_id}"
 
+    def _compiled_group_entries(self, group_id: str) -> dict[str, dict[str, Any]]:
+        """Compile one group for the runtime ids a model reference may name.
+
+        A malformed group yields nothing: the loader names the shape on the
+        next start, and a route must not accept a reference it cannot compile.
+        """
+        group = self.group_entry(group_id)
+        if group is None:
+            return {}
+        try:
+            compilation = parse_provider_groups(
+                {group_id: group}, self._existing_section("providers") or {}
+            )
+        except ValueError:
+            return {}
+        return compilation.runtime_entries()
+
+    def group_runtime_ids(self, group_id: str) -> list[str]:
+        """Every runtime id one group compiles to.
+
+        The group's channels, plus the group id itself when the group declares
+        a typed endpoint.  The compiler is the authority: a typed face is
+        derived there and never written into the raw group entry.
+        """
+        compiled = self._compiled_group_entries(group_id)
+        if compiled:
+            return list(compiled)
+        channels = self.group_channels(group_id) or {}
+        return [
+            self.channel_runtime_id(group_id, channel_id) for channel_id in channels
+        ]
+
+    def runtime_provider_entry(self, name: str) -> dict[str, Any] | None:
+        """The entry a model route may name, compiled group ids included.
+
+        :meth:`provider_entry` reads the ``providers`` section only.  A model
+        may also name a group channel (``<group>/<channel>``) or the group id
+        itself when the group declares a typed endpoint; those entries exist
+        only in the compiled pool, so the raw section cannot answer for them.
+        """
+        entry = self.provider_entry(name)
+        if entry is not None:
+            return entry
+        group_id = name.split("/", 1)[0]
+        compiled = self._compiled_group_entries(group_id)
+        return compiled.get(name)
+
     def channel_models(self, group_id: str, channel_id: str) -> list[str]:
         """The models that route through one channel's compiled id."""
         return self.models_using_provider(self.channel_runtime_id(group_id, channel_id))
@@ -958,12 +1006,7 @@ class ConfigDocument:
 
         models = self._existing_section("models")
         if models is not None:
-            for model_name, value in models.items():
-                if isinstance(value, str):
-                    if value == old_id:
-                        models[model_name] = new_id
-                else:
-                    rename_model_provider_refs(value, old_id, new_id)
+            rename_model_section_refs(models, old_id, new_id)
         return affected
 
     def delete_channel(
@@ -1052,14 +1095,10 @@ class ConfigDocument:
             raise ConfigDocumentError(
                 f"Provider group '{group_id}' not found", kind="missing_group"
             )
-        channels = self.group_channels(group_id) or {}
-        runtime_ids = [
-            self.channel_runtime_id(group_id, channel_id) for channel_id in channels
-        ]
-        # A typed face compiles to the group id itself; it is one more runtime
-        # entry a model may name.
-        if isinstance(group, dict) and group.get("typed_faces"):
-            runtime_ids.append(group_id)
+        # A group's runtime ids are its channels plus the group id itself when
+        # a typed face is declared (the compiler derives that; the raw entry
+        # never spells it).  A model may name any of them.
+        runtime_ids = self.group_runtime_ids(group_id)
         used: set[str] = set()
         for runtime_id in runtime_ids:
             used.update(self.models_using_provider(runtime_id))

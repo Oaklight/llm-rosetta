@@ -160,8 +160,8 @@ async def bulk_add_models(request: Any) -> Response:
         document = ctx.document
         assert document is not None
 
-        # Validate provider exists
-        if document.provider_entry(provider) is None:
+        # Validate provider exists.  A compiled group id is a provider too.
+        if document.runtime_provider_entry(provider) is None:
             return JSONResponse(
                 {"error": f"Provider '{provider}' not found"}, status_code=400
             )

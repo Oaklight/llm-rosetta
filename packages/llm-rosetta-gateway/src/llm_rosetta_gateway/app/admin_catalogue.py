@@ -226,12 +226,27 @@ class GatewayCatalogue:
             for name, cfg in compilation.runtime_entries().items()
             if cfg.get("enabled", True) is not False
         }
-        return self.provider_preflight_error(entries, data_dir)
+        return self.provider_preflight_error(entries, data_dir, groups=compilation)
 
     def provider_preflight_error(
-        self, providers: Mapping[str, Any], data_dir: str | None = None
+        self,
+        providers: Mapping[str, Any],
+        data_dir: str | None = None,
+        *,
+        groups: Any = None,
     ) -> str | None:
-        """Build each provider in *providers* and return the first refusal."""
+        """Build each provider in *providers* and return the first refusal.
+
+        Args:
+            providers: Provider configs keyed by runtime id.
+            data_dir: The data directory the build reads.
+            groups: The compiled ``provider_groups``, when *providers* holds
+                compiled group entries.  The group credential rules run here
+                too: the loader shares one credential across a group's
+                channels and refuses a group that cannot, and a route must not
+                save a document the next start rejects.
+        """
+        from ..config.core import _share_group_credentials
         from ..config.providers import build_provider_info, validate_provider_profiles
         from ..config.resolve import resolve_provider_identities
 
@@ -253,6 +268,8 @@ class GatewayCatalogue:
                     # startup notices would otherwise repeat once per save.
                     quiet=True,
                 )
+            if groups is not None:
+                _share_group_credentials(built, groups, shim_names)
             validate_provider_profiles(built)
         except Exception as exc:  # noqa: BLE001 - the message is the caller's to read
             return str(exc)

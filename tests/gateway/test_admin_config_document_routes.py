@@ -542,3 +542,73 @@ async def test_admin_and_draft_lane_removal_produce_the_same_document(tmp_path: 
     draft = _draft(tmp_path, copy.deepcopy(raw))
     draft.remove_lane("m", "p", "eco")
     assert _normalized(_on_disk(request)) == _normalized(draft.data)
+
+
+GROUP_PROVIDER = {
+    "provider_groups": {
+        "argo": {
+            "api_key": "sk-group",
+            "channels": {
+                "chat": {
+                    "shim": "openai--chat_completions",
+                    "base_url": "https://argo.test",
+                },
+                "resp": {
+                    "shim": "openai--open_responses",
+                    "base_url": "https://argo.test",
+                },
+            },
+        }
+    }
+}
+
+
+@pytest.mark.asyncio
+async def test_put_model_may_name_a_group_channel(tmp_path: Path):
+    raw = {**copy.deepcopy(GROUP_PROVIDER), "models": {}}
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "m"},
+        body={"provider": "argo/chat"},
+    )
+
+    payload = json.loads((await put_model(request)).body)
+
+    assert payload["ok"] is True
+    assert _on_disk(request)["models"]["m"]["provider"] == "argo/chat"
+    assert "argo/chat" in _accepts(request).providers
+
+
+@pytest.mark.asyncio
+async def test_bulk_add_may_name_a_group_channel(tmp_path: Path):
+    raw = {**copy.deepcopy(GROUP_PROVIDER), "models": {}}
+    request = _request(
+        tmp_path,
+        raw,
+        body={"provider": "argo/chat", "models": ["a", "b"]},
+        method="POST",
+    )
+
+    payload = json.loads((await bulk_add_models(request)).body)
+
+    assert payload["added"] == ["a", "b"]
+    on_disk = _on_disk(request)
+    assert on_disk["models"]["a"]["provider"] == "argo/chat"
+    assert set(_accepts(request).models) == {"a", "b"}
+
+
+@pytest.mark.asyncio
+async def test_put_model_refuses_an_unknown_group_channel(tmp_path: Path):
+    raw = {**copy.deepcopy(GROUP_PROVIDER), "models": {}}
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "m"},
+        body={"provider": "argo/nope"},
+    )
+
+    response = await put_model(request)
+
+    assert response.status_code == 400
+    assert _on_disk(request)["models"] == {}

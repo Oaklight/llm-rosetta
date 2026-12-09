@@ -2896,6 +2896,7 @@ function goToProviderFromModel(provName) {
 // touches before anything is written.
 
 let _pendingChannelDelete = null;
+let _pendingGroupDelete = null;
 let _groupAliasCandidates = [];
 let _groupAliasGroup = '';
 let _groupAliasErrors = [];
@@ -2990,6 +2991,7 @@ function _groupCardHtml([groupId, group]) {
       <div class="pc-actions">
         <button class="btn btn-sm" onclick="openGroupChannelModal(${jsArg(groupId)})">+ ${esc(t('group.addChannel'))}</button>
         <button class="btn btn-sm" onclick="openGroupAliasModal(${jsArg(groupId)})">${esc(t('group.sharedAlias'))}</button>
+        <button class="btn btn-sm btn-danger-text" onclick="removeProviderGroup(${jsArg(groupId)})">${esc(t('group.removeGroup'))}</button>
       </div>
       <span class="pc-models">${esc(t('group.modelCount', {count: Number(group.model_count) || 0}))}</span>
     </div>
@@ -3183,6 +3185,8 @@ function _renderGroupDeleteImpact(impact, mode) {
 function removeGroupChannel(groupId, channelId) {
   const impact = _groupChannelImpact(groupId, channelId);
   _pendingChannelDelete = {groupId, channelId, impact};
+  _pendingGroupDelete = null;
+  document.getElementById('groupDeleteTitle').textContent = t('group.removeChannel');
   document.getElementById('groupDeleteMsg').textContent = t(
     'group.deleteChannelMsg', {channel: `${groupId}/${channelId}`},
   );
@@ -3192,26 +3196,74 @@ function removeGroupChannel(groupId, channelId) {
   openModal('groupChannelDeleteModal');
 }
 
+/** What removing a whole group would do: every channel's lanes, merged. */
+function _groupDeleteImpact(groupId) {
+  const group = (S.configData?.provider_groups || {})[groupId] || {};
+  const models = S.configData?.models || {};
+  const ids = Object.keys(group.channels || {}).map((id) => `${groupId}/${id}`);
+  // A typed face compiles to the group id itself; a typed model may name it.
+  if ((group.typed_faces || []).length) ids.push(groupId);
+  const deleted = new Set();
+  const trimmed = new Set();
+  const lanes = [];
+  for (const id of ids) {
+    const impact = channelModelImpact(models, id);
+    lanes.push(...impact.lanes);
+    impact.deleted.forEach((model) => deleted.add(model));
+    impact.trimmed.forEach((model) => trimmed.add(model));
+  }
+  return {
+    lanes,
+    deleted: [...deleted].sort(),
+    trimmed: [...trimmed].filter((model) => !deleted.has(model)).sort(),
+  };
+}
+
+function removeProviderGroup(groupId) {
+  const group = (S.configData?.provider_groups || {})[groupId];
+  if (!group) return;
+  const impact = _groupDeleteImpact(groupId);
+  _pendingGroupDelete = {groupId, impact};
+  _pendingChannelDelete = null;
+  document.getElementById('groupDeleteTitle').textContent = t('group.removeGroup');
+  document.getElementById('groupDeleteMsg').textContent = t(
+    'group.deleteGroupMsg', {group: group.label || groupId},
+  );
+  const select = document.getElementById('groupDeleteCascade');
+  if (select) select.value = 'trim';
+  _renderGroupDeleteImpact(impact, 'trim');
+  openModal('groupChannelDeleteModal');
+}
+
 function onGroupDeleteCascadeChange() {
-  if (!_pendingChannelDelete) return;
+  const pending = _pendingChannelDelete || _pendingGroupDelete;
+  if (!pending) return;
   const mode = document.getElementById('groupDeleteCascade').value;
-  _renderGroupDeleteImpact(_pendingChannelDelete.impact, mode);
+  _renderGroupDeleteImpact(pending.impact, mode);
 }
 
 async function confirmRemoveGroupChannel() {
-  const pending = _pendingChannelDelete;
+  const channelPending = _pendingChannelDelete;
+  const groupPending = _pendingGroupDelete;
+  const pending = channelPending || groupPending;
   if (!pending) return;
   const mode = document.getElementById('groupDeleteCascade').value;
-  const url = '/admin/api/config/provider-groups/'
-    + `${encodeURIComponent(pending.groupId)}/channels/${encodeURIComponent(pending.channelId)}`
-    + `?cascade=${encodeURIComponent(mode)}`;
+  const base = '/admin/api/config/provider-groups/'
+    + encodeURIComponent(pending.groupId);
+  const url = channelPending
+    ? `${base}/channels/${encodeURIComponent(channelPending.channelId)}`
+      + `?cascade=${encodeURIComponent(mode)}`
+    : `${base}?cascade=${encodeURIComponent(mode)}`;
   const res = await api.del(url);
-  closeModal('groupChannelDeleteModal');
-  _pendingChannelDelete = null;
   if (!res.ok) {
+    // Keep the dialog open: the operator still has the impact list in front of
+    // them, and can choose another cascade mode or cancel.
     showToast(res.error || t('toast.error'), 'error');
     return;
   }
+  closeModal('groupChannelDeleteModal');
+  _pendingChannelDelete = null;
+  _pendingGroupDelete = null;
   const parts = [];
   if (res.cascade_trimmed_models?.length) {
     parts.push(t('toast.cascadeTrimmed', {n: res.cascade_trimmed_models.length}));
@@ -3219,8 +3271,10 @@ async function confirmRemoveGroupChannel() {
   if (res.cascade_deleted_models?.length) {
     parts.push(t('toast.cascadeModels', {n: res.cascade_deleted_models.length}));
   }
-  showToast(t('group.channelDeleted', {channel: pending.channelId})
-    + (parts.length ? ` (${parts.join(', ')})` : ''));
+  const done = channelPending
+    ? t('group.channelDeleted', {channel: channelPending.channelId})
+    : t('group.groupDeleted', {group: pending.groupId});
+  showToast(done + (parts.length ? ` (${parts.join(', ')})` : ''));
   await loadConfig();
 }
 
@@ -4149,6 +4203,7 @@ Object.assign(window, {
   openGroupChannelModal, onGroupChannelIdInput, saveGroupChannel,
   toggleGroupChannel, fetchGroupChannelModels, testGroupChannel,
   removeGroupChannel, onGroupDeleteCascadeChange, confirmRemoveGroupChannel,
+  removeProviderGroup,
   openGroupAliasModal, createGroupAlias,
 });
 

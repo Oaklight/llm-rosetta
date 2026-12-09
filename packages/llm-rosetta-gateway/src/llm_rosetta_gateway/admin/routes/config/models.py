@@ -427,8 +427,10 @@ async def put_model(request: Any, **kwargs: Any) -> Response:
         document = ctx.document
         assert document is not None
 
-        # Validate that the provider exists
-        if document.provider_entry(provider) is None:
+        # Validate that the provider exists.  A model may name a compiled
+        # group channel or a group's typed face, which the raw ``providers``
+        # section does not hold.
+        if document.runtime_provider_entry(provider) is None:
             return JSONResponse(
                 {"error": f"Provider '{provider}' not found in config"},
                 status_code=400,

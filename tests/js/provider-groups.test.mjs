@@ -22,6 +22,8 @@ import {
   groupCaps,
   channelModelImpact,
   sharedModelLanes,
+  runtimeProviderNames,
+  providerIsDisabled,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-groups.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +118,36 @@ test('an unused channel touches nothing', () => {
   assert.deepEqual(impact.trimmed, []);
 });
 
+test('the singular provider key wins in an invalid entry', () => {
+  // The config layer reads `provider` first; an entry carrying both keys is
+  // still the single-provider entry, so the impact must agree with it.
+  const malformed = {m: {provider: 'p', providers: ['q']}};
+  assert.deepEqual(channelModelImpact(malformed, 'p').deleted, ['m']);
+  assert.deepEqual(channelModelImpact(malformed, 'q').deleted, []);
+});
+
+// ── the model picker's runtime roster ──
+
+test('the roster adds each group channel after the flat providers', () => {
+  const names = runtimeProviderNames(
+    {flat: {}},
+    {argo: {channels: {claude: {}, gpt: {}}}},
+  );
+  assert.deepEqual(names, ['flat', 'argo/claude', 'argo/gpt']);
+});
+
+test('a disabled channel is dimmed by its own entry, not the group', () => {
+  const groups = {argo: {channels: {off: {enabled: false}, on: {enabled: true}}}};
+  assert.equal(providerIsDisabled('argo/off', {}, groups), true);
+  assert.equal(providerIsDisabled('argo/on', {}, groups), false);
+  assert.equal(providerIsDisabled('flat', {flat: {enabled: false}}, groups), true);
+});
+
+test('the model provider picker lists every runtime provider', () => {
+  const models = read('tabs/models.js');
+  assert.match(models, /runtimeProviderNames\(/);
+});
+
 // ── explicit alias candidates ──
 
 test('only a model on two or more channels is offered as one alias', () => {
@@ -144,7 +176,11 @@ test('a failed channel adds no candidate', () => {
 
 test('the model picker and the fetch picker pass the group metadata', () => {
   const models = read('tabs/models.js');
-  assert.match(models, /providerRowsHtml\([\s\S]*?currentGroups\(\)/);
+  // The roster is every runtime provider, group channels included, and the
+  // menu groups those channels under their account.
+  assert.match(models, /runtimeProviderNames\(/);
+  assert.match(models, /const groups = currentGroups\(\)/);
+  assert.match(models, /providerRowsHtml\([\s\S]*?\n    groups,/);
   assert.match(models, /_providerLabel[\s\S]*?providerGroupLabel/);
   const fetchModels = read('components/fetch-models.js');
   assert.match(fetchModels, /currentGroups\(\)/);

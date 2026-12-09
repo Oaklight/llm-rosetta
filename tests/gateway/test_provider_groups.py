@@ -777,3 +777,108 @@ class TestDraftModelReferences:
         )
 
         assert "not configured for rerank" in errors
+
+
+class TestDocumentRuntimeReferences:
+    """A model may name a compiled channel, or a group that declares its face."""
+
+    def _document(self, document):
+        from llm_rosetta_gateway.config.document import ConfigDocument
+
+        return ConfigDocument(json.loads(json.dumps(document)))
+
+    def _face_document(self):
+        document = _argo_document()
+        document["provider_groups"]["argo"]["embeddings"] = {
+            "format": "openai",
+            "base_url": "https://embed.example.com",
+        }
+        return document
+
+    def test_a_channel_runtime_id_is_a_model_provider(self):
+        document = self._document(_argo_document())
+
+        entry = document.runtime_provider_entry("argo/claude")
+
+        assert entry is not None
+        assert entry["base_url"] == "https://argo.example.com"
+        # The raw section still holds no compiled id: the entry is derived.
+        assert document.provider_entry("argo/claude") is None
+
+    def test_a_group_without_a_typed_face_is_not_a_model_provider(self):
+        document = self._document(_argo_document())
+
+        assert document.runtime_provider_entry("argo") is None
+
+    def test_a_typed_face_makes_the_group_id_a_model_provider(self):
+        document = self._document(self._face_document())
+
+        assert document.runtime_provider_entry("argo") is not None
+        # An unknown channel is still unknown.
+        assert document.runtime_provider_entry("argo/mini") is None
+
+    def test_group_runtime_ids_include_the_typed_face(self):
+        document = self._document(self._face_document())
+
+        assert document.group_runtime_ids("argo") == [
+            "argo/claude",
+            "argo/gpt",
+            "argo/gemini",
+            "argo",
+        ]
+
+    def test_delete_group_refuses_a_typed_model_naming_the_group_id(self):
+        from llm_rosetta_gateway.config.document import ConfigDocumentError
+
+        data = self._face_document()
+        data["models"]["embed"] = {"provider": "argo", "type": "embeddings"}
+        document = self._document(data)
+
+        with pytest.raises(ConfigDocumentError) as caught:
+            document.delete_group("argo")
+
+        assert caught.value.kind == "provider_in_use"
+        assert "embed" in str(caught.value)
+
+    def test_delete_group_cascade_removes_a_typed_model(self):
+        data = self._face_document()
+        data["models"]["embed"] = {"provider": "argo", "type": "embeddings"}
+        document = self._document(data)
+
+        removal = document.delete_group("argo", cascade="delete")
+
+        assert set(removal.deleted_models) == {"claude-sonnet", "embed"}
+        assert "embed" not in document.models
+        assert "argo" not in document.data["provider_groups"]
+
+
+class TestAdminPreflightGroupCredentials:
+    """The group-card preflight refuses what the next load would refuse."""
+
+    def _preflight(self, document):
+        from llm_rosetta_gateway.app.admin_catalogue import GatewayCatalogue
+
+        return GatewayCatalogue().provider_groups_preflight_error(document, None)
+
+    def test_a_valid_group_passes(self):
+        assert self._preflight(_argo_document()) is None
+
+    def test_a_mixed_keyless_and_credentialed_group_is_refused(self):
+        document = {
+            "provider_groups": {
+                "g": {
+                    "channels": {
+                        "credentialed": {
+                            "shim": "openai--chat_completions",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                        "keyless": {"shim": "antigravity--acp"},
+                    },
+                }
+            }
+        }
+
+        message = self._preflight(document)
+
+        assert message is not None
+        assert "keyless" in message
