@@ -814,8 +814,9 @@ def error_response_for_source(
     - ``>= 502``: the upstream produced something this gateway could not turn
       into a reply — ``api_error`` (Google: ``UNAVAILABLE``).  The client's
       request was fine, so it must not be told to go fix it.
-    - ``500``: the gateway itself broke — ``server_error`` (Google:
-      ``INTERNAL``), the word both vendors use for their own fault.
+    - ``500–501``: the gateway itself broke or cannot serve this target
+      format — ``server_error`` (Google: ``INTERNAL``), the word both vendors
+      use for their own fault.
     - ``4xx``: ``invalid_request_error`` (Google: ``INVALID_ARGUMENT``).
 
     Args:

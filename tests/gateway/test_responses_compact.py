@@ -22,6 +22,7 @@ from llm_rosetta_gateway.quota.state import QUOTA_STATE
 from llm_rosetta_gateway.transport._base import (
     UpstreamConnectionError,
     UpstreamResponse,
+    UpstreamTimeoutError,
 )
 
 COMPACTION_BODY: dict[str, Any] = {
@@ -273,13 +274,15 @@ class TestRefusalEnvelope:
         )
 
     def test_the_404_is_the_chat_routes_404(self):
-        """The same unknown model, the same body, whichever route answers."""
+        """The same unknown model, the same bytes, whichever route answers."""
         from llm_rosetta_gateway.app.routes_llm import _unknown_model_response
 
         compact = self._refuse({**COMPACTION_BODY, "model": "nope"})
         chat = _unknown_model_response(_config(), "open_responses", "nope", "rid")
 
-        assert json.loads(compact.body) == json.loads(chat.body)
+        assert compact.status_code == chat.status_code
+        assert compact.body == chat.body
+        assert set(dict(compact.headers)) == set(dict(chat.headers))
 
     def test_the_404_names_the_code_where_the_chat_route_does(self):
         body = _error_body(self._refuse({**COMPACTION_BODY, "model": "nope"}))
@@ -334,6 +337,19 @@ class TestRefusalEnvelope:
             handle_responses_compact(_request(COMPACTION_BODY, transport), _config())
         )
 
+        refusal = _error_body(response)
+        assert refusal["type"] == "api_error"
+        assert refusal["code"] is None
+
+    def test_a_timeout_is_an_upstream_api_error(self):
+        transport = MagicMock()
+        transport.send = AsyncMock(side_effect=UpstreamTimeoutError("slow"))
+
+        response = asyncio.run(
+            handle_responses_compact(_request(COMPACTION_BODY, transport), _config())
+        )
+
+        assert response.status_code == 504
         refusal = _error_body(response)
         assert refusal["type"] == "api_error"
         assert refusal["code"] is None
