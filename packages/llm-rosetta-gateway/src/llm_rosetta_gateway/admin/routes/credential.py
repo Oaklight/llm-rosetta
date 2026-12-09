@@ -53,19 +53,24 @@ def _provider(request: Any, name: str) -> Any:
 
 
 def _provider_and_exchange(request: Any, name: str) -> tuple[Any, Any]:
-    """Resolve *name* to its live ProviderInfo and the exchange it declares.
+    """Resolve *name* to the entry that mints its credential, and its exchange.
+
+    A group channel holds no exchange of its own; the group's credential owner
+    does.  The owner's ``auth_context`` is the one the exchange must drive, so
+    this returns the owner rather than the requested entry.  The caller keeps
+    *name* for its messages and payloads.
 
     Raises:
         _NotSupported: No config, unknown provider, or no exchange.
     """
-    pinfo = _provider(request, name)
-    exchange = getattr(pinfo, "auth_exchange", None)
+    owner = _provider(request, name).minting_owner()
+    exchange = getattr(owner, "auth_exchange", None)
     if exchange is None:
         raise _NotSupported(
             f"Provider '{name}' mints no credential of its own: its shim ships "
             "no auth.py, and a static key is configured in the provider entry"
         )
-    return pinfo, exchange
+    return owner, exchange
 
 
 def _error(exc: _NotSupported) -> Response:
@@ -179,7 +184,7 @@ def _command_payload(pinfo: Any, name: str) -> dict[str, Any]:
 async def get_provider_credential(request: Any, name: str) -> Response:
     """Report where the provider's credential comes from, and its state."""
     try:
-        pinfo = _provider(request, name)
+        pinfo = _provider(request, name).minting_owner()
     except _NotSupported as exc:
         return _error(exc)
 
@@ -360,7 +365,7 @@ async def refresh_provider_credential(request: Any, name: str) -> Response:
     :func:`force_refresh`'s contract — and reports why.
     """
     try:
-        pinfo = _provider(request, name)
+        pinfo = _provider(request, name).minting_owner()
     except _NotSupported as exc:
         return _error(exc)
 
@@ -607,7 +612,9 @@ async def delete_provider_credential(request: Any, name: str) -> Response:
         deferred = admin_context(request).deferred_startup()
         deactivate = getattr(deferred, "provider_credential_removed", None)
         if deactivate is not None:
-            await deactivate(name, pinfo)
+            # The refresher is named for the entry that owns it, not for the
+            # channel the operator clicked.
+            await deactivate(pinfo.config_name, pinfo)
     if not removed and not revocable:
         # "Sign out" and "did nothing" must not look alike: the record is still
         # there because this exchange has no way to remove it.  Same split as

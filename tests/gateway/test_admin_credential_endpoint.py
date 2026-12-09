@@ -176,6 +176,7 @@ def _pinfo(
 ) -> ProviderInfo:
     return ProviderInfo(
         name="open_responses",
+        config_name="chatgpt",
         api_key=key,
         base_url="https://api.openai.com/v1",
         auth_header_fn=openai_auth,

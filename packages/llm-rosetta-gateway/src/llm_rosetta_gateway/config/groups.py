@@ -76,6 +76,11 @@ _GROUP_SHARED_KEYS: tuple[str, ...] = (
     "token_refresh_interval",
     "proxy",
     "models_path",
+    # Account-scoped settings.  Every channel of the group serves the same
+    # credential, so a probe or an affinity preference belongs to the group,
+    # not to one endpoint; the compiler copies them to each channel.
+    "quota",
+    "key_affinity",
 )
 
 #: The keys only a group may declare: its label, its logo, its channels, and
@@ -103,6 +108,14 @@ _CHANNEL_KEYS: tuple[str, ...] = (
     "acp",
     "acp_argv",
     "acp_env",
+    # Endpoint behaviour: each channel can differ from its siblings, so a
+    # flat provider being moved into a group keeps these on the channel.
+    "circuit_breaker",
+    "supports_custom_tools",
+    "hoist_system_messages",
+    "preflight_token_count",
+    "max_tool_description_length",
+    "allow_permission_widening",
 )
 
 #: Keys that belong to the group credential.  Naming one on a channel is
@@ -300,7 +313,7 @@ def parse_provider_groups(
         ValueError: An id is empty, malformed, reserved or collides with a
             flat provider; a group or channel has an unknown key, a channel
             tries to override the group credential, or a channel declares no
-            shim or format.
+            shim or type.
     """
     flat = flat_providers or {}
     compilation = GroupCompilation()
@@ -440,13 +453,21 @@ def _declares_face(
 
     The endpoint parser needs an explicit shim or format; a face written as an
     empty block, or as ``<type>_enabled`` alone, would create a runtime entry
-    with no typed identity — a phantom LLM provider on the group id.  Only a
-    block or flat key that names the endpoint counts.
+    with no typed identity — a phantom LLM provider on the group id.  An
+    explicitly disabled face (``<type>: {enabled: false}`` or
+    ``<type>_enabled: false``) is not a declaration either: it would make the
+    group id a runtime entry that no typed pool serves.  Only an enabled block
+    or flat key that names the endpoint counts.
     """
-    block = group.get(name)
-    if isinstance(block, dict) and (block.get("shim") or block.get("format")):
+    from .typed import face_value
+
+    if face_value(group, f"{name}_enabled", name) is False:
+        return False
+    if (shim_key and face_value(group, shim_key, name)) or face_value(
+        group, format_key, name
+    ):
         return True
-    return bool((shim_key and group.get(shim_key)) or group.get(format_key))
+    return False
 
 
 def _face_keys(

@@ -81,6 +81,21 @@ class KeyRing:
         """
         self._usable = usable
 
+    def add_usable(self, usable: Callable[[str], bool]) -> None:
+        """AND *usable* into the predicate the ring already consults.
+
+        One ring can be shared by several provider entries — a group's
+        channels and its typed face — and each binds its own quota/429 view.
+        A later bind must not replace an earlier one, or the channel that
+        happened to bind last would decide which credential records the whole
+        account honours.
+        """
+        previous = self._usable
+        if previous is None:
+            self._usable = usable
+        else:
+            self._usable = lambda key: previous(key) and usable(key)
+
     def keys(self) -> tuple[str, ...]:
         """Return the configured keys in order (never logged or returned)."""
         return tuple(self._keys)
@@ -484,6 +499,33 @@ class ProviderInfo:
         return not self.keyless and (
             self.token_command is not None or self.auth_exchange is not None
         )
+
+    def minting_owner(self) -> ProviderInfo:
+        """The entry in the credential-owner chain that mints this credential.
+
+        A flat provider owns its declaration.  A typed face shares from its
+        provider entry, and when that entry belongs to a group it in turn
+        shares from the channel that signs in, so the chain can be two links
+        long.  Callers that must refresh the credential (the 401 retry, the
+        admin buttons) ask this rather than reading
+        :attr:`mints_credential` on the request's own info, which a non-owner
+        link answers ``False`` to.
+
+        Returns:
+            The first entry in the chain that mints, or the last link when
+            none does (its :attr:`mints_credential` then answers ``False``).
+            The walk is bounded so a mis-built cycle cannot hang a request.
+        """
+        seen: set[int] = set()
+        current: ProviderInfo | None = self
+        last: ProviderInfo = self
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            last = current
+            if current.mints_credential:
+                return current
+            current = current.credential_owner
+        return last
 
     @property
     def credentials_pending(self) -> bool:

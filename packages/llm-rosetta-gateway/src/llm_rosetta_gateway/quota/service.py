@@ -664,7 +664,9 @@ def bind_provider_quota(name: str, pinfo: Any) -> None:
             QUOTA_STATE.rate_limits.disabled(name, credential_fingerprint(key)) is None
         )
 
-    pinfo.key_ring.set_usable(_usable)
+    # ``add_usable``: a group's channels and its typed face share one ring,
+    # and every member's 429/quota view must stay in force.
+    pinfo.key_ring.add_usable(_usable)
 
 
 def resolve_provider_probe_for_info(

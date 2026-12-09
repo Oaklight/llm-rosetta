@@ -173,11 +173,11 @@ async def _credential_retry(
         ``True`` when a fresh credential was obtained and the caller should
         retry this provider once.
     """
-    if (
-        resp.status_code != 401
-        or already_refreshed
-        or not route.provider_info.mints_credential
-    ):
+    # A group's typed face shares its credential from the group entry, which
+    # in turn shares from the channel that signs in: renew through the entry
+    # that actually mints, and retry on this one.
+    minting = route.provider_info.minting_owner()
+    if resp.status_code != 401 or already_refreshed or not minting.mints_credential:
         return False
 
     from ..error_codes.matching import AuthErrorKind, classify_auth_error
@@ -192,7 +192,7 @@ async def _credential_retry(
             route.provider_name,
         )
         return False
-    if await force_refresh(route.provider_info):
+    if await force_refresh(minting):
         logger.info(
             "typed: retrying after a reactive credential refresh for '%s'",
             route.provider_name,

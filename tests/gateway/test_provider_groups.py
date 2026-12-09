@@ -490,3 +490,290 @@ class TestValidation:
     def test_group_section_must_be_an_object(self):
         message = self._error({"provider_groups": [1, 2]})
         assert "must be an object" in message
+
+
+class TestCredentialOwnerSelection:
+    """The owner is a channel that actually mints, not the first one written."""
+
+    def test_a_minting_channel_becomes_the_owner(self, tmp_path: Path):
+        document = {
+            "provider_groups": {
+                "g": {
+                    "channels": {
+                        "plain": {
+                            "shim": "openai--open_responses",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                        "chatgpt": {
+                            "shim": "openai_chatgpt--open_responses",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                    }
+                }
+            },
+            "server": {"data_dir": str(tmp_path)},
+        }
+
+        cfg = GatewayConfig(document)
+
+        owner = cfg.providers["g/chatgpt"]
+        plain = cfg.providers["g/plain"]
+        assert owner.mints_credential is True
+        assert owner.auth_exchange is not None
+        assert plain.mints_credential is False
+        assert plain.credential_owner is owner
+        assert plain.key_ring is owner.key_ring
+        assert cfg.provider_groups["g"]["credential_owner"] == "g/chatgpt"
+
+    def test_channels_minting_by_different_mechanisms_are_refused(self):
+        # Two shims that each ship an exchange: one group cannot hold both
+        # sign-ins.  Built directly because the frozen vendor set carries one
+        # exchange shim, not two.
+        from types import SimpleNamespace
+        from typing import Any, cast
+
+        from llm_rosetta_gateway.config.core import _share_group_credentials
+        from llm_rosetta_gateway.config.groups import GroupCompilation
+
+        def _minting(name: str) -> SimpleNamespace:
+            return SimpleNamespace(
+                name=name,
+                keyless=False,
+                mints_credential=True,
+                auth_exchange=SimpleNamespace(),
+                token_command=None,
+            )
+
+        providers = {"g/a": _minting("g/a"), "g/b": _minting("g/b")}
+        compilation = GroupCompilation(
+            credential_owners={"g": "g/a"},
+            members={"g": ("g/a", "g/b")},
+            groups={"g": {}},
+        )
+
+        with pytest.raises(ValueError) as caught:
+            _share_group_credentials(
+                cast(Any, providers),
+                compilation,
+                {"g/a": "shim-a", "g/b": "shim-b"},
+            )
+
+        assert "different mechanisms" in str(caught.value)
+
+    def test_mixed_keyless_and_credentialed_channels_are_refused(self, tmp_path: Path):
+        document = {
+            "provider_groups": {
+                "g": {
+                    "channels": {
+                        "credentialed": {
+                            "shim": "openai--chat_completions",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                        # The ACP shim is keyless: the vendor CLI owns the
+                        # sign-in, so it cannot share a keyed group credential.
+                        "keyless": {"shim": "antigravity--acp"},
+                    }
+                }
+            },
+            "server": {"data_dir": str(tmp_path)},
+        }
+
+        with pytest.raises(ValueError) as caught:
+            GatewayConfig(document)
+
+        assert "keyless" in str(caught.value)
+
+
+class TestSharedRingEligibility:
+    """Every member's 429 state stays in force on the group's one ring."""
+
+    @pytest.fixture(autouse=True)
+    def _clean_quota_state(self):
+        from llm_rosetta_gateway.quota.state import QUOTA_STATE
+
+        QUOTA_STATE.clear()
+        yield
+        QUOTA_STATE.clear()
+
+    def test_a_channel_429_leaves_the_shared_ring_with_no_usable_key(self):
+        from llm_rosetta_gateway.quota.models import credential_fingerprint
+        from llm_rosetta_gateway.quota.rate_limit import RateLimitPolicy
+        from llm_rosetta_gateway.quota.state import QUOTA_STATE
+
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group["api_key"] = "k1,k2"
+        group["embeddings"] = {
+            "shim": "openai--embedding",
+            "base_url": "https://embed.example.com",
+        }
+        cfg = GatewayConfig(document)
+
+        policy = RateLimitPolicy(after=1)
+        for key in ("k1", "k2"):
+            QUOTA_STATE.rate_limits.note(
+                "argo/claude", credential_fingerprint(key), policy
+            )
+
+        ring = cfg.providers["argo/claude"].key_ring
+        # The typed face is bound after the channels; a replaced predicate
+        # would only ask the "argo" records and still answer True.
+        assert cfg.embeddings_provider_infos["argo"].key_ring is ring
+        assert ring.any_usable() is False
+
+
+class TestTypedFaceRenewal:
+    """A typed face of a group renews through the channel that signs in."""
+
+    def test_a_group_face_finds_the_owner_two_links_away(self):
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group.pop("api_key")
+        group["token_command"] = ["echo", "min ted"]
+        group["embeddings"] = {
+            "shim": "openai--embedding",
+            "base_url": "https://embed.example.com",
+        }
+        document["models"]["embed"] = {"provider": "argo", "type": "embeddings"}
+        cfg = GatewayConfig(document)
+
+        face = cfg.embeddings_provider_infos["argo"]
+        owner = cfg.providers["argo/claude"]
+        assert face.mints_credential is False
+        assert face.minting_owner() is owner
+
+    def test_a_typed_401_refreshes_the_owner_and_retries(self, monkeypatch):
+        import asyncio
+        from types import SimpleNamespace
+        from typing import Any, cast
+
+        from llm_rosetta_gateway.pipelines import typed as typed_module
+        from llm_rosetta_gateway.transport import token_refresh
+
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group.pop("api_key")
+        group["token_command"] = ["echo", "min ted"]
+        group["embeddings"] = {
+            "shim": "openai--embedding",
+            "base_url": "https://embed.example.com",
+        }
+        document["models"]["embed"] = {"provider": "argo", "type": "embeddings"}
+        cfg = GatewayConfig(document)
+        face = cfg.embeddings_provider_infos["argo"]
+        owner = cfg.providers["argo/claude"]
+        route = cast(Any, SimpleNamespace(provider_info=face, provider_name="argo"))
+
+        refreshed = []
+
+        async def _refresh(pinfo):
+            refreshed.append(pinfo)
+            return True
+
+        monkeypatch.setattr(token_refresh, "force_refresh", _refresh)
+        refused = SimpleNamespace(status_code=401, error_text="unauthorized")
+
+        retry = asyncio.run(
+            typed_module._credential_retry(refused, route, already_refreshed=False)
+        )
+
+        assert retry is True
+        assert refreshed == [owner]
+
+
+class TestDisabledFace:
+    def test_a_disabled_typed_face_creates_no_runtime_provider(self):
+        document = _argo_document()
+        document["provider_groups"]["argo"]["embeddings"] = {
+            "shim": "openai--embedding",
+            "enabled": False,
+        }
+        cfg = GatewayConfig(document)
+
+        assert "argo" not in cfg.providers
+        assert cfg.provider_groups["argo"]["typed_faces"] == []
+
+    def test_a_disabled_flat_typed_face_creates_no_runtime_provider(self):
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group["embeddings_shim"] = "openai--embedding"
+        group["embeddings_enabled"] = False
+        cfg = GatewayConfig(document)
+
+        assert "argo" not in cfg.providers
+        assert cfg.provider_groups["argo"]["typed_faces"] == []
+
+
+class TestGroupKeyCoverage:
+    def test_account_keys_live_on_the_group_and_endpoint_keys_on_a_channel(self):
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group["quota"] = {"interval": 60}
+        group["key_affinity"] = True
+        group["channels"]["gpt"]["circuit_breaker"] = {"after": 3}
+        group["channels"]["gpt"]["supports_custom_tools"] = True
+        group["channels"]["gpt"]["max_tool_description_length"] = 120
+
+        cfg = GatewayConfig(document)
+
+        assert cfg.provider_key_affinity["argo/gpt"] is True
+        assert cfg.provider_supports_custom_tools["argo/gpt"] is True
+        assert cfg.provider_max_tool_description_length["argo/gpt"] == 120
+
+
+class TestDraftModelReferences:
+    """The editor's validator partitions compiled ids by model type."""
+
+    def _draft(self, tmp_path: Path, document, model):
+        from llm_rosetta_gateway.config.edit import ConfigDraft
+
+        document = json.loads(json.dumps(document))
+        document["models"] = {"target": model}
+        path = tmp_path / "config.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return ConfigDraft.load(str(path))
+
+    def _errors(self, tmp_path: Path, document, model) -> str:
+        return "\n".join(self._draft(tmp_path, document, model).validate().errors)
+
+    def _face_document(self):
+        document = _argo_document()
+        document["provider_groups"]["argo"]["embeddings"] = {
+            "shim": "openai--embedding",
+            "base_url": "https://embed.example.com",
+        }
+        return document
+
+    def test_an_llm_model_cannot_name_the_group_face(self, tmp_path: Path):
+        errors = self._errors(
+            tmp_path, self._face_document(), {"provider": "argo", "type": "llm"}
+        )
+
+        assert "not configured for llm" in errors
+
+    def test_a_typed_model_cannot_name_a_channel(self, tmp_path: Path):
+        errors = self._errors(
+            tmp_path,
+            self._face_document(),
+            {"provider": "argo/claude", "type": "embeddings"},
+        )
+
+        assert "not configured for embeddings" in errors
+
+    def test_a_typed_model_may_name_the_face_of_its_type(self, tmp_path: Path):
+        errors = self._errors(
+            tmp_path,
+            self._face_document(),
+            {"provider": "argo", "type": "embeddings"},
+        )
+
+        assert "not configured" not in errors
+
+    def test_a_typed_model_cannot_name_a_face_of_another_type(self, tmp_path: Path):
+        errors = self._errors(
+            tmp_path,
+            self._face_document(),
+            {"provider": "argo", "type": "rerank"},
+        )
+
+        assert "not configured for rerank" in errors
