@@ -41,6 +41,13 @@ from llm_rosetta.ir.model.stream import (
     UsageEvent,
 )
 from ...base import BaseConverter
+from llm_rosetta.formats.wire_types import (
+    INTERACTIONS_FUNCTION_CALL_STEP,
+    INTERACTIONS_MODEL_OUTPUT_STEP,
+    INTERACTIONS_STEP_TYPES,
+    INTERACTIONS_THOUGHT_STEP,
+    INTERACTIONS_USER_INPUT_STEP,
+)
 from .mcp_decl import read_mcp_groups
 from .mcp_write import write_mcp_groups
 from ...base.errors import unrepresentable_finish_reason
@@ -132,9 +139,9 @@ def _interaction_status(
 logger = logging.getLogger(__name__)
 
 _STEP_TYPE_TO_BLOCK_TYPE: dict[str, str] = {
-    "model_output": "text",
-    "thought": "thinking",
-    "function_call": "tool_use",
+    INTERACTIONS_MODEL_OUTPUT_STEP: "text",
+    INTERACTIONS_THOUGHT_STEP: "thinking",
+    INTERACTIONS_FUNCTION_CALL_STEP: "tool_use",
 }
 
 
@@ -324,7 +331,7 @@ class GoogleInteractionsConverter(BaseConverter):
         steps = self.message_ops.ir_messages_to_p_steps(non_system)
         if (
             len(steps) == 1
-            and steps[0].get("type") == "user_input"
+            and steps[0].get("type") == INTERACTIONS_USER_INPUT_STEP
             and len(steps[0].get("content", [])) == 1
             and steps[0]["content"][0].get("type") == "text"
         ):
@@ -394,13 +401,7 @@ class GoogleInteractionsConverter(BaseConverter):
             ]
         elif isinstance(inp, list) and inp:
             first = inp[0]
-            if isinstance(first, dict) and first.get("type") in (
-                "user_input",
-                "model_output",
-                "thought",
-                "function_call",
-                "function_result",
-            ):
+            if isinstance(first, dict) and first.get("type") in INTERACTIONS_STEP_TYPES:
                 ir["messages"] = self.message_ops.p_steps_to_ir_messages(inp)
             else:
                 parts = [
@@ -694,7 +695,7 @@ class GoogleInteractionsConverter(BaseConverter):
                 block_type=block_type,
             )
         ]
-        if step_type == "function_call":
+        if step_type == INTERACTIONS_FUNCTION_CALL_STEP:
             tool_call_id = step.get("id", "")
             if context is not None:
                 context.block_index_to_tool_call_id[index] = tool_call_id
@@ -912,7 +913,7 @@ class GoogleInteractionsConverter(BaseConverter):
                 step_start = {
                     "event_type": "step.start",
                     "index": 0,
-                    "step": {"type": "model_output"},
+                    "step": {"type": INTERACTIONS_MODEL_OUTPUT_STEP},
                 }
                 chunks = [step_start]
                 if isinstance(result, list):
@@ -1154,7 +1155,7 @@ class GoogleInteractionsConverter(BaseConverter):
             }
         else:
             step = {
-                "type": "function_call",
+                "type": INTERACTIONS_FUNCTION_CALL_STEP,
                 "id": event["tool_call_id"],
                 "name": event["tool_name"],
             }

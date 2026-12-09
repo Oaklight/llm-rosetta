@@ -25,6 +25,10 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_TOOL_RESULT_BLOCK,
+    ANTHROPIC_TOOL_USE_BLOCK,
+)
 from ...base.tools.intrinsic_catalogue import CATALOGUE
 from ...base.helpers.opaque import CARRIER_KEY
 from llm_rosetta.ir.tools.arguments import object_arguments
@@ -339,7 +343,7 @@ class MessagesToolOps(BaseToolOps):
         """
         return cls._finish_call_block(
             {
-                "type": "tool_use",
+                "type": ANTHROPIC_TOOL_USE_BLOCK,
                 "id": sanitize_tool_call_id(ir_tool_call["tool_call_id"]),
                 "name": ir_tool_call["tool_name"],
                 "input": object_arguments(ir_tool_call),
@@ -551,7 +555,7 @@ class MessagesToolOps(BaseToolOps):
             Anthropic tool_result content block dict.
         """
         result: dict[str, Any] = {
-            "type": "tool_result",
+            "type": ANTHROPIC_TOOL_RESULT_BLOCK,
             "tool_use_id": sanitize_tool_call_id(ir_tool_result["tool_call_id"]),
         }
 

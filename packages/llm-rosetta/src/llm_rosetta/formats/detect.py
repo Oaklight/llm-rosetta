@@ -5,7 +5,9 @@ its ``detect`` field and gives it a ``detect_priority``.  :func:`detect` walks
 that ordered list instead of a hand-written ``if``/``elif`` chain, so a new
 format participates in auto-detection by adding one catalog record.
 
-The module is a leaf: it reads the catalog and nothing else.
+The wire-type vocabularies the predicates match on live in
+:mod:`llm_rosetta.formats.wire_types`, the same module the converters read, so
+a type added there reaches detection and conversion together.
 """
 
 from __future__ import annotations
@@ -14,36 +16,15 @@ from collections.abc import Callable
 from typing import Any
 
 from llm_rosetta.formats import catalog as _catalog
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_DETECTABLE_CONTENT_TYPES,
+    DECISION_QUESTION_TYPES,
+    INTERACTIONS_STEP_TYPES,
+    RESPONSES_ITEM_TYPES,
+)
 
 #: A predicate over a raw request body.
 Detector = Callable[[dict[str, Any]], bool]
-
-
-_RESPONSES_ITEM_TYPES = frozenset(
-    {
-        "message",
-        "function_call",
-        "function_call_output",
-        "mcp_call",
-        "mcp_call_output",
-        "reasoning",
-        "system_event",
-        "input_text",
-        "output_text",
-    }
-)
-
-_ANTHROPIC_CONTENT_TYPES = frozenset(
-    {"image", "tool_use", "tool_result", "thinking", "document"}
-)
-
-_INTERACTIONS_STEP_TYPES = frozenset(
-    {"user_input", "model_output", "thought", "function_call", "function_result"}
-)
-
-# Wire-format type names (not IR names — the IR calls the "noul" wire type
-# "assertion").
-_DECISION_QUESTION_TYPES = frozenset({"noul", "choice", "score"})
 
 # Decision is detected at the model-type level: it names a model type rather
 # than a format, because its two formats (``systemone``, ``openai_decisions``)
@@ -60,7 +41,7 @@ def is_decision_body(body: dict[str, Any]) -> bool:
     if not isinstance(questions, dict) or not questions:
         return False
     first_q = next(iter(questions.values()))
-    return isinstance(first_q, dict) and first_q.get("type") in _DECISION_QUESTION_TYPES
+    return isinstance(first_q, dict) and first_q.get("type") in DECISION_QUESTION_TYPES
 
 
 def is_chat_completions_body(body: dict[str, Any]) -> bool:
@@ -97,7 +78,8 @@ def is_messages_body(body: dict[str, Any]) -> bool:
         return False
 
     return any(
-        isinstance(part, dict) and part.get("type") in _ANTHROPIC_CONTENT_TYPES
+        isinstance(part, dict)
+        and part.get("type") in ANTHROPIC_DETECTABLE_CONTENT_TYPES
         for part in content
     )
 
@@ -108,7 +90,7 @@ def is_open_responses_body(body: dict[str, Any]) -> bool:
     if not isinstance(items, list) or len(items) == 0:
         return False
     first = items[0]
-    return isinstance(first, dict) and first.get("type") in _RESPONSES_ITEM_TYPES
+    return isinstance(first, dict) and first.get("type") in RESPONSES_ITEM_TYPES
 
 
 def is_google_generate_body(body: dict[str, Any]) -> bool:
@@ -135,7 +117,7 @@ def is_google_interactions_body(body: dict[str, Any]) -> bool:
         first = inp[0]
         if isinstance(first, dict):
             ftype = first.get("type", "")
-            if ftype in _INTERACTIONS_STEP_TYPES:
+            if ftype in INTERACTIONS_STEP_TYPES:
                 return True
             if ftype in ("text", "image", "audio", "document", "video"):
                 return "contents" not in body and "messages" not in body

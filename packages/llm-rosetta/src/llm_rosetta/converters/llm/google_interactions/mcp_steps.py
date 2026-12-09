@@ -29,15 +29,21 @@ from collections.abc import Sequence
 from typing import Any
 
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
+from llm_rosetta.formats.wire_types import (
+    INTERACTIONS_FUNCTION_CALL_STEP,
+    INTERACTIONS_MCP_CALL_STEP,
+    INTERACTIONS_MCP_RESULT_STEP,
+    INTERACTIONS_MCP_STEP_TYPES,
+)
 from llm_rosetta.ir.model.parts import ToolCallPart, ToolResultPart
 from llm_rosetta.ir.tools.mcp_call_result import (
     call_tool_result_json,
     read_call_tool_result,
 )
 
-CALL_STEP = "mcp_server_tool_call"
-RESULT_STEP = "mcp_server_tool_result"
-STEP_TYPES = frozenset({CALL_STEP, RESULT_STEP})
+CALL_STEP = INTERACTIONS_MCP_CALL_STEP
+RESULT_STEP = INTERACTIONS_MCP_RESULT_STEP
+STEP_TYPES = INTERACTIONS_MCP_STEP_TYPES
 
 
 def is_mcp_part(part: Any) -> bool:
@@ -271,7 +277,7 @@ def call_run_in_turn(steps: Sequence[Any]) -> bool:
     ``mcp_server_tool_call`` with no result in the turn is still to run.
     """
     kinds = {s.get("type") for s in steps if isinstance(s, dict)}
-    if CALL_STEP not in kinds or "function_call" in kinds:
+    if CALL_STEP not in kinds or INTERACTIONS_FUNCTION_CALL_STEP in kinds:
         return False
     called = {s["id"] for s in steps if s.get("type") == CALL_STEP}
     answered = {s["call_id"] for s in steps if s.get("type") == RESULT_STEP}

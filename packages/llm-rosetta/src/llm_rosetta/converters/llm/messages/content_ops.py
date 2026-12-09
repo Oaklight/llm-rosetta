@@ -21,6 +21,12 @@ from llm_rosetta.ir.model import (
 )
 from ...base import BaseContentOps
 from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_DOCUMENT_BLOCK,
+    ANTHROPIC_IMAGE_BLOCK,
+    ANTHROPIC_REDACTED_THINKING_BLOCK,
+    ANTHROPIC_THINKING_BLOCK,
+)
 from ...base.helpers.citations import (
     CITATION_TYPE_SEARCH_RESULT_LOCATION,
     CITATION_TYPE_WEB_SEARCH_RESULT_LOCATION,
@@ -122,7 +128,7 @@ class MessagesContentOps(BaseContentOps):
         image_data = ir_image.get("image_data")
         if image_data:
             result: dict[str, Any] = {
-                "type": "image",
+                "type": ANTHROPIC_IMAGE_BLOCK,
                 "source": {
                     "type": "base64",
                     "media_type": image_data["media_type"],
@@ -131,7 +137,7 @@ class MessagesContentOps(BaseContentOps):
             }
         elif ir_image.get("image_url"):
             result = {
-                "type": "image",
+                "type": ANTHROPIC_IMAGE_BLOCK,
                 "source": {"type": "url", "url": ir_image["image_url"]},
             }
         else:
@@ -191,7 +197,7 @@ class MessagesContentOps(BaseContentOps):
         file_data = ir_file.get("file_data")
         if file_data:
             result: dict[str, Any] = {
-                "type": "document",
+                "type": ANTHROPIC_DOCUMENT_BLOCK,
                 "source": {
                     "type": "base64",
                     "media_type": file_data["media_type"],
@@ -200,7 +206,7 @@ class MessagesContentOps(BaseContentOps):
             }
         elif ir_file.get("file_url"):
             result = {
-                "type": "document",
+                "type": ANTHROPIC_DOCUMENT_BLOCK,
                 "source": {"type": "url", "url": ir_file["file_url"]},
             }
         else:
@@ -286,10 +292,10 @@ class MessagesContentOps(BaseContentOps):
         if redacted_data is not None and is_own_origin(
             get_opaque_origin(ir_reasoning, "redacted_data"), "messages"
         ):
-            return {"type": "redacted_thinking", "data": redacted_data}
+            return {"type": ANTHROPIC_REDACTED_THINKING_BLOCK, "data": redacted_data}
 
         text = ir_reasoning.get("reasoning", "")
-        result: dict = {"type": "thinking", "thinking": text}
+        result: dict = {"type": ANTHROPIC_THINKING_BLOCK, "thinking": text}
 
         signature = ir_reasoning.get("signature")
         if signature is not None and is_own_origin(

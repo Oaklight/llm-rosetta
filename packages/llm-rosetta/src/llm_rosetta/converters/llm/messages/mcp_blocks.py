@@ -29,6 +29,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_MCP_BLOCK_TYPES,
+    ANTHROPIC_MCP_CALL_BLOCK,
+    ANTHROPIC_MCP_LISTING_BLOCK,
+    ANTHROPIC_MCP_RESULT_BLOCK,
+)
 from llm_rosetta.ir.model import McpListedTool, McpListingPart
 from llm_rosetta.ir.model.parts import ToolCallPart, ToolResultPart
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
@@ -40,10 +46,10 @@ from ...base.tools.content import (
 )
 from .content_ops import MessagesContentOps
 
-CALL_BLOCK = "mcp_tool_use"
-RESULT_BLOCK = "mcp_tool_result"
-LISTING_BLOCK = "mcp_tool_listing"
-BLOCK_TYPES = frozenset({CALL_BLOCK, RESULT_BLOCK, LISTING_BLOCK})
+CALL_BLOCK = ANTHROPIC_MCP_CALL_BLOCK
+RESULT_BLOCK = ANTHROPIC_MCP_RESULT_BLOCK
+LISTING_BLOCK = ANTHROPIC_MCP_LISTING_BLOCK
+BLOCK_TYPES = ANTHROPIC_MCP_BLOCK_TYPES
 
 
 def is_mcp_part(part: Any) -> bool:
