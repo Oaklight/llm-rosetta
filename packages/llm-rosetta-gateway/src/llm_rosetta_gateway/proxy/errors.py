@@ -340,7 +340,11 @@ async def _handle_401(
     - ``(False, None)`` — not a 401, the provider mints no credential, or the
       refresh failed.
     """
-    if status_code != 401 or not provider_info.mints_credential:
+    # A group channel holds no minting declaration of its own; the credential
+    # owner does.  Renew the owner's credential and retry on this channel: the
+    # key ring is shared, so the refreshed credential is already here.
+    minting = provider_info.credential_owner or provider_info
+    if status_code != 401 or not minting.mints_credential:
         return False, None
     kind = classify_auth_error(status_code, error_text)
     if kind == AuthErrorKind.SESSION_POLICY_401:
@@ -351,7 +355,7 @@ async def _handle_401(
         return False, error_response_for_source(
             source_provider, 401, rewrite_session_policy_error()
         )
-    if await force_refresh(provider_info):
+    if await force_refresh(minting):
         logger.info(
             "Retrying request after reactive token refresh for '%s'",
             provider_info.name,
