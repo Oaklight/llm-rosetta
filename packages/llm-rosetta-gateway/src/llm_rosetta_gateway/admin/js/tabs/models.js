@@ -1546,7 +1546,7 @@ function renderModels() {
   setLogoSelectOptions('modelProviderFilter', [
     {value: '', label: t('filter.allProviders'), logo: ''},
     ...[...provSet].sort().map(p => ({
-      value: p, label: `${p} (${provCount[p] || 0})`, logo: _providerLogo(p),
+      value: p, label: `${_providerLabel(p)} (${provCount[p] || 0})`, logo: _providerLogo(p),
     })),
   ], prevProv);
 

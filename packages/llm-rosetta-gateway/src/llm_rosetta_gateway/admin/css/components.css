@@ -3616,3 +3616,10 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* Live request health lands on the channel, not the account. */
 .pg-channel.health-warn { border-color: color-mix(in srgb, var(--yellow, #eab308) 55%, var(--hairline)); }
 .pg-channel.health-critical { border-color: color-mix(in srgb, var(--neg) 60%, var(--hairline)); }
+
+/* A deep link from a model lane lands on the channel row, not the account. */
+.pg-channel.highlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  transition: box-shadow .3s, border-color .3s;
+}
