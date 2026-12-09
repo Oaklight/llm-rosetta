@@ -30,6 +30,7 @@ from .references import (
     lane_outcome as lane_outcome_of,
     lanes_named,
     legacy_model_sections,
+    legacy_types_shadowed_by,
     make_lane,
     make_model_entry,
     model_provider_names,
@@ -119,7 +120,9 @@ class ConfigDocument:
                 for model, value in models.items()
                 if provider in model_provider_names(value)
             )
-        for _type_name, section in legacy_model_sections(self.data):
+        for _type_name, section in legacy_model_sections(
+            self.data, legacy_types_shadowed_by(self.data, provider)
+        ):
             names.extend(
                 str(model)
                 for model, value in section.items()
@@ -297,10 +300,12 @@ class ConfigDocument:
             return outcome
         link = make_lane(provider, upstream, weight=weight, capabilities=capabilities)
         if isinstance(existing, str):
-            old = make_lane(existing, None, weight=1 if weight is None else weight)
+            old = make_lane(existing, None, weight=1)
             models[model] = {
                 "providers": [old, link],
-                "capabilities": list(string_capabilities or ["text"]),
+                "capabilities": list(
+                    ["text"] if string_capabilities is None else string_capabilities
+                ),
             }
             return "merged"
         if not isinstance(existing, dict):
@@ -508,6 +513,16 @@ class ConfigDocument:
                 f"Provider '{name}' already exists", kind="provider_exists"
             )
 
+        # The shadowed legacy sections follow the rename, and a shadowed
+        # section that already defines the new name would have its account
+        # replaced: refuse before anything changes.  ``legacy_types_shadowed_by``
+        # reads the unified entry, so this runs while it still has its old name.
+        try:
+            rename_legacy_provider(self.data, rename_from, name)
+        except ValueError as exc:
+            raise ConfigDocumentError(str(exc), kind="legacy_conflict") from exc
+        rename_legacy_refs(self.data, rename_from, name)
+
         # Rebuild in place so the renamed entry keeps its position.
         items = list(providers.items())
         providers.clear()
@@ -522,16 +537,6 @@ class ConfigDocument:
                         models[model_name] = name
                 else:
                     rename_model_provider_refs(value, rename_from, name)
-
-        # The legacy typed sections are a separate namespace, but a same-named
-        # entry is shadowed by the unified one, so it follows the rename.  A
-        # legacy section that already defines the new name would have its
-        # account replaced; refuse instead.
-        try:
-            rename_legacy_provider(self.data, rename_from, name)
-        except ValueError as exc:
-            raise ConfigDocumentError(str(exc), kind="legacy_conflict") from exc
-        rename_legacy_refs(self.data, rename_from, name)
 
     def remove_lane(
         self,
@@ -730,7 +735,10 @@ class ConfigDocument:
         if main_models is not None:
             sections.append(main_models)
         sections.extend(
-            section for _type_name, section in legacy_model_sections(self.data)
+            section
+            for _type_name, section in legacy_model_sections(
+                self.data, legacy_types_shadowed_by(self.data, name)
+            )
         )
         for section in sections:
             affected = [
@@ -765,8 +773,11 @@ class ConfigDocument:
             raise ConfigDocumentError(
                 f"Provider '{name}' not found", kind="missing_provider"
             )
-        entry = providers.pop(name)
+        entry = providers[name]
+        # ``drop_legacy_provider`` reads the unified entry to decide which
+        # legacy sections it shadows, so it runs before the entry goes.
         drop_legacy_provider(self.data, name)
+        del providers[name]
         return entry
 
     def _existing_section(self, key: str) -> dict[str, Any] | None:

@@ -75,54 +75,6 @@ def lane_key(name: str, upstream: Any) -> Lane:
     return (name, upstream or None)
 
 
-def _lane_keys(entry: Any) -> list[Lane]:
-    """The lanes a model entry already lists, in declared order."""
-    if isinstance(entry, str):
-        return [lane_key(entry, None)]
-    if not isinstance(entry, dict):
-        return []
-    if "providers" in entry:
-        return [
-            lane_key(p, None)
-            if isinstance(p, str)
-            else lane_key(p.get("name", ""), p.get("upstream_model"))
-            for p in entry["providers"]
-        ]
-    if "provider" in entry:
-        return [lane_key(entry["provider"], entry.get("upstream_model"))]
-    return []
-
-
-def _merge_outcome(existing: Any, lane: Lane) -> str:
-    """Say what adding *lane* to *existing* would do.
-
-    A merge that adds nothing is not a no-op the caller may ignore: in the
-    rename flow the caller deletes the source model afterwards, so a silent
-    skip loses a model.  Deciding here, without mutating, lets the handler
-    offer the merge only when it can happen and refuse it otherwise.
-
-    The decision is per **lane**, not per provider: one provider may serve
-    several upstream models, and only the same ``(provider, upstream_model)``
-    pair twice is a duplicate.
-
-    Returns:
-        ``"merged"`` when the entry can take the lane (a new provider, or a
-        second lane of one already listed), ``"skipped"`` when that exact lane
-        is already there, or ``"ignored"`` when the entry is not a shape that
-        can hold a provider list.
-    """
-    if isinstance(existing, str):
-        return "skipped" if lane_key(existing, None) == lane else "merged"
-    if not isinstance(existing, dict):
-        return "ignored"
-    if "providers" in existing:
-        return "skipped" if lane in _lane_keys(existing) else "merged"
-    if "provider" in existing:
-        existing_lane = lane_key(existing["provider"], existing.get("upstream_model"))
-        return "skipped" if existing_lane == lane else "merged"
-    return "ignored"
-
-
 def _merge_provider_into_model(
     document: Any,
     display_name: str,

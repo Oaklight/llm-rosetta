@@ -24,7 +24,10 @@ from llm_rosetta_gateway.admin.routes.config.models import (
     bulk_update_models,
     put_model,
 )
-from llm_rosetta_gateway.admin.routes.config.providers import put_provider
+from llm_rosetta_gateway.admin.routes.config.providers import (
+    delete_provider,
+    put_provider,
+)
 from llm_rosetta_gateway.admin.routes.routing import put_model_routing
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
 from llm_rosetta_gateway.config import GatewayConfig, JsoncConfigIO
@@ -271,10 +274,49 @@ async def test_routing_rule_write_leaves_a_loadable_document(tmp_path: Path):
     assert config.models["m"].routing.rules[0].use == "b"
 
 
+SHADOWING_PROVIDER = {**PROVIDER, "embeddings": {"format": "openai"}}
+
+
 @pytest.mark.asyncio
-async def test_provider_rename_updates_legacy_sections_and_the_document_loads(
+async def test_provider_rename_updates_a_shadowed_legacy_section_and_loads(
     tmp_path: Path,
 ):
+    raw = {
+        "providers": {"old": dict(SHADOWING_PROVIDER)},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "old": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "old"},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "new"},
+        body={
+            "rename_from": "old",
+            "type": "openai--chat_completions",
+            "base_url": "https://p.test",
+            "api_key": "test-key",
+            "embeddings": {"format": "openai"},
+        },
+    )
+
+    response = await put_provider(request)
+
+    assert response.status_code == 200
+    on_disk = _on_disk(request)
+    assert "old" not in json.dumps(on_disk)
+    assert on_disk["embeddings_models"]["embed"] == "new"
+    config = _accepts(request)
+    assert "new" in config.providers
+
+
+@pytest.mark.asyncio
+async def test_provider_rename_leaves_a_legacy_entry_it_does_not_shadow(
+    tmp_path: Path,
+):
+    """The chat entry and a same-named embeddings entry are two accounts."""
     raw = {
         "providers": {"old": dict(PROVIDER)},
         "models": {"m": {"provider": "old"}},
@@ -299,7 +341,65 @@ async def test_provider_rename_updates_legacy_sections_and_the_document_loads(
 
     assert response.status_code == 200
     on_disk = _on_disk(request)
-    assert "old" not in json.dumps(on_disk)
-    assert on_disk["embeddings_models"]["embed"] == "new"
-    config = _accepts(request)
-    assert "new" in config.providers
+    assert on_disk["embeddings_providers"]["old"]["base_url"] == "https://e.test"
+    assert "new" not in on_disk["embeddings_providers"]
+    assert on_disk["embeddings_models"]["embed"] == "old"
+    assert _accepts(request).embeddings_models["embed"] == "old"
+
+
+@pytest.mark.asyncio
+async def test_provider_rename_onto_a_shadowed_legacy_name_is_a_409(
+    tmp_path: Path,
+):
+    raw = {
+        "providers": {"old": dict(SHADOWING_PROVIDER)},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "new": {"format": "openai", "base_url": "https://other.test"}
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "new"},
+        body={
+            "rename_from": "old",
+            "type": "openai--chat_completions",
+            "base_url": "https://p.test",
+            "api_key": "test-key",
+            "embeddings": {"format": "openai"},
+        },
+    )
+
+    response = await put_provider(request)
+
+    assert response.status_code == 409
+    on_disk = _on_disk(request)
+    assert "old" in on_disk["providers"]
+    assert "new" not in on_disk["providers"]
+    assert on_disk["models"]["m"]["provider"] == "old"
+
+
+@pytest.mark.asyncio
+async def test_provider_delete_leaves_a_legacy_entry_it_does_not_shadow(
+    tmp_path: Path,
+):
+    """Deleting the chat entry neither refuses nor removes the embeddings lane."""
+    raw = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {},
+        "embeddings_providers": {
+            "p": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "p"},
+    }
+    request = _request(tmp_path, raw, path_params={"name": "p"}, method="DELETE")
+
+    response = await delete_provider(request)
+
+    assert response.status_code == 200
+    on_disk = _on_disk(request)
+    assert "p" not in on_disk["providers"]
+    assert on_disk["embeddings_providers"]["p"]["base_url"] == "https://e.test"
+    assert on_disk["embeddings_models"]["embed"] == "p"
+    assert _accepts(request).embeddings_models["embed"] == "p"

@@ -83,7 +83,6 @@ from .shims import (
 from .bulk import (
     _add_new_models,
     _append_provider_to_model,
-    _merge_outcome,
     _merge_provider_into_model,
     bulk_add_models,
 )
@@ -97,7 +96,6 @@ __all__ = [
     "_append_provider_to_model",
     "_base_formats_payload",
     "_get_model_type_metadata",
-    "_merge_outcome",
     "_merge_provider_into_model",
     "_model_fields",
     "_merge_shim_sources_body",
