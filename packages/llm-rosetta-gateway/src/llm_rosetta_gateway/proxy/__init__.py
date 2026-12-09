@@ -13,6 +13,7 @@ from .errors import (  # noqa: F401
     _detect_stream_chunk_error,
     DumpContext,
     error_response_for_source,
+    model_not_found_fields,
 )
 
 from .relay import relay_response  # noqa: F401
@@ -69,6 +70,7 @@ __all__ = [
     "_detect_stream_chunk_error",
     "DumpContext",
     "error_response_for_source",
+    "model_not_found_fields",
     "relay_response",
     "_CacheEntry",
     "ProviderMetadataStore",

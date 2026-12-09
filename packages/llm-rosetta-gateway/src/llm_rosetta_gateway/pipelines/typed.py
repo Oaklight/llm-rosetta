@@ -38,7 +38,7 @@ from ..transport import (
     lane_missing_message,
     resolver_for_app,
 )
-from ..proxy.errors import error_response_for_source
+from ..proxy.errors import error_response_for_source, model_not_found_fields
 from ._fidelity import check_same_format_fidelity
 
 logger = get_logger()
@@ -298,6 +298,7 @@ def _error(
     status_code: int,
     *,
     source_format: ProviderType = _PRE_PARSE_FORMAT,
+    error_code: str | None = None,
     google_status: str | None = None,
 ) -> Response:
     """An error body in the client's dialect, through the shared builder.
@@ -311,6 +312,7 @@ def _error(
         status_code,
         message,
         error_type=error_type,
+        error_code=error_code,
         google_status=google_status,
     )
 
@@ -360,15 +362,14 @@ def _parse_and_resolve(
         return response
     if route is None:
         configured = ", ".join(sorted(handler.configured_models(config)))
+        fields = model_not_found_fields(source_format)
         return _error(
             f"Unknown {handler.not_found_label}: '{model}'. "
             f"Configured: {configured or '(none)'}",
-            "model_not_found",
+            fields.pop("error_type"),
             404,
             source_format=source_format,
-            # Google names a missing resource NOT_FOUND, the same word the
-            # chat route's unknown-model refusal uses.
-            google_status="NOT_FOUND",
+            **fields,
         )
     return body, model, source_format, route
 

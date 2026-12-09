@@ -33,7 +33,6 @@ from ..transport import (
     provider_lane_key,
     resolver_for_app,
 )
-from ..error_codes.envelopes import detect_api_format_from_provider
 from ..middleware.headers import (
     build_upstream_extra_headers,
     get_preflight_tokens_override,
@@ -47,6 +46,7 @@ from ..proxy import (
     extract_model,
     handle_non_streaming,
     handle_streaming,
+    model_not_found_fields,
 )
 from ..transport.provider_readiness import ProviderNotReady
 
@@ -133,7 +133,6 @@ def _unknown_model_response(
     ``code: model_not_found``, Anthropic's type is ``not_found_error`` and
     Google's status is ``NOT_FOUND``.
     """
-    api_format = detect_api_format_from_provider(source_provider)
     # The catalogue is only named to a key that may see it: a restricted key
     # gets the bare 404, the same set its listing shows.
     note = unknown_model_note(api_key_context_var.get(), config)
@@ -141,11 +140,7 @@ def _unknown_model_response(
         source_provider,
         404,
         f"Unknown model: '{model}'{note}",
-        error_type="not_found_error"
-        if api_format == "anthropic"
-        else "invalid_request_error",
-        error_code="model_not_found",
-        google_status="NOT_FOUND",
+        **model_not_found_fields(source_provider),
     )
     resp.headers["x-request-id"] = request_id
     return resp
