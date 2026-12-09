@@ -54,6 +54,7 @@ from ..jobs.model import (
     PRIORITY_INTERACTIVE,
 )
 from ..proxy.batch_cross import (
+    TERMINAL_STATES,
     BatchUpstreamError,
     CrossTarget,
     cancel,
@@ -78,20 +79,9 @@ from ..proxy.batch_emulate import (
     result_container,
     wire_bodies,
 )
+from ..proxy.batch_surfaces import ERROR_FORMAT, is_file_surface_format
 
 logger = logging.getLogger(__name__)
-
-#: The wire format whose error envelope answers for each client surface.
-_SURFACE_FORMAT: dict[str, ProviderType] = {
-    "openai": "chat_completions",
-    "anthropic": "messages",
-    "google": "google_generate",
-}
-
-#: States after which a dialect serves results.
-_TERMINAL = frozenset(
-    {"completed", "partially_completed", "cancelled", "expired", "failed"}
-)
 
 #: A row with no upstream job yet renders as the dialect's "not started" word.
 _PENDING_STATE = "validating"
@@ -113,7 +103,7 @@ class NoBatchState(Exception):
 
 def surface_format(surface: str) -> ProviderType:
     """The format whose error envelope answers for *surface*."""
-    return _SURFACE_FORMAT[surface]
+    return ERROR_FORMAT[surface]
 
 
 # ----------------------------------------------------------------------
@@ -503,7 +493,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
         return None
     if row.mode == MODE_EMULATED:
         job = await _emulated_job(request, row)
-        if job["state"] in _TERMINAL:
+        if job["state"] in TERMINAL_STATES:
             materialized = await _materialize_emulated_checked(request, row)
             if row.state != STATE_FINISHED:
                 await store.finish(row.client_batch_id)
@@ -517,7 +507,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
     raw = await read_job(request.app.transport, target, row.upstream_id or "")
     job = job_from_provider(target.format, raw, dialect=target.dialect)
     results: list[BatchResultItem] | None = None
-    if job["state"] in _TERMINAL:
+    if job["state"] in TERMINAL_STATES:
         results = await _materialize_results_checked(request, row, target, raw)
         if row.state != STATE_FINISHED:
             await store.finish(row.client_batch_id)
@@ -544,7 +534,7 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
             await item_store(request.app).mark_remaining(client_batch_id, ITEM_CANCELED)
         refreshed = await store.get(client_batch_id) or row
         job = await _emulated_job(request, refreshed)
-        if job["state"] in _TERMINAL:
+        if job["state"] in TERMINAL_STATES:
             materialized = await _materialize_emulated_checked(request, refreshed)
             if refreshed.state != STATE_FINISHED:
                 await store.finish(refreshed.client_batch_id)
@@ -574,7 +564,7 @@ async def results_body(
         return None
     if row.mode == MODE_EMULATED:
         job = await _emulated_job(request, row)
-        if job["state"] not in _TERMINAL:
+        if job["state"] not in TERMINAL_STATES:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
@@ -583,11 +573,7 @@ async def results_body(
             container = render_client_results(row.client_format, materialized)
             return _as_text(container)
         files = file_store(request.app)
-        kind = (
-            "output"
-            if row.client_format in ("chat_completions", "open_responses")
-            else "all"
-        )
+        kind = "output" if is_file_surface_format(row.client_format) else "all"
         file_id = result_file_id(row.client_batch_id, kind)
         if files.get(file_id) is None:
             raise CrossRefusal(410, "the batch results have been purged")
@@ -602,7 +588,7 @@ async def results_body(
         target = _target_for(row, request.app.gateway_config)
         raw = await read_job(request.app.transport, target, row.upstream_id or "")
         job = job_from_provider(target.format, raw, dialect=target.dialect)
-        if job["state"] not in _TERMINAL:
+        if job["state"] not in TERMINAL_STATES:
             raise CrossRefusal(
                 409, "the batch has not finished; results are not served yet"
             )
@@ -770,7 +756,7 @@ def _write_result_files(
     files = file_store(request.app)
     budget = _ResultBudget(_result_limit(request.app))
     expires_at = _result_expiry(request.app, row)
-    if row.client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(row.client_format):
         successes = [entry for entry in entries if entry.get("response") is not None]
         failures = [entry for entry in entries if entry.get("response") is None]
         outputs: list[tuple[str, bytes]] = []
@@ -850,7 +836,7 @@ async def _materialize_jsonl(
 ) -> None:
     """Stream one finished emulated batch into its JSONL result files."""
     batch_id = row.client_batch_id
-    if row.client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(row.client_format):
         if (
             files.get(result_file_id(batch_id, "output")) is not None
             and files.get(result_file_id(batch_id, "error")) is not None
@@ -863,7 +849,7 @@ async def _materialize_jsonl(
     budget = _ResultBudget(_result_limit(request.app))
     items = item_store(request.app)
 
-    if row.client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(row.client_format):
         output = files.pending(
             result_file_id(batch_id, "output"),
             filename="output.jsonl",
@@ -935,7 +921,7 @@ async def _materialize_gemini(
 def _read_cached(app: Any, row: BatchClientJob) -> list[BatchResultItem] | None:
     """This row's converted results, or ``None`` when they were never written."""
     files = file_store(app)
-    if row.client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(row.client_format):
         texts: list[str] = []
         for kind in ("output", "error"):
             record = files.get(result_file_id(row.client_batch_id, kind))
@@ -1008,7 +994,7 @@ def _render(
     results_ready: bool = False,
 ) -> dict[str, Any]:
     handles: dict[str, Any] = {}
-    if row.client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(row.client_format):
         handles["input_file_id"] = row.client_file_id
         if results is not None or results_ready:
             handles["output_file_id"] = result_file_id(row.client_batch_id, "output")

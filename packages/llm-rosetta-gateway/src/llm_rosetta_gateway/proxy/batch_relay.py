@@ -34,28 +34,10 @@ from llm_rosetta.contracts.shim import BatchDeclaration, ProviderShim
 
 from ..transport.provider_info import ProviderInfo
 from ..transport.resolver import provider_lane_key
+from .batch_surfaces import ERROR_FORMAT, SURFACE_FORMATS, Surface
 
 if TYPE_CHECKING:
     from ..config import GatewayConfig
-
-#: The three same-dialect surfaces B3 serves, and the chat formats whose
-#: provider pool answers for each (``openai`` spans two: see the module
-#: docstring).
-Surface = Literal["openai", "anthropic", "google"]
-_SURFACE_FORMATS: dict[Surface, tuple[str, ...]] = {
-    "openai": ("chat_completions", "open_responses"),
-    "anthropic": ("messages",),
-    "google": ("google_generate",),
-}
-
-#: One representative format per surface, for building the client-facing
-#: error envelope (the three formats of one surface share a ``wire_family``,
-#: so any one of them picks the same envelope).
-_ERROR_FORMAT: dict[Surface, ProviderType] = {
-    "openai": "chat_completions",
-    "anthropic": "messages",
-    "google": "google_generate",
-}
 
 #: Why a request could not be resolved to one provider; matching this to a
 #: status code and message is ``routes_batch.py``'s job.
@@ -157,7 +139,7 @@ def _native_candidates(
 ) -> list[ResolvedBatchProvider]:
     found: list[ResolvedBatchProvider] = []
     for name in config.providers:
-        for fmt in _SURFACE_FORMATS[surface]:
+        for fmt in SURFACE_FORMATS[surface]:
             resolved = _resolved_for_format(config, name, fmt)
             if resolved is not None:
                 found.append(resolved)
@@ -168,7 +150,7 @@ def _native_candidates(
 def _resolved_by_name(
     config: GatewayConfig, surface: Surface, name: str
 ) -> ResolvedBatchProvider | None:
-    for fmt in _SURFACE_FORMATS[surface]:
+    for fmt in SURFACE_FORMATS[surface]:
         resolved = _resolved_for_format(config, name, fmt)
         if resolved is not None:
             return resolved
@@ -333,7 +315,7 @@ def batch_collection_url(resolved: ResolvedBatchProvider) -> str:
 
 def error_format(surface: Surface) -> ProviderType:
     """The chat format whose error envelope answers for *surface*."""
-    return _ERROR_FORMAT[surface]
+    return ERROR_FORMAT[surface]
 
 
 __all__ = [
