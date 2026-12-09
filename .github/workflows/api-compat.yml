@@ -22,9 +22,10 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
 
 # A superseded pull-request run is cancelled when its ref gets a newer one.
-# A push to master is never cancelled: its completed run is the record.
+# A push to master gets its own group (run id): GitHub cancels a pending run
+# in the same group even when cancel-in-progress is false.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

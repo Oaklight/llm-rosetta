@@ -18,10 +18,11 @@ on:
 
 # Force-pushed rebases leave the superseded run going (10 of 64 sampled runs
 # overlapped a newer run on the same branch), so a pull-request run is
-# cancelled when its ref gets a newer one.  A push to master is never
-# cancelled: its completed run is the record of the merge commit.
+# cancelled when its ref gets a newer one.  A push to master gets its own
+# group (run id): GitHub cancels a pending run in the same group even when
+# cancel-in-progress is false, and a completed master run is the record.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Per-package groups (epic #1127).  The filters below only say which paths
