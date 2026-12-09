@@ -42,6 +42,7 @@ from llm_rosetta_gateway.observability.request_log import RequestLog
 from llm_rosetta_gateway.ops import OpsContext
 from llm_rosetta_gateway.ops.proxy import record_proxy_request
 from llm_rosetta_gateway.ops.rejected import record_read_rejection
+from llm_rosetta_gateway.proxy import extract_model
 from _admin_app import fake_app
 
 
@@ -277,7 +278,7 @@ def test_the_api_rate_limit_counts_the_resolved_client() -> None:
         rate_limit_exclude=["/health"],
     )
     state.rebuild(config)  # ty: ignore[invalid-argument-type]
-    limit = create_rate_limit_hook(state)
+    limit = create_rate_limit_hook(state, extract_model)
 
     async def status(trusted: TrustedProxies, forged: str) -> int | None:
         request = _Request(peer="203.0.113.9", headers={"X-Forwarded-For": forged})

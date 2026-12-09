@@ -40,6 +40,7 @@ from ..middleware.headers import get_request_id
 from ..middleware.request_context import request_context_var
 from ..ops.proxy import record_proxy_request
 from ..routing.conversation import note_conversation
+from .prepare import extract_model
 
 if TYPE_CHECKING:
     from ..config import GatewayConfig
@@ -383,7 +384,7 @@ async def instrumented_handler(
         model_type=model_type,
         body=body,
         body_failure=body_failure,
-        model=_body_model(body),
+        model=_body_model(body, source_format),
         source_format=source_format,
         target_format=source_format,
         provider_name=provider_name,
@@ -622,11 +623,11 @@ async def _record_body_failure(ctx: LifecycleContext) -> None:
     )
 
 
-def _body_model(body: dict[str, Any] | None) -> str:
+def _body_model(body: dict[str, Any] | None, source_format: str) -> str:
     """Best-effort model name before the handler resolves the real one."""
     if body is None:
         return ""
-    model = body.get("model")
+    model = extract_model(cast(ProviderType, source_format), body)
     return model if isinstance(model, str) else ""
 
 

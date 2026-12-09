@@ -37,6 +37,7 @@ from ..proxy.lifecycle import (
 from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
+from ..proxy import extract_model
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
 from ..proxy.errors import error_response_for_source
 from ..proxy.relay import relay_response
@@ -150,7 +151,7 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
     if not isinstance(body, dict):
         return _error(request_id, 400, "Invalid JSON body")
 
-    model = body.get("model")
+    model = extract_model(SOURCE_FORMAT, body)
     if not model:
         return _error(request_id, 400, "Missing 'model' in request body")
 

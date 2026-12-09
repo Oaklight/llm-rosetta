@@ -17,7 +17,7 @@ Usage (gateway integration)::
 
     state = RateLimitState()
     state.rebuild(config)
-    app.before_request(create_rate_limit_hook(state))
+    app.before_request(create_rate_limit_hook(state, extract_model))
     app.after_request(create_rate_limit_after_hook())
 """
 
@@ -26,8 +26,8 @@ from __future__ import annotations
 import contextvars
 import logging
 import math
-import re
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from llm_rosetta_gateway._vendor.httpserver import Response
@@ -78,7 +78,11 @@ _rate_limit_result_var: contextvars.ContextVar[RateLimitResult | None] = (
     contextvars.ContextVar("_rate_limit_result", default=None)
 )
 
-_GOOGLE_MODEL_RE = re.compile(r"/v1beta/models/([^/:]+)")
+#: Reads the model a request names, from its source format, body and path.
+#: The app supplies the gateway's one reader (``proxy.prepare.extract_model``):
+#: this module cannot import the engine layer, and the request has not been
+#: routed to a source format yet.
+ModelReader = Callable[[Any, dict[str, Any], str], str | None]
 
 
 # ---------------------------------------------------------------------------
@@ -297,15 +301,25 @@ def _rate_limit_response(
 # ---------------------------------------------------------------------------
 
 
-def _extract_model(request: Any) -> str | None:
-    """Extract model name from the request path or body."""
-    m = _GOOGLE_MODEL_RE.search(request.path)
-    if m:
-        return m.group(1)
+def _extract_model(request: Any, reader: ModelReader) -> str | None:
+    """Extract the model a request names, through the gateway's one reader.
+
+    The limiter runs before routing, so the source format is inferred from
+    the path: the reader owns the rule that a Gemini path carries its model
+    in the path segment, and every other path names it in the body.
+    """
+    source = (
+        "google_generate"
+        if detect_api_format(request.path) == "google"
+        else "chat_completions"
+    )
     try:
-        return request.json().get("model")
+        body = request.json()
     except Exception:
-        return None
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    return reader(source, body, request.path)
 
 
 # ---------------------------------------------------------------------------
@@ -357,13 +371,17 @@ def _check_key_quota(state: RateLimitState, path: str) -> Response | None:
     )[0]
 
 
-def create_rate_limit_hook(
-    state: RateLimitState,
-) -> Any:
+def create_rate_limit_hook(state: RateLimitState, model_reader: ModelReader) -> Any:
     """Return a before-request handler that enforces rate limits.
 
     Must be registered *after* the auth hook so that
     ``api_key_context_var`` is already populated.
+
+    Args:
+        state: The limiters, rebuilt from the live config.
+        model_reader: The gateway's request-model reader
+            (``proxy.prepare.extract_model``).  The per-model dimension needs
+            it; this module cannot import the engine layer itself.
     """
     from .auth import api_key_context_var
 
@@ -413,7 +431,7 @@ def create_rate_limit_hook(
             if denied:
                 return denied
 
-        model = _extract_model(request)
+        model = _extract_model(request, model_reader)
         if model:
             denied, tightest = _check_limiter(
                 snap.model, model, "per_model", path, tightest

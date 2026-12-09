@@ -10,6 +10,7 @@ does that once and hands either handler a :class:`PreparedRequest`, or raises
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -90,8 +91,35 @@ def detect_stream_request(source_provider: ProviderType, body: dict[str, Any]) -
     return False
 
 
-def extract_model(source_provider: ProviderType, body: dict[str, Any]) -> str | None:
-    """Extract the model name from a source-format request body."""
+#: The Gemini lane's model path segment: ``/v1beta/models/<model>:verb``.
+_MODEL_IN_PATH = re.compile(r"/v1(?:beta)?/models/([^/:]+)")
+
+
+def extract_model(
+    source_provider: ProviderType, body: dict[str, Any], path: str = ""
+) -> str | None:
+    """Extract the model name from a source-format request.
+
+    Every chat dialect names its model in the body under ``"model"``.  The
+    Gemini lane is the one dialect that puts it in the URL path instead
+    (``/v1beta/models/<model>:generateContent``); its route copies the path
+    segment into the body before conversion, and a caller that runs before
+    routing (the rate limiter) passes *path* so the same rule answers both.
+    This is the only place either rule is written.
+
+    Args:
+        source_provider: The request's source format.  Only
+            ``google_generate`` reads its model from *path*.
+        body: The parsed source-format request body.
+        path: The request path, for the Gemini lane.
+
+    Returns:
+        The model name, or ``None`` when the request names none.
+    """
+    if source_provider == "google_generate":
+        match = _MODEL_IN_PATH.search(path)
+        if match:
+            return match.group(1)
     return body.get("model")
 
 
@@ -231,7 +259,7 @@ async def prepare_request(
         RequestRefused: The conversion failed; ``response`` is the answer and
             ``profile`` is the dict to return with it.
     """
-    model = body.get("model", "")
+    model = extract_model(route.source_provider, body) or ""
 
     # The conversation as the client declared it, read before conversion: it
     # keys the per-session validation cursor inside the pipeline.  A request

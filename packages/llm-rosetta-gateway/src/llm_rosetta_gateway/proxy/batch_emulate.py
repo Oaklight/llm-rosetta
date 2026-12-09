@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, cast
 
-from llm_rosetta.api import BatchItemError, BatchJobState
+from llm_rosetta.api import BatchItemError, BatchJobState, ProviderType
 
 from ..jobs.model import (
     JOB_CANCELLED,
@@ -29,6 +29,7 @@ from ..jobs.model import (
 )
 from ..transport import MissingLaneTransport, resolver_for_app
 from .batch_surfaces import is_file_surface_format
+from .prepare import extract_model
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +188,7 @@ async def run_item(
     from ..proxy.engine import handle_non_streaming
 
     config = app.gateway_config
-    model = body.get("model")
+    model = extract_model(cast(ProviderType, client_format), body)
     if not isinstance(model, str) or not model:
         return STATUS_CLIENT_ERROR, None, "the item names no model"
     ctx = config.selection_context(model, client_format)

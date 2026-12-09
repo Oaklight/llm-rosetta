@@ -311,10 +311,11 @@ def _install_rate_limiting(app: App, config: GatewayConfig) -> None:
         create_rate_limit_after_hook,
         create_rate_limit_hook,
     )
+    from ..proxy import extract_model
 
     rate_limit_state = RateLimitState()
     rate_limit_state.rebuild(config)
-    app.before_request(create_rate_limit_hook(rate_limit_state))
+    app.before_request(create_rate_limit_hook(rate_limit_state, extract_model))
     app.rate_limit_state = rate_limit_state  # type: ignore
     app.after_request(create_rate_limit_after_hook())
 

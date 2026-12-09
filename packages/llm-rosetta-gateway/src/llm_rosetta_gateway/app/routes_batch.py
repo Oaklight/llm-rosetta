@@ -36,6 +36,7 @@ from ..batch.multipart import PartSpan, iter_part_spans
 from ..batch.upload import BodyFile, BodyTooLarge, spool_body
 from ..config import GatewayConfig
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
+from ..proxy import extract_model
 from ..proxy.batch_cross import BatchUpstreamError
 from ..proxy.batch_relay import (
     ResolvedBatchProvider,
@@ -501,10 +502,13 @@ def _first_request_model(data: bytes) -> tuple[str, str] | None:
         if not isinstance(entry, dict):
             return None
         body = entry.get("body")
-        model = body.get("model") if isinstance(body, dict) else None
+        if not isinstance(body, dict):
+            return None
+        client_format = openai_client_format(entry.get("url"))
+        model = extract_model(client_format, body)
         if not isinstance(model, str) or not model:
             return None
-        return openai_client_format(entry.get("url")), model
+        return client_format, model
     return None
 
 

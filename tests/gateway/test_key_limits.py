@@ -22,6 +22,7 @@ import pytest
 
 from llm_rosetta_gateway.app.routes_llm import model_allowed
 from llm_rosetta_gateway.keystore import KeyContext, KeyStore
+from llm_rosetta_gateway.proxy import extract_model
 
 
 class _Ctx:
@@ -180,7 +181,7 @@ async def test_the_cap_refuses_the_request_over_it() -> None:
     )
     token = api_key_context_var.set(ctx)
     try:
-        hook = create_rate_limit_hook(state)
+        hook = create_rate_limit_hook(state, extract_model)
         assert await hook(_Req()) is None
         assert await hook(_Req()) is None
         denied = await hook(_Req())
@@ -202,7 +203,7 @@ async def test_a_changed_cap_starts_a_fresh_window() -> None:
 
     state = RateLimitState()
     state.rebuild(cast(Any, _NoConfig()))
-    hook = create_rate_limit_hook(state)
+    hook = create_rate_limit_hook(state, extract_model)
 
     tight = KeyContext(label="t", rate_limit="1/m", key_hash="a" * 64)
     token = api_key_context_var.set(tight)
@@ -289,7 +290,7 @@ async def test_every_window_of_a_quota_is_enforced() -> None:
 
     state = RateLimitState()
     state.rebuild(cast(Any, _NoConfig()))
-    hook = create_rate_limit_hook(state)
+    hook = create_rate_limit_hook(state, extract_model)
 
     ctx = KeyContext(
         label="two-windows",
