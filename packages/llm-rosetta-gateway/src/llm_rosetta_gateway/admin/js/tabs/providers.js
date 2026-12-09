@@ -2873,12 +2873,17 @@ function goToProviderFromModel(provName) {
   if (allSeg) _activateSegChild(allSeg);
   renderProviders();
   requestAnimationFrame(() => {
-    const card = document.querySelector(`[data-provider="${provName}"]`);
-    if (card) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      card.classList.add('highlight');
-      setTimeout(() => card.classList.remove('highlight'), 2000);
-    }
+    const split = splitChannelId(provName);
+    const card = document.querySelector(`[data-provider="${provName}"]`)
+      || (split && document.querySelector(`[data-provider-group="${split.group}"]`));
+    if (!card) return;
+    // A channel lives inside its account's card; mark the channel row, not the
+    // whole account, so the operator lands on the lane they clicked.
+    const channel = split ? card.querySelector(`[data-channel="${provName}"]`) : null;
+    const target = channel || card;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('highlight');
+    setTimeout(() => target.classList.remove('highlight'), 2000);
   });
 }
 
