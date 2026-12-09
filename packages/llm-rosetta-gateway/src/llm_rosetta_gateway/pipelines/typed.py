@@ -34,6 +34,7 @@ from ..transport import (
     UpstreamConnectionError,
     UpstreamTimeoutError,
     UpstreamTransport,
+    lane_missing_message,
     resolver_for_app,
 )
 from ..proxy.errors import error_response_for_source
@@ -515,8 +516,7 @@ async def handle_typed_request(
                 error_response_for_source(
                     cast(ProviderType, source_format),
                     503,
-                    f"{exc}. Install or enable the extension that provides it, "
-                    "then reload the gateway configuration.",
+                    lane_missing_message(exc.provider_name, exc.transport_key),
                 )
             )
         extra_headers = build_upstream_extra_headers(request, request_id)

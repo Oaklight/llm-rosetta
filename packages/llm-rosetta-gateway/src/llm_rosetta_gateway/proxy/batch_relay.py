@@ -33,6 +33,7 @@ from llm_rosetta.api import BatchSpec, ProviderType, batch_spec_for, resolve_shi
 from llm_rosetta.contracts.shim import BatchDeclaration, ProviderShim
 
 from ..transport.provider_info import ProviderInfo
+from ..transport.resolver import provider_lane_key
 
 if TYPE_CHECKING:
     from ..config import GatewayConfig
@@ -143,7 +144,7 @@ def _resolved_for_format(
     # vendor batch endpoint to dial, and dialing their placeholder host would
     # report a misleading connection failure.  Such a provider is simply not
     # a native-batch candidate.
-    if getattr(config.providers[name], "transport_key", "http") != "http":
+    if provider_lane_key(config.providers[name]) != "http":
         return None
     spec = batch_spec_for("llm", fmt)
     if spec is None:

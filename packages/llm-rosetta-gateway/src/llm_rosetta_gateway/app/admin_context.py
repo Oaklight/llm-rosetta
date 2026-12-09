@@ -96,22 +96,28 @@ class _AppStateMembers:
         info = config.providers.get(provider_name) if config is not None else None
         if info is None:
             return None
-        from ..transport import (
-            HttpTransport,
-            MissingLaneTransport,
-            resolver_for_app,
-        )
+        from ..transport import MissingLaneTransport, resolver_for_app
 
         try:
             return resolver_for_app(self._app).for_provider(info)
         except MissingLaneTransport:
             return None
-        except RuntimeError:
-            # An app built by hand (a test, an embedder) may hold no HTTP
-            # transport.  The provider still names the HTTP lane, so give the
-            # caller one rather than reporting a lane that was never missing.
-            lane = getattr(info, "transport", "http")
-            return HttpTransport() if lane == "http" else None
+
+    def provider_lane_key(self, provider: Any) -> str:
+        from ..transport import provider_lane_key as _provider_lane_key
+
+        return _provider_lane_key(provider)
+
+    def missing_lane_message(self, provider_name: str) -> str:
+        from ..transport import (
+            lane_missing_message,
+            provider_lane_key as _provider_lane_key,
+        )
+
+        config = getattr(self._app, "gateway_config", None)
+        info = config.providers.get(provider_name) if config is not None else None
+        key = _provider_lane_key(info) if info is not None else "http"
+        return lane_missing_message(provider_name, key)
 
     def deferred_startup(self) -> Any | None:
         return getattr(self._app, "deferred_startup", None)

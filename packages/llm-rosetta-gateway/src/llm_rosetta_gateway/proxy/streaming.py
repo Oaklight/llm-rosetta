@@ -29,6 +29,7 @@ from ..transport import (
     TransportResolver,
     UpstreamConnectionError,
     UpstreamTransport,
+    lane_missing_message,
 )
 from ..error_codes.matching import UpstreamStreamError
 from ..transport.sse_format import (
@@ -908,8 +909,7 @@ def _lane_for_prepared(
         response = error_response_for_source(
             route.source_provider,
             503,
-            f"{exc}. Install or enable the extension that provides it, "
-            "then reload the gateway configuration.",
+            lane_missing_message(exc.provider_name, exc.transport_key),
         )
         return transport, response
 

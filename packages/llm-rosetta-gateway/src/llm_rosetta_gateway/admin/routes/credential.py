@@ -406,7 +406,9 @@ async def test_provider_credential(request: Any, name: str) -> Response:
 
     lane = getattr(pinfo, "transport", "http") or "http"
     transport = (
-        admin_context(request).transports().get(getattr(pinfo, "transport_key", lane))
+        admin_context(request)
+        .transports()
+        .get(admin_context(request).provider_lane_key(pinfo))
     )
     lane_probe = getattr(transport, "probe_provider", None)
     if lane != "http" and callable(lane_probe):

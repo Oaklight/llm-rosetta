@@ -908,6 +908,23 @@ class AdminRuntime(Protocol):
         """
         ...
 
+    def provider_lane_key(self, provider: Any) -> str:
+        """The lane key *provider* names, as the resolver reads it.
+
+        The admin package may not import the transport layer, so the rule that
+        turns a provider into ``"http"`` or ``"<extension>:<transport>"`` is
+        asked for here.
+        """
+        ...
+
+    def missing_lane_message(self, provider_name: str) -> str:
+        """The sentence for a provider whose lane this app has no transport for.
+
+        Built from the provider's resolved lane key and the one shared
+        builder, so the chat routes and the panel report it identically.
+        """
+        ...
+
     def deferred_startup(self) -> Any | None:
         """The deferred-startup controller, or ``None`` when startup was not deferred."""
         ...

@@ -54,6 +54,7 @@ from llm_rosetta_gateway.observability.ops_log import (
 )
 from llm_rosetta_gateway.observability.persistence import PersistenceManager
 from llm_rosetta_gateway.ops import OpsContext
+from llm_rosetta_gateway.transport.http.transport import HttpTransport
 from llm_rosetta_gateway.transport.provider_info import ProviderInfo, openai_auth
 
 PASSWORD = "hunter2"
@@ -546,8 +547,10 @@ def fake_upstream(monkeypatch: pytest.MonkeyPatch) -> type[_FakeClient]:
 
 
 def _models_request(config: Any) -> SimpleNamespace:
+    # An HTTP provider is served by the app's HTTP slot; a fake app has to
+    # carry one, because the admin panel no longer fabricates a transport.
     return _request(
-        fake_app(gateway_config=config),
+        fake_app(gateway_config=config, transport=HttpTransport()),
         path_params={"name": "up"},
         method="GET",
     )

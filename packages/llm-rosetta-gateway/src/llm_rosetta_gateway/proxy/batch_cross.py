@@ -39,6 +39,7 @@ from llm_rosetta.api import (
 )
 
 from ..batch.multipart import encode_multipart
+from ..transport.resolver import provider_lane_key
 from .batch_relay import (
     ResolvedBatchProvider,
     batch_declaration,
@@ -192,7 +193,7 @@ def resolve_cross_target(
     # Native batch relay is an HTTP surface; a process lane has no vendor
     # batch endpoint to dial.  Treat such a target as having no native batch
     # rather than sending it to a placeholder host.
-    if batch.dialect != "emulated" and getattr(info, "transport_key", "http") != "http":
+    if batch.dialect != "emulated" and provider_lane_key(info) != "http":
         return "unsupported"
     if batch.dialect != "emulated":
         spec = batch_spec_for("llm", fmt)

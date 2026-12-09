@@ -9,6 +9,8 @@ import pytest
 from llm_rosetta_gateway.transport import (
     MissingLaneTransport,
     TransportResolver,
+    lane_missing_message,
+    provider_lane_key,
     resolver_for_app,
 )
 
@@ -105,6 +107,30 @@ def test_resolver_for_app_reads_the_current_attributes() -> None:
     assert resolver.for_key("acme:pigeon") is lane
 
 
-def test_resolver_for_app_requires_an_http_transport() -> None:
+def test_an_app_without_an_http_slot_still_resolves_lanes() -> None:
+    """Only an HTTP lookup needs the slot; a lane lookup does not.
+
+    That is what lets the admin panel list a process lane on a hand-built app
+    without fabricating an HTTP transport.
+    """
+    lane = _Transport("acme:pigeon")
+    resolver = resolver_for_app(_App(None, {"acme:pigeon": lane}))
+    assert resolver.for_key("acme:pigeon") is lane
     with pytest.raises(RuntimeError, match="no HTTP transport"):
-        resolver_for_app(object())
+        resolver.for_key("http")
+
+
+def test_provider_lane_key_reads_the_resolved_spelling() -> None:
+    class _Resolved:
+        transport_key = "acme:pigeon"
+
+    assert provider_lane_key(_Resolved()) == "acme:pigeon"
+    assert provider_lane_key(_Provider("p", transport="pigeon")) == "pigeon"
+    assert provider_lane_key(object()) == "http"
+
+
+def test_the_missing_lane_sentence_names_the_provider_and_the_remedy() -> None:
+    message = lane_missing_message("p", "acme:pigeon")
+    assert "Provider 'p' declares transport 'acme:pigeon'" in message
+    assert message.endswith("reload the gateway configuration.")
+    assert "Install or enable the extension" in message
