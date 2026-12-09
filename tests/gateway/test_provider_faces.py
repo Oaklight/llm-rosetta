@@ -313,6 +313,27 @@ class TestTheGuardrailReachesEverySpelling:
         assert _origin("http://x.example") != _origin("https://x.example")
         assert _origin("http://127.0.0.1:8001") != _origin("http://127.0.0.1:8002")
 
+    def test_a_malformed_port_reaches_the_parser_as_an_error(self):
+        """The parser disables an endpoint whose URL can never be dialled."""
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config.typed import _face_base_url
+
+        shim = SimpleNamespace(
+            name="stub--embedding",
+            format="openai",
+            connection=SimpleNamespace(base_url="https://api.cohere.com"),
+        )
+        with pytest.raises(ValueError):
+            _face_base_url(
+                "p",
+                {},
+                "embeddings",
+                {"base_url": "https://api.cohere.com:notaport"},
+                shim,
+                "openai",
+            )
+
 
 class TestTheFaceReader:
     def test_the_block_wins_over_the_flat_key(self):
