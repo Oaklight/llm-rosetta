@@ -36,7 +36,8 @@ from .references import (
     model_provider_names,
     rename_legacy_provider,
     rename_legacy_refs,
-    rename_model_provider_refs,
+    rename_model_section_refs,
+    rename_provider_key,
 )
 
 
@@ -524,19 +525,11 @@ class ConfigDocument:
         rename_legacy_refs(self.data, rename_from, name)
 
         # Rebuild in place so the renamed entry keeps its position.
-        items = list(providers.items())
-        providers.clear()
-        for key, value in items:
-            providers[name if key == rename_from else key] = value
+        rename_provider_key(providers, rename_from, name)
 
         models = self.data.get("models")
         if isinstance(models, dict):
-            for model_name, value in models.items():
-                if isinstance(value, str):
-                    if value == rename_from:
-                        models[model_name] = name
-                else:
-                    rename_model_provider_refs(value, rename_from, name)
+            rename_model_section_refs(models, rename_from, name)
 
     def remove_lane(
         self,

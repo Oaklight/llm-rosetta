@@ -12,10 +12,36 @@ never read a file, build a ``GatewayConfig`` or depend on the admin layer.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, cast
 
 #: The identity of one provider lane: provider name and upstream model.
 Lane = tuple[str, str | None]
+
+
+@dataclass(frozen=True)
+class ProviderNameField:
+    """One config field that can carry a provider name.
+
+    The inventory of these fields is the registry the reference map is held
+    to: a rename must rewrite a handled field, and a field with no rewrite
+    rule needs a written reason.
+
+    Attributes:
+        path: The field's path in a config document.  ``*`` matches one
+            mapping key or array item, and ``[]`` stands for one array item.
+        shape: What the field holds, e.g. "lane as a bare name".
+        rewrite: The name of the reference-map function that rewrites the
+            field on a rename, or ``None`` when it needs no rewrite.
+        exemption: Why a field needs no rewrite.  Required when ``rewrite``
+            is ``None``; empty otherwise.
+    """
+
+    path: str
+    shape: str
+    rewrite: str | None = None
+    exemption: str = ""
 
 
 def lane_key(name: str, upstream: Any) -> Lane:
@@ -293,6 +319,28 @@ def legacy_provider_sections(
     return sections
 
 
+def rename_model_section_refs(
+    models: dict[str, Any], rename_from: str, name: str
+) -> None:
+    """Rewrite every provider reference in one ``models`` section.
+
+    Both model-entry shapes are handled: a bare provider name, and the
+    object form whose ``provider`` key, ``providers`` lanes and routing rules
+    each name a provider.
+
+    Args:
+        models: One model section, changed in place.
+        rename_from: The provider's current config key.
+        name: The new config key.
+    """
+    for model_name, value in models.items():
+        if isinstance(value, str):
+            if value == rename_from:
+                models[model_name] = name
+        else:
+            rename_model_provider_refs(value, rename_from, name)
+
+
 def rename_legacy_refs(data: dict[str, Any], rename_from: str, name: str) -> None:
     """Rewrite the legacy ``<type>_models`` references that follow the rename.
 
@@ -302,12 +350,24 @@ def rename_legacy_refs(data: dict[str, Any], rename_from: str, name: str) -> Non
     """
     types = legacy_types_shadowed_by(data, rename_from)
     for _type_name, models in legacy_model_sections(data, types):
-        for model_name, value in models.items():
-            if isinstance(value, str):
-                if value == rename_from:
-                    models[model_name] = name
-            else:
-                rename_model_provider_refs(value, rename_from, name)
+        rename_model_section_refs(models, rename_from, name)
+
+
+def rename_provider_key(providers: dict[str, Any], rename_from: str, name: str) -> None:
+    """Move one provider definition onto *name*, keeping its position.
+
+    The key is the provider's identity, so it moves with the references that
+    name it.  Rebuilding the mapping in place keeps the operator's order.
+
+    Args:
+        providers: One provider section, changed in place.
+        rename_from: The provider's current config key.
+        name: The new config key.
+    """
+    items = list(providers.items())
+    providers.clear()
+    for key, value in items:
+        providers[name if key == rename_from else key] = value
 
 
 def rename_legacy_provider(data: dict[str, Any], rename_from: str, name: str) -> None:
@@ -330,10 +390,7 @@ def rename_legacy_provider(data: dict[str, Any], rename_from: str, name: str) ->
     for _type_name, providers in sections:
         if rename_from not in providers:
             continue
-        items = list(providers.items())
-        providers.clear()
-        for key, value in items:
-            providers[name if key == rename_from else key] = value
+        rename_provider_key(providers, rename_from, name)
 
 
 def drop_legacy_provider(data: dict[str, Any], name: str) -> None:
@@ -434,3 +491,103 @@ def drop_rules_naming(entry: Any, provider: str) -> None:
     routing.pop("rules", None)
     if not routing:
         entry.pop("routing", None)
+
+
+#: Every config field that can carry a provider name, and how a rename treats it.
+#:
+#: The paths use ``*`` for one mapping key or array item and ``[]`` for one
+#: array item.  A row with no rewrite must carry an exemption reason; the
+#: registry test refuses the table otherwise, so a new shape cannot be added
+#: without a rule or a stated reason.
+PROVIDER_NAME_FIELDS: tuple[ProviderNameField, ...] = (
+    ProviderNameField(
+        "providers.*",
+        "provider definition key",
+        "rename_provider_key",
+    ),
+    ProviderNameField(
+        "models.*",
+        "model entry as a bare provider name",
+        "rename_model_section_refs",
+    ),
+    ProviderNameField(
+        "models.*.provider",
+        "single-provider key",
+        "rename_model_provider_refs",
+    ),
+    ProviderNameField(
+        "models.*.providers.[]",
+        "lane as a bare provider name",
+        "rename_model_provider_refs",
+    ),
+    ProviderNameField(
+        "models.*.providers.[].name",
+        "lane object's name",
+        "rename_model_provider_refs",
+    ),
+    ProviderNameField(
+        "models.*.routing.rules.[].use",
+        "routing rule that promotes a provider",
+        "rename_model_provider_refs",
+    ),
+    ProviderNameField(
+        "models.*.routing.rules.[].pause",
+        "routing rule that pauses a provider",
+        "rename_model_provider_refs",
+    ),
+    ProviderNameField(
+        "*_providers.*",
+        "legacy typed provider definition key",
+        "rename_legacy_provider",
+    ),
+    ProviderNameField(
+        "*_models.*",
+        "legacy typed model entry as a bare provider name",
+        "rename_legacy_refs",
+    ),
+    ProviderNameField(
+        "*_models.*.provider",
+        "legacy typed single-provider key",
+        "rename_legacy_refs",
+    ),
+    ProviderNameField(
+        "*_models.*.providers.[]",
+        "legacy typed lane as a bare provider name",
+        "rename_legacy_refs",
+    ),
+    ProviderNameField(
+        "*_models.*.providers.[].name",
+        "legacy typed lane object's name",
+        "rename_legacy_refs",
+    ),
+    ProviderNameField(
+        "*_models.*.routing.rules.[].use",
+        "legacy typed routing rule that promotes a provider",
+        "rename_legacy_refs",
+    ),
+    ProviderNameField(
+        "*_models.*.routing.rules.[].pause",
+        "legacy typed routing rule that pauses a provider",
+        "rename_legacy_refs",
+    ),
+)
+
+
+def unhandled_reference_fields(
+    fields: Sequence[ProviderNameField] | None = None,
+) -> list[ProviderNameField]:
+    """Return the inventory rows with neither a rewrite rule nor an exemption.
+
+    This is the registry law in code: a provider-name-bearing field must be
+    rewritten by the reference map, or say why it is not.  A row that does
+    neither would let a rename leave the old provider name in the document.
+
+    Args:
+        fields: The rows to check; :data:`PROVIDER_NAME_FIELDS` when omitted.
+
+    Returns:
+        The offending rows, in table order.  Empty when the inventory is
+        complete.
+    """
+    rows = PROVIDER_NAME_FIELDS if fields is None else fields
+    return [row for row in rows if row.rewrite is None and not row.exemption.strip()]
