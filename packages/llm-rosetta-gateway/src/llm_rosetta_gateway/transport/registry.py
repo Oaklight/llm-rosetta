@@ -23,8 +23,10 @@ mapping every transport id the manifest declares to a callable that accepts the
 server's upstream timeout as ``timeout=`` and returns an
 :class:`UpstreamTransport`::
 
-    def __init__(self, *, timeout: float = 300.0) -> None: ...
+    def __init__(self, *, timeout: float = DEFAULT_UPSTREAM_TIMEOUT) -> None: ...
 
+where ``DEFAULT_UPSTREAM_TIMEOUT`` is
+:data:`llm_rosetta_gateway.transport.defaults.DEFAULT_UPSTREAM_TIMEOUT`.
 When the gateway has no timeout to pass it calls the factory with no arguments.
 :func:`build_lane_transports` imports the module once, at app creation and
 on each config reload, for each loaded extension that a shim or a configured

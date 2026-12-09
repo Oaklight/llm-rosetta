@@ -10,6 +10,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
+from llm_rosetta_gateway.transport.defaults import DEFAULT_UPSTREAM_TIMEOUT
+
 from .io import _ENV_VAR_RE
 from .parse import declared_model_type
 from .resolve import detect_routing_loops
@@ -315,7 +317,9 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
     # upstream_timeout: entire upstream HTTP lifecycle (connect + headers
     # + per-chunk streaming reads).  read_timeout: how long the inbound
     # httpserver waits for the client to send a complete request.
-    config.upstream_timeout = max(1.0, float(_server.get("upstream_timeout", 300.0)))
+    config.upstream_timeout = max(
+        1.0, float(_server.get("upstream_timeout", DEFAULT_UPSTREAM_TIMEOUT))
+    )
     config.read_timeout = max(1.0, float(_server.get("read_timeout", 300.0)))
 
     # The largest request body the inbound server accepts, in bytes.  50 MB is
