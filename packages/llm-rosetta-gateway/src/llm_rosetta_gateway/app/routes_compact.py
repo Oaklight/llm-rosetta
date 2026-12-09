@@ -18,7 +18,6 @@ provider with a custom base path keeps working.
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
@@ -40,6 +39,7 @@ from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
+from ..proxy.relay import relay_response
 from ..transport import UpstreamConnectionError, UpstreamTimeoutError
 
 from .routes_llm import (
@@ -106,28 +106,6 @@ def _note_lane(ctx: Any, *, model: str, route: Any) -> None:
         upstream_model=route.upstream_model,
         is_stream=False,
     )
-
-
-def _relay(resp: Any, request_id: str) -> Response:
-    """Return the upstream answer as the client's, unchanged."""
-    # The transport hands back the body, not its headers, so a relayed answer
-    # gets a content type inferred from what it actually is: an error body the
-    # transport could not parse as JSON (an HTML 502 from a proxy, say) is not
-    # relabelled as JSON.
-    content_type = "application/json"
-    if resp.body is None:
-        try:
-            json.loads(resp.raw_content or b"")
-        except ValueError:
-            content_type = "text/plain; charset=utf-8"
-    response = Response(
-        body=resp.raw_content,
-        status_code=resp.status_code,
-        content_type=content_type,
-    )
-    response.headers["x-request-id"] = request_id
-    response.headers["x-rosetta-conversion"] = "passthrough"
-    return response
 
 
 def _usage(body: dict[str, Any] | None) -> dict[str, Any]:
@@ -295,7 +273,7 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
             )
         if not resp.is_error:
             attempt.served()
-        return _relay(resp, request_id)
+        return relay_response(resp, request_id)
     except UpstreamConnectionError as exc:
         status_code, error_detail, response = _transport_failure(
             request_id, exc, attempt

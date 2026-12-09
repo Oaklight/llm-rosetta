@@ -26,6 +26,7 @@ from llm_rosetta.api import ProviderType
 from ..config import GatewayConfig, TypedRoute
 from ..proxy.attempt import attempt_upstream
 from ..proxy.lifecycle import begin_typed, finish_typed
+from ..proxy.relay import relay_response
 from ..observability.logging import get_logger
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..transport.provider_readiness import ProviderNotReady
@@ -553,13 +554,7 @@ async def handle_typed_request(
                     route, refreshed, excluded = retried
                     retrying = True
                     continue
-                return with_request_id(
-                    Response(
-                        body=resp.raw_content,
-                        status_code=resp.status_code,
-                        content_type="application/json",
-                    )
-                )
+                return relay_response(resp, request_id)
 
             inband_error = _inband_error(handler, route, resp)
             if inband_error:

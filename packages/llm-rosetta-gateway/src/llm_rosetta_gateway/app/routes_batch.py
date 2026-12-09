@@ -49,6 +49,7 @@ from ..proxy.batch_relay import (
 )
 from ..proxy.errors import error_response_for_source
 from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handler
+from ..proxy.relay import relay_response
 from ..transport._base import (
     ReadableBody,
     UpstreamConnectionError,
@@ -148,23 +149,6 @@ def _resolution_error(
     return response
 
 
-def _relay_response(resp: Any, request_id: str) -> Response:
-    """An ``UpstreamResponse`` relayed to the client unchanged (as JSON unless
-    the body plainly is not — an upstream error page, say)."""
-    content_type = "application/json"
-    if resp.body is None:
-        try:
-            json.loads(resp.raw_content or b"")
-        except ValueError:
-            content_type = "text/plain; charset=utf-8"
-    response = Response(
-        body=resp.raw_content, status_code=resp.status_code, content_type=content_type
-    )
-    response.headers["x-request-id"] = request_id
-    response.headers["x-rosetta-conversion"] = "passthrough"
-    return response
-
-
 def _transport_failure(request_id: str, exc: Exception, surface: Surface) -> Response:
     source_format = _error_format(surface)
     if isinstance(exc, UpstreamTimeoutError):
@@ -210,7 +194,7 @@ async def _relay(
         status_code = resp.status_code
         if resp.is_error:
             error_detail = resp.error_text
-        return _relay_response(resp, request_id)
+        return relay_response(resp, request_id)
     except UpstreamConnectionError as exc:
         status_code = 504 if isinstance(exc, UpstreamTimeoutError) else 502
         error_detail = str(exc)

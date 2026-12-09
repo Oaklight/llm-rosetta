@@ -50,7 +50,7 @@ from ..proxy.lifecycle import (
 from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
-from ..proxy import error_response_for_source
+from ..proxy import error_response_for_source, relay_response
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
 from ..transport import (
     UpstreamConnectionError,
@@ -109,30 +109,12 @@ def _error(request_id: str, status: int, message: str) -> Response:
 
 
 def _relay(resp: Any, request_id: str) -> Response:
-    """Return the upstream answer as the client's, unchanged."""
-    # The transport hands back the body, not its headers.  An error body it
-    # could not parse as JSON (an HTML 502 from a proxy, say) must not be
-    # relabelled as JSON.
-    content_type = "application/json"
-    raw = resp.raw_content
-    if resp.body is not None and not raw:
-        # A transport that follows the counting contract fills ``body``;
-        # ``raw_content`` is for an answer it could not parse.  Serving the
-        # empty ``raw_content`` would answer ``{}`` to a capability that
-        # returned a count.
-        raw = json.dumps(resp.body).encode()
-    if resp.body is None:
-        try:
-            json.loads(raw or b"")
-        except ValueError:
-            content_type = "text/plain; charset=utf-8"
-    response = Response(
-        body=raw,
-        status_code=resp.status_code,
-        content_type=content_type,
-    )
-    response.headers["x-request-id"] = request_id
-    response.headers["x-rosetta-conversion"] = "passthrough"
+    """Return the upstream answer as the client's, unchanged.
+
+    The shared relay carries the bytes, the inferred content type and the
+    passthrough marker; this route adds the one header only it reports.
+    """
+    response = relay_response(resp, request_id)
     if getattr(resp, "meta", None) and resp.meta.get("token_count") == "estimate":
         response.headers["x-rosetta-token-count"] = "estimate"
     return response

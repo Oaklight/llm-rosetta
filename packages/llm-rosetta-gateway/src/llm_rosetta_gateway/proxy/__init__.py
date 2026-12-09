@@ -15,6 +15,8 @@ from .errors import (  # noqa: F401
     error_response_for_source,
 )
 
+from .relay import relay_response  # noqa: F401
+
 from .metadata import (  # noqa: F401
     _CacheEntry,
     ProviderMetadataStore,
@@ -67,6 +69,7 @@ __all__ = [
     "_detect_stream_chunk_error",
     "DumpContext",
     "error_response_for_source",
+    "relay_response",
     "_CacheEntry",
     "ProviderMetadataStore",
     "_default_metadata_store",
