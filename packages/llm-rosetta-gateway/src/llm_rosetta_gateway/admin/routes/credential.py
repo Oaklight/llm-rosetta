@@ -404,12 +404,9 @@ async def test_provider_credential(request: Any, name: str) -> Response:
     except _NotSupported as exc:
         return _error(exc)
 
-    lane = getattr(pinfo, "transport", "http") or "http"
-    transport = (
-        admin_context(request)
-        .transports()
-        .get(admin_context(request).provider_lane_key(pinfo))
-    )
+    context = admin_context(request)
+    lane = context.provider_transport_name(pinfo) or "http"
+    transport = context.transports().get(context.provider_lane_key(pinfo))
     lane_probe = getattr(transport, "probe_provider", None)
     if lane != "http" and callable(lane_probe):
         result = await lane_probe(pinfo)

@@ -917,6 +917,16 @@ class AdminRuntime(Protocol):
         """
         ...
 
+    def provider_transport_name(self, provider: Any) -> str:
+        """The transport name *provider* declares, without its owner.
+
+        The name answers "which protocol" (``"acp"``, ``"http"``), where the
+        lane key answers "which lane instance" (``"acme:acp"``).  The admin
+        package may not import the transport layer, so the rule is asked for
+        here.
+        """
+        ...
+
     def missing_lane_message(self, provider_name: str) -> str:
         """The sentence for a provider whose lane this app has no transport for.
 

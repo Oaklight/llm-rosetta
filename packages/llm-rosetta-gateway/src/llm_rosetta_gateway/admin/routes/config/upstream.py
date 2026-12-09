@@ -153,7 +153,7 @@ async def fetch_upstream_models(request: Any, **kwargs: Any) -> Response:
         )
     list_models = getattr(transport, "list_models", None)
     if not callable(list_models):
-        lane = getattr(pinfo, "transport", "http")
+        lane = admin_context(request).provider_transport_name(pinfo)
         return JSONResponse(
             {
                 "error": (
