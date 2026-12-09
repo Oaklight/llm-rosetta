@@ -46,6 +46,7 @@ from .batch_relay import (
     batch_url,
     files_url,
 )
+from .batch_surfaces import is_file_surface_format
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from llm_rosetta.contracts.shim import BatchDeclaration
@@ -71,7 +72,7 @@ _OPENAI_ENDPOINTS: dict[str, str] = {
 _POSITIONAL = frozenset({"gemini_inline", "gemini_file"})
 
 #: States after which a dialect serves results.
-_TERMINAL = frozenset(
+TERMINAL_STATES = frozenset(
     {"completed", "partially_completed", "cancelled", "expired", "failed"}
 )
 
@@ -442,7 +443,7 @@ def render_client_job(
     # interactive pool and earns no batch discount, so a client (or its logs)
     # can tell the two apart without guessing.
     mode = job.get("mode", "native")
-    if client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(client_format):
         spec = batch_spec_for("llm", client_format)
         body: dict[str, Any] = {
             "id": client_batch_id,
@@ -611,6 +612,7 @@ __all__ = [
     "CrossFailure",
     "CrossSubmission",
     "CrossTarget",
+    "TERMINAL_STATES",
     "cancel",
     "dedupe_key",
     "item_refs",

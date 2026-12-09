@@ -28,6 +28,7 @@ from ..jobs.model import (
     JOB_SUCCEEDED,
 )
 from ..transport import MissingLaneTransport, resolver_for_app
+from .batch_surfaces import is_file_surface_format
 
 logger = logging.getLogger(__name__)
 
@@ -289,7 +290,7 @@ def result_container(client_format: str, items: list[Any]) -> Any:
         items: :class:`~llm_rosetta_gateway.batch.items.EmulatedItem` values,
             in submission order.
     """
-    if client_format in ("chat_completions", "open_responses"):
+    if is_file_surface_format(client_format):
         lines: list[dict[str, Any]] = []
         for item in items:
             if item.state == "succeeded" and item.response is not None:
