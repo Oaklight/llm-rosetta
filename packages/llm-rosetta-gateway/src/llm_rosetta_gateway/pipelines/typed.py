@@ -206,7 +206,8 @@ def _converted_body(
     pipeline: Any,
     body: dict[str, Any],
     route: TypedRoute,
-) -> tuple[Any, JSONResponse | None]:
+    source_format: ProviderType,
+) -> tuple[Any, Response | None]:
     """Convert the request to the provider's dialect, or the error to send.
 
     A shim's defaults are passed only when it declares some: a pipeline that
@@ -220,7 +221,10 @@ def _converted_body(
     except Exception as exc:
         logger.warning("%s: request conversion failed: %s", handler.model_type, exc)
         return None, _error(
-            f"Request conversion failed: {exc}", "conversion_error", 400
+            f"Request conversion failed: {exc}",
+            "conversion_error",
+            400,
+            source_format=source_format,
         )
 
 
@@ -281,11 +285,28 @@ async def _retry_action(
     return None
 
 
-def _error(message: str, error_type: str, status_code: int) -> JSONResponse:
-    """An error body in the gateway's own envelope."""
-    return JSONResponse(
-        {"error": {"message": message, "type": error_type}},
-        status_code=status_code,
+#: The dialect of a refusal answered before the client's own can be named.  A
+#: typed route serves every dialect of its paradigm on one path and detects the
+#: format from the parsed body, so a body that will not parse has no dialect:
+#: these refusals keep the OpenAI envelope they have always carried.
+_PRE_PARSE_FORMAT: ProviderType = "chat_completions"
+
+
+def _error(
+    message: str,
+    error_type: str,
+    status_code: int,
+    *,
+    source_format: ProviderType = _PRE_PARSE_FORMAT,
+) -> Response:
+    """An error body in the client's dialect, through the shared builder.
+
+    The handler names the failure; :func:`error_response_for_source` spells the
+    envelope, so a typed route answers with the same shape the chat route does
+    for the same dialect and class of failure.
+    """
+    return error_response_for_source(
+        source_format, status_code, message, error_type=error_type
     )
 
 
@@ -297,8 +318,14 @@ def _passthrough(response: Response) -> Response:
 
 def _parse_and_resolve(
     request: Any, config: GatewayConfig, handler: TypedHandler
-) -> tuple[dict[str, Any], str, TypedRoute] | JSONResponse:
-    """Parse the body and resolve the model, or return the error response."""
+) -> tuple[dict[str, Any], str, ProviderType, TypedRoute] | Response:
+    """Parse the body, name the client's dialect, and resolve the model.
+
+    Returns:
+        ``(body, model, source_format, route)``, or the refusal response.  A
+        refusal raised before the body is readable carries the pre-parse
+        dialect; every later one is answered in the client's own.
+    """
     try:
         body: dict[str, Any] = request.json()
     except Exception:
@@ -308,12 +335,20 @@ def _parse_and_resolve(
     if not model:
         return _error("Missing 'model' in request body", "invalid_request_error", 400)
 
+    # The dialect is readable now, so a refusal from here on is answered in
+    # it — the same envelope the chat route uses for the same condition.
+    source_format = cast(
+        ProviderType, detect_source_format(request, body, config, handler.model_type)
+    )
+
     try:
         route = handler.resolve(config, model)
     except ProviderNotReady as exc:
         # The typed pools go through the same selector as the chat route, so
         # "nothing can serve this" arrives in the same vocabulary.
-        response = _error(str(exc), "server_error", exc.http_status())
+        response = _error(
+            str(exc), "server_error", exc.http_status(), source_format=source_format
+        )
         retry_after = exc.retry_after_header()
         if retry_after is not None:
             response.headers["Retry-After"] = retry_after
@@ -325,8 +360,9 @@ def _parse_and_resolve(
             f"Configured: {configured or '(none)'}",
             "model_not_found",
             404,
+            source_format=source_format,
         )
-    return body, model, route
+    return body, model, source_format, route
 
 
 def _converted_response(
@@ -453,11 +489,10 @@ async def handle_typed_request(
         return response
 
     parsed = _parse_and_resolve(request, config, handler)
-    if isinstance(parsed, JSONResponse):
+    if isinstance(parsed, Response):
         return with_request_id(parsed)
-    body, model, route = parsed
+    body, model, source_format, route = parsed
 
-    source_format = detect_source_format(request, body, config, handler.model_type)
     logger.debug("%s: detected source format: %s", handler.model_type, source_format)
     resolver = resolver_for_app(request.app)
 
@@ -493,7 +528,9 @@ async def handle_typed_request(
         pipeline = handler.build_pipeline(source_format, route.format)
         same_format = source_format == route.format
         original_body = copy.deepcopy(body) if same_format else None
-        target_body, conversion_error = _converted_body(handler, pipeline, body, route)
+        target_body, conversion_error = _converted_body(
+            handler, pipeline, body, route, source_format
+        )
         if conversion_error is not None:
             return with_request_id(conversion_error)
         check_same_format_fidelity(
@@ -513,7 +550,7 @@ async def handle_typed_request(
         except MissingLaneTransport as exc:
             return with_request_id(
                 error_response_for_source(
-                    cast(ProviderType, source_format),
+                    source_format,
                     503,
                     lane_missing_message(exc.provider_name, exc.transport_key),
                 )
@@ -558,7 +595,14 @@ async def handle_typed_request(
             if inband_error:
                 status_code = 502
                 error_detail = inband_error
-                return with_request_id(_error(inband_error, "upstream_error", 502))
+                return with_request_id(
+                    _error(
+                        inband_error,
+                        "upstream_error",
+                        502,
+                        source_format=source_format,
+                    )
+                )
 
             attempt_upstream(
                 config, route.provider_info, route=route, model=model
@@ -582,7 +626,12 @@ async def handle_typed_request(
                 config, route.provider_info, route=route, model=model
             ).unreachable()
             return with_request_id(
-                _error(f"Upstream timeout: {exc}", "upstream_error", 504)
+                _error(
+                    f"Upstream timeout: {exc}",
+                    "upstream_error",
+                    504,
+                    source_format=source_format,
+                )
             )
         except UpstreamConnectionError as exc:
             status_code = 502
@@ -590,7 +639,14 @@ async def handle_typed_request(
             attempt_upstream(
                 config, route.provider_info, route=route, model=model
             ).unreachable()
-            return with_request_id(_error(error_detail, "upstream_error", 502))
+            return with_request_id(
+                _error(
+                    error_detail,
+                    "upstream_error",
+                    502,
+                    source_format=source_format,
+                )
+            )
         finally:
             if not retrying:
                 duration_ms = (time.monotonic() - t0) * 1000

@@ -60,9 +60,9 @@ from ..transport import (
 
 from .routes_llm import (
     _resolve_or_error,
+    _unknown_model_response,
     lane_transport_for,
     model_allowed,
-    unknown_model_note,
 )
 
 logger = get_logger()
@@ -222,14 +222,11 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
     try:
         selection = config.selection_context(model, SOURCE_FORMAT)
     except KeyError:
-        # Same wording as the chat route's 404 (``_resolve_or_error``): the
-        # model is resolved here rather than in ``config.resolve``.
-        note = unknown_model_note(key_ctx, config)
-        return _error(
-            request_id,
-            404,
-            f"Unknown model: '{model}'{note}",
-        )
+        # The chat route's own 404: same wording and same Messages envelope,
+        # including ``not_found_error``.  The model is resolved here rather
+        # than in ``config.resolve``, so this route asks for the refusal
+        # directly instead of reaching it through ``_resolve_or_error``.
+        return _unknown_model_response(config, SOURCE_FORMAT, model, request_id)
     selection.with_client(key_ctx.key_hash if key_ctx else None)
     # A model with rules needs the request in IR form before the chain runs;
     # one without them never pays for the extra read leg.
