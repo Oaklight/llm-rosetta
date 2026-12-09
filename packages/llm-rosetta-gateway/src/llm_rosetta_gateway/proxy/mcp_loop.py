@@ -54,6 +54,8 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 
+from llm_rosetta.contracts.usage import usage_object
+
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import (
     BLOCKED_ADDRESS,
@@ -719,7 +721,7 @@ class ResponsesAdapter:
 
     @staticmethod
     def usage_of(body: Mapping[str, Any]) -> Any:
-        return body.get("usage")
+        return usage_object("open_responses", body)
 
     @staticmethod
     def without_items(body: Mapping[str, Any]) -> dict[str, Any]:

@@ -20,6 +20,8 @@ import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
+from llm_rosetta.contracts.usage import usage_object
+
 from .mcp_loop import McpCall, McpResult
 
 
@@ -149,7 +151,7 @@ class MessagesAdapter:
 
     @staticmethod
     def usage_of(body: Mapping[str, Any]) -> Any:
-        return body.get("usage")
+        return usage_object("messages", body)
 
     @staticmethod
     def without_items(body: Mapping[str, Any]) -> dict[str, Any]:
@@ -331,7 +333,7 @@ class InteractionsAdapter:
 
     @staticmethod
     def usage_of(body: Mapping[str, Any]) -> Any:
-        return body.get("usage")
+        return usage_object("google_interactions", body)
 
     @staticmethod
     def without_items(body: Mapping[str, Any]) -> dict[str, Any]:
@@ -554,7 +556,7 @@ class GenerateContentAdapter:
 
     @staticmethod
     def usage_of(body: Mapping[str, Any]) -> Any:
-        return body.get("usageMetadata") or body.get("usage_metadata")
+        return usage_object("google_generate", body)
 
     @staticmethod
     def without_items(body: Mapping[str, Any]) -> dict[str, Any]:

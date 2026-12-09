@@ -26,6 +26,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
     StreamingResponse,
 )
 from llm_rosetta.api import ProviderType
+from llm_rosetta.contracts.usage import read_usage, usage_object
 
 from ..config import GatewayConfig
 from ..proxy.lifecycle import (
@@ -117,26 +118,24 @@ def _note_lane(ctx: Any, *, model: str, route: Any) -> None:
 def _usage(body: dict[str, Any] | None) -> dict[str, Any]:
     """The counters a compaction answer reports, in IR usage shape.
 
-    The route has no response conversion to produce IR usage, so the mapping
-    the Responses reader applies to a normal answer is applied here instead.
-    It is four fields, and the ledger reads IR names (``prompt_tokens`` /
+    The route has no response conversion to produce IR usage, so the reader
+    the Responses dialect declares is applied here instead.  It is four
+    fields, and the ledger reads IR names (``prompt_tokens`` /
     ``completion_tokens``): a relayed answer that recorded only its total
     would understate what the call cost.
     """
-    usage = (body or {}).get("usage")
-    if not isinstance(usage, dict):
+    usage = usage_object(SOURCE_FORMAT, body)
+    if usage is None:
         return {}
+    view = read_usage(SOURCE_FORMAT, usage)
     converted: dict[str, Any] = {
-        "prompt_tokens": usage.get("input_tokens") or 0,
-        "completion_tokens": usage.get("output_tokens") or 0,
-        "total_tokens": usage.get("total_tokens") or 0,
+        "prompt_tokens": view.get("prompt_tokens", 0),
+        "completion_tokens": view.get("completion_tokens", 0),
+        "total_tokens": view.get("total_tokens", 0),
     }
-    input_details = usage.get("input_tokens_details")
-    if isinstance(input_details, dict) and "cached_tokens" in input_details:
-        converted["cache_read_tokens"] = input_details["cached_tokens"]
-    output_details = usage.get("output_tokens_details")
-    if isinstance(output_details, dict) and "reasoning_tokens" in output_details:
-        converted["reasoning_tokens"] = output_details["reasoning_tokens"]
+    for column in ("cache_read_tokens", "reasoning_tokens"):
+        if column in view:
+            converted[column] = view[column]
     return converted
 
 

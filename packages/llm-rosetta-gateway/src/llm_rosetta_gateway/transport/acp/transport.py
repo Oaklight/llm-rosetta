@@ -50,6 +50,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from llm_rosetta.contracts.usage import read_usage
+
 from ..._vendor.acp import (
     ACPClient,
     ClientCapabilities,
@@ -2343,6 +2345,10 @@ def _usage_chunk_of(client: Any, session_id: str) -> dict[str, Any] | None:
     The prompt response is the one place an agent may report input and output
     separately, and Claude's adapter does.  An agent that reports neither
     keeps the context figure already in the collected updates.
+
+    The agent protocol's spelling is the ACP shape's own, so the reader names
+    it; this function adds the two things a chunk needs that a usage object
+    does not carry — the chunk type and the context figure it feeds.
     """
     lookup = getattr(client, "prompt_usage", None)
     if not callable(lookup):
@@ -2351,22 +2357,16 @@ def _usage_chunk_of(client: Any, session_id: str) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
 
-    def number(*names: str) -> int | None:
-        for name in names:
-            value = raw.get(name)
-            if isinstance(value, int) and value >= 0:
-                return value
-        return None
-
-    prompt = number("inputTokens", "input_tokens")
-    completion = number("outputTokens", "output_tokens")
+    view = read_usage("acp", raw)
+    prompt = view.get("prompt_tokens")
+    completion = view.get("completion_tokens")
     if prompt is None and completion is None:
         return None
     prompt = prompt or 0
     completion = completion or 0
-    cache_read = number("cachedReadTokens", "cache_read_tokens")
-    cache_write = number("cachedWriteTokens", "cache_creation_tokens")
-    total = number("totalTokens", "total_tokens")
+    cache_read = view.get("cache_read_tokens")
+    cache_write = view.get("cache_creation_tokens")
+    total = view.get("total_tokens")
     if total is None:
         total = prompt + completion + (cache_read or 0) + (cache_write or 0)
     chunk: dict[str, Any] = {

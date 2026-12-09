@@ -113,6 +113,20 @@ class TestExtractPreflightInputTokens:
         resp = {"usageMetadata": {"promptTokenCount": 200}}
         assert _extract_preflight_input_tokens(resp, "google_generate") == 200
 
+    def test_google_interactions(self):
+        resp = {"usage": {"total_input_tokens": 77, "total_output_tokens": 1}}
+        assert _extract_preflight_input_tokens(resp, "google_interactions") == 77
+
+    def test_a_cache_breakdown_does_not_change_the_input_count(self):
+        resp = {
+            "usage": {
+                "input_tokens": 55,
+                "output_tokens": 1,
+                "input_tokens_details": {"cached_tokens": 40},
+            }
+        }
+        assert _extract_preflight_input_tokens(resp, "open_responses") == 55
+
     def test_missing_usage(self):
         assert _extract_preflight_input_tokens({}, "chat_completions") is None
 

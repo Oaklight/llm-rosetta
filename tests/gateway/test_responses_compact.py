@@ -381,6 +381,41 @@ class TestTheLedger:
         assert recorded[0]["model_type"] == "llm"
         assert recorded[0]["status_code"] == 200
 
+    def test_a_cached_and_reasoning_answer_keeps_its_breakdown(self, monkeypatch):
+        recorded: list[dict[str, Any]] = []
+
+        async def _capture(_request_, **kwargs):
+            recorded.append(kwargs)
+
+        monkeypatch.setattr(
+            "llm_rosetta_gateway.app.routes_compact.finish_typed", _capture
+        )
+        answer = {
+            **COMPACTED,
+            "usage": {
+                "input_tokens": 11,
+                "output_tokens": 3,
+                "total_tokens": 14,
+                "input_tokens_details": {"cached_tokens": 7},
+                "output_tokens_details": {"reasoning_tokens": 2},
+            },
+        }
+        transport = _transport(
+            UpstreamResponse(status_code=200, body=answer, raw_content=b"{}")
+        )
+
+        asyncio.run(
+            handle_responses_compact(_request(COMPACTION_BODY, transport), _config())
+        )
+
+        assert recorded[0]["usage"] == {
+            "prompt_tokens": 11,
+            "completion_tokens": 3,
+            "total_tokens": 14,
+            "cache_read_tokens": 7,
+            "reasoning_tokens": 2,
+        }
+
 
 class TestThroughTheLifecycle:
     """The route as the router runs it: lifecycle, breaker and ledger.
