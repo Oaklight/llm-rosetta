@@ -101,6 +101,11 @@ def _sent(transport: MagicMock) -> tuple[Any, str, dict[str, Any]]:
     return args[0], args[1], args[2]
 
 
+def _error_body(response: Any) -> dict[str, Any]:
+    """The ``error`` object of a JSON refusal body."""
+    return json.loads(response.body)["error"]
+
+
 class TestPassThrough:
     def test_the_answer_is_relayed_unchanged(self):
         raw = json.dumps(COMPACTED).encode()
@@ -219,7 +224,7 @@ class TestRefusals:
         )
 
         assert response.status_code == 501
-        assert "open_responses" in json.loads(response.body)["error"]["message"]
+        assert "open_responses" in _error_body(response)["message"]
         transport.send.assert_not_called()
 
     def test_a_missing_model_is_rejected_before_any_upstream_call(self):
@@ -233,7 +238,7 @@ class TestRefusals:
         )
 
         assert response.status_code == 400
-        assert "model" in json.loads(response.body)["error"]["message"]
+        assert "model" in _error_body(response)["message"]
         transport.send.assert_not_called()
 
     def test_an_unknown_model_is_a_404(self):
@@ -249,6 +254,89 @@ class TestRefusals:
 
         assert response.status_code == 404
         transport.send.assert_not_called()
+
+
+class TestRefusalEnvelope:
+    """Every refusal this route answers itself is the shared dialect body.
+
+    The compact route speaks ``open_responses``, so its envelope is the same
+    OpenAI shape a chat route emits: ``type`` from the status class, ``code``
+    only when the answer names one, and no ``param`` key.
+    """
+
+    def _refuse(self, body: dict[str, Any], config: Any | None = None) -> Any:
+        transport = _transport(
+            UpstreamResponse(status_code=200, body={}, raw_content=b"{}")
+        )
+        return asyncio.run(
+            handle_responses_compact(_request(body, transport), config or _config())
+        )
+
+    def test_the_404_is_the_chat_routes_404(self):
+        """The same unknown model, the same body, whichever route answers."""
+        from llm_rosetta_gateway.app.routes_llm import _unknown_model_response
+
+        compact = self._refuse({**COMPACTION_BODY, "model": "nope"})
+        chat = _unknown_model_response(_config(), "open_responses", "nope", "rid")
+
+        assert json.loads(compact.body) == json.loads(chat.body)
+
+    def test_the_404_names_the_code_where_the_chat_route_does(self):
+        body = _error_body(self._refuse({**COMPACTION_BODY, "model": "nope"}))
+
+        assert body["type"] == "invalid_request_error"
+        assert body["code"] == "model_not_found"
+        assert "param" not in body
+
+    def test_the_400_is_an_invalid_request_error(self):
+        body = {k: v for k, v in COMPACTION_BODY.items() if k != "model"}
+
+        refusal = _error_body(self._refuse(body))
+
+        assert refusal["type"] == "invalid_request_error"
+        assert refusal["code"] is None
+
+    def test_the_403_is_an_invalid_request_error_not_a_permission_token(self):
+        from llm_rosetta_gateway.keystore import KeyContext
+        from llm_rosetta_gateway.middleware.auth import api_key_context_var
+
+        key = KeyContext(
+            label="scoped",
+            allowed_models=frozenset({"another-model"}),
+            key_hash="h",
+        )
+
+        token = api_key_context_var.set(key)
+        try:
+            refusal = _error_body(self._refuse(COMPACTION_BODY))
+        finally:
+            api_key_context_var.reset(token)
+
+        assert refusal["type"] == "invalid_request_error"
+        assert refusal["code"] is None
+        assert refusal["message"] == (
+            "This API key is not allowed to use model 'gpt-5-nano'"
+        )
+
+    def test_the_501_is_a_server_error(self):
+        refusal = _error_body(
+            self._refuse(COMPACTION_BODY, _config("chat_completions"))
+        )
+
+        assert refusal["type"] == "server_error"
+        assert refusal["code"] is None
+
+    def test_a_transport_failure_is_an_upstream_api_error(self):
+        transport = MagicMock()
+        transport.send = AsyncMock(side_effect=UpstreamConnectionError("refused"))
+
+        response = asyncio.run(
+            handle_responses_compact(_request(COMPACTION_BODY, transport), _config())
+        )
+
+        refusal = _error_body(response)
+        assert refusal["type"] == "api_error"
+        assert refusal["code"] is None
 
 
 class TestTheLedger:
