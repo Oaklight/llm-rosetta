@@ -4149,23 +4149,34 @@ Object.assign(window, {
 
 // ── Provider health indicators ───────────────────────────────────────
 
+/** The live-health class for one provider's last window, or `''`. */
+function _healthClass(stats) {
+  if (!stats || stats.sample_size < 1) return '';
+  if (stats.status === 'critical') return 'health-critical';
+  if (stats.success_rate < 0.9) return 'health-warn';
+  return 'health-ok';
+}
+
 async function applyProviderHealth() {
   try {
     const data = await api.get('/admin/api/metrics?seconds=60');
     const health = data.providers || {};
     document.querySelectorAll('#providerGrid .provider-card[data-provider], #providerTableBody tr[data-provider]').forEach(card => {
       card.classList.remove('health-ok', 'health-warn', 'health-critical', 'health-nodata');
-      const name = card.dataset.provider;
-      const stats = health[name];
-      if (!stats || stats.sample_size < 1) {
-        // No data — keep default border
-      } else if (stats.status === 'critical') {
-        card.classList.add('health-critical');
-      } else if (stats.success_rate < 0.9) {
-        card.classList.add('health-warn');
-      } else {
-        card.classList.add('health-ok');
-      }
+      const cls = _healthClass(health[card.dataset.provider]);
+      if (cls) card.classList.add(cls);
+    });
+    // A group's channels are runtime providers too.  The card keeps one status
+    // per channel, so live health lands on the channel row, not on the account.
+    document.querySelectorAll('.pg-channel[data-channel]').forEach(row => {
+      row.classList.remove('health-ok', 'health-warn', 'health-critical');
+      const cls = _healthClass(health[row.dataset.channel]);
+      if (cls) row.classList.add(cls);
+      const dot = row.querySelector('.pg-ch-head .dot');
+      if (!dot || !cls) return;
+      dot.classList.remove('conn-ok', 'conn-warn', 'conn-fail');
+      dot.classList.add(cls === 'health-critical' ? 'conn-fail'
+        : cls === 'health-warn' ? 'conn-warn' : 'conn-ok');
     });
   } catch { /* metrics unavailable */ }
 }

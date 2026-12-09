@@ -3612,3 +3612,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
 @media (max-width: 640px) {
   .pg-alias-row { grid-template-columns: 1fr; }
 }
+
+/* Live request health lands on the channel, not the account. */
+.pg-channel.health-warn { border-color: color-mix(in srgb, var(--yellow, #eab308) 55%, var(--hairline)); }
+.pg-channel.health-critical { border-color: color-mix(in srgb, var(--neg) 60%, var(--hairline)); }

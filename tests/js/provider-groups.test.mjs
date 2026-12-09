@@ -173,4 +173,6 @@ test('the group card exposes channel CRUD and the explicit alias action', () => 
   }
   assert.match(providers, /channelModelImpact\(/);
   assert.match(providers, /sharedModelLanes\(/);
+  assert.match(providers, /\.pg-channel\[data-channel\]/,
+    'live health lands on the channel row, not the account');
 });
