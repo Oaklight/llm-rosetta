@@ -2301,6 +2301,12 @@ class TestModelTypeDirectories:
         )
         return d
 
+    def test_the_type_dirs_are_the_canonical_model_types(self):
+        """The loader's directory map is derived, never a second vocabulary."""
+        from llm_rosetta.model_types import MODEL_TYPES
+
+        assert _TYPE_DIRS == {model_type: model_type for model_type in MODEL_TYPES}
+
     def test_the_type_directory_can_hold_the_leaf(self, tmp_path: Path):
         self._write(
             tmp_path, "cohere/embeddings", "cohere--embedding", "embeddings", "cohere"

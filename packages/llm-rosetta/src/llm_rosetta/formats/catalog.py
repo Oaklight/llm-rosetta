@@ -1,9 +1,11 @@
 """The format catalog — the one home for per-format facts.
 
 Adding a format means adding one :class:`FormatSpec` here.  Everything that
-used to keep its own table derives from this list: the model-type vocabulary,
-the converter binding, the gateway's auth/URL tables, the SSE formatter and
-error-envelope maps, the usage-shape map and the detection order.
+used to keep its own table derives from this list: the converter binding, the
+gateway's auth/URL tables, the SSE formatter and error-envelope maps, the
+usage-shape map, the detection order and the model-type vocabulary (the
+canonical tuple lives in :mod:`llm_rosetta.model_types` and is re-exported
+here).
 
 The module is a leaf: it imports nothing from ``converters``, ``gateway`` or
 ``shims``, so the shim loader can read it while the package is still
@@ -14,11 +16,9 @@ from __future__ import annotations
 
 from llm_rosetta.formats.spec import FormatSpec
 
-#: Capability categories, in display order.  A category, its shim directory
-#: and its route share one spelling, taken from the endpoint the type serves
-#: (``/v1/embeddings``, ``/v1/decisions``); ``llm`` keeps its name because chat
-#: has no single endpoint.
-MODEL_TYPES: tuple[str, ...] = ("llm", "embeddings", "rerank", "decisions")
+# Re-exported: ``llm_rosetta.formats.MODEL_TYPES`` is the catalog's name for
+# the canonical tuple.
+from llm_rosetta.model_types import MODEL_TYPES as MODEL_TYPES
 
 #: Every format, in display order within its model type.  A pair is unique;
 #: format names are namespaced by the model type (``google_generate`` names

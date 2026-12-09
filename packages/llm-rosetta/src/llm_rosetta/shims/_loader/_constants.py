@@ -7,6 +7,7 @@ import logging
 
 
 from llm_rosetta.contracts.shim import ConnectionConfig
+from llm_rosetta.model_types import MODEL_TYPES
 
 
 # The literal keeps log records under the pre-split channel name: the 0.13.0
@@ -16,18 +17,14 @@ from llm_rosetta.contracts.shim import ConnectionConfig
 # channel stays; log filters key on the old name.
 logger = logging.getLogger("llm_rosetta.shims.providers")
 
+#: The directory name of every model type, derived from the canonical tuple.
 #: The spelling follows the endpoint a type serves (``/v1/embeddings``,
 #: ``/v1/rerank``, ``/v1/decisions``) so a path reads like the route it
 #: configures; ``llm`` keeps its registry name because chat has no single
 #: endpoint.  A plural type name cannot collide with a format name
 #: (``embedding`` is a format; ``embeddings`` is not), so legacy layouts that
 #: use the format name as a directory keep loading unchanged.
-_TYPE_DIRS: dict[str, str] = {
-    "llm": "llm",
-    "embeddings": "embeddings",
-    "rerank": "rerank",
-    "decisions": "decisions",
-}
+_TYPE_DIRS: dict[str, str] = {model_type: model_type for model_type in MODEL_TYPES}
 
 #: How many lane levels a vendor may nest below its own directory.  A lane is
 #: a named instance of one vendor — ALCF's ``metis``, ``minerva`` and
