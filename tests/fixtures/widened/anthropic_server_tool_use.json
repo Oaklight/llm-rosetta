@@ -1,0 +1,17 @@
+{
+  "model": "claude-haiku-4-5",
+  "max_tokens": 128,
+  "messages": [
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "server_tool_use",
+          "id": "srvtoolu_1",
+          "name": "web_search",
+          "input": {"query": "llm-rosetta"}
+        }
+      ]
+    }
+  ]
+}

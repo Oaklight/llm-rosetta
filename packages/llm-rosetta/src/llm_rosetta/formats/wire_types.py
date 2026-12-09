@@ -7,7 +7,10 @@ type to the converter and to detection at the same time.
 
 Each aggregate set is composed from the smaller sets beside it.  Add a type to
 its category, never to the aggregate; the modules that consume a vocabulary
-import it by name and never restate its members.
+import it by name and never restate its members.  Where a converter owns a
+handler table (the Responses MCP items, the Interactions server types), a test
+pins the category to that table, so a one-sided edit fails instead of silently
+dropping a type.
 """
 
 from __future__ import annotations
@@ -29,18 +32,23 @@ __all__ = [
     "ANTHROPIC_TOOL_RESULT_BLOCK",
     "ANTHROPIC_TOOL_USE_BLOCK",
     "DECISION_QUESTION_TYPES",
+    "DETECTION_SHARED_WIRE_TYPES",
     "INTERACTIONS_CORE_STEP_TYPES",
+    "INTERACTIONS_DETECTABLE_STEP_TYPES",
     "INTERACTIONS_FUNCTION_CALL_STEP",
     "INTERACTIONS_FUNCTION_RESULT_STEP",
     "INTERACTIONS_MCP_CALL_STEP",
     "INTERACTIONS_MCP_RESULT_STEP",
     "INTERACTIONS_MCP_STEP_TYPES",
     "INTERACTIONS_MODEL_OUTPUT_STEP",
+    "INTERACTIONS_SERVER_CALL_STEP_TYPES",
+    "INTERACTIONS_SERVER_RESULT_STEP_TYPES",
     "INTERACTIONS_STEP_TYPES",
     "INTERACTIONS_THOUGHT_STEP",
     "INTERACTIONS_USER_INPUT_STEP",
     "OPENAI_DECISIONS_IR_TO_WIRE_TYPE",
     "OPENAI_DECISIONS_WIRE_TO_IR_TYPE",
+    "RESPONSES_DETECTABLE_ITEM_TYPES",
     "RESPONSES_ITEM_TYPES",
     "RESPONSES_MCP_APPROVAL_REQUEST_ITEM",
     "RESPONSES_MCP_APPROVAL_RESPONSE_ITEM",
@@ -138,6 +146,18 @@ RESPONSES_ITEM_TYPES = frozenset(
     }
 )
 
+#: Wire spellings that more than one dialect uses.  A body whose first item is
+#: one of these cannot be attributed to a format, so detection leaves it out
+#: while conversion keeps it in both complete sets.  Only a type gained by a
+#: conversion vocabulary may be listed here: ``function_call`` is also shared,
+#: but Responses has claimed it since before this split and detection must not
+#: change for existing bodies.
+DETECTION_SHARED_WIRE_TYPES = frozenset({"file_search_call"})
+
+#: The item types detection may use: the full converter vocabulary minus the
+#: shared spellings.
+RESPONSES_DETECTABLE_ITEM_TYPES = RESPONSES_ITEM_TYPES - DETECTION_SHARED_WIRE_TYPES
+
 # ---------------------------------------------------------------------------
 # Anthropic Messages content-block types
 # ---------------------------------------------------------------------------
@@ -215,8 +235,42 @@ INTERACTIONS_MCP_STEP_TYPES = frozenset(
     {INTERACTIONS_MCP_CALL_STEP, INTERACTIONS_MCP_RESULT_STEP}
 )
 
-#: Every step type the Interactions converter reads.  Detection uses this set.
-INTERACTIONS_STEP_TYPES = INTERACTIONS_CORE_STEP_TYPES | INTERACTIONS_MCP_STEP_TYPES
+#: Provider-hosted tool steps, mirrored from the interactions rows of
+#: :mod:`llm_rosetta.converters.base.tools.intrinsic_catalogue`.  The converter
+#: projects those rows into its ``SERVER_CALL_TYPES``/``SERVER_RESULT_TYPES``
+#: tables; a test pins these two sets to those tables.
+INTERACTIONS_SERVER_CALL_STEP_TYPES = frozenset(
+    {
+        "google_search_call",
+        "code_execution_call",
+        "google_maps_call",
+        "file_search_call",
+        "url_context_call",
+    }
+)
+INTERACTIONS_SERVER_RESULT_STEP_TYPES = frozenset(
+    {
+        "google_search_result",
+        "code_execution_result",
+        "google_maps_result",
+        "file_search_result",
+        "url_context_result",
+    }
+)
+
+#: Every step type the Interactions converter reads.
+INTERACTIONS_STEP_TYPES = (
+    INTERACTIONS_CORE_STEP_TYPES
+    | INTERACTIONS_MCP_STEP_TYPES
+    | INTERACTIONS_SERVER_CALL_STEP_TYPES
+    | INTERACTIONS_SERVER_RESULT_STEP_TYPES
+)
+
+#: The step types detection may use: the full converter vocabulary minus the
+#: shared spellings.
+INTERACTIONS_DETECTABLE_STEP_TYPES = (
+    INTERACTIONS_STEP_TYPES - DETECTION_SHARED_WIRE_TYPES
+)
 
 # ---------------------------------------------------------------------------
 # Decision question types

@@ -336,7 +336,7 @@ def _entry(label: Any, description: Any = None) -> DecisionEntry:
 
 def _answer_from_wire(a: Mapping[str, Any], warnings: list[str]) -> dict[str, Any]:
     wire_type = a.get("type", "")
-    if wire_type == "noul":
+    if wire_type == _WIRE_ASSERTION:
         result: dict[str, Any] = {"type": "assertion", "probability": a["noul"]}
         _maybe_set(result, a, "unknown_probability")
         return result
@@ -384,7 +384,7 @@ def _answer_to_wire(a: Mapping[str, Any], warnings: list[str]) -> dict[str, Any]
     # TypeSafe has no refusal type. Emit a maximally-uncertain noul rather than
     # a fabricated confident 0/1, which downstream would misread as a real answer.
     warnings.append("TypeSafe has no refusal answer type; emitted noul=0.5")
-    return {"type": "noul", "noul": 0.5}
+    return {"type": _WIRE_ASSERTION, "noul": 0.5}
 
 
 _ANSWER_KEYS = ("type",)
