@@ -3182,11 +3182,22 @@ function _renderGroupDeleteImpact(impact, mode) {
   el.innerHTML = blocks.join('');
 }
 
+function _setGroupDeleteMode(mode) {
+  const select = document.getElementById('groupDeleteCascade');
+  if (!select) return;
+  select.value = 'trim';
+  select.options[0].textContent = t(
+    mode === 'group' ? 'group.deleteModeTrimGroup' : 'group.deleteModeTrim',
+  );
+}
+
 function removeGroupChannel(groupId, channelId) {
   const impact = _groupChannelImpact(groupId, channelId);
   _pendingChannelDelete = {groupId, channelId, impact};
   _pendingGroupDelete = null;
   document.getElementById('groupDeleteTitle').textContent = t('group.removeChannel');
+  document.getElementById('groupDeleteModeLabel').textContent = t('group.deleteMode');
+  _setGroupDeleteMode('channel');
   document.getElementById('groupDeleteMsg').textContent = t(
     'group.deleteChannelMsg', {channel: `${groupId}/${channelId}`},
   );
@@ -3226,6 +3237,8 @@ function removeProviderGroup(groupId) {
   _pendingGroupDelete = {groupId, impact};
   _pendingChannelDelete = null;
   document.getElementById('groupDeleteTitle').textContent = t('group.removeGroup');
+  document.getElementById('groupDeleteModeLabel').textContent = t('group.deleteModeGroup');
+  _setGroupDeleteMode('group');
   document.getElementById('groupDeleteMsg').textContent = t(
     'group.deleteGroupMsg', {group: group.label || groupId},
   );

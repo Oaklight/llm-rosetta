@@ -2127,7 +2127,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     <h3 id="groupDeleteTitle" data-i18n="group.removeChannel">Remove Channel</h3>
     <p id="groupDeleteMsg" style="margin:8px 0 12px;color:var(--text-dim);font-size:13px"></p>
     <div class="form-group">
-      <label for="groupDeleteCascade" data-i18n="group.deleteMode">Model lanes that name this channel</label>
+      <label for="groupDeleteCascade" id="groupDeleteModeLabel" data-i18n="group.deleteMode">Model lanes that name this channel</label>
       <select id="groupDeleteCascade" onchange="onGroupDeleteCascadeChange()">
         <option value="trim" data-i18n="group.deleteModeTrim">Remove only this channel; keep models with other lanes</option>
         <option value="delete" data-i18n="group.deleteModeDelete">Delete every affected model whole</option>
