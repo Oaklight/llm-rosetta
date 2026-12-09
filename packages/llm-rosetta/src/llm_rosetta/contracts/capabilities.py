@@ -37,7 +37,10 @@ __all__ = ["resolve_capabilities"]
 #: ``contracts`` (``FormatSpec`` declarations read ``contracts.routing``), so
 #: the reverse import would be a cycle.  ``acp`` is deliberately absent — a
 #: frozen, upstream-only lane this epic does not extend — and a missing key
-#: reads as "no baseline", same as always.
+#: reads as "no baseline", same as always.  The literal is pinned by
+#: ``tests/test_capability_baseline.py``: every set is checked against the
+#: methods of the converter it names, and the key set against the catalog's
+#: serveable chat formats, so neither can drift unnoticed.
 LLM_FORMAT_BASELINE_CAPABILITIES: dict[str, frozenset[str]] = {
     "chat_completions": frozenset({"text", "vision", "tools", "reasoning"}),
     "messages": frozenset({"text", "vision", "tools", "reasoning"}),
