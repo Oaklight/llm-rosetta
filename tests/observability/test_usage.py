@@ -284,7 +284,10 @@ class TestSemantics:
         assert "messages" in derived
         assert not derived & {"anthropic", "openai_chat", "openai_responses", "google"}
 
-    def test_an_unknown_standard_claims_nothing(self):
+    def test_a_non_additive_or_unknown_standard_claims_no_additive_cache(self):
+        # ``google_interactions`` is known (the catalog declares its shape) but
+        # its cache counter is not additional to the input; unknown names have
+        # no shape at all.
         assert cache_is_additive("google_interactions") is False
         assert cache_is_additive("no-such-standard") is False
 

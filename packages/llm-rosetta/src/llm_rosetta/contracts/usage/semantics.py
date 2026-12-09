@@ -65,8 +65,20 @@ __all__ = [
 ]
 
 
-def _read(payload: Mapping[str, Any], path: tuple[str, ...]) -> int | None:
-    """The non-negative int at *path* inside *payload*, or ``None``."""
+def _read(
+    payload: Mapping[str, Any],
+    path: tuple[str, ...],
+    *,
+    coerce: bool = False,
+) -> int | None:
+    """The non-negative int at *path* inside *payload*, or ``None``.
+
+    With *coerce*, a string that spells an integer is a count too — the same
+    leniency :func:`~llm_rosetta.contracts.usage.normalize.token_total` applies
+    to a stored usage, so a caller reading a provider's numeric string does not
+    lose the counter.  The baseline stream reader does not coerce, because its
+    record has always accepted only a JSON number.
+    """
     current: Any = payload
     for key in path:
         if not isinstance(current, Mapping):
@@ -74,15 +86,26 @@ def _read(payload: Mapping[str, Any], path: tuple[str, ...]) -> int | None:
         current = current.get(key)
     if isinstance(current, bool):
         return None
-    return current if isinstance(current, int) and current >= 0 else None
+    if isinstance(current, int):
+        return current if current >= 0 else None
+    if coerce and isinstance(current, str):
+        try:
+            value = int(current)
+        except ValueError:
+            return None
+        return value if value >= 0 else None
+    return None
 
 
 def _first(
-    payload: Mapping[str, Any], paths: tuple[tuple[str, ...], ...]
+    payload: Mapping[str, Any],
+    paths: tuple[tuple[str, ...], ...],
+    *,
+    coerce: bool = False,
 ) -> int | None:
     """The first counter *paths* finds in *payload*, or ``None``."""
     for path in paths:
-        value = _read(payload, path)
+        value = _read(payload, path, coerce=coerce)
         if value is not None:
             return value
     return None
@@ -116,13 +139,24 @@ class UsageShape:
     #: Whether the cache counters are *additional* to the input token count.
     cache_additive: bool = False
 
-    def read(self, payload: Mapping[str, Any] | None) -> dict[str, int]:
+    def read(
+        self,
+        payload: Mapping[str, Any] | None,
+        *,
+        coerce_strings: bool = False,
+    ) -> dict[str, int]:
         """The headline counters and the extended ones this shape finds.
 
         The provider's own total is read when it sends one; a dialect that
         sends none (the Messages API) leaves ``total_tokens`` out, and the
         caller derives it with :func:`~llm_rosetta.contracts.usage.token_total`
         or its own rule.
+
+        Args:
+            payload: The usage object, already located on the wire.
+            coerce_strings: Read a numeric string as the number it spells.
+                Off for the baseline stream record, which has always accepted
+                only a JSON number; on for the format-directed reader.
 
         Returns:
             A ledger-view dict, holding only the counters that are present.
@@ -135,7 +169,7 @@ class UsageShape:
             ("completion_tokens", self.completion),
             ("total_tokens", self.total),
         ):
-            value = _first(payload, paths)
+            value = _first(payload, paths, coerce=coerce_strings)
             if value is not None:
                 found[column] = value
         found.update(self.extended(payload))
@@ -251,9 +285,11 @@ UNKNOWN_DIALECT_SHAPES: tuple[UsageShape, ...] = (
     GOOGLE_METADATA,
 )
 
-#: API standard -> the shape its usage payload takes.  Every spelling a log row
-#: may carry is listed, legacy ones included, because the repair that reads this
-#: table works on rows written years apart.
+#: Shape key -> the shape.  Every key a :class:`FormatSpec` may declare, plus
+#: the ACP tally.  ``acp`` has a key but no API standard: the ACP lane is
+#: upstream-only, so its usage is the agent protocol's per-turn tally rather
+#: than a client response body and no catalog record declares a usage shape
+#: for it.  The transport names the key directly.
 #:
 #: ``google_interactions`` uses ``total_*`` names and is declared here now that
 #: its format names the shape; a row under a retired spelling still names no
@@ -292,7 +328,10 @@ def register_standard_shapes(shapes: Mapping[str, str]) -> None:
 
     Args:
         shapes: API standard to the key of its shape, one of ``openai_details``,
-            ``messages_fields`` or ``google_metadata``.
+            ``responses_details``, ``messages_fields``, ``google_metadata`` or
+            ``google_interactions``.  (``acp`` is a shape key with no API
+            standard: the ACP lane is upstream-only, so nothing registers it
+            here.  The transport reads it by key.)
 
     Raises:
         KeyError: A key names no shape.
