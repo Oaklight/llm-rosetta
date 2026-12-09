@@ -42,9 +42,17 @@ def get_embedding_converter(format_name: str) -> BaseEmbeddingConverter:
             retired spelling (``google``) gets the retired-names message,
             which names its replacement.
     """
+    from llm_rosetta import retired_names
     from llm_rosetta.converters.registry import get_converter_class
 
-    converter_cls = get_converter_class("embeddings", format_name)
+    try:
+        converter_cls = get_converter_class("embeddings", format_name)
+    except ValueError:
+        # Embedding callers name chat providers ("anthropic", "openai_chat")
+        # more often than the other families do, so this getter keeps the
+        # retired-names hint its callers have always received.
+        retired_names.check_not_retired(format_name, retired_names.PROVIDER_TYPE)
+        raise
     return cast(BaseEmbeddingConverter, converter_cls())
 
 

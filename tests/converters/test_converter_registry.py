@@ -93,6 +93,26 @@ class TestLookup:
             with pytest.raises(ValueError, match="llm-rosetta gateway migrate"):
                 converter_map(legacy)
 
+    def test_a_retired_format_hint_only_names_a_replacement_this_family_has(
+        self,
+    ) -> None:
+        """``google`` became an embedding format, not a rerank or decision one."""
+        from llm_rosetta.converters.decisions.lookup import get_decision_converter
+        from llm_rosetta.converters.embeddings.lookup import get_embedding_converter
+        from llm_rosetta.converters.rerank.lookup import get_rerank_converter
+
+        with pytest.raises(ValueError, match="'google' was renamed"):
+            get_embedding_converter("google")
+        for getter, noun, legacy in (
+            (get_rerank_converter, "rerank", "google"),
+            (get_decision_converter, "decision", "anthropic"),
+        ):
+            with pytest.raises(ValueError) as info:
+                getter(legacy)
+            text = str(info.value)
+            assert text.startswith(f"Unknown {noun} format:")
+            assert "renamed" not in text
+
 
 class TestTheDescriptorsAgree:
     def test_each_descriptor_lists_its_registry(self) -> None:
