@@ -2081,6 +2081,78 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
   </div>
 </div>
 
+<!-- Provider group channel editor -->
+<div class="modal-overlay" id="groupChannelModal">
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="groupChannelModalTitle">
+    <h3 id="groupChannelModalTitle" data-i18n="group.addChannel">Add Channel</h3>
+    <input type="hidden" id="gcGroup">
+    <input type="hidden" id="gcOriginal">
+    <div class="form-group">
+      <label for="gcChannel" data-i18n="group.channelId">Channel id</label>
+      <input id="gcChannel" placeholder="e.g. claude" oninput="onGroupChannelIdInput()">
+      <p class="field-hint" id="gcRenameImpact"></p>
+    </div>
+    <div class="form-group">
+      <label for="gcShim" data-i18n="group.shim">Shim or format</label>
+      <select id="gcShim"></select>
+    </div>
+    <div class="form-group">
+      <label for="gcBaseUrl" data-i18n="label.baseUrl">Base URL</label>
+      <input id="gcBaseUrl" placeholder="https://upstream.example.com">
+    </div>
+    <div class="form-group">
+      <label for="gcModelsPath" data-i18n="label.modelsPath">Models Path</label>
+      <input id="gcModelsPath" placeholder="/v1/models">
+    </div>
+    <div class="form-group">
+      <label for="gcUrlTemplate" data-i18n="label.urlTemplate">URL Template</label>
+      <input id="gcUrlTemplate">
+    </div>
+    <div class="form-group">
+      <label for="gcStreamUrlTemplate" data-i18n="label.streamUrlTemplate">Stream URL Template</label>
+      <input id="gcStreamUrlTemplate">
+    </div>
+    <label class="route-check"><input type="checkbox" id="gcEnabled" checked> <span data-i18n="provider.enabled">Enabled</span></label>
+    <p class="field-hint" data-i18n="group.credentialHint">Every channel in a group shares the group's credential. Edit the credential on the group, not here.</p>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('groupChannelModal')" data-i18n="btn.cancel">Cancel</button>
+      <button class="btn btn-primary" onclick="saveGroupChannel()" data-i18n="btn.save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Provider group channel removal -->
+<div class="modal-overlay" id="groupChannelDeleteModal">
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="groupDeleteTitle">
+    <h3 id="groupDeleteTitle" data-i18n="group.removeChannel">Remove Channel</h3>
+    <p id="groupDeleteMsg" style="margin:8px 0 12px;color:var(--text-dim);font-size:13px"></p>
+    <div class="form-group">
+      <label for="groupDeleteCascade" data-i18n="group.deleteMode">Model lanes that name this channel</label>
+      <select id="groupDeleteCascade" onchange="onGroupDeleteCascadeChange()">
+        <option value="trim" data-i18n="group.deleteModeTrim">Remove only this channel; keep models with other lanes</option>
+        <option value="delete" data-i18n="group.deleteModeDelete">Delete every affected model whole</option>
+      </select>
+    </div>
+    <div id="groupDeleteImpact" class="pg-impact"></div>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('groupChannelDeleteModal')" data-i18n="btn.cancel">Cancel</button>
+      <button class="btn btn-danger-fill" onclick="confirmRemoveGroupChannel()" data-i18n="btn.remove">Remove</button>
+    </div>
+  </div>
+</div>
+
+<!-- Create one explicit alias from a group's channels -->
+<div class="modal-overlay" id="groupAliasModal">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="groupAliasTitle">
+    <h3 id="groupAliasTitle" data-i18n="group.sharedAlias">Shared Channels</h3>
+    <p class="field-hint" data-i18n="group.aliasHint">A model served by two or more channels can become one alias with those channels as explicit lanes. Nothing is merged until you create it.</p>
+    <div id="groupAliasBody"></div>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('groupAliasModal')" data-i18n="btn.close">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- Matryoshka Dimensions Modal -->
 <div class="modal-overlay" id="matryoshkaModal">
   <div class="modal" style="max-width:360px" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="matryoshkaModalTitle">

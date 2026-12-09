@@ -1,0 +1,176 @@
+/**
+ * A provider group is one account with several channels, and the panel must
+ * say so without flattening it.
+ *
+ * These cases pin the identity rules (`group/channel`), the aggregate status,
+ * the lanes a removal or rename touches, and the explicit "create one alias"
+ * input.  A source-text section pins the call sites that must use them, which
+ * is the kind of wiring a unit test otherwise cannot see.
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+import {
+  splitChannelId,
+  groupForProvider,
+  providerGroupLabel,
+  groupStatus,
+  groupCaps,
+  channelModelImpact,
+  sharedModelLanes,
+} from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-groups.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ADMIN_JS = join(
+  HERE,
+  '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js',
+);
+const read = (rel) => readFileSync(join(ADMIN_JS, rel), 'utf8');
+
+const GROUPS = {
+  argo: {
+    label: 'Argo',
+    status: 'ok',
+    typed_faces: ['embeddings'],
+    channels: {
+      claude: {id: 'argo/claude', status: 'ok', enabled: true},
+      gpt: {id: 'argo/gpt', status: 'failed', enabled: true},
+      gemini: {id: 'argo/gemini', status: 'off', enabled: false},
+    },
+  },
+};
+
+// ── identity ──
+
+test('a compiled id splits into group and channel', () => {
+  assert.deepEqual(splitChannelId('argo/claude'), {group: 'argo', channel: 'claude'});
+  assert.equal(splitChannelId('openai'), null);
+  assert.equal(splitChannelId('/channel'), null, 'an empty group is not a group');
+  assert.equal(splitChannelId('group/'), null, 'an empty channel is not a channel');
+});
+
+test('a flat provider is not silently attributed to a group', () => {
+  assert.equal(groupForProvider('openai', GROUPS), null);
+  assert.equal(groupForProvider('other/claude', GROUPS), null);
+  assert.equal(groupForProvider('argo/claude', GROUPS).meta.label, 'Argo');
+});
+
+test('a channel is labelled group / channel, a flat provider keeps its name', () => {
+  assert.equal(providerGroupLabel('argo/claude', GROUPS), 'Argo / claude');
+  assert.equal(providerGroupLabel('openai', GROUPS), 'openai');
+  assert.equal(providerGroupLabel('argo/claude', null), 'argo/claude');
+});
+
+// ── aggregate state ──
+
+test('a failed channel is the group headline', () => {
+  assert.equal(groupStatus(GROUPS.argo), 'ok', 'the payload status wins when present');
+  assert.equal(
+    groupStatus({channels: {a: {status: 'ok'}, b: {status: 'failed'}}}),
+    'failed',
+  );
+  assert.equal(
+    groupStatus({channels: {a: {status: 'off'}, b: {status: 'off'}}}),
+    'off',
+  );
+  assert.equal(groupStatus({channels: {a: {status: 'ok'}}}), 'ok');
+});
+
+test('a group shows chat when it has a channel, then its typed faces', () => {
+  assert.deepEqual(groupCaps(GROUPS.argo), ['llm', 'embeddings']);
+  assert.deepEqual(groupCaps({typed_faces: ['rerank']}), ['rerank']);
+  assert.deepEqual(groupCaps({channels: {}}), ['llm']);
+});
+
+// ── lanes a mutation touches ──
+
+const MODELS = {
+  shared: {
+    providers: [
+      {name: 'argo/claude', upstream_model: 'claude-sonnet'},
+      {name: 'argo/gpt', upstream_model: 'claude-sonnet'},
+    ],
+  },
+  solo: {provider: 'argo/claude', upstream_model: 'solo'},
+  other: 'deepseek/chat',
+};
+
+test('the impact names every lane that names the channel', () => {
+  const impact = channelModelImpact(MODELS, 'argo/claude');
+  assert.deepEqual(impact.lanes, [
+    {model: 'shared', upstream_model: 'claude-sonnet'},
+    {model: 'solo', upstream_model: 'solo'},
+  ]);
+  assert.deepEqual(impact.deleted, ['solo'], 'a model with no other lane is deleted');
+  assert.deepEqual(impact.trimmed, ['shared'], 'a model with another lane is trimmed');
+});
+
+test('an unused channel touches nothing', () => {
+  const impact = channelModelImpact(MODELS, 'argo/unused');
+  assert.deepEqual(impact.lanes, []);
+  assert.deepEqual(impact.deleted, []);
+  assert.deepEqual(impact.trimmed, []);
+});
+
+// ── explicit alias candidates ──
+
+test('only a model on two or more channels is offered as one alias', () => {
+  const candidates = sharedModelLanes({
+    claude: {models: ['same', 'only-claude'], upstream_map: {same: 'u1'}},
+    gpt: {models: ['same', 'only-gpt']},
+    broken: {error: 'unreachable'},
+  });
+  assert.deepEqual(candidates, [
+    {
+      model: 'same',
+      lanes: [
+        {channel: 'claude', upstream_model: 'u1'},
+        {channel: 'gpt', upstream_model: ''},
+      ],
+    },
+  ]);
+});
+
+test('a failed channel adds no candidate', () => {
+  assert.deepEqual(sharedModelLanes({claude: {error: 'down'}}), []);
+  assert.deepEqual(sharedModelLanes({}), []);
+});
+
+// ── the call sites ──
+
+test('the model picker and the fetch picker pass the group metadata', () => {
+  const models = read('tabs/models.js');
+  assert.match(models, /providerRowsHtml\([\s\S]*?currentGroups\(\)/);
+  assert.match(models, /_providerLabel[\s\S]*?providerGroupLabel/);
+  const fetchModels = read('components/fetch-models.js');
+  assert.match(fetchModels, /currentGroups\(\)/);
+  assert.match(fetchModels, /provider-groups\/[\s\S]*?\/channels\//);
+});
+
+test('the routing board labels a lane with its group and channel', () => {
+  const routing = read('tabs/routing.js');
+  assert.match(routing, /providerGroupLabel\(provider\.name/);
+  assert.match(routing, /providerGroupLabel\(decision\.provider/);
+});
+
+test('the group card exposes channel CRUD and the explicit alias action', () => {
+  const providers = read('tabs/providers.js');
+  for (const name of [
+    'openGroupChannelModal',
+    'saveGroupChannel',
+    'removeGroupChannel',
+    'toggleGroupChannel',
+    'testGroupChannel',
+    'fetchGroupChannelModels',
+    'openGroupAliasModal',
+    'createGroupAlias',
+  ]) {
+    assert.match(providers, new RegExp(`\\b${name}\\b`), `${name} is wired`);
+  }
+  assert.match(providers, /channelModelImpact\(/);
+  assert.match(providers, /sharedModelLanes\(/);
+});

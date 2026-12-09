@@ -2,10 +2,14 @@
  *
  *  A native <select> cannot render an image, so every place that picks a
  *  provider from a roster renders the same menu: a logo, then the name.
+ *  A provider-group channel is a runtime provider, but the operator thinks in
+ *  "account / channel": the roster groups its channels under the account's
+ *  label instead of flattening them into the flat list.
  */
 import { S } from '../core/state.js';
 import { logoUrl } from '../core/html.js';
 import { esc } from '../core/utils.js';
+import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
 import { _providerLogo } from '../tabs/models.js';
 
 /** The logo for *name*, or an empty placeholder when it has none. */
@@ -16,26 +20,73 @@ export function providerLogoHtml(name, cls = 'pp-logo') {
     : `<span class="${cls} pp-logo-empty"></span>`;
 }
 
+function _row(name, onclickJs, muted, label, title) {
+  const off = muted.has(name) ? ' pm-off' : '';
+  return `<div class="menu-item pp-row${off}" role="option" data-provider="${esc(name)}"
+      title="${esc(title || name)}"
+      onclick="${onclickJs(name)}">${providerLogoHtml(name)}<span class="pp-name">${esc(label)}</span></div>`;
+}
+
 /**
  * The roster's rows.
  *
  * @param {string[]} names - provider names, in display order.
  * @param {(name: string) => string} onclickJs - inline handler body per row.
  * @param {Set<string>} [muted] - names to render dimmed (disabled providers).
+ * @param {Object<string, object>} [groups] - `provider_groups` metadata.  When
+ *   given, a group's channels are listed under one heading, the account's
+ *   label, rather than as unrelated flat providers.
  */
-export function providerRowsHtml(names, onclickJs, muted = new Set()) {
-  return names.map(name => {
-    const off = muted.has(name) ? ' pm-off' : '';
-    return `<div class="menu-item pp-row${off}" role="option" data-provider="${esc(name)}"
-        onclick="${onclickJs(name)}">${providerLogoHtml(name)}<span class="pp-name">${esc(name)}</span></div>`;
-  }).join('');
+export function providerRowsHtml(names, onclickJs, muted = new Set(), groups = null) {
+  if (!groups || !Object.keys(groups).length) {
+    return names
+      .map((name) => _row(name, onclickJs, muted, name))
+      .join('');
+  }
+  const grouped = new Map();
+  const rest = [];
+  for (const name of names) {
+    const found = groupForProvider(name, groups);
+    if (!found) {
+      rest.push(name);
+      continue;
+    }
+    if (!grouped.has(found.group)) {
+      grouped.set(found.group, { meta: found.meta, names: [] });
+    }
+    grouped.get(found.group).names.push(name);
+  }
+  const rows = [];
+  for (const [groupId, entry] of grouped) {
+    const label = entry.meta.label || groupId;
+    rows.push(
+      `<div class="pp-group-label" role="presentation" data-group="${esc(groupId)}">`
+      + `${esc(label)}</div>`,
+    );
+    for (const name of entry.names) {
+      const found = groupForProvider(name, groups);
+      rows.push(
+        _row(name, onclickJs, muted, found.channel, providerGroupLabel(name, groups)),
+      );
+    }
+  }
+  for (const name of rest) {
+    rows.push(_row(name, onclickJs, muted, name));
+  }
+  return rows.join('');
 }
 
-/** Show *name* (and its logo) on a picker's trigger, or *placeholder*. */
-export function syncPickerBtn(btn, name, placeholder) {
+/**
+ * Show *name* (and its logo) on a picker's trigger, or *placeholder*.
+ *
+ * A grouped channel shows `Group / channel`; the value the caller stores
+ * remains the compiled id.
+ */
+export function syncPickerBtn(btn, name, placeholder, groups = null) {
   if (!btn) return;
+  const label = name ? providerGroupLabel(name, groups) : '';
   btn.querySelector('.pp-value').innerHTML = name
-    ? `${providerLogoHtml(name)}<span>${esc(name)}</span>`
+    ? `${providerLogoHtml(name)}<span>${esc(label)}</span>`
     : `<span>${esc(placeholder)}</span>`;
 }
 
@@ -44,4 +95,10 @@ export function openPickerMenu(menu, btn, openMenu, closeMenus) {
   closeMenus();
   menu.style.minWidth = `${Math.round(btn.getBoundingClientRect().width)}px`;
   openMenu(menu, btn);
+}
+
+/** The group metadata the panel's current config carries, or `null`. */
+export function currentGroups() {
+  const groups = S.configData && S.configData.provider_groups;
+  return groups && Object.keys(groups).length ? groups : null;
 }

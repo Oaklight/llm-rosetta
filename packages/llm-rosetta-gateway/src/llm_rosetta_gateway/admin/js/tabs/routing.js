@@ -12,6 +12,7 @@ import { api, esc, showToast } from '../core/utils.js';
 import { ROUTING_PRESETS, matchPreset, presetBlock } from '../core/routing-presets.js';
 import { laneGripHtml, laneSwitchHtml } from '../components/provider-row.js';
 import { providerLogoHtml } from '../components/provider-picker.js';
+import { providerGroupLabel } from '../core/provider-groups.js';
 import { loadConfig } from './providers.js';
 import { codeBlockHtml } from '../core/code-block.js';
 
@@ -432,7 +433,9 @@ function _renderBoard() {
       }) +
       '<span class="routing-lane-id"><span class="routing-lane-name">' +
       providerLogoHtml(provider.name, 'pm-logo') +
-      '<b>' + esc(provider.name) + '</b></span>' +
+      '<b title="' + esc(provider.name) + '">' +
+      esc(providerGroupLabel(provider.name, S.configData?.provider_groups)) +
+      '</b></span>' +
       '<small title="' + esc(_laneSub(provider)) + '">' + esc(_laneSub(provider)) + '</small></span></span>' +
       '<span class="routing-stepper">' +
       // A weight only means something between lanes: a model with one
@@ -741,7 +744,10 @@ function _renderDecisions() {
       esc(decision.client || '—') +
       (decision.user_agent ? '<small>' + esc(_shortUa(decision.user_agent)) + '</small>' : '') +
       '</span>' +
-      '<span class="routing-lane">' + esc(decision.provider || '—') + lane + '</span>' +
+      '<span class="routing-lane">' +
+      esc(decision.provider
+        ? providerGroupLabel(decision.provider, S.configData?.provider_groups)
+        : '—') + lane + '</span>' +
       '<span>' + reason + '</span>' +
       '<span class="routing-status is-' + tone + '">' + esc(status) + '</span>' +
       '<span class="routing-mono">' + esc(_latency(decision.duration_ms)) + '</span>' +
@@ -816,7 +822,9 @@ function _renderSessions() {
       ? '<small class="routing-session-group">' + esc(t('routing.sessionsGroup')) + '</small>'
       : '') +
     '</span>' +
-    '<span>' + esc(session.provider || '—') + '</span>' +
+    '<span>' + esc(session.provider
+      ? providerGroupLabel(session.provider, S.configData?.provider_groups)
+      : '—') + '</span>' +
     '<span class="routing-mono">' + esc(String(session.requests || 0)) + '</span>' +
     '<span class="routing-mono">' +
     esc(session.last ? new Date(session.last).toLocaleTimeString() : '—') + '</span>' +

@@ -2,7 +2,8 @@
 import { S } from '../core/state.js';
 import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, closeModal, esc, openMenu, closeMenus } from '../core/utils.js';
-import { providerRowsHtml, syncPickerBtn, openPickerMenu } from './provider-picker.js';
+import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from './provider-picker.js';
+import { splitChannelId } from '../core/provider-groups.js';
 import { jsArg } from '../core/html.js';
 import {
   bulkAddOutcome,
@@ -36,8 +37,18 @@ function _buildFetchTypeRadios() {
 /** Show the chosen provider on the picker's trigger. */
 function _syncFetchProviderBtn(name) {
   syncPickerBtn(
-    document.getElementById('fetchProviderBtn'), name, t('label.selectOne'),
+    document.getElementById('fetchProviderBtn'), name, t('label.selectOne'), currentGroups(),
   );
+}
+
+/** The model-list URL for one runtime id: a channel has its own group route. */
+function _modelsUrl(provider) {
+  const split = splitChannelId(provider);
+  if (!split) {
+    return `/admin/api/config/providers/${encodeURIComponent(provider)}/models`;
+  }
+  return '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
 }
 
 /** Pick a provider from the roster menu. */
@@ -57,7 +68,7 @@ function toggleFetchProviderPicker(btn) {
 }
 window.toggleFetchProviderPicker = toggleFetchProviderPicker;
 
-function openFetchModelsModal() {
+function openFetchModelsModal(presetProvider) {
   // Populate the provider picker: one row per enabled provider, logo first.
   const menu = document.getElementById('fetchProviderMenu');
   const names = S.configData
@@ -65,7 +76,17 @@ function openFetchModelsModal() {
         .filter(([, cfg]) => cfg.enabled !== false)
         .map(([name]) => name)
     : [];
-  menu.innerHTML = providerRowsHtml(names, n => `selectFetchProvider(${jsArg(n)})`);
+  // A group channel is not in the flat provider payload, but it is a real
+  // runtime id and its own fetch route exists.
+  for (const [groupId, group] of Object.entries(S.configData?.provider_groups || {})) {
+    for (const [channelId, channel] of Object.entries(group.channels || {})) {
+      if (channel.enabled === false) continue;
+      names.push(`${groupId}/${channelId}`);
+    }
+  }
+  menu.innerHTML = providerRowsHtml(
+    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), currentGroups(),
+  );
   document.getElementById('fetchProvider').value = '';
   _syncFetchProviderBtn('');
   // Reset state
@@ -89,6 +110,8 @@ function openFetchModelsModal() {
   document.getElementById('fetchCapsRow').style.display = '';
   onFetchTypeChange();
   openModal('fetchModelsModal');
+  // The group card's per-channel Fetch action opens this modal on its channel.
+  if (presetProvider) selectFetchProvider(presetProvider);
 }
 
 function onFetchTypeChange() {
@@ -130,7 +153,7 @@ async function doFetchModels() {
   document.getElementById('fetchModelsLoading').style.display = 'block';
 
   try {
-    const data = await api.get(`/admin/api/config/providers/${encodeURIComponent(provider)}/models`);
+    const data = await api.get(_modelsUrl(provider));
     document.getElementById('fetchModelsLoading').style.display = 'none';
     if (data.error) {
       document.getElementById('fetchModelsError').textContent = data.error;
