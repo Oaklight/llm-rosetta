@@ -96,19 +96,26 @@ async def test_provider_connectivity(request: Any, name: str) -> Response:
             results,
         )
 
-        # 3–5. Check optional POST endpoints (embedding, rerank, decision)
-        for ep_name, fmt_key, path_key, default_path in (
-            ("embeddings", "embeddings_format", "embeddings_path", "/v1/embeddings"),
-            ("rerank", "rerank_format", "rerank_path", "/v1/rerank"),
-            ("decisions", "decisions_format", "decisions_path", "/v1/systemone"),
-        ):
+        # 3–5. Check optional POST endpoints (embedding, rerank, decision).
+        # The registry's descriptors carry each type's config keys and default
+        # path, so the probe reads them instead of keeping a second copy.
+        for desc in catalogue().model_types():
+            fmt_key = desc.config_format_key
+            path_key = desc.config_path_key
+            shim_key = desc.config_shim_key
+            if desc.is_llm or not fmt_key or not path_key:
+                continue
+            ep_name = desc.name
+            default_path = desc.default_path or ""
             # The endpoint's own block first, the flat key after it: the v5 fold
             # moves these, and a reader that only knew the flat key reported a
             # migrated provider as having no typed endpoints at all (#1595
             # review).  A shim declares the endpoint just as a format does.
             if not (
                 catalogue().face_value(provider_cfg, fmt_key, ep_name)
-                or catalogue().face_value(provider_cfg, f"{ep_name}_shim", ep_name)
+                or (
+                    shim_key and catalogue().face_value(provider_cfg, shim_key, ep_name)
+                )
             ):
                 continue
             # The face's own host and path as written — what the operator has
