@@ -409,7 +409,13 @@ async def test_provider_delete_leaves_a_legacy_entry_it_does_not_shadow(
 
 
 def _normalized(document: dict[str, Any]) -> str:
-    """One document as JSON with a stable key order, for byte comparison."""
+    """One document as JSON with a stable key order, for content comparison.
+
+    Field order inside a provider entry is not compared: the admin save
+    rebuilds the entry from the form, while ``ConfigDraft`` renames the key in
+    place.  The order the rename does promise — the provider definitions
+    themselves — is asserted separately where it matters.
+    """
     return json.dumps(document, sort_keys=True)
 
 
@@ -471,6 +477,10 @@ async def test_admin_and_draft_rename_produce_the_same_document(tmp_path: Path):
     draft = _draft(tmp_path, copy.deepcopy(raw))
     draft.rename_provider("old", "new")
     assert _normalized(_on_disk(request)) == _normalized(draft.data)
+    # The entry keeps its position on both paths; a content-only comparison
+    # would not catch a reorder.
+    assert list(_on_disk(request)["providers"]) == ["new", "other"]
+    assert list(draft.data["providers"]) == ["new", "other"]
 
 
 @pytest.mark.asyncio

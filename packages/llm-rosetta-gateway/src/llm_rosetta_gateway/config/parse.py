@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .errors import RetiredConfigName
+from .references import MODEL_PROVIDER_KEYS
 from ..routing import ModelRoute, ProviderEntry, strategy_for
 from ..routing.model_routing import parse_model_routing, routing_from_legacy
 
@@ -526,16 +527,17 @@ def parse_model_route(
         raise ValueError(f"config: invalid model entry for '{name}'")
     if value.get("enabled") is False:
         return None
-    if "provider" in value and "providers" in value:
+    single_key, list_key = MODEL_PROVIDER_KEYS
+    if single_key in value and list_key in value:
         raise ValueError(
-            f"config: model '{name}' has both 'provider' and "
-            f"'providers' — use one or the other"
+            f"config: model '{name}' has both {single_key!r} and "
+            f"{list_key!r} — use one or the other"
         )
-    if "providers" in value:
+    if list_key in value:
         return parse_multi_provider(
             name, value, raw_providers, known_providers=known_providers
         )
-    provider_name = value["provider"]
+    provider_name = value[single_key]
     if provider_name not in raw_providers:
         _note_skipped_provider(name, provider_name, known_providers)
         return None
@@ -564,10 +566,11 @@ def declared_provider_names(value: Any) -> list[str]:
         return [value] if value else []
     if not isinstance(value, dict):
         return []
-    single = value.get("provider")
+    single_key, list_key = MODEL_PROVIDER_KEYS
+    single = value.get(single_key)
     if isinstance(single, str) and single:
         return [single]
-    raw_list = value.get("providers")
+    raw_list = value.get(list_key)
     if not isinstance(raw_list, list):
         return []
     names: list[str] = []
@@ -589,10 +592,11 @@ def _declared_lane_pairs(value: Any) -> list[tuple[str, str | None]]:
         return [(value, None)] if value else []
     if not isinstance(value, dict):
         return []
-    single = value.get("provider")
+    single_key, list_key = MODEL_PROVIDER_KEYS
+    single = value.get(single_key)
     if isinstance(single, str) and single:
         return [(single, value.get("upstream_model") or None)]
-    raw_list = value.get("providers")
+    raw_list = value.get(list_key)
     if not isinstance(raw_list, list):
         return []
     pairs: list[tuple[str, str | None]] = []
@@ -630,7 +634,9 @@ def declared_model_lanes(
     for model, value in models_raw.items():
         weights: dict[tuple[str, str | None], Any] = {}
         enabled: dict[tuple[str, str | None], bool] = {}
-        raw_list = value.get("providers") if isinstance(value, dict) else None
+        raw_list = (
+            value.get(MODEL_PROVIDER_KEYS[1]) if isinstance(value, dict) else None
+        )
         if isinstance(raw_list, list):
             for item in raw_list:
                 if isinstance(item, dict) and isinstance(item.get("name"), str):
@@ -725,7 +731,7 @@ def parse_multi_provider(
 
     Returns ``None`` if no valid providers remain after filtering.
     """
-    raw_list = value["providers"]
+    raw_list = value[MODEL_PROVIDER_KEYS[1]]
     if not isinstance(raw_list, list) or not raw_list:
         raise ValueError(
             f"config: model '{model_name}' has empty or invalid 'providers' list"
@@ -976,9 +982,10 @@ def declared_provider_entries(value: Any, *, label: str = "model") -> list[Any]:
         return [ProviderEntry(name=value)] if value else []
     if not isinstance(value, dict):
         return []
-    if isinstance(value.get("provider"), str) and value["provider"]:
-        return [ProviderEntry(name=value["provider"])]
-    raw_list = value.get("providers")
+    single_key, list_key = MODEL_PROVIDER_KEYS
+    if isinstance(value.get(single_key), str) and value[single_key]:
+        return [ProviderEntry(name=value[single_key])]
+    raw_list = value.get(list_key)
     if not isinstance(raw_list, list):
         return []
     entries: list[Any] = []
