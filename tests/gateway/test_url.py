@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from llm_rosetta_gateway.transport.url import origin_of, parse_origin
+from llm_rosetta_gateway.transport.url import origin_of, parse_origin, require_origin
 
 
 @pytest.mark.parametrize(
@@ -63,3 +63,34 @@ def test_an_already_split_url_reads_the_same_way() -> None:
     """The MCP cache key and fetch policy pass the split they already have."""
     text = "https://API.example.com:8443/v1"
     assert parse_origin(urlsplit(text)) == parse_origin(text)
+
+
+def test_a_split_url_without_an_origin_keeps_its_text() -> None:
+    """The fallback is the URL's text, not a ``SplitResult`` repr."""
+    assert origin_of(urlsplit("not a url")) == "not a url"
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://user:pw@h.example/v1", "https://h.example:443"),
+        ("https://[::1]/v1", "https://[::1]:443"),
+        ("https://[::1]:8443/v1", "https://[::1]:8443"),
+        # ``urlsplit`` reads port 0 as "no port", as it always did, so the
+        # scheme's default applies.
+        ("https://h.example:0/v1", "https://h.example:443"),
+    ],
+)
+def test_userinfo_and_ipv6_read_as_the_origin(url: str, expected: str) -> None:
+    assert origin_of(url) == expected
+
+
+def test_require_origin_rejects_a_malformed_port() -> None:
+    """A config parser rejects a URL it could never dial; a cache key does not."""
+    with pytest.raises(ValueError):
+        require_origin("https://api.example.com:notaport/v1")
+    assert parse_origin("https://api.example.com:notaport/v1") is None
+    assert require_origin("https://api.example.com/v1") == parse_origin(
+        "https://api.example.com/v1"
+    )
+    assert require_origin("") is None

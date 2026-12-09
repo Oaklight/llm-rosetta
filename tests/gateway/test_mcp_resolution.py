@@ -180,6 +180,11 @@ class TestTheOrderOfSources:
 
 
 class TestWhatIsNeverCached:
+    def test_a_malformed_url_is_never_a_cache_key(self) -> None:
+        """A port that is not a number refused the fetch, and now the cache."""
+        assert McpListingCache.key_for("https://h.example:notaport/mcp") is None
+        assert McpListingCache.key_for("https://[::1/mcp") is None
+
     def test_a_request_with_a_credential(self) -> None:
         cache, fetch = McpListingCache(), _Fetcher()
         body = _responses(authorization=TOKEN)

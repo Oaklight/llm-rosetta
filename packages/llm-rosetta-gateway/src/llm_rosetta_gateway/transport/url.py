@@ -26,7 +26,21 @@ class Origin:
     port: int
 
     def __str__(self) -> str:
-        return f"{self.scheme}://{self.host}:{self.port}"
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.scheme}://{host}:{self.port}"
+
+
+def _origin_from(parts: SplitResult, port: int | None) -> Origin | None:
+    """The origin *parts* names at *port*, or ``None`` when it has none."""
+    hostname = parts.hostname
+    if not parts.scheme or not hostname:
+        return None
+    scheme = parts.scheme.lower()
+    if not port:
+        port = DEFAULT_PORTS.get(scheme)
+    if port is None:
+        return None
+    return Origin(scheme=scheme, host=hostname.lower(), port=port)
 
 
 def parse_origin(url: str | SplitResult) -> Origin | None:
@@ -48,15 +62,32 @@ def parse_origin(url: str | SplitResult) -> Origin | None:
         port = parts.port
     except ValueError:
         return None
-    hostname = parts.hostname
-    if not parts.scheme or not hostname:
+    return _origin_from(parts, port)
+
+
+def require_origin(url: str | SplitResult) -> Origin | None:
+    """Read *url*'s origin for a caller that validates configuration.
+
+    Like :func:`parse_origin`, except that a port which is not a number raises
+    ``ValueError`` instead of reading as "no origin".  A config parser uses
+    this to reject an endpoint whose URL can never be dialled; a cache key or
+    a face check uses :func:`parse_origin` and keeps working.
+
+    Args:
+        url: The URL text, or the result of :func:`urllib.parse.urlsplit`.
+
+    Returns:
+        The origin, or ``None`` when the URL has no origin (but a valid port
+        or no port).
+
+    Raises:
+        ValueError: The URL names a port that is not a number.
+    """
+    try:
+        parts = urlsplit(url) if isinstance(url, str) else url
+    except ValueError:
         return None
-    scheme = parts.scheme.lower()
-    if not port:
-        port = DEFAULT_PORTS.get(scheme)
-    if port is None:
-        return None
-    return Origin(scheme=scheme, host=hostname.lower(), port=port)
+    return _origin_from(parts, parts.port)
 
 
 def origin_of(url: str | SplitResult) -> str:
@@ -72,4 +103,6 @@ def origin_of(url: str | SplitResult) -> str:
         ``scheme://host:port``, or the input's text when it has no origin.
     """
     origin = parse_origin(url)
-    return str(origin) if origin is not None else str(url)
+    if origin is not None:
+        return str(origin)
+    return url.geturl() if isinstance(url, SplitResult) else str(url)

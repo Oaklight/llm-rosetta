@@ -243,6 +243,13 @@ async def check_url(
         parts = urlsplit(url)
     except ValueError:
         raise FetchRefused("the MCP URL is malformed") from None
+    try:
+        # Read the port here, before any other rule: a URL whose port is not
+        # a number is malformed whatever else it carries, and that is the
+        # category the client has always been shown.
+        parts.port
+    except ValueError:
+        raise FetchRefused("the MCP URL is malformed") from None
     host = (parts.hostname or "").strip()
     if parts.scheme not in ("https", "http") or not host:
         raise FetchRefused("the MCP URL must be an absolute http(s) URL")

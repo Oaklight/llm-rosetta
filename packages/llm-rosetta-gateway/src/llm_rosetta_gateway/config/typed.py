@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..transport import ProviderInfo
-from ..transport.url import origin_of as _origin
+from ..transport.url import require_origin
 from .errors import RetiredConfigName
 from .parse import first_pool_provider
 
@@ -564,6 +564,18 @@ def typed_provider_info(
     if credential_owner is not None:
         share_credential(info, credential_owner)
     return info
+
+
+def _origin(url: str) -> str:
+    """The origin of *url*: scheme, host and port.
+
+    A port that is not a number raises ``ValueError``, which the config parser
+    turns into an auto-disabled endpoint: a URL that can never be dialled is a
+    configuration error, not a place to warn about.  A URL without an origin
+    is compared as its own text, as it always was.
+    """
+    origin = require_origin(url)
+    return str(origin) if origin is not None else url
 
 
 def _face_base_url(
