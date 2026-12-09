@@ -33,13 +33,11 @@ from ..transport import (
     provider_lane_key,
     resolver_for_app,
 )
-from ..error_codes.envelopes import (
-    detect_api_format_from_provider,
-    format_error_response,
-)
+from ..error_codes.envelopes import detect_api_format_from_provider
 from ..middleware.headers import (
     build_upstream_extra_headers,
     get_preflight_tokens_override,
+    get_request_id,
 )
 from ..observability.logging import get_logger
 
@@ -140,8 +138,8 @@ def _unknown_model_response(
     # The catalogue is only named to a key that may see it: a restricted key
     # gets the bare 404, the same set its listing shows.
     note = unknown_model_note(api_key_context_var.get(), config)
-    resp = format_error_response(
-        api_format,
+    resp = error_response_for_source(
+        source_provider,
         404,
         f"Unknown model: '{model}'{note}",
         error_type="not_found_error"
@@ -638,11 +636,11 @@ async def handle_google_generate(
             error_format="google_generate",
         )
     else:
-        return Response(
-            body='{"error": "Unknown Google GenAI method"}',
-            status_code=404,
-            content_type="application/json",
+        resp = error_response_for_source(
+            "google_generate", 404, "Unknown Google GenAI method"
         )
+        resp.headers["x-request-id"] = get_request_id(request)
+        return resp
 
 
 async def handle_google_interactions(
