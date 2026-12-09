@@ -454,7 +454,57 @@ async def _close_lane_transport(key: str, transport: Any) -> None:
         )
 
 
-async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
+#: A lane a reload drops stays open at least this long before it is closed.
+#: A request that resolved the instance just before the swap may still be
+#: inside it, and an agent transport's ``close`` ends subprocesses and
+#: sessions that a mid-request close would break.
+RETIRED_LANE_GRACE_FLOOR_SECONDS = 60.0
+
+
+def _retired_lanes(app: App) -> dict[int, tuple[str, Any, float]]:
+    """The lanes a reload dropped but has not closed yet, by instance id."""
+    retired = getattr(app, "_retired_transports", None)
+    if retired is None:
+        retired = {}
+        setattr(app, "_retired_transports", retired)
+    return retired
+
+
+async def _close_due_lanes(app: App) -> None:
+    """Close retired lanes once their grace has passed, then stop.
+
+    A second reload may retire more lanes while this task sleeps, so it
+    re-reads the table and takes the earliest deadline each turn.
+    """
+    while True:
+        retired = _retired_lanes(app)
+        now = time.monotonic()
+        for instance_id, (key, transport, deadline) in list(retired.items()):
+            if deadline <= now:
+                retired.pop(instance_id, None)
+                await _close_lane_transport(key, transport)
+        if not retired:
+            setattr(app, "_retired_close_task", None)
+            return
+        await asyncio.sleep(
+            max(
+                0.0,
+                min(deadline for _, _, deadline in retired.values()) - time.monotonic(),
+            )
+        )
+
+
+def _schedule_retired_close(app: App) -> None:
+    """Start the one task that closes retired lanes when their grace ends."""
+    task = getattr(app, "_retired_close_task", None)
+    if task is not None and not task.done():
+        return
+    setattr(app, "_retired_close_task", asyncio.create_task(_close_due_lanes(app)))
+
+
+async def refresh_lane_transports(
+    app: App, config: GatewayConfig, *, grace: float | None = None
+) -> None:
     """Bring ``app.transports`` in line with a config a hot reload just built.
 
     The table is built at app creation from the shims and providers then
@@ -464,13 +514,18 @@ async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
 
     A lane whose key survives keeps its instance, because an agent transport
     owns subprocesses and sessions that a config edit unrelated to it must not
-    interrupt.  A lane the new table no longer contains is closed after the
-    swap.  ``app.transport`` itself is never closed here: the HTTP slot is the
+    interrupt.  A lane the new table no longer contains leaves the table at
+    once but is closed only after a grace window (:attr:`grace`, defaulting to
+    the upstream timeout, floored at :data:`RETIRED_LANE_GRACE_FLOOR_SECONDS`):
+    a request that resolved it just before the swap may still be using it.
+    ``app.transport`` itself is never closed here: the HTTP slot is the
     caller's, and an embedder may share it with every lane.
 
     Args:
         app: The served application.
         config: The config just built from disk, not yet published.
+        grace: Override for the retirement window; tests use it to run the
+            close without waiting.  ``None`` computes it from the config.
     """
     ext = getattr(app, "gateway_extensions", None)
     if ext is None:
@@ -486,6 +541,14 @@ async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
     )
     setattr(app, "transports", transports)
 
+    if grace is None:
+        grace = max(
+            RETIRED_LANE_GRACE_FLOOR_SECONDS,
+            float(getattr(config, "upstream_timeout", 0) or 0),
+        )
+    retired = _retired_lanes(app)
+    deadline = time.monotonic() + grace
+    newly_retired = False
     closed: set[int] = set()
     for key, transport in previous.items():
         if transports.get(key) is transport:
@@ -493,7 +556,11 @@ async def refresh_lane_transports(app: App, config: GatewayConfig) -> None:
         if transport is active or id(transport) in closed:
             continue
         closed.add(id(transport))
-        await _close_lane_transport(key, transport)
+        if id(transport) not in retired:
+            retired[id(transport)] = (key, transport, deadline)
+            newly_retired = True
+    if newly_retired:
+        _schedule_retired_close(app)
 
 
 async def close_lane_transports(app: App) -> None:
@@ -501,18 +568,34 @@ async def close_lane_transports(app: App) -> None:
 
     A lane may share one instance with another key (or with the embedder's
     HTTP slot); that instance is closed once, and the HTTP slot is left to its
-    owner.
+    owner.  A lane a reload retired is closed here too, without waiting out
+    its grace: the server is leaving, so no new request can resolve it.
 
     Args:
         app: The served application.
     """
+    task = getattr(app, "_retired_close_task", None)
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # noqa: BLE001 - shutdown must not fail on a close
+            logger.warning("retired-lane close task failed", exc_info=True)
+        setattr(app, "_retired_close_task", None)
+
     active = getattr(app, "transport", None)
     closed: set[int] = set()
-    for key, lane in dict(getattr(app, "transports", {}) or {}).items():
+    retired = _retired_lanes(app)
+    lanes = dict(getattr(app, "transports", {}) or {})
+    lanes.update({key: lane for key, lane, _deadline in retired.values()})
+    for key, lane in lanes.items():
         if lane is active or id(lane) in closed:
             continue
         closed.add(id(lane))
         await _close_lane_transport(key, lane)
+    retired.clear()
 
 
 async def create_app(

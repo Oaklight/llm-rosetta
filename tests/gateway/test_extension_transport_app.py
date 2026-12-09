@@ -294,8 +294,12 @@ async def test_a_reload_keeps_an_unchanged_lane_and_closes_a_removed_one(tmp_pat
     await app.admin.reload_config(str(tmp_path / "config.jsonc"))
 
     assert "acme:pigeon" not in app.transports
-    assert pigeon.closed
+    assert not pigeon.closed, "a removed lane drains before it closes"
     assert app.transports["acp"] is acp
+
+    # Shutdown closes the retired instance without waiting out its grace.
+    await close_lane_transports(app)
+    assert pigeon.closed
 
 
 async def test_a_missing_non_http_lane_does_not_fall_back_to_http(tmp_path):
