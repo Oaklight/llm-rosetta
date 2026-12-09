@@ -862,3 +862,29 @@ def error_response_for_source(
         error_code=error_code,
         google_status=google_status,
     )
+
+
+def model_not_found_fields(source_provider: ProviderType) -> dict[str, str]:
+    """The builder arguments a 404 "no such model" carries, per dialect.
+
+    One condition, three spellings: OpenAI's formats carry
+    ``type: invalid_request_error`` with ``code: model_not_found``; Anthropic
+    has no ``code`` and types it ``not_found_error``; Google's envelope has
+    neither and puts the word in ``status: NOT_FOUND``.  The chat route and the
+    typed flow both refuse an unknown model, so the table is written once.
+
+    Args:
+        source_provider: The client's format, which picks the dialect.
+
+    Returns:
+        Keyword arguments for :func:`error_response_for_source`; ``error_type``
+        is always present.
+    """
+    api_format = detect_api_format_from_provider(source_provider)
+    return {
+        "error_type": (
+            "not_found_error" if api_format == "anthropic" else "invalid_request_error"
+        ),
+        "error_code": "model_not_found",
+        "google_status": "NOT_FOUND",
+    }

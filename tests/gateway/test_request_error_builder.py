@@ -2,11 +2,13 @@
 
 A route names the failure — status, message, code and the client's dialect —
 and :func:`error_response_for_source` spells the envelope.  These tests pin the
-status, body and ``x-request-id`` for each route that answers a 4xx itself, and
+status and body for the representative refusals each route builds itself (a
+dispatch miss, a missing model, an unknown model, an unready provider), and
 prove two routes answer the same condition with the same dialect envelope.
 
 Upstream-relayed bodies are not covered: they are the upstream's own bytes and
-stay that way (``relay_response``).
+stay that way (``relay_response``).  The ``x-request-id`` an early rejection
+carries is pinned over a socket in ``test_rejected_requests.py``.
 """
 
 from __future__ import annotations
@@ -154,6 +156,54 @@ def test_typed_unknown_model_names_the_detected_dialect() -> None:
         }
     }
     assert response.headers["x-request-id"]
+
+
+def test_typed_unknown_model_speaks_openai_like_the_chat_route() -> None:
+    """An OpenAI body gets the same words the chat route uses for a model miss.
+
+    The typed flow answered ``type: model_not_found`` with no ``code``; the
+    chat route says ``invalid_request_error`` with ``code: model_not_found``.
+    One shared table now spells both.
+    """
+    response = asyncio.run(
+        handle_embeddings(_request({"model": "nope", "input": "hi"}), _config())
+    )
+
+    assert response.status_code == 404
+    assert _body(response) == {
+        "error": {
+            "message": "Unknown model: 'nope'. Configured: (none)",
+            "type": "invalid_request_error",
+            "code": "model_not_found",
+        }
+    }
+
+
+def test_typed_provider_not_ready_is_the_detected_dialect(monkeypatch) -> None:
+    """A post-parse refusal the client can retry still speaks its dialect.
+
+    The body is read before the provider is resolved, so "nothing can serve
+    this" is answered in the Google envelope the body implied, not the
+    pre-parse OpenAI shape.
+    """
+    from llm_rosetta_gateway.transport.provider_readiness import ProviderNotReady
+
+    def _not_ready(
+        self: GatewayConfig, model: str, *, excluded: frozenset = frozenset()
+    ):
+        raise ProviderNotReady(model)
+
+    monkeypatch.setattr(GatewayConfig, "resolve_embedding", _not_ready)
+    response = asyncio.run(
+        handle_embeddings(
+            _request({"model": "m", "requests": [{"content": {}}]}), _config()
+        )
+    )
+
+    assert response.status_code == 503
+    body = _body(response)
+    assert "status" in body["error"] and "type" not in body["error"]
+    assert response.headers["Retry-After"] == "5"
 
 
 def test_batch_resolution_failure_is_the_surface_envelope() -> None:
