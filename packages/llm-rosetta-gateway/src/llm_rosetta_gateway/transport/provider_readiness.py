@@ -119,3 +119,36 @@ class ProviderNotReady(Exception):
         super().__init__(
             f"All providers for model '{model}' are {state}; please retry shortly"
         )
+
+    def http_status(self) -> int:
+        """The response status this refusal warrants.
+
+        A capability mismatch is the request's own error (400); a failed
+        initialization is reported as a bad gateway (502); everything else is
+        a temporary unavailability (503).
+
+        Returns:
+            The HTTP status code.
+        """
+        if self.unsupported:
+            return 400
+        if self.failed:
+            return 502
+        return 503
+
+    def retry_after_header(self) -> str | None:
+        """The ``Retry-After`` value a response should carry, or ``None``.
+
+        A state with a known end (a quota block or a spent window) reports its
+        own number of seconds.  Startup has no known end, so it asks for a
+        short retry; a failure or a capability mismatch will not heal by
+        retrying, so neither carries the header.
+
+        Returns:
+            The header value in seconds, or ``None`` to omit the header.
+        """
+        if self.retry_after is not None:
+            return str(self.retry_after)
+        if not self.failed and not self.unsupported:
+            return "5"
+        return None

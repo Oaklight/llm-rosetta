@@ -167,15 +167,13 @@ def _resolve_or_error(
     except ProviderNotReady as exc:
         # A capability mismatch will not heal by retrying: it is the request
         # that asks for something this route never serves.
-        status = 400 if exc.unsupported else (502 if exc.failed else 503)
-        resp = error_response_for_source(source_provider, status, str(exc))
+        resp = error_response_for_source(source_provider, exc.http_status(), str(exc))
         resp.headers["x-request-id"] = request_id
-        if exc.retry_after is not None:
+        retry_after = exc.retry_after_header()
+        if retry_after is not None:
             # A quota block has a known end, which is exactly what this header
             # is for; startup does not, so it keeps the short default.
-            resp.headers["Retry-After"] = str(exc.retry_after)
-        elif not exc.failed and not exc.unsupported:
-            resp.headers["Retry-After"] = "5"
+            resp.headers["Retry-After"] = retry_after
         return resp
     except KeyError:
         return _unknown_model_response(config, source_provider, model, request_id)
