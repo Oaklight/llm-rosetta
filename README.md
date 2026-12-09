@@ -44,7 +44,7 @@ deleted. `check.py` writes its verification screenshots to
 
 | Record | What it decides |
 |---|---|
-| [`lane-transport-design.md`](lane-transport-design.md) | one `TransportResolver` for every request path; `http` stays in `app.transport`; failover resolves the new provider's lane; `count_tokens` and model listing are optional transport capabilities, and a `messages`-target lane without `count_tokens` still forwards to the Messages sibling |
+| [`lane-transport-design.md`](lane-transport-design.md) | one `TransportResolver` for every request path; `http` stays in `app.transport`; failover resolves the new provider's lane; `count_tokens` and model listing are optional transport capabilities; only the HTTP lane forwards a count to the Messages sibling — other lanes answer the local estimate; `claude_cli` lists models through its own turn |
 
 ## Build and check
 
@@ -53,6 +53,8 @@ python build.py                 # writes architecture.html
 python verify.py .              # static: HTML parse, anchors, TOC, Mermaid headers
 /data/pding/miniforge3/envs/llm-rosetta/bin/python check.py "$PWD"
                                 # headless Chromium: every diagram must render
+/data/pding/miniforge3/envs/llm-rosetta/bin/python layout_check.py "$PWD"
+                                # core diagram geometry: tier order and group membership
 ```
 
 `check.py` needs Playwright and a Chromium (`/usr/bin/chromium`; override with

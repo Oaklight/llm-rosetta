@@ -11,7 +11,7 @@ flowchart TB
   FAIL -->|"failover"| NEW["new ResolvedRoute + provider_info"]
   NEW --> RES
   PATH --> CAP{"optional capability"}
-  CAP -->|"count_tokens"| CT["LaneTokenCounter<br/>else Messages sibling if target=messages<br/>else local estimate"]
+  CAP -->|"count_tokens"| CT["LaneTokenCounter<br/>else on HTTP: Messages sibling<br/>else local estimate"]
   CAP -->|"list_models"| LM["LaneModelCatalogue<br/>or an explicit lane error"]
   CAP -->|"probe_provider"| PR["LaneProbe<br/>admin connectivity test"]
   CAP -->|"lane reading"| LR["LaneReadingSink<br/>allowance reported by the lane"]

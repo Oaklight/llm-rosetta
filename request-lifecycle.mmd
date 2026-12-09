@@ -21,7 +21,7 @@ flowchart TB
   TYPED --> RES
   TYPED --> SEND["transport.send"]
   COUNT --> RES
-  COUNT --> CT["transport.count_tokens<br/>else Messages sibling<br/>else local estimate"]
+  COUNT --> CT["transport.count_tokens<br/>else on HTTP: Messages sibling<br/>else local estimate"]
   MODELS --> RES
   MODELS --> LM["transport.list_models<br/>or config / shim fallback"]
   BATCH --> RES

@@ -69,8 +69,11 @@ new_transport = resolver.for_provider(new_pinfo)
 ```
 
 而不是复用触发 failover 的 `transport`。新 provider 可能属于另一个 lane；复用旧的
-transport 会把请求发给错误的进程或错误的上游。递归调用 `handle_streaming` /
-`handle_non_streaming` 时同时传入 `resolver`，让后续 failover 继续正确解析。
+transport 会把请求发给错误的进程或错误的上游。非流式路径在 `_failover_response`
+解析，并作为 `transport=` 传给递归的 `handle_non_streaming`；流式路径只把
+`(transport, resolver)` 交给递归的 `handle_streaming`，由 `_lane_for_prepared` 对
+传入的 `new_pinfo` 解析一次——同一 lookup 不做两遍。两条路径都继续传入 `resolver`，
+让后续 failover 继续正确解析。
 
 ### 4. count_tokens：可选能力、Messages sibling 与估算
 
@@ -92,18 +95,19 @@ class LaneTokenCounter(Protocol):
 
 1. lane 实现可选 `count_tokens` 就调用它。HTTP lane 的实现是普通 `send`，因为上游有
    `/count_tokens` 端点。
-2. lane 没有该能力、但 provider 的 target format 是 `messages` 时，仍用 `lane.send`
-   转发到 Messages 的 `/count_tokens` sibling；扩展 lane（例如 `acme:pigeon`）就是
-   这样承载计数端点的。
-3. lane 没有该能力、target format 又不是 `messages`（例如 ACP lane 的 target 是
-   `acp`）时，路由返回本地估算，并标 `x-rosetta-token-count: estimate`。
+2. lane 没有该能力、且它是 HTTP lane、provider 的 target format 是 `messages` 时，用
+   `send` 转发到 Messages 的 `/count_tokens` sibling。这个 sibling 是厂商 HTTP host
+   上的路由，只有 HTTP lane 拨得到。
+3. lane 没有该能力、且它不是 HTTP lane 时（例如 `acme:pigeon` 的 target 即使是
+   `messages`，或 ACP lane 的 target 是 `acp`），路由返回本地估算，并标
+   `x-rosetta-token-count: estimate`。
 
 - 进程 lane 可以自己实现：本地 tokenizer、CLI 的计数能力，或返回估算。
 - “target 不是 messages 就 501”的格式检查只适用于 HTTP lane，而且发生在能力调用
   之前：HTTP lane 且 target 不是 `messages` 时直接 501。非 HTTP lane 永远不走这条
-  501；它们按上面的能力 / sibling / 估算顺序处理。
-- 不会为了计数跑一整轮 CLI turn；估算只发生在 target 不是 `messages` 且 lane 没有
-  能力的 lane 上。
+  501；它们按上面的能力 / 估算顺序处理。
+- 没有 `count_tokens` 的非 HTTP lane 不会被转发：进程 lane 的 `send` 是整轮 turn，
+  转发会把一次 completion 当成计数返回；它们直接估算。
 
 ### 5. model listing 是 transport 的可选能力
 
@@ -120,7 +124,8 @@ class LaneModelCatalogue(Protocol):
     ) -> UpstreamResponse: ...
 ```
 
-- HTTP lane 用 `base_url + path` 发 GET。
+- HTTP lane 用 `base_url + path` 发 GET；与 proxy 的 client 一样 `max_redirects=0`，
+  302 不会被跟随。
 - 其他 lane 可以读自己的目录、CLI 的模型列表，或不实现。
 - admin 的“fetch models”不再特判 `transport != "http"`，而是通过
   `AdminContext.transport_for(provider)` 拿到 transport，再调用 `list_models`。
@@ -156,8 +161,8 @@ flowchart LR
   CK -->|yes| E501[501]
   CK -->|no| CC{transport.count_tokens?}
   CC -->|yes| CP[lane count]
-  CC -->|no, target=messages| CS[send to /count_tokens sibling]
-  CC -->|no, target!=messages| CE[local estimate]
+  CC -->|no, HTTP lane| CS[send to /count_tokens sibling]
+  CC -->|no, other lane| CE[local estimate]
 
   P -->|list_models| M{transport.list_models?}
   M -->|yes| MP[lane listing]
@@ -194,6 +199,7 @@ targeted tests 已通过：
 
 ## 后续
 
-- 给 `claude_cli` 实现 `count_tokens`（本地 tokenizer 或 CLI 能力）；target 是
-  `messages` 的扩展 lane 即使不实现，也能转发到 sibling。
-- 给需要的进程 lane 实现 `list_models`；没有实现的 lane 明确定义为“不可列模型”。
+- 给 `claude_cli` 实现 `count_tokens`（本地 tokenizer 或 CLI 能力）；它没有该能力时
+  返回本地估算，不拨 Messages sibling，因为进程 lane 的 `send` 是整轮 turn。
+- `list_models` 的这一轮已落地：`claude_cli` 经自己的 turn 读账号目录（claude 扩展
+  0.3.0）。它必须等带 `LaneModelCatalogue` 的 core 发布后再进扩展索引。

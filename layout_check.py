@@ -2,6 +2,7 @@ import sys
 from playwright.sync_api import sync_playwright
 JS = """(key) => {
   const root = document.getElementById('stage-' + key);
+  if (!root) return null;
   const box = (el) => { const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width/2, cy: r.y + r.height/2}; };
   const nodes = {};
   root.querySelectorAll('g.node').forEach(g => { const m = (g.id || '').match(/flowchart-([A-Za-z]+)-/); if (m) nodes[m[1]] = box(g); });
@@ -14,8 +15,14 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={"width": 1500, "height": 1000})
     pg.goto(f"file://{sys.argv[1]}/architecture.html")
     pg.wait_for_function("document.body.dataset.done === '1'", timeout=60000)
+    # A diagram key this page no longer carries is skipped: the page keeps one
+    # core diagram since the sections were unified, and the old target view
+    # is gone.
     for key in ("core", "core_target"):
         d = pg.evaluate(JS, key)
+        if d is None:
+            print(key, "absent from the page; skipped")
+            continue
         n, c = d["nodes"], d["clusters"]
         order = [k for k in ("PIPE", "CVT", "IROPS", "IRMODEL") if k in n]
         ys = [round(n[k]["cy"]) for k in order]

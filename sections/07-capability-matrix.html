@@ -41,7 +41,7 @@
       <td><strong>扩展 lane</strong><br/>例如 <code>claude_cli</code><br/><code>&lt;extension&gt;:&lt;transport&gt;</code></td>
       <td><span class="pill good">✓</span></td>
       <td><span class="pill good">✓</span></td>
-      <td><span class="pill hot">◐</span><br/><span class="muted">实现则用;否则 target=<code>messages</code> 转发 sibling,target≠<code>messages</code> 时估算</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现则用;HTTP lane 之外没有能力时一律本地估算</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">实现则可列;否则显式错误</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">除非自己实现 <code>send_raw</code>,否则不可</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">由 lane 决定;声明 <code>tools</code> 前必须有 bridge</span></td>
@@ -56,8 +56,8 @@
 <h3>count_tokens 的解析顺序</h3>
 <ol>
   <li>lane 有可调用的 <code>count_tokens</code>:调用它。HTTP lane 的实现是普通 <code>send</code>。</li>
-  <li>lane 没有该能力、target format 是 <code>messages</code>:用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。扩展 lane(例如 <code>acme:pigeon</code>)靠这一步承载端点。</li>
-  <li>lane 没有该能力、target format 不是 <code>messages</code>(例如 ACP 的 <code>acp</code>):本地估算,标 <code>x-rosetta-token-count: estimate</code>。</li>
+  <li>lane 没有该能力、且它是 HTTP lane、target format 是 <code>messages</code>:用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。这个 sibling 只在厂商的 HTTP host 上。</li>
+  <li>lane 没有该能力、且它不是 HTTP lane(例如 <code>acme:pigeon</code> 的 target 是 <code>messages</code>,或 ACP 的 <code>acp</code>):本地估算,标 <code>x-rosetta-token-count: estimate</code>。进程 lane 的 <code>send</code> 是整轮 turn,所以不转发。</li>
   <li>HTTP lane 且 target 不是 <code>messages</code>:在能力调用前直接 501;这条格式检查不适用于非 HTTP lane。</li>
 </ol>
 
@@ -65,7 +65,7 @@
 <table>
   <thead><tr><th>可选 Protocol</th><th>谁调用</th><th>缺失时</th></tr></thead>
   <tbody>
-    <tr><td><code>LaneTokenCounter.count_tokens</code></td><td><code>routes_count_tokens.py</code></td><td>target 是 <code>messages</code> 时用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling;target 不是 <code>messages</code> 时本地估算并标 <code>x-rosetta-token-count: estimate</code>。HTTP lane 始终有该能力(它就是 <code>send</code>);HTTP lane 且 target 不是 <code>messages</code> 时在能力调用前直接 501。</td></tr>
+    <tr><td><code>LaneTokenCounter.count_tokens</code></td><td><code>routes_count_tokens.py</code></td><td>非 HTTP lane 没有该能力时本地估算并标 <code>x-rosetta-token-count: estimate</code>;Messages sibling 只由 HTTP lane 拨。HTTP lane 始终有该能力(它就是 <code>send</code>);HTTP lane 且 target 不是 <code>messages</code> 时在能力调用前直接 501。</td></tr>
     <tr><td><code>LaneModelCatalogue.list_models</code></td><td>admin 的 fetch models;<code>app/models_limits.py</code> 的 limits 读取</td><td>admin 得到明确错误;<code>/v1/models</code> 的 limits 回退到 config 与 shim 的 <code>model_limits</code>。</td></tr>
     <tr><td><code>LaneProbe.probe_provider</code></td><td>admin 的 provider 连通性测试(非 HTTP lane)</td><td>报告“不可测试”,不伪造一次 HTTP 拨号。</td></tr>
     <tr><td><code>LaneReadingSink</code></td><td>lane 自己上报 allowance 时</td><td>host 丢弃这次 reading;不影响请求。</td></tr>
@@ -78,5 +78,5 @@
   <li>“tools / MCP”列表示这条 lane 能否承载工具语义,不表示工具执行发生在 transport 里。HTTP 的原生 MCP 由上游执行,展开的 MCP 由 gateway 的 <code>mcp_loop</code> 执行;ACP 的客户端工具由 loopback MCP bridge 承载,agent 自己的内建工具被拒绝。</li>
   <li>streaming 是 chat 的流式响应;batch 的 raw streaming 是另一条路径,只在 HTTP <code>send_raw_streaming</code> 上。</li>
   <li>extension lane 的“可选”不是缺陷:契约故意把可选能力做成 Protocol,一个进程 lane 不必为了满足接口去实现它没有的 HTTP 语义。</li>
-  <li><code>claude_cli</code> 是设计记录里的后续实现目标;本表不宣称它已经实现 <code>count_tokens</code> 或 <code>list_models</code>。但 target 是 <code>messages</code> 的扩展 lane 即使不实现 <code>count_tokens</code>,也能用 <code>send</code> 转发到 sibling;只有 target 不是 <code>messages</code> 时才退回本地估算。</li>
+  <li><code>claude_cli</code> 已实现 <code>list_models</code>:经 CLI 自己的 turn 读账号目录,不花模型 token,也不让 gateway 持有凭据。它未实现 <code>count_tokens</code>,所以它在 count_tokens 路由上本地估算;它不会拨 Messages sibling,因为进程 lane 的 <code>send</code> 是整轮 turn。</li>
 </ul>

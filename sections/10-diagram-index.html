@@ -30,14 +30,14 @@
     <tr><td>failover / ACP / extension transport / MCP / admin models / typed</td><td>252 passed</td><td>已验证</td></tr>
     <tr><td>admin boundary / MCP</td><td>323 passed</td><td>已验证</td></tr>
     <tr><td>layers / surface / admin import boundary</td><td>27 passed</td><td>已验证</td></tr>
-    <tr><td>完整测试套件</td><td>未跑</td><td>未验证</td></tr>
+    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2015 merge head)</td><td>已验证</td></tr>
     <tr><td>完全离线(无 CDN)的 Mermaid 渲染</td><td>未跑</td><td>未验证</td></tr>
   </tbody>
 </table>
 
 <h3>已知缺口与需要复核的内容</h3>
 <ul>
-  <li><strong>lane 改动的 targeted tests 已通过。</strong>resolver、跨 lane failover、count_tokens、model listing 的测试不再列为缺口;上表给出四组 targeted suites 的最终通过数。完整测试套件仍未在本页跑过。</li>
+  <li><strong>lane 改动的 targeted tests 已通过。</strong>resolver、跨 lane failover、count_tokens、model listing 的测试不再列为缺口;上表给出四组 targeted suites 的最终通过数。完整套件由 CI 在 merge head 上跑过(workflow run 48123162586);本页本身没有重跑测试。</li>
   <li><strong>native batch relay 是 HTTP-only。</strong>native-batch 解析只把 HTTP lane 列为候选;同方言 relay 仍读 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 逐项走仿真,仿真项经过各自的 lane。</li>
   <li><strong>admin 图的右半段仍是“按名字推断”。</strong>旧说明已经写明:API 分组到后端组件的对应关系没有逐行核对;settings 的 JS 接线只确认了文件。</li>
   <li><strong>capabilities 的 converter 兜底是有意保留。</strong>单独调用 converter 类仍从 <code>ctx.options</code> 读 reasoning cap;pipeline 路径已由策略层算好。这不是遗漏。</li>

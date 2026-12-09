@@ -1022,7 +1022,7 @@ flowchart TB
   TYPED --&gt; RES
   TYPED --&gt; SEND["transport.send"]
   COUNT --&gt; RES
-  COUNT --&gt; CT["transport.count_tokens&lt;br/&gt;else Messages sibling&lt;br/&gt;else local estimate"]
+  COUNT --&gt; CT["transport.count_tokens&lt;br/&gt;else on HTTP: Messages sibling&lt;br/&gt;else local estimate"]
   MODELS --&gt; RES
   MODELS --&gt; LM["transport.list_models&lt;br/&gt;or config / shim fallback"]
   BATCH --&gt; RES
@@ -1059,7 +1059,7 @@ flowchart TB
   <tbody>
     <tr><td>chat</td><td><code>routes_llm.py</code>;路由路径来自 <code>FormatSpec.route_path</code></td><td>chat / streaming,流式由 body 的 <code>stream</code> 或 Google 的 URL 后缀决定;Google 的同一份路由同时挂 <code>/v1</code> 与 <code>/v1beta</code>,共享 URL 按 <code>x-goog-api-key</code> 分流(#1939)。</td></tr>
     <tr><td>typed</td><td><code>routes_typed.py</code> → <code>pipelines/typed.py</code></td><td>embeddings、rerank、decisions;来源检测由 model-type descriptor 做;每次 attempt 重新取 resolver,可重试一次。</td></tr>
-    <tr><td>count_tokens</td><td><code>POST /v1/messages/count_tokens</code></td><td>有可选 <code>count_tokens</code> 的 lane 直接调用;没有能力但 target 是 <code>messages</code> 的 lane 转发到 sibling;target 不是 <code>messages</code> 的非 HTTP lane 本地估算并标 <code>x-rosetta-token-count: estimate</code>;HTTP lane 且 target 不是 <code>messages</code> 才 501。</td></tr>
+    <tr><td>count_tokens</td><td><code>POST /v1/messages/count_tokens</code></td><td>有可选 <code>count_tokens</code> 的 lane 直接调用;没有能力时只有 HTTP lane(target 是 <code>messages</code>)转发到 sibling;其他 lane 一律本地估算并标 <code>x-rosetta-token-count: estimate</code>;HTTP lane 且 target 不是 <code>messages</code> 才 501。</td></tr>
     <tr><td>compact</td><td><code>POST /v1/responses/compact</code></td><td>Responses 家族唯一没有中立形式的操作;原样转发、原样回传,标 <code>x-rosetta-conversion: passthrough</code>;目标不是 Responses 就 501。</td></tr>
     <tr><td>batch</td><td><code>routes_batch.py</code></td><td>同方言 relay(Files / Batches、Message Batches、Gemini batch job;native-batch 候选只含 HTTP lane);跨方言 job 代理;没有 batch API 的上游逐项仿真。</td></tr>
     <tr><td>models</td><td><code>routes_models.py</code></td><td><code>/v1/models</code> 同时服务 OpenAI/Anthropic 形状与 Google 形状;token limits 来自 config、上游列表、shim 的 <code>model_limits</code>。</td></tr>
@@ -1073,11 +1073,11 @@ flowchart TB
   <li><strong>凭据级</strong>(额度用完的 429、402):这是某个 key 的状态,provider 的每个 lane 共享它;该 provider 在本次请求余下部分离开 route,让模型的其它 provider 服务。它不计入内容级重试预算。</li>
   <li><strong>内容级</strong>(5xx、408、529、首个 token 没来):只针对回答的那个上游模型;先试同 provider 的 sibling lane,再试另一个 provider。内容级最多两次重试(先 sibling,再跨 provider)。</li>
 </ul>
-<p>failover 的选择结果是 <code>(new_route, new_pinfo, ...)</code>;必须用 <code>resolver.for_provider(new_pinfo)</code> 重新解析 transport,而不是复用触发 failover 的 <code>transport</code>。新 provider 可能属于另一个 lane;复用旧 transport 会把请求发给错误的进程或上游。递归调用 <code>handle_streaming</code> / <code>handle_non_streaming</code> 时同时传入 <code>resolver</code>,让后续 failover 继续正确解析。</p>
+<p>failover 的选择结果是 <code>(new_route, new_pinfo, ...)</code>;必须用 <code>resolver.for_provider(new_pinfo)</code> 重新解析 transport,而不是复用触发 failover 的 <code>transport</code>。新 provider 可能属于另一个 lane;复用旧 transport 会把请求发给错误的进程或上游。非流式路径在 <code>_failover_response</code> 解析后传给递归的 <code>handle_non_streaming</code>;流式路径把 <code>(transport, resolver)</code> 交给递归的 <code>handle_streaming</code>,由 <code>_lane_for_prepared</code> 对传入的 <code>new_pinfo</code> 解析一次。两条路径都继续传入 <code>resolver</code>,让后续 failover 继续正确解析。</p>
 
 <h3>count_tokens</h3>
-<p>Messages 的计数端点是 Anthropic 契约的一部分,Claude Code 等客户端会在发请求前调用。gateway 没有 token count 的 IR 形式,所以请求原样转发(只改 model 名),答案原样回传,标 <code>x-rosetta-conversion: passthrough</code>。body 不做 massaging:Anthropic 接受 Messages 字段减去 generation-only 字段,拒绝其它字段;gateway 不替客户端删字段。HTTP lane 且目标不说 Messages 就 501,因为无端点可委派;非 HTTP lane 不走这条 501。非 HTTP lane 上,target 是 <code>messages</code> 而没有 <code>count_tokens</code> 能力时,仍转发到 Messages 的 <code>/count_tokens</code> sibling。</p>
-<p>一般规则分三步:有可选 <code>count_tokens</code> 的 lane 就用它;没有该能力、但 target format 是 <code>messages</code> 的 lane 仍用 <code>send</code> 转发到 sibling(扩展 lane 例如 <code>acme:pigeon</code> 就是这样承载端点);没有该能力且 target 不是 <code>messages</code> 的 lane 返回本地估算。内置 ACP lane 的 target 是 <code>acp</code>,所以走估算,标 <code>x-rosetta-token-count: estimate</code>,不为计数跑一整轮 CLI turn。HTTP lane 的 <code>count_tokens</code> 就是普通 <code>send</code>,因为上游自己有 <code>/count_tokens</code> 端点。</p>
+<p>Messages 的计数端点是 Anthropic 契约的一部分,Claude Code 等客户端会在发请求前调用。gateway 没有 token count 的 IR 形式,所以请求原样转发(只改 model 名),答案原样回传,标 <code>x-rosetta-conversion: passthrough</code>。body 不做 massaging:Anthropic 接受 Messages 字段减去 generation-only 字段,拒绝其它字段;gateway 不替客户端删字段。HTTP lane 且目标不说 Messages 就 501,因为无端点可委派;非 HTTP lane 不走这条 501。非 HTTP lane 没有 Messages sibling 可拨:它没有 <code>count_tokens</code> 能力时返回本地估算。</p>
+<p>一般规则分三步:有可选 <code>count_tokens</code> 的 lane 就用它;没有该能力、且是 HTTP lane 且 target format 是 <code>messages</code> 时仍用 <code>send</code> 转发到 sibling;其他 lane 返回本地估算。内置 ACP lane 的 target 是 <code>acp</code>,所以走估算,标 <code>x-rosetta-token-count: estimate</code>,不为计数跑一整轮 CLI turn。HTTP lane 的 <code>count_tokens</code> 就是普通 <code>send</code>,因为上游自己有 <code>/count_tokens</code> 端点。</p>
 
 <h3>model listing 与 limits</h3>
 <p><code>/v1/models</code> 的列表是配置里的可见模型,不是上游列表的镜像。每个模型的 context window / output cap 来自三个来源,按顺序:配置(<code>model_context_windows</code> / <code>model_max_output_tokens</code> 或 <code>model_defaults</code>)、vendor 自己的 models listing(每个 provider 读一次并缓存)、shim 的 <code>model_limits</code>。一个模型由多个 provider 服务时,取各 lane 的最小值;任一 lane 没有值就不广告该 limit,避免 listing 承诺某个 lane 做不到的上限(#1890)。</p>
@@ -1110,7 +1110,7 @@ flowchart TB
   FAIL --&gt;|"failover"| NEW["new ResolvedRoute + provider_info"]
   NEW --&gt; RES
   PATH --&gt; CAP{"optional capability"}
-  CAP --&gt;|"count_tokens"| CT["LaneTokenCounter&lt;br/&gt;else Messages sibling if target=messages&lt;br/&gt;else local estimate"]
+  CAP --&gt;|"count_tokens"| CT["LaneTokenCounter&lt;br/&gt;else on HTTP: Messages sibling&lt;br/&gt;else local estimate"]
   CAP --&gt;|"list_models"| LM["LaneModelCatalogue&lt;br/&gt;or an explicit lane error"]
   CAP --&gt;|"probe_provider"| PR["LaneProbe&lt;br/&gt;admin connectivity test"]
   CAP --&gt;|"lane reading"| LR["LaneReadingSink&lt;br/&gt;allowance reported by the lane"]
@@ -1158,7 +1158,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
     <tr><td>failover</td><td>见下一节:重新解析 <code>new_pinfo</code> 的 lane,不复用旧 transport。</td></tr>
     <tr><td>typed routes(embeddings、rerank、decision)</td><td><code>pipelines/typed.py</code> 每次 attempt 用 <code>resolver.for_provider(route.provider_info)</code>。</td></tr>
     <tr><td>compact</td><td><code>routes_compact.py</code> 经 <code>lane_transport_for</code>;后者用 resolver。</td></tr>
-    <tr><td>count_tokens</td><td><code>routes_count_tokens.py</code> 经 <code>lane_transport_for</code> 取 lane;有可选 <code>count_tokens</code> 就调用,没有时按 target 格式决定转发 sibling 还是本地估算(见下)。</td></tr>
+    <tr><td>count_tokens</td><td><code>routes_count_tokens.py</code> 经 <code>lane_transport_for</code> 取 lane;有可选 <code>count_tokens</code> 就调用,没有时只有 HTTP lane 转发到 Messages sibling,其他 lane 一律本地估算(见下)。</td></tr>
     <tr><td>preflight</td><td><code>handle_streaming</code> 在 preflight 前解析 lane,并把 <code>lane_transport</code> 传给 <code>_run_preflight</code>。</td></tr>
     <tr><td>batch emulation</td><td><code>proxy/batch_emulate.run_item</code> 用 <code>resolver_for_app(app).for_provider(pinfo)</code>,再走普通 chat 管线。</td></tr>
     <tr><td>batch 同方言 raw relay</td><td>native-batch 解析只把 HTTP lane 作为候选;relay 仍用 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 走逐项仿真,见第 7 节的矩阵。</td></tr>
@@ -1169,7 +1169,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
 <h3>failover 重新解析新 provider 的 lane</h3>
 <p>failover 的选择结果是 <code>(new_route, new_pinfo, retry_body, next_budget)</code>。此时必须:</p>
 <pre class="code">new_transport = resolver.for_provider(new_pinfo)</pre>
-<p>而不是复用触发 failover 的 <code>transport</code>。新 provider 可能属于另一个 lane;复用旧 transport 会把请求发给错误的进程或错误的上游。递归调用 <code>handle_streaming</code> / <code>handle_non_streaming</code> 时同时传入 <code>resolver</code>,让后续 failover 继续正确解析。解析失败同样是 503,提示安装或启用提供该 lane 的扩展并重载配置。</p>
+<p>而不是复用触发 failover 的 <code>transport</code>。新 provider 可能属于另一个 lane;复用旧 transport 会把请求发给错误的进程或错误的上游。非流式路径在 <code>_failover_response</code> 里解析并作为 <code>transport=</code> 传给递归的 <code>handle_non_streaming</code>;流式路径只把 <code>(transport, resolver)</code> 交给递归的 <code>handle_streaming</code>,由 <code>_lane_for_prepared</code> 对传入的 <code>new_pinfo</code> 解析一次,同一个 lookup 不做两遍。两条路径都继续传入 <code>resolver</code>,让后续 failover 继续正确解析。解析失败同样是 503,提示安装或启用提供该 lane 的扩展并重载配置。</p>
 
 <h3>count_tokens:可选能力、Messages sibling 与估算</h3>
 <pre class="code">class LaneTokenCounter(Protocol):
@@ -1184,13 +1184,13 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
 <p>解析顺序是固定的:</p>
 <ol>
   <li>lane 实现可选 <code>count_tokens</code> 就调用它;HTTP lane 的实现就是普通 <code>send</code>,因为上游有 <code>/count_tokens</code> 端点。</li>
-  <li>lane 没有该能力、但 provider 的 target format 是 <code>messages</code> 时,仍用 <code>lane.send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling;扩展 lane(例如 <code>acme:pigeon</code>)就是这样承载计数端点的。</li>
-  <li>lane 没有该能力、target format 又不是 <code>messages</code>(例如 ACP lane 的 target 是 <code>acp</code>)时,路由返回本地估算,并标 <code>x-rosetta-token-count: estimate</code>。</li>
+  <li>lane 没有该能力、且它是 HTTP lane、target format 是 <code>messages</code> 时,用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。这个 sibling 是厂商 HTTP host 上的路由,只有 HTTP lane 拨得到它。</li>
+  <li>lane 没有该能力、且它不是 HTTP lane 时(例如 <code>acme:pigeon</code> 的 target 即使是 <code>messages</code>,或 ACP lane 的 target 是 <code>acp</code>),路由返回本地估算,并标 <code>x-rosetta-token-count: estimate</code>。</li>
 </ol>
 <ul>
   <li>进程 lane 可以自己实现:本地 tokenizer、CLI 的计数能力,或返回估算。</li>
-  <li>“target 不是 messages 就 501”的格式检查只适用于 HTTP lane,而且发生在能力调用之前:HTTP lane 且 target 不是 <code>messages</code> 时直接 501。非 HTTP lane 永远不走这条 501;它们按上面的能力 / sibling / 估算顺序处理。</li>
-  <li>不会为了计数跑一整轮 CLI turn;估算只发生在 target 不是 <code>messages</code> 且 lane 没有能力的 lane 上。</li>
+  <li>“target 不是 messages 就 501”的格式检查只适用于 HTTP lane,而且发生在能力调用之前:HTTP lane 且 target 不是 <code>messages</code> 时直接 501。非 HTTP lane 永远不走这条 501;它们按上面的能力 / 估算顺序处理。</li>
+  <li>不会为了计数跑一整轮 CLI turn:进程 lane 的 <code>send</code> 是整轮 turn,所以没有 <code>count_tokens</code> 的非 HTTP lane 不会被转发,直接估算。</li>
   <li>返回值把 count 放在 <code>body["input_tokens"]</code>;只能估算的 lane 在 <code>meta["token_count"]</code> 写 <code>"estimate"</code>。</li>
 </ul>
 
@@ -1204,7 +1204,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
         timeout: float = 10.0,
     ) -&gt; UpstreamResponse: ...</pre>
 <ul>
-  <li>HTTP lane 用 <code>base_url + path</code> 发 GET;绝对 URL 也接受。</li>
+  <li>HTTP lane 用 <code>base_url + path</code> 发 GET;绝对 URL 也接受;302 不跟随(<code>max_redirects=0</code>,与 proxy 的 client 一致)。</li>
   <li>其他 lane 可以读自己的目录、CLI 的模型列表,或不实现。</li>
   <li>admin 的 “fetch models” 不再特判 <code>transport != "http"</code>,而是通过 <code>AdminContext.transport_for(provider)</code> 拿 transport,再调用 <code>list_models</code>。</li>
   <li>非 HTTP lane 没有该能力时,admin 的 fetch models 返回明确错误;<code>/v1/models</code> 的 limits 视为“没有列表”,回退到 config 与 shim 的 <code>model_limits</code>;route 不再拥有“这个 lane 不能 list”的特判。</li>
@@ -1238,7 +1238,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
   <li>不把 <code>http</code> 作为 lane 放进 <code>app.transports</code>。</li>
   <li>不让 <code>MissingLaneTransport</code> 回退到 HTTP。</li>
   <li>不在 route 层为某个具体 lane(<code>acp</code>、<code>claude_cli</code>)写特判。</li>
-  <li>后续实现目标:给 <code>claude_cli</code> 实现 <code>count_tokens</code>,给需要的进程 lane 实现 <code>list_models</code>。resolver、failover、count_tokens、model listing 的 targeted tests 已通过;完整测试套件的状态见第 10 节。</li>
+  <li>后续实现目标:给 <code>claude_cli</code> 实现 <code>count_tokens</code>(本地 tokenizer 或 CLI 的计数能力)。它已经实现 <code>list_models</code>:经 CLI 自己的 turn 读账号目录,所以它不再需要手工加模型。</li>
   <li>native batch relay 仍是 HTTP-only:非 HTTP lane 不作为 native-batch 候选;它们的 batch 逐项走仿真(仿真项经过各自的 lane)。</li>
 </ul>
 
@@ -1288,7 +1288,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
       <td><strong>扩展 lane</strong><br/>例如 <code>claude_cli</code><br/><code>&lt;extension&gt;:&lt;transport&gt;</code></td>
       <td><span class="pill good">✓</span></td>
       <td><span class="pill good">✓</span></td>
-      <td><span class="pill hot">◐</span><br/><span class="muted">实现则用;否则 target=<code>messages</code> 转发 sibling,target≠<code>messages</code> 时估算</span></td>
+      <td><span class="pill hot">◐</span><br/><span class="muted">实现则用;HTTP lane 之外没有能力时一律本地估算</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">实现则可列;否则显式错误</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">除非自己实现 <code>send_raw</code>,否则不可</span></td>
       <td><span class="pill hot">◐</span><br/><span class="muted">由 lane 决定;声明 <code>tools</code> 前必须有 bridge</span></td>
@@ -1303,8 +1303,8 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
 <h3>count_tokens 的解析顺序</h3>
 <ol>
   <li>lane 有可调用的 <code>count_tokens</code>:调用它。HTTP lane 的实现是普通 <code>send</code>。</li>
-  <li>lane 没有该能力、target format 是 <code>messages</code>:用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。扩展 lane(例如 <code>acme:pigeon</code>)靠这一步承载端点。</li>
-  <li>lane 没有该能力、target format 不是 <code>messages</code>(例如 ACP 的 <code>acp</code>):本地估算,标 <code>x-rosetta-token-count: estimate</code>。</li>
+  <li>lane 没有该能力、且它是 HTTP lane、target format 是 <code>messages</code>:用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling。这个 sibling 只在厂商的 HTTP host 上。</li>
+  <li>lane 没有该能力、且它不是 HTTP lane(例如 <code>acme:pigeon</code> 的 target 是 <code>messages</code>,或 ACP 的 <code>acp</code>):本地估算,标 <code>x-rosetta-token-count: estimate</code>。进程 lane 的 <code>send</code> 是整轮 turn,所以不转发。</li>
   <li>HTTP lane 且 target 不是 <code>messages</code>:在能力调用前直接 501;这条格式检查不适用于非 HTTP lane。</li>
 </ol>
 
@@ -1312,7 +1312,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
 <table>
   <thead><tr><th>可选 Protocol</th><th>谁调用</th><th>缺失时</th></tr></thead>
   <tbody>
-    <tr><td><code>LaneTokenCounter.count_tokens</code></td><td><code>routes_count_tokens.py</code></td><td>target 是 <code>messages</code> 时用 <code>send</code> 转发到 Messages 的 <code>/count_tokens</code> sibling;target 不是 <code>messages</code> 时本地估算并标 <code>x-rosetta-token-count: estimate</code>。HTTP lane 始终有该能力(它就是 <code>send</code>);HTTP lane 且 target 不是 <code>messages</code> 时在能力调用前直接 501。</td></tr>
+    <tr><td><code>LaneTokenCounter.count_tokens</code></td><td><code>routes_count_tokens.py</code></td><td>非 HTTP lane 没有该能力时本地估算并标 <code>x-rosetta-token-count: estimate</code>;Messages sibling 只由 HTTP lane 拨。HTTP lane 始终有该能力(它就是 <code>send</code>);HTTP lane 且 target 不是 <code>messages</code> 时在能力调用前直接 501。</td></tr>
     <tr><td><code>LaneModelCatalogue.list_models</code></td><td>admin 的 fetch models;<code>app/models_limits.py</code> 的 limits 读取</td><td>admin 得到明确错误;<code>/v1/models</code> 的 limits 回退到 config 与 shim 的 <code>model_limits</code>。</td></tr>
     <tr><td><code>LaneProbe.probe_provider</code></td><td>admin 的 provider 连通性测试(非 HTTP lane)</td><td>报告“不可测试”,不伪造一次 HTTP 拨号。</td></tr>
     <tr><td><code>LaneReadingSink</code></td><td>lane 自己上报 allowance 时</td><td>host 丢弃这次 reading;不影响请求。</td></tr>
@@ -1325,7 +1325,7 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
   <li>“tools / MCP”列表示这条 lane 能否承载工具语义,不表示工具执行发生在 transport 里。HTTP 的原生 MCP 由上游执行,展开的 MCP 由 gateway 的 <code>mcp_loop</code> 执行;ACP 的客户端工具由 loopback MCP bridge 承载,agent 自己的内建工具被拒绝。</li>
   <li>streaming 是 chat 的流式响应;batch 的 raw streaming 是另一条路径,只在 HTTP <code>send_raw_streaming</code> 上。</li>
   <li>extension lane 的“可选”不是缺陷:契约故意把可选能力做成 Protocol,一个进程 lane 不必为了满足接口去实现它没有的 HTTP 语义。</li>
-  <li><code>claude_cli</code> 是设计记录里的后续实现目标;本表不宣称它已经实现 <code>count_tokens</code> 或 <code>list_models</code>。但 target 是 <code>messages</code> 的扩展 lane 即使不实现 <code>count_tokens</code>,也能用 <code>send</code> 转发到 sibling;只有 target 不是 <code>messages</code> 时才退回本地估算。</li>
+  <li><code>claude_cli</code> 已实现 <code>list_models</code>:经 CLI 自己的 turn 读账号目录,不花模型 token,也不让 gateway 持有凭据。它未实现 <code>count_tokens</code>,所以它在 count_tokens 路由上本地估算;它不会拨 Messages sibling,因为进程 lane 的 <code>send</code> 是整轮 turn。</li>
 </ul>
 
 </section>
@@ -1609,14 +1609,14 @@ jobs / maintenance(异步、管理动作)</pre>
     <tr><td>failover / ACP / extension transport / MCP / admin models / typed</td><td>252 passed</td><td>已验证</td></tr>
     <tr><td>admin boundary / MCP</td><td>323 passed</td><td>已验证</td></tr>
     <tr><td>layers / surface / admin import boundary</td><td>27 passed</td><td>已验证</td></tr>
-    <tr><td>完整测试套件</td><td>未跑</td><td>未验证</td></tr>
+    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2015 merge head)</td><td>已验证</td></tr>
     <tr><td>完全离线(无 CDN)的 Mermaid 渲染</td><td>未跑</td><td>未验证</td></tr>
   </tbody>
 </table>
 
 <h3>已知缺口与需要复核的内容</h3>
 <ul>
-  <li><strong>lane 改动的 targeted tests 已通过。</strong>resolver、跨 lane failover、count_tokens、model listing 的测试不再列为缺口;上表给出四组 targeted suites 的最终通过数。完整测试套件仍未在本页跑过。</li>
+  <li><strong>lane 改动的 targeted tests 已通过。</strong>resolver、跨 lane failover、count_tokens、model listing 的测试不再列为缺口;上表给出四组 targeted suites 的最终通过数。完整套件由 CI 在 merge head 上跑过(workflow run 48123162586);本页本身没有重跑测试。</li>
   <li><strong>native batch relay 是 HTTP-only。</strong>native-batch 解析只把 HTTP lane 列为候选;同方言 relay 仍读 <code>app.transport.send_raw</code>。非 HTTP lane 的 batch 逐项走仿真,仿真项经过各自的 lane。</li>
   <li><strong>admin 图的右半段仍是“按名字推断”。</strong>旧说明已经写明:API 分组到后端组件的对应关系没有逐行核对;settings 的 JS 接线只确认了文件。</li>
   <li><strong>capabilities 的 converter 兜底是有意保留。</strong>单独调用 converter 类仍从 <code>ctx.options</code> 读 reasoning cap;pipeline 路径已由策略层算好。这不是遗漏。</li>
