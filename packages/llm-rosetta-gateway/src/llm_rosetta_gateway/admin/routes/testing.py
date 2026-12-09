@@ -9,6 +9,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from llm_rosetta.contracts.usage import read_usage, usage_object
 from llm_rosetta_gateway._vendor.httpserver import (
     JSONResponse,
     Response,
@@ -167,11 +168,10 @@ def _has_reasoning(body: Any) -> bool:
         message.get("reasoning_content") or message.get("reasoning")
     ):
         return True
-    usage = body.get("usage") if isinstance(body, dict) else None
-    details = (
-        usage.get("completion_tokens_details") if isinstance(usage, dict) else None
-    )
-    return bool(isinstance(details, dict) and details.get("reasoning_tokens"))
+    usage = usage_object("chat_completions", body if isinstance(body, dict) else None)
+    if usage is None:
+        return False
+    return "reasoning_tokens" in read_usage("chat_completions", usage)
 
 
 def _has_vision(body: Any) -> bool:

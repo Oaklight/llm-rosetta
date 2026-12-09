@@ -120,6 +120,35 @@ class TestUsage:
         )
         assert usage == {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
 
+    def test_a_messages_answers_cache_is_not_added_to_its_stored_total(self):
+        """The stored total has always been the two halves; keep it so."""
+        usage = item_usage(
+            "messages",
+            {
+                "usage": {
+                    "input_tokens": 3,
+                    "output_tokens": 2,
+                    "cache_read_input_tokens": 40,
+                    "cache_creation_input_tokens": 5,
+                }
+            },
+        )
+        assert usage == {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+
+    def test_responses_tokens_use_the_responses_names(self):
+        usage = item_usage(
+            "open_responses",
+            {
+                "usage": {
+                    "input_tokens": 11,
+                    "output_tokens": 3,
+                    "total_tokens": 14,
+                    "input_tokens_details": {"cached_tokens": 7},
+                }
+            },
+        )
+        assert usage == {"input_tokens": 11, "output_tokens": 3, "total_tokens": 14}
+
     def test_gemini_metadata(self):
         usage = item_usage(
             "google_generate",

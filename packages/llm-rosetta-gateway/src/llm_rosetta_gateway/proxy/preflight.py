@@ -6,6 +6,7 @@ from typing import Any
 
 
 from llm_rosetta.api import ProviderType
+from llm_rosetta.contracts.usage import read_body_usage
 
 
 from ..observability.logging import (
@@ -66,18 +67,7 @@ def _extract_preflight_input_tokens(
     response_body: dict[str, Any], target_provider: ProviderType
 ) -> int | None:
     """Extract input/prompt token count from a non-streaming response."""
-    try:
-        if target_provider == "google_generate":
-            return int(response_body["usageMetadata"]["promptTokenCount"])
-        if target_provider == "google_interactions":
-            return int(response_body["usage"]["total_input_tokens"])
-        usage = response_body.get("usage", {})
-        if target_provider in ("chat_completions",):
-            return int(usage["prompt_tokens"])
-        # Anthropic, OpenAI Responses, Open Responses
-        return int(usage["input_tokens"])
-    except (KeyError, TypeError, ValueError):
-        return None
+    return read_body_usage(target_provider, response_body).get("prompt_tokens")
 
 
 async def _run_preflight(

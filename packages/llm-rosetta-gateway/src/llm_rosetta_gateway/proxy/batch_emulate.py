@@ -19,6 +19,7 @@ import logging
 from typing import Any, cast
 
 from llm_rosetta.api import BatchItemError, BatchJobState, ProviderType
+from llm_rosetta.contracts.usage import read_usage, usage_object
 
 from ..jobs.model import (
     JOB_CANCELLED,
@@ -93,45 +94,29 @@ def line_bodies(text: str) -> list[dict[str, Any]]:
 
 
 def item_usage(client_format: str, body: dict[str, Any]) -> dict[str, Any] | None:
-    """The usage a client-format answer reports, in neutral token keys."""
-    if client_format == "chat_completions":
-        raw = body.get("usage")
-        if not isinstance(raw, dict):
-            return None
-        return {
-            "input_tokens": int(raw.get("prompt_tokens") or 0),
-            "output_tokens": int(raw.get("completion_tokens") or 0),
-            "total_tokens": int(raw.get("total_tokens") or 0),
-        }
-    if client_format == "open_responses":
-        raw = body.get("usage")
-        if not isinstance(raw, dict):
-            return None
-        return {
-            "input_tokens": int(raw.get("input_tokens") or 0),
-            "output_tokens": int(raw.get("output_tokens") or 0),
-            "total_tokens": int(raw.get("total_tokens") or 0),
-        }
-    if client_format == "messages":
-        raw = body.get("usage")
-        if not isinstance(raw, dict):
-            return None
-        return {
-            "input_tokens": int(raw.get("input_tokens") or 0),
-            "output_tokens": int(raw.get("output_tokens") or 0),
-            "total_tokens": int(raw.get("input_tokens") or 0)
-            + int(raw.get("output_tokens") or 0),
-        }
-    if client_format == "google_generate":
-        raw = body.get("usageMetadata")
-        if not isinstance(raw, dict):
-            return None
-        return {
-            "input_tokens": int(raw.get("promptTokenCount") or 0),
-            "output_tokens": int(raw.get("candidatesTokenCount") or 0),
-            "total_tokens": int(raw.get("totalTokenCount") or 0),
-        }
-    return None
+    """The usage a client-format answer reports, in neutral token keys.
+
+    The reader resolves the client dialect's counters; this function keeps the
+    two things the stored item needs that the reader does not decide: the
+    total a Messages answer does not carry (its two halves) and the zero-toned
+    view a batch stores when only some counters are present.
+    """
+    raw = usage_object(client_format, body)
+    if raw is None:
+        return None
+    view = read_usage(client_format, raw)
+    prompt = view.get("prompt_tokens", 0)
+    completion = view.get("completion_tokens", 0)
+    total = (
+        prompt + completion
+        if client_format == "messages"
+        else view.get("total_tokens", 0)
+    )
+    return {
+        "input_tokens": prompt,
+        "output_tokens": completion,
+        "total_tokens": total,
+    }
 
 
 def item_error(
