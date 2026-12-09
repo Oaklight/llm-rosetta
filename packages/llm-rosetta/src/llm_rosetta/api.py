@@ -116,7 +116,7 @@ from llm_rosetta.formats.batch import (
     BatchSpec,
     batch_spec_for,
 )
-from llm_rosetta.formats.catalog import default_path
+from llm_rosetta.formats.catalog import default_format, default_path
 from llm_rosetta.pipeline.tool_locations import (
     ToolDeclaration,
     ToolSearchDeclaration,
@@ -221,6 +221,7 @@ __all__ = [
     "FORMAT_SPECS",
     "FormatSpec",
     "MODEL_TYPES",
+    "default_format",
     "default_path",
     "spec_for",
     # Batch surfaces (the per-format record a batch relay reads)

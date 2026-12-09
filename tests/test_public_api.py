@@ -113,6 +113,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "FORMAT_SPECS",
             "MODEL_TYPES",
             "FormatSpec",
+            "default_format",
             "default_path",
             "spec_for",
             # Batch surfaces
@@ -241,7 +242,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 127,
+        "max_count": 128,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
