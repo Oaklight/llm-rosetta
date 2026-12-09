@@ -71,6 +71,21 @@ DUMMY_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
 #: A value whose recorded origin is in the emitting converter's family is its
 #: own and may be preserved; any other recorded origin is foreign (dropped, or
 #: adapted to the Google dummy).
+#:
+#: These rows are literals rather than a projection of
+#: ``formats.catalog``'s ``wire_family``: that field partitions formats by
+#: wire shape, and opaque-value provenance is a different partition.
+#:
+#: * ``messages`` is the only Anthropic chat format, so its row names itself;
+#: * ``chat_completions`` and ``open_responses`` are both ``openai`` on the
+#:   wire, but their opaque carriers differ (Responses ``encrypted_content``
+#:   has no Chat Completions spelling), so neither may claim the other's
+#:   value; each row names itself;
+#: * ``google_generate`` and ``google_interactions`` share Gemini thought
+#:   signatures, so each row admits both tags.
+#:
+#: A new format adds a row here; the map stays in ``converters``, below the
+#: catalog consumers.
 OPAQUE_SAME_ORIGIN: dict[str, frozenset[str]] = {
     "messages": frozenset({"messages"}),
     "open_responses": frozenset({"open_responses"}),

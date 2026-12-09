@@ -64,6 +64,12 @@ _EMPTY_TRANSFORMS: tuple[Transform, ...] = ()
 # ``asksage--google_generate``) are normalised through ``resolve_format``
 # before the membership test so they select REST too.  The SDK body
 # shape (``config``) is rejected by the REST endpoint with HTTP 400.
+#
+# This is a literal, not a catalog projection: the catalog's
+# ``wire_family="google"`` also covers ``google_interactions``, whose body is
+# not the generateContent REST shape, so deriving the set from the family
+# would validate an unrelated format's output option.  The set holds the one
+# converter whose body shape this check describes.
 _GOOGLE_GENERATE_PROVIDERS: frozenset[str] = frozenset(["google_generate"])
 
 
