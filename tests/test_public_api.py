@@ -297,12 +297,15 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "UsageShape",
             "add_windows",
             "cache_is_additive",
+            "read_body_usage",
+            "read_usage",
             "shape_for",
             "token_total",
             "usage_columns",
+            "usage_object",
             "zero_windows",
         ],
-        "max_count": 25,
+        "max_count": 28,
     },
     # The extension contracts (#1657): literal lists, so a name enters or
     # leaves a contract only with a change here.

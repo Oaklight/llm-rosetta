@@ -5,7 +5,7 @@ deliberately owns nothing else: no HTTP, no configuration, no credentials, no
 gateway.  A library user records usage and reads a report without any of that;
 the gateway is one consumer, supplying credential subjects and SQLite storage.
 
-Three pieces, in the order a figure travels:
+Four pieces, in the order a figure travels:
 
 - :mod:`~llm_rosetta.contracts.usage.semantics` — what each provider's usage
   payload means: where its counters sit, and whether its cache counters add to
@@ -15,6 +15,11 @@ Three pieces, in the order a figure travels:
   per-model-type field map that fills them, and
   :func:`~llm_rosetta.contracts.usage.normalize.token_total`, the canonical
   total every view sums.
+- :mod:`~llm_rosetta.contracts.usage.reader` — one reader per dialect:
+  :func:`~llm_rosetta.contracts.usage.read_usage` reads a usage payload for a
+  named shape, and :func:`~llm_rosetta.contracts.usage.read_body_usage` finds
+  the payload in a whole response body first.  Every layer that used to test
+  token-field names itself calls one of them.
 - :mod:`~llm_rosetta.contracts.usage.report` —
   :class:`~llm_rosetta.contracts.usage.report.UsageReport`: windowed totals
   per subject and per model type, plus the traffic that no subject owns, kept
@@ -66,6 +71,7 @@ from .normalize import (
     token_total,
     usage_columns,
 )
+from .reader import read_body_usage, read_usage, usage_object
 from .report import (
     INTERNAL_LABEL,
     INTERNAL_SUBJECT,
@@ -111,8 +117,11 @@ __all__ = [
     "UsageShape",
     "add_windows",
     "cache_is_additive",
+    "read_body_usage",
+    "read_usage",
     "shape_for",
     "token_total",
     "usage_columns",
+    "usage_object",
     "zero_windows",
 ]
