@@ -70,12 +70,20 @@ jobs:
               - '.github/workflows/ci.yml'
             ui:
               # The theme matrix renders the admin panel, so only a change to
-              # what it renders can change its result.  A Python-only admin
-              # route change is covered by the gateway group instead.
+              # what it renders can change its result.  The Python inputs are
+              # included because themes.py and static.py decide scheme
+              # resolution and asset URLs, and a broken URL fails the probes.
+              # A Python-only admin route change is covered by the gateway
+              # group instead.
               - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.css'
               - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.js'
               - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.html'
+              - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/themes.py'
+              - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/static.py'
               - 'tools/theme_matrix/**'
+              # The matrix's own gate lives here; include it so this change and
+              # later edits to the job actually run the job.
+              - '.github/workflows/ci.yml'
 
   shim-catalog:
     # The manifest sources are a hand-written record (`SHIM_SOURCES`), so a
