@@ -83,7 +83,7 @@ def _is_movable_server_result(part: Any, owner: dict[str, int], at: int) -> int 
     """Index of the assistant message *part* belongs to, if it can move back."""
     if not (
         isinstance(part, dict)
-        and part.get("type") == "tool_result"
+        and part.get("type") == ANTHROPIC_TOOL_RESULT_BLOCK
         and (is_intrinsic_part(part) or mcp_blocks.is_mcp_part(part))
     ):
         return None
@@ -378,7 +378,9 @@ class MessagesMessageOps(BaseMessageOps):
         citation = self.content_ops.ir_citation_to_p(part)
         if citation is None:
             report_dropped_citation(part, warnings=warnings)
-        elif anthropic_content and anthropic_content[-1].get("type") == "text":
+        elif anthropic_content and anthropic_content[-1].get("type") == (
+            ANTHROPIC_TEXT_BLOCK
+        ):
             anthropic_content[-1].setdefault("citations", []).append(citation)
         else:
             report_dropped_citation(

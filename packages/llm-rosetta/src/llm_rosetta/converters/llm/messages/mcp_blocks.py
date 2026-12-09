@@ -34,6 +34,7 @@ from llm_rosetta.formats.wire_types import (
     ANTHROPIC_MCP_CALL_BLOCK,
     ANTHROPIC_MCP_LISTING_BLOCK,
     ANTHROPIC_MCP_RESULT_BLOCK,
+    ANTHROPIC_TOOL_USE_BLOCK,
 )
 from llm_rosetta.ir.model import McpListedTool, McpListingPart
 from llm_rosetta.ir.model.parts import ToolCallPart, ToolResultPart
@@ -156,7 +157,7 @@ def call_run_in_turn(blocks: Sequence[Any]) -> bool:
     the turn is a call still to run (the gateway's expansion), and keeps it.
     """
     kinds = {block.get("type") for block in blocks if isinstance(block, dict)}
-    if CALL_BLOCK not in kinds or "tool_use" in kinds:
+    if CALL_BLOCK not in kinds or ANTHROPIC_TOOL_USE_BLOCK in kinds:
         return False
     called = {b["id"] for b in blocks if b.get("type") == CALL_BLOCK}
     answered = {b["tool_use_id"] for b in blocks if b.get("type") == RESULT_BLOCK}

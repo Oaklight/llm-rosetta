@@ -48,6 +48,11 @@ from ...base.helpers.opaque import (
     get_opaque_origin,
     is_own_origin,
 )
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_MCP_CALL_BLOCK,
+    ANTHROPIC_SERVER_TOOL_USE_BLOCK,
+    ANTHROPIC_TOOL_USE_BLOCK,
+)
 from ._constants import (
     ANTHROPIC_REASON_TO_PROVIDER,
     AnthropicEventType,
@@ -57,7 +62,11 @@ from .tool_ops import MessagesToolOps
 
 
 #: The content block types a tool call is written as.
-_TOOL_BLOCKS = ("tool_use", "server_tool_use", "mcp_tool_use")
+_TOOL_BLOCKS = (
+    ANTHROPIC_TOOL_USE_BLOCK,
+    ANTHROPIC_SERVER_TOOL_USE_BLOCK,
+    ANTHROPIC_MCP_CALL_BLOCK,
+)
 
 
 @dataclass

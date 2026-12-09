@@ -26,6 +26,7 @@ from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
 from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_SERVER_TOOL_USE_BLOCK,
     ANTHROPIC_TOOL_RESULT_BLOCK,
     ANTHROPIC_TOOL_USE_BLOCK,
 )
@@ -400,7 +401,7 @@ class MessagesToolOps(BaseToolOps):
             return None
         return cls._finish_call_block(
             {
-                "type": "server_tool_use",
+                "type": ANTHROPIC_SERVER_TOOL_USE_BLOCK,
                 "id": prefixed_tool_call_id(ir_tool_call["tool_call_id"], "srvtoolu_"),
                 "name": cls.server_call_name(
                     kind, str(ir_tool_call.get("tool_name") or "")
@@ -491,10 +492,10 @@ class MessagesToolOps(BaseToolOps):
         Returns:
             IR ToolCallPart.
         """
-        block_type = provider_tool_call.get("type", "tool_use")
+        block_type = provider_tool_call.get("type", ANTHROPIC_TOOL_USE_BLOCK)
         tool_name = provider_tool_call.get("name", "")
 
-        if block_type == "server_tool_use":
+        if block_type == ANTHROPIC_SERVER_TOOL_USE_BLOCK:
             tool_type = "intrinsic"
         else:
             tool_type = "function"
@@ -512,7 +513,7 @@ class MessagesToolOps(BaseToolOps):
         if pm:
             part["provider_metadata"] = pm
 
-        if block_type == "server_tool_use":
+        if block_type == ANTHROPIC_SERVER_TOOL_USE_BLOCK:
             # A newer-version runtime name (e.g. ``bash_code_execution``) folds
             # onto the canonical kind the shim declares; keep ``tool_name`` in
             # step so the IR does not carry two identities for one call.

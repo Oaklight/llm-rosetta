@@ -19,6 +19,7 @@ from llm_rosetta.formats import catalog as _catalog
 from llm_rosetta.formats.wire_types import (
     ANTHROPIC_DETECTABLE_CONTENT_TYPES,
     DECISION_QUESTION_TYPES,
+    INTERACTIONS_CONTENT_PART_TYPES,
     INTERACTIONS_DETECTABLE_STEP_TYPES,
     RESPONSES_DETECTABLE_ITEM_TYPES,
 )
@@ -125,7 +126,7 @@ def is_google_interactions_body(body: dict[str, Any]) -> bool:
             ftype = first.get("type", "")
             if ftype in INTERACTIONS_DETECTABLE_STEP_TYPES:
                 return True
-            if ftype in ("text", "image", "audio", "document", "video"):
+            if ftype in INTERACTIONS_CONTENT_PART_TYPES:
                 return "contents" not in body and "messages" not in body
     return False
 

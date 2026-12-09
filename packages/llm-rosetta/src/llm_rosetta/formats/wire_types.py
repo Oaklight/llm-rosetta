@@ -2,8 +2,15 @@
 
 :mod:`llm_rosetta.formats` is the foundation the converters read, and a body
 detector lives here: detection must never import ``converters``.  A vocabulary
-that a converter branches on therefore lives here too, so one edit adds a wire
-type to the converter and to detection at the same time.
+that a converter branches on therefore lives here too, so adding a wire type to
+a category reaches both the converter and detection in one edit.
+
+Two deliberate exceptions keep detection honest.  A type newly gained by a
+detection vocabulary that another dialect also uses is listed in
+``DETECTION_SHARED_WIRE_TYPES``: conversion knows it, detection leaves it out
+because the body cannot be attributed.  ``function_call`` is shared too, but it
+was already in the Responses detection set before this split, so it keeps its
+historical Responses attribution instead of joining that set.
 
 Each aggregate set is composed from the smaller sets beside it.  Add a type to
 its category, never to the aggregate; the modules that consume a vocabulary
@@ -33,6 +40,7 @@ __all__ = [
     "ANTHROPIC_TOOL_USE_BLOCK",
     "DECISION_QUESTION_TYPES",
     "DETECTION_SHARED_WIRE_TYPES",
+    "INTERACTIONS_CONTENT_PART_TYPES",
     "INTERACTIONS_CORE_STEP_TYPES",
     "INTERACTIONS_DETECTABLE_STEP_TYPES",
     "INTERACTIONS_FUNCTION_CALL_STEP",
@@ -130,8 +138,9 @@ RESPONSES_OPAQUE_ITEM_TYPES = frozenset({"compaction"})
 #: Content-part types an input list may start with.
 RESPONSES_TEXT_PART_TYPES = frozenset({"input_text", "output_text"})
 
-#: Every item type the Responses converter reads.  Detection uses this set:
-#: a body whose first input/output item names one of these is a Responses body.
+#: Every item type the Responses converter reads.  Detection uses
+#: ``RESPONSES_DETECTABLE_ITEM_TYPES`` below, which leaves out the spellings
+#: shared with another dialect (``file_search_call``).
 RESPONSES_ITEM_TYPES = frozenset(
     {
         RESPONSES_MESSAGE_ITEM,
@@ -146,12 +155,12 @@ RESPONSES_ITEM_TYPES = frozenset(
     }
 )
 
-#: Wire spellings that more than one dialect uses.  A body whose first item is
-#: one of these cannot be attributed to a format, so detection leaves it out
-#: while conversion keeps it in both complete sets.  Only a type gained by a
-#: conversion vocabulary may be listed here: ``function_call`` is also shared,
-#: but Responses has claimed it since before this split and detection must not
-#: change for existing bodies.
+#: Wire spellings newly gained by a *detection* vocabulary that another
+#: dialect also uses.  Detection leaves them out because the body cannot be
+#: attributed, while conversion keeps them in both complete sets.  The
+#: criterion is the detection vocabulary, not conversion: ``function_call`` is
+#: shared in both, but it was already in the Responses detection set before
+#: this split, so it keeps its historical attribution instead of joining here.
 DETECTION_SHARED_WIRE_TYPES = frozenset({"file_search_call"})
 
 #: The item types detection may use: the full converter vocabulary minus the
@@ -209,6 +218,13 @@ ANTHROPIC_DETECTABLE_CONTENT_TYPES = ANTHROPIC_CONTENT_TYPES - {ANTHROPIC_TEXT_B
 # ---------------------------------------------------------------------------
 # Google Interactions step types
 # ---------------------------------------------------------------------------
+
+#: Content-part types an ``input`` list may carry.  The converter implements
+#: text and image; detection recognises the full set so a content list still
+#: identifies the format, and conversion reports the unsupported kinds.
+INTERACTIONS_CONTENT_PART_TYPES = frozenset(
+    {"text", "image", "audio", "document", "video"}
+)
 
 INTERACTIONS_USER_INPUT_STEP = "user_input"
 INTERACTIONS_MODEL_OUTPUT_STEP = "model_output"
