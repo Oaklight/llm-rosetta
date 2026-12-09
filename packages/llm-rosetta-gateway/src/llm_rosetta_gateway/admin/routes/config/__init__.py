@@ -43,6 +43,17 @@ from .payload import (
     _get_model_type_metadata,
     get_config,
 )
+from .provider_groups import (
+    create_group_alias,
+    delete_group_channel,
+    delete_provider_group,
+    fetch_group_channel_models,
+    get_group_channel_impact,
+    put_group_channel,
+    put_provider_group,
+    test_group_channel,
+    toggle_group_channel,
+)
 from .providers import (
     delete_provider,
     put_provider,
@@ -104,9 +115,14 @@ __all__ = [
     "bulk_add_models",
     "bulk_update_models",
     "check_routing_loops",
+    "create_group_alias",
+    "delete_group_channel",
     "delete_model",
     "delete_provider",
+    "delete_provider_group",
+    "fetch_group_channel_models",
     "fetch_upstream_models",
+    "get_group_channel_impact",
     "get_config",
     "get_extension_config",
     "get_extension_removal_plan",
@@ -125,14 +141,18 @@ __all__ = [
     "post_shim_enabled",
     "put_extension_config",
     "put_mcp_settings",
+    "put_group_channel",
     "put_model",
     "put_provider",
+    "put_provider_group",
     "put_server_settings",
     "put_shim_sources",
     "register_config_routes",
     "reload_config",
     "remove_model_provider",
     "reorder_model_providers",
+    "test_group_channel",
+    "toggle_group_channel",
     "toggle_model",
     "toggle_provider",
     "update_model_provider",
@@ -153,6 +173,42 @@ def register_config_routes(app: Any) -> None:
     )
     app.route("/admin/api/config/providers/<name>/key", methods=["GET"])(
         get_provider_key
+    )
+    # Provider groups: one card per account, one route pair per channel.  The
+    # compiled id carries ``/``, so the group and channel are separate path
+    # parameters and the handlers join them; a ``<name>`` segment cannot.
+    app.route("/admin/api/config/provider-groups/<group>", methods=["PUT"])(
+        _guard("providers", put_provider_group)
+    )
+    app.route("/admin/api/config/provider-groups/<group>", methods=["DELETE"])(
+        _guard("providers", delete_provider_group)
+    )
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["PUT"],
+    )(_guard("providers", put_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["DELETE"],
+    )(_guard("providers", delete_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/toggle",
+        methods=["POST"],
+    )(_guard("providers", toggle_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/impact",
+        methods=["GET"],
+    )(_guard("providers", get_group_channel_impact))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/models",
+        methods=["GET"],
+    )(_guard("providers", fetch_group_channel_models))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
+        methods=["POST"],
+    )(_guard("providers", test_group_channel))
+    app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
+        _guard("models", create_group_alias)
     )
     app.route("/admin/api/config/models/<path:name>", methods=["PUT"])(
         _guard("models", put_model)

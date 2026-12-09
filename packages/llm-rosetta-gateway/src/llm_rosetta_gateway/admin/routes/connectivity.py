@@ -20,14 +20,27 @@ def _resolve_base_url(provider_cfg: dict, config: Any, name: str) -> str:
     return url
 
 
-async def test_provider_connectivity(request: Any, name: str) -> Response:
+async def test_provider_connectivity(request: Any, name: str | None = None) -> Response:
     """Probe a provider's base_url and endpoint paths for reachability.
 
     Checks:
     1. Base URL reachability (GET with short timeout)
     2. Each configured endpoint (models list, embedding, rerank)
     3. Double version prefix detection
+
+    Args:
+        request: The admin request.
+        name: The runtime provider id.  A group channel's id carries a slash,
+            so its route passes the compiled id explicitly rather than through
+            ``<name>``, which cannot match one.
     """
+    if name is None:
+        name = request.path_params["name"]
+    return await _test_provider_connectivity(request, name)
+
+
+async def _test_provider_connectivity(request: Any, name: str) -> Response:
+    """The probe itself, on a resolved runtime provider id."""
     config = admin_context(request).served_config()
     if config is None:
         return JSONResponse({"error": "No config loaded"}, status_code=500)

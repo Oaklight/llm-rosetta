@@ -397,13 +397,114 @@ def _mask_provider_entry(name: str, cfg: Any) -> dict[str, Any]:
     return masked
 
 
+def _models_per_runtime_id(gateway_config: Any) -> dict[str, int]:
+    """How many model aliases name each runtime provider id.
+
+    Counting from the live routes (not from string matching on the document)
+    keeps a renamed or disabled lane out of the number, and a model that names
+    one channel twice counts once for that channel.
+    """
+    counts: dict[str, int] = {}
+    routes = getattr(gateway_config, "models", {}) or {}
+    for route in routes.values():
+        seen: set[str] = set()
+        for lane in getattr(route, "providers", ()) or ():
+            name = getattr(lane, "name", None)
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
+def _group_channel_payload(
+    *,
+    compiled: str,
+    channel: dict[str, Any],
+    group: dict[str, Any],
+    gateway_config: Any,
+    provider_types: dict[str, Any],
+    shim_names: dict[str, Any],
+    providers: dict[str, Any],
+    raw_providers: dict[str, Any],
+    models_per_id: dict[str, int],
+) -> dict[str, Any]:
+    """One channel's card row: identity, endpoint, live status, model count.
+
+    Nothing here is taken from the compiled entry wholesale: that entry carries
+    the group's credential.  Only named fields travel, and the credential
+    itself never does.
+    """
+    info = providers.get(compiled)
+    raw_cfg = raw_providers.get(compiled)
+    raw_cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+    shim_name = shim_names.get(compiled) or channel.get("shim") or channel.get("type")
+    shim = get_shim(shim_name) if isinstance(shim_name, str) and shim_name else None
+    enabled = channel.get("enabled", True) is not False
+    marker = raw_cfg.get("_auto_disabled")
+    failed = isinstance(marker, dict)
+    if enabled and info is None and compiled in raw_providers and not failed:
+        # The entry was built from a valid document but the runtime factory
+        # refused it; the reload records the reason on the raw entry.
+        failed = True
+    status = "failed" if failed else ("off" if not enabled else "ok")
+    base_url = (
+        getattr(info, "base_url", None)
+        or channel.get("base_url")
+        or (shim.connection.base_url if shim is not None else None)
+    )
+    models_path = (
+        (getattr(gateway_config, "provider_models_paths", {}) or {}).get(compiled)
+        or channel.get("models_path")
+        or group.get("models_path")
+        or (shim.connection.models_path if shim is not None else None)
+    )
+    payload: dict[str, Any] = {
+        **channel,
+        "id": compiled,
+        "format": provider_types.get(compiled)
+        or (shim.format if shim is not None else channel.get("type")),
+        "shim": shim_name,
+        "base_url": base_url,
+        "models_path": models_path,
+        "enabled": enabled,
+        "status": status,
+        "model_count": models_per_id.get(compiled, 0),
+        "credential_source": getattr(info, "credential_source", None),
+        "keyless": bool(getattr(info, "keyless", False)),
+        "mints_credential": bool(getattr(info, "mints_credential", False)),
+        "credentials_pending": bool(getattr(info, "credentials_pending", False)),
+    }
+    token_status = getattr(info, "token_status", None) if info is not None else None
+    if token_status is not None:
+        payload["token_status"] = catalogue().public_token_status(token_status)
+    if isinstance(marker, dict):
+        payload["_auto_disabled"] = {
+            key: str(marker[key])
+            for key in ("reason", "category", "shim")
+            if marker.get(key) is not None
+        }
+    return payload
+
+
+def _group_status(channels: dict[str, Any]) -> str:
+    """Aggregate a card's status: a failed channel is the headline."""
+    statuses = [row.get("status") for row in channels.values()]
+    if "failed" in statuses:
+        return "failed"
+    if statuses and all(status == "off" for status in statuses):
+        return "off"
+    return "ok"
+
+
 def _provider_groups_payload(gateway_config: Any) -> dict[str, Any]:
     """The compiled ``provider_groups`` view, ready for the provider card.
 
     The config builds this view while loading; it carries ids, labels, logos
     and channel metadata but no credential value.  Each channel is enriched
-    here with the live format, shim and credential source, so the next PR's
-    card does not have to re-resolve the shim layer itself.
+    here with the live format, shim, endpoint, status and model count, so the
+    card does not have to re-resolve the shim layer or cross-reference the
+    flat provider payload.
 
     Args:
         gateway_config: The served config, or ``None``.
@@ -417,26 +518,43 @@ def _provider_groups_payload(gateway_config: Any) -> dict[str, Any]:
     provider_types = getattr(gateway_config, "provider_types", {}) or {}
     shim_names = getattr(gateway_config, "provider_shim_names", {}) or {}
     providers = getattr(gateway_config, "providers", {}) or {}
+    raw_providers = getattr(gateway_config, "raw_providers", {}) or {}
+    models_per_id = _models_per_runtime_id(gateway_config)
     out: dict[str, Any] = {}
     for group_id, group in groups.items():
         if not isinstance(group, dict):
             continue
         channels: dict[str, Any] = {}
+        member_models: set[str] = set()
         for channel_id, channel in (group.get("channels") or {}).items():
             if not isinstance(channel, dict):
                 continue
             compiled = channel.get("id") or f"{group_id}/{channel_id}"
-            info = providers.get(compiled)
-            channels[channel_id] = {
-                **channel,
-                "format": provider_types.get(compiled),
-                "shim": shim_names.get(compiled) or channel.get("shim"),
-                "credential_source": getattr(info, "credential_source", None),
-            }
+            channels[channel_id] = _group_channel_payload(
+                compiled=compiled,
+                channel=channel,
+                group=group,
+                gateway_config=gateway_config,
+                provider_types=provider_types,
+                shim_names=shim_names,
+                providers=providers,
+                raw_providers=raw_providers,
+                models_per_id=models_per_id,
+            )
+            member_models.update(
+                name
+                for name, route in (getattr(gateway_config, "models", {}) or {}).items()
+                if any(
+                    getattr(lane, "name", None) == compiled
+                    for lane in getattr(route, "providers", ()) or ()
+                )
+            )
         owner = providers.get(group.get("credential_owner"))
         out[group_id] = {
             **group,
             "channels": channels,
+            "status": _group_status(channels),
+            "model_count": len(member_models),
             # The account's credential source, never its value.
             "credential_source": getattr(owner, "credential_source", None),
             "keyless": bool(getattr(owner, "keyless", False)),
