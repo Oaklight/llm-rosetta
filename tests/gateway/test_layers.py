@@ -340,8 +340,10 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "error_codes",
         "keystore",
         "observability",
+        "transport",
     ),
     "model_types": (),
+    "observability": ("transport",),
     "ops": (
         "config",
         "middleware",

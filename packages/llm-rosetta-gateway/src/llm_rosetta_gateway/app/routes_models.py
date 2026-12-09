@@ -16,6 +16,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
 from ..observability.logging import get_logger
 from ..model_types import retired_type_message
 from ..transport import TransportResolver, resolver_for_app
+from ..transport.credential_schemes import has_credential_header
 from .models_limits import advertised_limits
 
 
@@ -287,7 +288,7 @@ def prefers_google(request: Any) -> bool:
     presence is what tells the two apart.  The OpenAI/Anthropic clients send
     a bearer token instead.
     """
-    return bool(request.headers.get("x-goog-api-key"))
+    return has_credential_header("google", request.headers)
 
 
 async def handle_list_models_v1(request: Any) -> Response:

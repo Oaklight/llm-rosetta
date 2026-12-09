@@ -72,6 +72,12 @@ class GatewayCatalogue:
 
         return get_base_type_hints(provider_type)
 
+    def client_auth_example(self, auth: str | None) -> dict[str, str]:
+        """The client header a wire's API Keys sample shows."""
+        from ..transport.credential_schemes import client_example
+
+        return client_example(auth)
+
     def default_supports_custom_tools(self, provider_type: str) -> bool:
         """Whether a base format supports custom tools by default."""
         from ..config.providers import get_default_supports_custom_tools

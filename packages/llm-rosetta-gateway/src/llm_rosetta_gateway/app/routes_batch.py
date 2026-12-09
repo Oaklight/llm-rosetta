@@ -55,6 +55,7 @@ from ..transport._base import (
     UpstreamConnectionError,
     UpstreamTimeoutError,
 )
+from ..transport.credential_schemes import has_credential_header
 from ..transport.http.transport import HttpRawStream
 from .batch_cross_routes import (
     CrossRefusal,
@@ -1132,7 +1133,7 @@ def _openai_or_gemini(openai_handler: Any, gemini_handler: Any) -> Any:
     gemini_route = _wrap(gemini_handler, surface="google")
 
     async def _route(request: Any, **path_params: Any) -> Any:
-        if request.headers.get("x-goog-api-key"):
+        if has_credential_header("google", request.headers):
             return await gemini_route(request, **path_params)
         return await openai_route(request, **path_params)
 
