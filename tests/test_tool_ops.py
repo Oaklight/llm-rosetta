@@ -57,6 +57,18 @@ REMOVED_ALIASES = [
 # ==================== to_* shortcuts ====================
 
 
+class TestSupportedProviders:
+    def test_the_supported_list_is_the_public_vocabulary(self):
+        from typing import get_args
+
+        from llm_rosetta.tool_ops import ToolProvider, _tool_providers
+
+        assert set(_tool_providers()) == set(get_args(ToolProvider))
+        # ``acp`` has a converter with tool ops, but it is upstream-only and
+        # not a source a caller names here.
+        assert "acp" not in _tool_providers()
+
+
 class TestToProvider:
     """Test IR → provider conversion shortcuts."""
 

@@ -170,7 +170,6 @@ def get_converter_class(model_type: str, format_name: str) -> type:
     formats = _converter_map(model_type)
     cls = formats.get(format_name)
     if cls is None:
-        retired_names.check_not_retired(format_name, retired_names.PROVIDER_TYPE)
         noun = _MODEL_TYPE_NOUNS.get(model_type, model_type)
         raise ValueError(
             _unknown_lookup_message(f"{noun} format", format_name, formats)

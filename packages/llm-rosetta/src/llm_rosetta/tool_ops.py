@@ -35,7 +35,7 @@ Example usage::
     provider_call = tool_ops.call_to_provider(ir_call, provider="chat_completions")
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from .converters.llm.chat_completions import ChatCompletionsToolOps
 from .converters.llm.google_generate import GoogleGenerateToolOps
@@ -86,11 +86,18 @@ ToolProvider = Literal[
 
 
 def _tool_providers() -> tuple[str, ...]:
-    """Return the llm formats whose converter ships a ToolOps class."""
+    """Return the llm formats whose converter ships a ToolOps class.
+
+    Restricted to the public :data:`ToolProvider` vocabulary: ``acp`` is an
+    upstream-only lane and not a source a caller can name here, even though
+    its converter carries tool ops.
+    """
+    public = frozenset(get_args(ToolProvider))
     return tuple(
         format_name
         for format_name, converter_cls in CONVERTER_REGISTRY["llm"].items()
-        if getattr(converter_cls, "tool_ops_class", None) is not None
+        if format_name in public
+        and getattr(converter_cls, "tool_ops_class", None) is not None
     )
 
 
