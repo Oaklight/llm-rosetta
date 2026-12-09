@@ -38,6 +38,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Every package names the repositories the catalogue lists
         # `continue-on-error` so the report step still runs and files the verdict.
