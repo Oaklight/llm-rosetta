@@ -21,10 +21,11 @@ def relay_response(resp: Any, request_id: str) -> Response:
     The transport hands back the body, not its headers, so the raw bytes are
     preferred: they are byte-for-byte what the upstream sent.  A lane that
     fills ``body`` but leaves ``raw_content`` empty (a capability transport,
-    say) would otherwise answer ``{}``, so its parsed body is serialized
-    instead.  The content type is inferred from the bytes actually sent: an
-    error page the transport could not parse as JSON (an HTML 502 from a
-    proxy, say) is not relabelled as JSON.
+    say) would otherwise answer an empty body, so its parsed body is
+    serialized instead.  A parsed body also means the answer is JSON, so it
+    sets the content type without parsing the bytes again; raw bytes with no
+    parsed body are probed, so an error page the transport could not parse as
+    JSON (an HTML 502 from a proxy, say) is not relabelled as JSON.
 
     Args:
         resp: The upstream response (``status_code``, ``body``,
@@ -36,13 +37,18 @@ def relay_response(resp: Any, request_id: str) -> Response:
         type, marked ``x-rosetta-conversion: passthrough``.
     """
     raw = resp.raw_content
-    if not raw and resp.body is not None:
-        raw = json.dumps(resp.body).encode()
-    try:
-        json.loads(raw or b"")
+    if resp.body is not None:
+        # A parsed body is JSON by contract; no need to parse the bytes just
+        # to learn that.  An empty raw is this helper's own serialization.
         content_type = "application/json"
-    except ValueError:
-        content_type = "text/plain; charset=utf-8"
+        if not raw:
+            raw = json.dumps(resp.body).encode()
+    else:
+        try:
+            json.loads(raw or b"")
+            content_type = "application/json"
+        except ValueError:
+            content_type = "text/plain; charset=utf-8"
     response = Response(
         body=raw,
         status_code=resp.status_code,

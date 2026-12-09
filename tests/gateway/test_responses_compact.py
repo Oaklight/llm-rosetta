@@ -116,6 +116,21 @@ class TestPassThrough:
         assert response.body == raw
         assert response.headers["x-rosetta-conversion"] == "passthrough"
 
+    def test_a_parsed_body_without_raw_bytes_is_still_relayed(self):
+        """The one helper serves a lane that hands back only the parsed body."""
+        transport = _transport(
+            UpstreamResponse(status_code=200, body=COMPACTED, raw_content=b"")
+        )
+
+        response = asyncio.run(
+            handle_responses_compact(_request(COMPACTION_BODY, transport), _config())
+        )
+
+        assert response.status_code == 200
+        assert json.loads(response.body) == COMPACTED
+        assert response.headers["Content-Type"] == "application/json"
+        assert response.headers["x-rosetta-conversion"] == "passthrough"
+
     def test_it_is_sent_to_the_compact_sibling_of_the_responses_endpoint(self):
         transport = _transport(
             UpstreamResponse(status_code=200, body=COMPACTED, raw_content=b"{}")
