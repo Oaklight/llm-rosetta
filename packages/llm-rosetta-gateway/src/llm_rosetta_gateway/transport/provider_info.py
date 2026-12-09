@@ -6,7 +6,8 @@ upstream provider at the transport level:
 * :class:`KeyRing` — round-robin API key selector.
 * :class:`ProviderInfo` — base URL, auth headers, URL templates.
 * Auth header builder functions (``openai_auth``, ``anthropic_auth``,
-  ``google_auth``).
+  ``google_auth``), thin wrappers over the one credential-scheme table in
+  :mod:`transport.credential_schemes`.
 
 Higher-level factory logic (shim resolution, config parsing) stays in
 ``gateway.config.providers``.
@@ -21,6 +22,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
+from .credential_schemes import auth_headers
 from .lane_allowance import UNBOUND, LaneAllowanceSink
 
 # Type alias for auth-header builder callables
@@ -739,15 +741,15 @@ def no_auth(_api_key: str) -> dict[str, str]:
 
 
 def openai_auth(api_key: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {api_key}"}
+    """Build a Bearer-token Authorization header for *api_key*."""
+    return auth_headers("openai", api_key)
 
 
 def anthropic_auth(api_key: str) -> dict[str, str]:
-    return {
-        "x-api-key": api_key,
-        "anthropic-version": "2023-06-01",
-    }
+    """Build Anthropic's API-key headers for *api_key*."""
+    return auth_headers("anthropic", api_key)
 
 
 def google_auth(api_key: str) -> dict[str, str]:
-    return {"x-goog-api-key": api_key}
+    """Build Google's API-key header for *api_key*."""
+    return auth_headers("google", api_key)
