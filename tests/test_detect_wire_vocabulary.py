@@ -24,6 +24,12 @@ from llm_rosetta.formats.detect import detect_format
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+#: Fixtures that exercise a vocabulary the refactor widened.  They are kept
+#: out of the old-vs-new equivalence corpus on purpose: the old literals did
+#: not know these types, and the point of the directory is that the derived
+#: vocabularies now do.
+WIDENED_FIXTURES = FIXTURES / "widened"
+
 # ---------------------------------------------------------------------------
 # The pre-#2032 literals, frozen
 # ---------------------------------------------------------------------------
@@ -153,9 +159,11 @@ def _iter_json(value: Any):
 
 
 def _fixture_bodies() -> list[tuple[str, dict[str, Any]]]:
-    """Every request-shaped body in ``tests/fixtures``."""
+    """Every request-shaped body in ``tests/fixtures``, widened ones aside."""
     bodies: list[tuple[str, dict[str, Any]]] = []
     for path in sorted(FIXTURES.rglob("*.json")):
+        if WIDENED_FIXTURES in path.parents:
+            continue
         data = json.loads(path.read_text(encoding="utf-8"))
         for body in _iter_json(data):
             if any(key in body for key in ("input", "output", "contents", "messages")):
@@ -177,6 +185,25 @@ def test_detection_is_unchanged_on_the_fixture_corpus():
     assert differences == []
 
 
+_WIDENED_FIXTURE_CASES = {
+    "anthropic_server_tool_use.json": "messages",
+    "interactions_google_search_call.json": "google_interactions",
+}
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected"),
+    sorted(_WIDENED_FIXTURE_CASES.items()),
+)
+def test_a_widened_type_is_why_the_fixture_detects(fixture_name: str, expected: str):
+    """Real-shaped bodies prove the widened types reach the right format."""
+    body = json.loads((WIDENED_FIXTURES / fixture_name).read_text(encoding="utf-8"))
+    assert detect_format(body) == expected
+    # The type was outside the frozen literal set: this is a deliberate gain,
+    # not a body the old detector already classified correctly.
+    assert _old_detect(body) != expected
+
+
 def _response_body(item_type: str) -> dict[str, Any]:
     return {"input": [{"type": item_type}]}
 
@@ -196,11 +223,30 @@ def _decision_body(question_type: str) -> dict[str, Any]:
     }
 
 
+def _interactions_detection(step_type: str) -> str | None:
+    """The format a bare step-list body is attributed to, or ``None``.
+
+    ``function_call`` is also a Responses item type and Responses is detected
+    first; it keeps that attribution.  A type shared by both dialects is left
+    out of both detection sets, so neither format may claim it.
+    """
+    if step_type in wire_types.DETECTION_SHARED_WIRE_TYPES:
+        return None
+    if step_type in wire_types.RESPONSES_DETECTABLE_ITEM_TYPES:
+        return "open_responses"
+    return "google_interactions"
+
+
 #: A regression corpus: every vocabulary member and the format it identifies.
 _DETECTION_CASES = [
     *(
         (f"responses:{item_type}", _response_body(item_type), "open_responses")
-        for item_type in sorted(wire_types.RESPONSES_ITEM_TYPES)
+        for item_type in sorted(wire_types.RESPONSES_DETECTABLE_ITEM_TYPES)
+    ),
+    (
+        "responses:shared-file-search-call-is-not-attributable",
+        _response_body("file_search_call"),
+        None,
     ),
     *(
         (f"anthropic:{block_type}", _anthropic_body(block_type), "messages")
@@ -215,12 +261,7 @@ _DETECTION_CASES = [
         (
             f"interactions:{step_type}",
             _interactions_body(step_type),
-            # ``function_call`` is also a Responses item type and Responses is
-            # detected first; the overlap is why a real step list starts with
-            # ``user_input``.
-            "open_responses"
-            if step_type in wire_types.RESPONSES_ITEM_TYPES
-            else "google_interactions",
+            _interactions_detection(step_type),
         )
         for step_type in sorted(wire_types.INTERACTIONS_STEP_TYPES)
     ),
@@ -266,7 +307,6 @@ def test_the_converters_read_the_shared_vocabulary():
     from llm_rosetta.converters.decisions import systemone
     from llm_rosetta.converters.llm.google_interactions import mcp_steps
     from llm_rosetta.converters.llm.messages import mcp_blocks
-    from llm_rosetta.converters.llm.open_responses import mcp_items
     from llm_rosetta.converters.llm.open_responses.message_ops import (
         OpenResponsesMessageOps,
     )
@@ -282,10 +322,50 @@ def test_the_converters_read_the_shared_vocabulary():
         OpenResponsesMessageOps._OPAQUE_ITEM_TYPES
         is wire_types.RESPONSES_OPAQUE_ITEM_TYPES
     )
-    assert mcp_items.ITEM_TYPES is wire_types.RESPONSES_MCP_ITEM_TYPES
     assert mcp_blocks.BLOCK_TYPES is wire_types.ANTHROPIC_MCP_BLOCK_TYPES
     assert mcp_steps.STEP_TYPES is wire_types.INTERACTIONS_MCP_STEP_TYPES
     assert systemone._IR_TO_WIRE_TYPE is wire_types.SYSTEMONE_IR_TO_WIRE_TYPE
     assert (
         openai_decisions._IR_TO_WIRE_TYPE is wire_types.OPENAI_DECISIONS_IR_TO_WIRE_TYPE
+    )
+
+
+def test_the_mcp_item_category_matches_the_reader_table():
+    """The dispatch set derives from ``READERS``; the category is pinned to it.
+
+    A member without a reader would make the membership test pass and the
+    dispatch raise ``KeyError``, so the two must name the same set.
+    """
+    from llm_rosetta.converters.llm.open_responses import mcp_items
+
+    assert set(mcp_items.READERS) == wire_types.RESPONSES_MCP_ITEM_TYPES
+    assert mcp_items.ITEM_TYPES == frozenset(mcp_items.READERS)
+
+
+def test_the_interaction_server_vocabulary_matches_the_converter_catalogue():
+    """The catalogue owns the rows; the foundation set mirrors its projection."""
+    from llm_rosetta.converters.llm.google_interactions.tool_ops import (
+        SERVER_CALL_TYPES,
+        SERVER_RESULT_TYPES,
+    )
+
+    assert wire_types.INTERACTIONS_SERVER_CALL_STEP_TYPES == frozenset(
+        SERVER_CALL_TYPES
+    )
+    assert wire_types.INTERACTIONS_SERVER_RESULT_STEP_TYPES == frozenset(
+        SERVER_RESULT_TYPES
+    )
+
+
+def test_the_detection_vocabularies_share_only_the_legacy_type():
+    """A shared wire spelling cannot be attributed; only ``function_call`` is.
+
+    ``function_call`` predates the split and Responses has always claimed it,
+    so detection keeps that answer.  Any other overlap means a shared type was
+    added to a detection set by mistake.
+    """
+    assert (
+        wire_types.RESPONSES_DETECTABLE_ITEM_TYPES
+        & wire_types.INTERACTIONS_DETECTABLE_STEP_TYPES
+        == frozenset({"function_call"})
     )

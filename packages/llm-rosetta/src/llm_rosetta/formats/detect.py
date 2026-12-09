@@ -19,8 +19,8 @@ from llm_rosetta.formats import catalog as _catalog
 from llm_rosetta.formats.wire_types import (
     ANTHROPIC_DETECTABLE_CONTENT_TYPES,
     DECISION_QUESTION_TYPES,
-    INTERACTIONS_STEP_TYPES,
-    RESPONSES_ITEM_TYPES,
+    INTERACTIONS_DETECTABLE_STEP_TYPES,
+    RESPONSES_DETECTABLE_ITEM_TYPES,
 )
 
 #: A predicate over a raw request body.
@@ -34,7 +34,11 @@ _DECISION_PRIORITY = 10
 
 
 def is_decision_body(body: dict[str, Any]) -> bool:
-    """Check if body matches the System One decision format: state + questions."""
+    """Check if body matches a decision format: state + questions.
+
+    The question spelling is either format's: System One's ``noul`` or OpenAI
+    Decisions' ``predicate``.  The two are told apart by route, not by body.
+    """
     if "state" not in body or "questions" not in body:
         return False
     questions = body["questions"]
@@ -90,7 +94,9 @@ def is_open_responses_body(body: dict[str, Any]) -> bool:
     if not isinstance(items, list) or len(items) == 0:
         return False
     first = items[0]
-    return isinstance(first, dict) and first.get("type") in RESPONSES_ITEM_TYPES
+    return (
+        isinstance(first, dict) and first.get("type") in RESPONSES_DETECTABLE_ITEM_TYPES
+    )
 
 
 def is_google_generate_body(body: dict[str, Any]) -> bool:
@@ -117,7 +123,7 @@ def is_google_interactions_body(body: dict[str, Any]) -> bool:
         first = inp[0]
         if isinstance(first, dict):
             ftype = first.get("type", "")
-            if ftype in INTERACTIONS_STEP_TYPES:
+            if ftype in INTERACTIONS_DETECTABLE_STEP_TYPES:
                 return True
             if ftype in ("text", "image", "audio", "document", "video"):
                 return "contents" not in body and "messages" not in body

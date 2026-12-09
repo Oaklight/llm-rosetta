@@ -28,7 +28,6 @@ from llm_rosetta.ir.tools.arguments import (
 from llm_rosetta.formats.wire_types import (
     RESPONSES_MCP_APPROVAL_REQUEST_ITEM,
     RESPONSES_MCP_APPROVAL_RESPONSE_ITEM,
-    RESPONSES_MCP_ITEM_TYPES,
     RESPONSES_MCP_LISTING_ITEM,
 )
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
@@ -222,7 +221,11 @@ READERS: dict[str, Any] = {
     APPROVAL_REQUEST_ITEM: lambda item: (approval_request_to_ir(item), "assistant"),
     APPROVAL_RESPONSE_ITEM: lambda item: (approval_response_to_ir(item), "user"),
 }
-ITEM_TYPES = RESPONSES_MCP_ITEM_TYPES
+#: The dispatch set is what has a reader; deriving it from ``READERS`` keeps a
+#: membership test from passing for a type the dispatch cannot handle.  A test
+#: pins ``READERS`` to ``RESPONSES_MCP_ITEM_TYPES`` so the shared category and
+#: this table cannot drift apart.
+ITEM_TYPES = frozenset(READERS)
 
 
 def call_result_to_ir(item: dict[str, Any]) -> Any | None:

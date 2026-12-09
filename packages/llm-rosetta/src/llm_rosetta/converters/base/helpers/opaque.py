@@ -78,9 +78,10 @@ DUMMY_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
 #:
 #: * ``messages`` is the only Anthropic chat format, so its row names itself;
 #: * ``chat_completions`` and ``open_responses`` are both ``openai`` on the
-#:   wire, but their opaque carriers differ (Responses ``encrypted_content``
-#:   has no Chat Completions spelling), so neither may claim the other's
-#:   value; each row names itself;
+#:   wire and both write an ``encrypted_content`` field, but the blobs are
+#:   bound to different providers: Responses binds its blob to the reasoning
+#:   item id, while Chat Completions carries a vendor-extension blob.  A blob
+#:   from one is not valid for the other, so each row names itself;
 #: * ``google_generate`` and ``google_interactions`` share Gemini thought
 #:   signatures, so each row admits both tags.
 #:

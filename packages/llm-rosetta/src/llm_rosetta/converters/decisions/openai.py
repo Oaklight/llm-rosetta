@@ -38,6 +38,8 @@ from llm_rosetta.ir.model.decision import (
 _MARK = "<<<rosetta:assertion>>>"
 """Marks the reversible JSON envelope for a predicate's folded criteria."""
 
+_WIRE_ASSERTION = _IR_TO_WIRE_TYPE["assertion"]
+
 
 def _image_data_url(part: dict[str, Any]) -> str:
     if "image_url" in part:
@@ -350,7 +352,7 @@ def _answer_from_wire(a: dict[str, Any]) -> dict[str, Any]:
         if a.get("reason"):
             result["reason"] = a["reason"]
         return result
-    if wire_type == "predicate":
+    if wire_type == _WIRE_ASSERTION:
         result = {"type": "assertion", "probability": a["probability"]}
         _maybe_set(result, a, "unknown_probability")
         return result
@@ -384,7 +386,7 @@ def _answer_to_wire(name: str, a: Mapping[str, Any]) -> dict[str, Any]:
     ir_type = a.get("type", "")
     if ir_type == "assertion":
         result: dict[str, Any] = {
-            "type": "predicate",
+            "type": _WIRE_ASSERTION,
             "name": name,
             "probability": a["probability"],
         }

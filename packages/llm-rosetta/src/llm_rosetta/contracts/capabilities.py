@@ -33,9 +33,9 @@ __all__ = ["resolve_capabilities"]
 #: :func:`resolve_capabilities` falls back to it only when neither an
 #: explicit list nor a shim's own ``default_capabilities`` says otherwise.
 #:
-#: Lives here, not in ``formats.catalog``: ``formats`` already imports
-#: ``contracts`` (``FormatSpec`` declarations read ``contracts.routing``), so
-#: the reverse import would be a cycle.  ``acp`` is deliberately absent — a
+#: Lives here, not in ``formats.catalog``: ``formats/__init__.py`` imports
+#: ``contracts.usage.semantics`` to register the catalog's usage shapes, so the
+#: reverse import would close a cycle.  ``acp`` is deliberately absent — a
 #: frozen, upstream-only lane this epic does not extend — and a missing key
 #: reads as "no baseline", same as always.  The literal is pinned by
 #: ``tests/test_capability_baseline.py``: every set is checked against the

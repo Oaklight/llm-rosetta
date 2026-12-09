@@ -1,0 +1,10 @@
+{
+  "model": "gemini-3-flash",
+  "input": [
+    {
+      "type": "google_search_call",
+      "id": "gs_1",
+      "arguments": {"query": "llm-rosetta"}
+    }
+  ]
+}
