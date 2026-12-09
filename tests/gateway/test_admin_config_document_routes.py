@@ -8,6 +8,7 @@ survives under its old name.
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,7 @@ from llm_rosetta_gateway.admin.routes.config.providers import (
 from llm_rosetta_gateway.admin.routes.routing import put_model_routing
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
 from llm_rosetta_gateway.config import GatewayConfig, JsoncConfigIO
+from llm_rosetta_gateway.config.edit import ConfigDraft
 
 PROVIDER = {"type": "openai--chat_completions", "base_url": "https://p.test"}
 
@@ -41,6 +43,7 @@ def _request(
     *,
     path_params: dict[str, str] | None = None,
     body: dict[str, Any] | None = None,
+    query_params: dict[str, list[str]] | None = None,
     method: str = "PUT",
 ) -> SimpleNamespace:
     """A request against a temporary config file, with the admin context set."""
@@ -60,7 +63,7 @@ def _request(
         path_params=path_params or {},
         method=method,
         headers={},
-        query_params={},
+        query_params=query_params or {},
         json=lambda: dict(body or {}),
     )
 
@@ -403,3 +406,129 @@ async def test_provider_delete_leaves_a_legacy_entry_it_does_not_shadow(
     assert on_disk["embeddings_providers"]["p"]["base_url"] == "https://e.test"
     assert on_disk["embeddings_models"]["embed"] == "p"
     assert _accepts(request).embeddings_models["embed"] == "p"
+
+
+def _normalized(document: dict[str, Any]) -> str:
+    """One document as JSON with a stable key order, for byte comparison."""
+    return json.dumps(document, sort_keys=True)
+
+
+def _draft(tmp_path: Path, raw: dict[str, Any]) -> ConfigDraft:
+    """A draft loaded the way the CLI loads one, from the same raw document."""
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return ConfigDraft.load(str(path))
+
+
+PARITY_PROVIDER = {
+    "type": "chat_completions",
+    "base_url": "https://api.example/v1",
+    "api_key": "test-key",
+}
+
+
+@pytest.mark.asyncio
+async def test_admin_and_draft_rename_produce_the_same_document(tmp_path: Path):
+    raw = {
+        "server": {},
+        "providers": {"old": dict(PARITY_PROVIDER), "other": dict(PARITY_PROVIDER)},
+        "models": {
+            "bare": "old",
+            "single": {"provider": "old"},
+            "lanes": {"providers": ["old", "other"]},
+            "objects": {
+                "providers": [
+                    {"name": "old", "upstream_model": "a"},
+                    {"name": "other"},
+                ]
+            },
+            "rules": {
+                "providers": ["old", "other"],
+                "routing": {
+                    "rules": [
+                        {"when": {}, "use": "old"},
+                        {"when": {}, "pause": "old"},
+                    ]
+                },
+            },
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "new"},
+        body={
+            "rename_from": "old",
+            "type": "chat_completions",
+            "base_url": "https://api.example/v1",
+            "api_key": "test-key",
+        },
+    )
+
+    response = await put_provider(request)
+
+    assert response.status_code == 200
+    draft = _draft(tmp_path, copy.deepcopy(raw))
+    draft.rename_provider("old", "new")
+    assert _normalized(_on_disk(request)) == _normalized(draft.data)
+
+
+@pytest.mark.asyncio
+async def test_admin_and_draft_delete_with_lanes_produce_the_same_document(
+    tmp_path: Path,
+):
+    raw = {
+        "server": {},
+        "providers": {"p": dict(PARITY_PROVIDER), "q": dict(PARITY_PROVIDER)},
+        "models": {
+            "only_p": {"provider": "p"},
+            "shared": {"providers": ["p", "q"]},
+            "other": {"provider": "q"},
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "p"},
+        query_params={"cascade": ["trim"]},
+        method="DELETE",
+    )
+
+    response = await delete_provider(request)
+
+    assert response.status_code == 200
+    draft = _draft(tmp_path, copy.deepcopy(raw))
+    draft.remove_provider("p", cascade="trim")
+    assert _normalized(_on_disk(request)) == _normalized(draft.data)
+
+
+@pytest.mark.asyncio
+async def test_admin_and_draft_lane_removal_produce_the_same_document(tmp_path: Path):
+    raw = {
+        "server": {},
+        "providers": {"p": dict(PARITY_PROVIDER), "q": dict(PARITY_PROVIDER)},
+        "models": {
+            "m": {
+                "providers": [
+                    {"name": "p", "upstream_model": "fast"},
+                    {"name": "p", "upstream_model": "eco"},
+                    {"name": "q"},
+                ],
+                "routing": {"rules": [{"when": {}, "use": "p"}]},
+            }
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "m"},
+        body={"provider": "p", "upstream_model": "eco"},
+        method="POST",
+    )
+
+    response = await remove_model_provider(request)
+
+    assert response.status_code == 200
+    draft = _draft(tmp_path, copy.deepcopy(raw))
+    draft.remove_lane("m", "p", "eco")
+    assert _normalized(_on_disk(request)) == _normalized(draft.data)

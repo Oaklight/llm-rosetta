@@ -523,6 +523,40 @@ class ConfigDraft:
         except ConfigDocumentError as exc:
             raise ConfigEditError(str(exc)) from exc
 
+    def remove_lane(
+        self,
+        model: str,
+        provider: str,
+        upstream: str | None = None,
+        *,
+        exact: bool = False,
+    ) -> bool:
+        """Remove one provider lane from a model, leaving its other lanes.
+
+        The last lane is refused: deleting the model is a different action.
+
+        Args:
+            model: The model entry's name.
+            provider: The provider whose lane is removed.
+            upstream: The lane's upstream model, or ``None`` when the provider
+                appears once.
+            exact: Use *upstream* as the lane key without re-resolving it.
+
+        Returns:
+            ``True`` when a lane was removed, ``False`` when the model does
+            not name that lane.
+
+        Raises:
+            ConfigEditError: The model is missing, the lane is ambiguous, or
+                it is the model's last lane.
+        """
+        try:
+            return ConfigDocument(self.data).remove_lane(
+                model, provider, upstream, exact=exact
+            )
+        except ConfigDocumentError as exc:
+            raise ConfigEditError(str(exc)) from exc
+
     def add_model(
         self,
         name: str,
