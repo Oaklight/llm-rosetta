@@ -33,6 +33,10 @@ from ._constants import (
     ANTHROPIC_REASON_FROM_PROVIDER,
 )
 from llm_rosetta.conversion_warnings import DROPPED, report_loss
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_SERVER_TOOL_USE_BLOCK,
+    ANTHROPIC_TOOL_USE_BLOCK,
+)
 from . import mcp_blocks
 from .tool_ops import MessagesToolOps, canonical_server_tool_kind
 
@@ -217,7 +221,11 @@ class MessagesStreamReader:
                 )
             )
 
-        if block_type in ("tool_use", "server_tool_use", mcp_blocks.CALL_BLOCK):
+        if block_type in (
+            ANTHROPIC_TOOL_USE_BLOCK,
+            ANTHROPIC_SERVER_TOOL_USE_BLOCK,
+            mcp_blocks.CALL_BLOCK,
+        ):
             tool_call_id = content_block.get("id", "")
             tool_name = content_block.get("name", "")
             if block_type == "server_tool_use":
