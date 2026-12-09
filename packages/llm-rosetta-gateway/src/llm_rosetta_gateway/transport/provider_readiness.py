@@ -141,8 +141,8 @@ class ProviderNotReady(Exception):
 
         A state with a known end (a quota block or a spent window) reports its
         own number of seconds.  Startup has no known end, so it asks for a
-        short retry; a failure or a capability mismatch will not heal by
-        retrying, so neither carries the header.
+        short retry; a failure or a capability mismatch with no known end will
+        not heal by retrying, so it carries no header.
 
         Returns:
             The header value in seconds, or ``None`` to omit the header.

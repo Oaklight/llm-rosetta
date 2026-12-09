@@ -140,6 +140,37 @@ def test_provider_transport_name_reads_the_name_without_the_owner() -> None:
     assert provider_transport_name(object()) == "http"
 
 
+def test_an_explicitly_empty_transport_name_stays_empty() -> None:
+    """Both old ``or "http"`` sites keep their answer for an empty name.
+
+    Quota read ``(name or "http") != "http"`` (empty means HTTP), the profile
+    check read ``name != "http"`` (empty does not).  The helper must not turn
+    either into the other.
+    """
+    from types import SimpleNamespace
+
+    from llm_rosetta_gateway.quota.service import _lane_reports_its_own_quota
+
+    assert provider_transport_name(SimpleNamespace(transport="")) == ""
+    assert provider_transport_name(SimpleNamespace(transport=None)) == ""
+    empty = provider_transport_name(SimpleNamespace(transport=""))
+    assert (empty != "http") is True
+    assert ((empty or "http") != "http") is False
+
+    assert (
+        _lane_reports_its_own_quota(
+            SimpleNamespace(keyless=True, quota_local_argv=(), transport="")
+        )
+        is False
+    )
+    assert (
+        _lane_reports_its_own_quota(
+            SimpleNamespace(keyless=True, quota_local_argv=(), transport="acp")
+        )
+        is True
+    )
+
+
 def test_the_missing_lane_sentence_names_the_provider_and_the_remedy() -> None:
     message = lane_missing_message("p", "acme:pigeon")
     assert "Provider 'p' declares transport 'acme:pigeon'" in message
