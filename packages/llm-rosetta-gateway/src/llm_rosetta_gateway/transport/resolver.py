@@ -53,7 +53,9 @@ def provider_transport_name(provider_info: Any) -> str:
     "which protocol", and the lane key where it means "which lane instance".
 
     A duck-typed provider — a test stand-in, an embedder's object — may carry
-    only ``transport``; a provider that names neither is HTTP.
+    only ``transport``; a provider that names neither is HTTP.  An explicitly
+    empty (or ``None``) name stays empty, so a caller that used ``or "http"``
+    keeps its old answer.
 
     Args:
         provider_info: A resolved provider, or a stand-in with the same fields.
@@ -61,7 +63,7 @@ def provider_transport_name(provider_info: Any) -> str:
     Returns:
         The transport name.
     """
-    return str(getattr(provider_info, "transport", "http"))
+    return str(getattr(provider_info, "transport", "http") or "")
 
 
 def lane_missing_message(provider_name: str, transport_key: str) -> str:

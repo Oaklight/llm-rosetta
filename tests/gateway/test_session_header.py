@@ -157,6 +157,17 @@ class TestTheAgentLane:
         assert out.acp_conversation_id is not None
         assert len(out.acp_conversation_id) == 32
 
+    def test_an_extension_owned_lane_is_still_an_agent_lane(self):
+        """The name says ACP; the lane key carries the owner (``acme:acp``)."""
+        out = _apply(
+            _pi(transport="acp", transport_owner="acme"),
+            _ir("x"),
+            "h",
+            headers={"x-claude-code-session-id": "sess-3"},
+        )
+
+        assert out.acp_conversation_id is not None
+
     def test_a_body_carrier_becomes_the_conversation(self):
         out = _apply(
             self._acp(),
