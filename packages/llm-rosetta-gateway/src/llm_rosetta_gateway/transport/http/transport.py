@@ -35,6 +35,7 @@ from .._base import (
     UpstreamStream,
     UpstreamTimeoutError,
 )
+from ..defaults import DEFAULT_UPSTREAM_TIMEOUT
 from ..provider_info import ProviderInfo
 from .client_pool import HttpClientPool
 
@@ -152,7 +153,7 @@ class HttpTransport:
     Implements the :class:`~transport._base.UpstreamTransport` protocol.
     """
 
-    def __init__(self, *, timeout: float = 300.0) -> None:
+    def __init__(self, *, timeout: float = DEFAULT_UPSTREAM_TIMEOUT) -> None:
         self._pool = HttpClientPool(timeout=timeout)
 
     def _build_headers(

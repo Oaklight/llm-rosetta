@@ -65,6 +65,7 @@ from .._base import (
     UpstreamResponse,
     UpstreamStream,
 )
+from ..defaults import DEFAULT_UPSTREAM_TIMEOUT
 from ..provider_info import ProviderInfo
 from .chunks import (
     CHUNK_ERROR,
@@ -600,7 +601,7 @@ class AcpTransport:
     def __init__(
         self,
         *,
-        timeout: float = 300.0,
+        timeout: float = DEFAULT_UPSTREAM_TIMEOUT,
         ledger: AcpSessionLedger | None = None,
     ) -> None:
         #: How long one turn may take before the agent is asked to stop.

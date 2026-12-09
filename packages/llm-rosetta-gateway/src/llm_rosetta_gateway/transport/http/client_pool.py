@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from llm_rosetta_gateway._vendor.httpclient import AsyncClient
 
+from ..defaults import DEFAULT_UPSTREAM_TIMEOUT
+
 
 class HttpClientPool:
     """Manages :class:`AsyncClient` instances keyed by proxy URL.
@@ -17,7 +19,7 @@ class HttpClientPool:
     gets its own ``AsyncClient`` with connection pooling.
     """
 
-    def __init__(self, *, timeout: float = 300.0) -> None:
+    def __init__(self, *, timeout: float = DEFAULT_UPSTREAM_TIMEOUT) -> None:
         self._clients: dict[str | None, AsyncClient] = {}
         self._timeout = timeout
 
