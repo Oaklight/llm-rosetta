@@ -42,8 +42,11 @@ from .converters.llm.google_generate import GoogleGenerateToolOps
 from .converters.llm.google_interactions import GoogleInteractionsToolOps
 from .converters.llm.messages import MessagesToolOps
 from .converters.llm.open_responses import OpenResponsesToolOps
-from .converters.registry import CONVERTER_REGISTRY
-from .retired_names import PROVIDER_TYPE, retired_name_message
+from .converters.registry import (
+    CONVERTER_REGISTRY,
+    _unknown_lookup_message,
+    get_converter_class,
+)
 from llm_rosetta.ir.model.tools import ToolCallConfig, ToolChoice, ToolDefinition
 from llm_rosetta.ir.model.parts import ToolCallPart, ToolResultPart
 
@@ -81,35 +84,29 @@ ToolProvider = Literal[
     "open_responses",
 ]
 
-# Canonical tool_ops provider names, one per base converter type.
-_CANONICAL_TOOL_PROVIDERS = frozenset(
-    {
-        "messages",
-        "google_generate",
-        "google_interactions",
-        "chat_completions",
-        "open_responses",
-    }
-)
+
+def _tool_providers() -> tuple[str, ...]:
+    """Return the llm formats whose converter ships a ToolOps class."""
+    return tuple(
+        format_name
+        for format_name, converter_cls in CONVERTER_REGISTRY["llm"].items()
+        if getattr(converter_cls, "tool_ops_class", None) is not None
+    )
 
 
 def _get_tool_ops(provider: str) -> Any:
     """Return the ToolOps class bound to *provider*'s converter.
 
-    Resolved through the converter registry — the format's own package names
-    its ToolOps class, so a new format needs no branch here.
+    Resolved through the one converter registry — the format's own package
+    names its ToolOps class, so a new format needs no branch here.  The
+    supported list in the error is derived from the same registry.
     """
-    converter_cls = CONVERTER_REGISTRY.get("llm", {}).get(provider)
+    converter_cls = get_converter_class("llm", provider)
     tool_ops_cls = getattr(converter_cls, "tool_ops_class", None)
     if tool_ops_cls is None:
-        message = (
-            f"Unknown provider: {provider!r}. "
-            f"Supported: {', '.join(sorted(_CANONICAL_TOOL_PROVIDERS))}."
+        raise ValueError(
+            _unknown_lookup_message("provider", provider, _tool_providers())
         )
-        hint = retired_name_message(provider, PROVIDER_TYPE)
-        if hint is not None:
-            message += f" {hint[0].upper()}{hint[1:]}."
-        raise ValueError(message)
     return tool_ops_cls
 
 

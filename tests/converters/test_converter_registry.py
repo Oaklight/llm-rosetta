@@ -48,8 +48,39 @@ class TestLookup:
             get_converter_class("speech", "whisper")
 
     def test_unknown_format_names_the_category_and_formats(self) -> None:
-        with pytest.raises(ValueError, match="Unknown embeddings format.*openai"):
+        with pytest.raises(ValueError, match="Unknown embedding format.*openai"):
             get_converter_class("embeddings", "openai_embeddings")
+
+    def test_every_model_type_has_a_message_noun(self) -> None:
+        from llm_rosetta.converters.registry import _MODEL_TYPE_NOUNS
+
+        assert set(_MODEL_TYPE_NOUNS) == set(MODEL_TYPES)
+
+    def test_unknown_format_uses_the_singular_family_noun(self) -> None:
+        for model_type, noun in (
+            ("llm", "llm"),
+            ("embeddings", "embedding"),
+            ("rerank", "rerank"),
+            ("decisions", "decision"),
+        ):
+            with pytest.raises(ValueError, match=f"^Unknown {noun} format:"):
+                get_converter_class(model_type, "nonexistent")
+
+    def test_the_family_getters_reuse_the_registry_message(self) -> None:
+        from llm_rosetta.converters.decisions.lookup import get_decision_converter
+        from llm_rosetta.converters.embeddings.lookup import get_embedding_converter
+        from llm_rosetta.converters.rerank.lookup import get_rerank_converter
+
+        for getter, model_type in (
+            (get_embedding_converter, "embeddings"),
+            (get_rerank_converter, "rerank"),
+            (get_decision_converter, "decisions"),
+        ):
+            with pytest.raises(ValueError) as registry_info:
+                get_converter_class(model_type, "nonexistent")
+            with pytest.raises(ValueError) as getter_info:
+                getter("nonexistent")
+            assert str(getter_info.value) == str(registry_info.value)
 
     def test_a_retired_category_spelling_names_its_replacement(self) -> None:
         """``embedding`` and ``decision`` are errors that say what they became."""

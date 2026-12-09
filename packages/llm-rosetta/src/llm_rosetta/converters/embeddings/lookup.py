@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
-
-from llm_rosetta import retired_names
+from typing import Any, cast
 
 from llm_rosetta.converters.base.embedding_converter import BaseEmbeddingConverter
 from llm_rosetta.converters.embeddings.cohere import CohereEmbeddingConverter
@@ -36,19 +34,18 @@ EMBEDDING_FORMATS = frozenset(_EMBEDDING_CONVERTERS.keys())
 def get_embedding_converter(format_name: str) -> BaseEmbeddingConverter:
     """Return a converter instance for *format_name*.
 
+    The lookup and its error text are the converter registry's; this getter
+    only instantiates the class it returns.
+
     Raises:
         ValueError: If *format_name* is not a known embedding format.  A
             retired spelling (``google``) gets the retired-names message,
             which names its replacement.
     """
-    cls = _EMBEDDING_CONVERTERS.get(format_name)
-    if cls is None:
-        retired_names.check_not_retired(format_name, retired_names.PROVIDER_TYPE)
-        raise ValueError(
-            f"Unknown embedding format: '{format_name}'. "
-            f"Available: {', '.join(sorted(EMBEDDING_FORMATS))}"
-        )
-    return cls()
+    from llm_rosetta.converters.registry import get_converter_class
+
+    converter_cls = get_converter_class("embeddings", format_name)
+    return cast(BaseEmbeddingConverter, converter_cls())
 
 
 def response_usage(

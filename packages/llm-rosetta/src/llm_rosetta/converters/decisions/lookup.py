@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta.converters.base.decision_converter import BaseDecisionConverter
 from llm_rosetta.converters.decisions.openai import OpenAIDecisionsConverter
@@ -26,16 +26,16 @@ DECISION_FORMATS = frozenset(_DECISION_CONVERTERS.keys())
 def get_decision_converter(format_name: str) -> BaseDecisionConverter:
     """Return a converter instance for *format_name*.
 
+    The lookup and its error text are the converter registry's; this getter
+    only instantiates the class it returns.
+
     Raises:
         ValueError: If *format_name* is not a known decision format.
     """
-    cls = _DECISION_CONVERTERS.get(format_name)
-    if cls is None:
-        raise ValueError(
-            f"Unknown decision format: '{format_name}'. "
-            f"Available: {', '.join(sorted(DECISION_FORMATS))}"
-        )
-    return cls()
+    from llm_rosetta.converters.registry import get_converter_class
+
+    converter_cls = get_converter_class("decisions", format_name)
+    return cast(BaseDecisionConverter, converter_cls())
 
 
 def response_usage(

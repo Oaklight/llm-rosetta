@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from llm_rosetta.converters.base.rerank_converter import BaseRerankConverter
 from llm_rosetta.converters.rerank.cohere import CohereRerankConverter
@@ -28,16 +28,16 @@ RERANK_FORMATS = frozenset(_RERANK_CONVERTERS.keys())
 def get_rerank_converter(format_name: str) -> BaseRerankConverter:
     """Return a converter instance for *format_name*.
 
+    The lookup and its error text are the converter registry's; this getter
+    only instantiates the class it returns.
+
     Raises:
         ValueError: If *format_name* is not a known rerank format.
     """
-    cls = _RERANK_CONVERTERS.get(format_name)
-    if cls is None:
-        raise ValueError(
-            f"Unknown rerank format: '{format_name}'. "
-            f"Available: {', '.join(sorted(RERANK_FORMATS))}"
-        )
-    return cls()
+    from llm_rosetta.converters.registry import get_converter_class
+
+    converter_cls = get_converter_class("rerank", format_name)
+    return cast(BaseRerankConverter, converter_cls())
 
 
 def response_usage(

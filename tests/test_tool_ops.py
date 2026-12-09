@@ -172,19 +172,20 @@ class TestUnifiedDispatch:
 
     @pytest.mark.parametrize("alias", REMOVED_ALIASES)
     def test_removed_aliases_raise(self, alias: str):
-        with pytest.raises(ValueError, match="Unknown provider"):
+        with pytest.raises(ValueError) as info:
             tool_ops.to_provider(IR_TOOL, provider=alias)  # ty: ignore[invalid-argument-type]
+        assert alias in str(info.value)
 
     def test_retired_name_error_names_the_replacement(self):
         with pytest.raises(ValueError, match="chat_completions"):
             tool_ops.to_provider(IR_TOOL, provider="openai_chat")  # ty: ignore[invalid-argument-type]
 
     def test_to_provider_invalid(self):
-        with pytest.raises(ValueError, match="Unknown provider"):
+        with pytest.raises(ValueError, match="Unknown llm format"):
             tool_ops.to_provider(IR_TOOL, provider="not_a_provider")  # ty: ignore[invalid-argument-type]
 
     def test_from_provider_invalid(self):
-        with pytest.raises(ValueError, match="Unknown provider"):
+        with pytest.raises(ValueError, match="Unknown llm format"):
             tool_ops.from_provider({}, provider="not_a_provider")  # ty: ignore[invalid-argument-type]
 
     @pytest.mark.parametrize("provider", ALL_PROVIDERS)

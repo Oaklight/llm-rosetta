@@ -19,7 +19,7 @@ into the parent package's ``__init__``, which imports that same pipeline.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from llm_rosetta.converters.llm.acp.converter import AcpConverter
@@ -104,40 +104,76 @@ for _model_type in MODEL_TYPES:
 del _model_type, _registered, _declared
 
 
+#: The noun each model type is called by in an error message.  The vocabulary
+#: words are plural ("embeddings", "decisions"), and "Unknown embeddings format"
+#: reads badly, so the one formatter uses the singular family name.  A model
+#: type added to the vocabulary must add its noun here.
+_MODEL_TYPE_NOUNS: dict[str, str] = {
+    "llm": "llm",
+    "embeddings": "embedding",
+    "rerank": "rerank",
+    "decisions": "decision",
+}
+
+
+def _unknown_lookup_message(kind: str, name: str, available: Iterable[str]) -> str:
+    """Build the one ``Unknown <kind>`` error text.
+
+    Every unknown-name error this module raises, and every message the family
+    getters inherit by delegating to :func:`get_converter_class`, comes from
+    here, so the spelling cannot drift between them.
+    """
+    return f"Unknown {kind}: '{name}'. Available: {', '.join(available)}"
+
+
+def _unknown_model_type_message(model_type: str) -> str:
+    """Build the unknown-model-type error text."""
+    return _unknown_lookup_message("model type", model_type, MODEL_TYPES)
+
+
+def _converter_map(model_type: str) -> Mapping[str, type]:
+    """Return the ``format → class`` mapping, or raise the one error.
+
+    Raises:
+        ValueError: If *model_type* is not a registered category, or is a
+            retired spelling (whose message names the replacement).
+    """
+    try:
+        return CONVERTER_REGISTRY[model_type]
+    except KeyError:
+        retired_names.check_not_retired(model_type, retired_names.MODEL_TYPE)
+        raise ValueError(_unknown_model_type_message(model_type)) from None
+
+
 def formats_for(model_type: str) -> tuple[str, ...]:
     """Return the formats of *model_type* in registry (display) order.
 
     Raises:
         ValueError: If *model_type* is not a registered category.
     """
-    try:
-        return tuple(CONVERTER_REGISTRY[model_type])
-    except KeyError:
-        retired_names.check_not_retired(model_type, retired_names.MODEL_TYPE)
-        raise ValueError(
-            f"Unknown model type: '{model_type}'. Available: {', '.join(MODEL_TYPES)}"
-        ) from None
+    return tuple(_converter_map(model_type))
 
 
 def get_converter_class(model_type: str, format_name: str) -> type:
     """Return the converter class for ``(model_type, format_name)``.
 
+    This is the one converter lookup: the family getters
+    (:func:`get_embedding_converter` and its siblings) delegate here and only
+    instantiate the returned class.
+
     Raises:
         ValueError: If the pair is not registered; the message names both the
-            category and its available formats.
+            category and its available formats.  A retired format spelling
+            (``google``) gets the retired-names message, which names its
+            replacement.
     """
-    try:
-        formats = CONVERTER_REGISTRY[model_type]
-    except KeyError:
-        retired_names.check_not_retired(model_type, retired_names.MODEL_TYPE)
-        raise ValueError(
-            f"Unknown model type: '{model_type}'. Available: {', '.join(MODEL_TYPES)}"
-        ) from None
+    formats = _converter_map(model_type)
     cls = formats.get(format_name)
     if cls is None:
+        retired_names.check_not_retired(format_name, retired_names.PROVIDER_TYPE)
+        noun = _MODEL_TYPE_NOUNS.get(model_type, model_type)
         raise ValueError(
-            f"Unknown {model_type} format: '{format_name}'. "
-            f"Available: {', '.join(formats)}"
+            _unknown_lookup_message(f"{noun} format", format_name, formats)
         )
     return cls
 
@@ -148,13 +184,7 @@ def converter_map(model_type: str) -> Mapping[str, type]:
     A retired spelling raises, as it does for :func:`formats_for` and
     :func:`get_converter_class`.
     """
-    try:
-        return CONVERTER_REGISTRY[model_type]
-    except KeyError:
-        retired_names.check_not_retired(model_type, retired_names.MODEL_TYPE)
-        raise ValueError(
-            f"Unknown model type: '{model_type}'. Available: {', '.join(MODEL_TYPES)}"
-        ) from None
+    return _converter_map(model_type)
 
 
 def detect_provider(body: dict[str, Any]) -> ProviderType | None:

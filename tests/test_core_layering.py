@@ -366,7 +366,6 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
     "tool_ops": (
         "converters",
         "ir",
-        "retired_names",
     ),
     "types": ("ir",),
 }
