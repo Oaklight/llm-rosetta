@@ -37,7 +37,6 @@ from ..error_codes.envelopes import detect_api_format_from_provider
 from ..middleware.headers import (
     build_upstream_extra_headers,
     get_preflight_tokens_override,
-    get_request_id,
 )
 from ..observability.logging import get_logger
 
@@ -636,11 +635,11 @@ async def handle_google_generate(
             error_format="google_generate",
         )
     else:
-        resp = error_response_for_source(
+        # No header here: the rejection recorder sets `x-request-id` from the
+        # request context, and that is the id the request-log row carries.
+        return error_response_for_source(
             "google_generate", 404, "Unknown Google GenAI method"
         )
-        resp.headers["x-request-id"] = get_request_id(request)
-        return resp
 
 
 async def handle_google_interactions(

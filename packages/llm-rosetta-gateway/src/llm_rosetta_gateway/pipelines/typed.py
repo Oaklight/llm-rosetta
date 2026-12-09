@@ -298,6 +298,7 @@ def _error(
     status_code: int,
     *,
     source_format: ProviderType = _PRE_PARSE_FORMAT,
+    google_status: str | None = None,
 ) -> Response:
     """An error body in the client's dialect, through the shared builder.
 
@@ -306,7 +307,11 @@ def _error(
     for the same dialect and class of failure.
     """
     return error_response_for_source(
-        source_format, status_code, message, error_type=error_type
+        source_format,
+        status_code,
+        message,
+        error_type=error_type,
+        google_status=google_status,
     )
 
 
@@ -361,6 +366,9 @@ def _parse_and_resolve(
             "model_not_found",
             404,
             source_format=source_format,
+            # Google names a missing resource NOT_FOUND, the same word the
+            # chat route's unknown-model refusal uses.
+            google_status="NOT_FOUND",
         )
     return body, model, source_format, route
 
