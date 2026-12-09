@@ -102,6 +102,12 @@ class TestDetectFormat:
     def test_google(self):
         assert detect_api_format("/v1beta/models/gemini:generateContent") == "google"
 
+    def test_google_v1_route_alias(self):
+        """The Gemini lane registers every /v1beta route under /v1 too."""
+        assert detect_api_format("/v1/models/gemini:generateContent") == "google"
+        # ...but /v1/models itself is the OpenAI/Anthropic listing.
+        assert detect_api_format("/v1/models") == "openai"
+
     def test_unknown_defaults_openai(self):
         assert detect_api_format("/unknown/path") == "openai"
 
@@ -152,6 +158,18 @@ class TestExtractModel:
     def test_from_google_url(self):
         req = FakeRequest(path="/v1beta/models/gemini-pro:generateContent", body={})
         assert _extract_model(req, extract_model) == "gemini-pro"
+
+    def test_from_google_v1_route_alias(self):
+        req = FakeRequest(path="/v1/models/gemini-pro:generateContent", body={})
+        assert _extract_model(req, extract_model) == "gemini-pro"
+
+    def test_the_reader_prefers_the_path_only_for_google(self):
+        path = "/v1beta/models/path-model:generateContent"
+        assert (
+            extract_model("google_generate", {"model": "body-model"}, path)
+            == "path-model"
+        )
+        assert extract_model("messages", {"model": "body-model"}, path) == "body-model"
 
     def test_no_model(self):
         req = FakeRequest(path="/v1/chat/completions", body={})

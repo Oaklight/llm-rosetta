@@ -80,6 +80,7 @@ from ..proxy.batch_emulate import (
     wire_bodies,
 )
 from ..proxy.batch_surfaces import ERROR_FORMAT, Surface, is_file_surface_format
+from ..proxy.prepare import extract_model
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +217,7 @@ def batch_models(items: list[BatchItem], *, fallback: str = "") -> list[str]:
     """The distinct models the items name, in first-seen order."""
     seen: list[str] = []
     for item in items:
-        model = item["request"].get("model") or fallback
+        model = extract_model("chat_completions", item["request"]) or fallback
         if model and model not in seen:
             seen.append(model)
     return seen
@@ -366,7 +367,11 @@ async def _submit(
             input_file_id=input_file_id,
         )
     store = job_store(request.app)
-    model = target.upstream_model or items[0]["request"].get("model", "")
+    model = (
+        target.upstream_model
+        or extract_model(cast(ProviderType, client_format), items[0]["request"])
+        or ""
+    )
     container = translate(target, rekey_for_target(items, target, model))
     if not isinstance(container, (dict, list)):
         container = list(container)
@@ -433,7 +438,11 @@ async def _submit_emulated(
             f"an emulated batch carries at most {limits.max_bytes} bytes "
             f"(this one has {size})",
         )
-    model = target.upstream_model or items[0]["request"].get("model", "")
+    model = (
+        target.upstream_model
+        or extract_model(cast(ProviderType, client_format), items[0]["request"])
+        or ""
+    )
     key = dedupe_key(
         client_format=client_format, target=target, container=bodies, model=model
     )

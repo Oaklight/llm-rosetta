@@ -31,18 +31,22 @@ The dispatch lives where each route is registered (``routes_models`` and
 
 from __future__ import annotations
 
+from ..error_codes.envelopes import client_route_paths
+
 #: The client-side version prefixes the Gemini lane accepts, newest first.
 GOOGLE_API_VERSIONS: tuple[str, ...] = ("v1", "v1beta")
 
-_PREFIX = "/v1beta/"
+#: The Gemini path with no alias: ``/v1/models`` is the OpenAI/Anthropic
+#: listing, so the Google-shaped listing stays at ``/v1beta/models``.
+LISTING_PATH = "/v1beta/models"
 
 
 def google_route_paths(path: str) -> tuple[str, ...]:
     """The client paths one Gemini route is registered under.
 
-    A path under ``/v1beta/`` gets an identical ``/v1/`` twin (same handler,
-    same ``<path:…>`` parameters); every other path is returned unchanged, so
-    this is safe to apply to a whole route table.
+    The alias rule lives with the gateway's other client-path reading
+    (:func:`~llm_rosetta_gateway.error_codes.envelopes.client_route_paths`),
+    so the limiter, which runs before routing, recognises the same paths.
 
     Args:
         path: A route path as declared by the catalog or a registration site.
@@ -50,13 +54,7 @@ def google_route_paths(path: str) -> tuple[str, ...]:
     Returns:
         The declared path first, then its alias.
     """
-    if path.startswith(_PREFIX):
-        return (path, "/v1/" + path[len(_PREFIX) :])
-    return (path,)
+    return client_route_paths(path)
 
-
-#: The Gemini path with no alias: ``/v1/models`` is the OpenAI/Anthropic
-#: listing, so the Google-shaped listing stays at ``/v1beta/models``.
-LISTING_PATH = "/v1beta/models"
 
 __all__ = ["GOOGLE_API_VERSIONS", "LISTING_PATH", "google_route_paths"]

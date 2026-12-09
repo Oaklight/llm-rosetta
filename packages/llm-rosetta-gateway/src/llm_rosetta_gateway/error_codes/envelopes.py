@@ -97,15 +97,51 @@ def _route_prefix(route_path: str) -> str:
     return route_path.split("/<", 1)[0]
 
 
+_GOOGLE_VERSION_PREFIX = "/v1beta/"
+
+
+def client_route_paths(path: str) -> tuple[str, ...]:
+    """The client paths one Gemini route is registered under.
+
+    A path under ``/v1beta/`` gets an identical ``/v1/`` twin; every other
+    path is returned unchanged, so this is safe to apply to a whole route
+    table.
+
+    Args:
+        path: A route path as declared by the catalog or a registration site.
+
+    Returns:
+        The declared path first, then its alias.
+    """
+    if path.startswith(_GOOGLE_VERSION_PREFIX):
+        return (path, "/v1/" + path[len(_GOOGLE_VERSION_PREFIX) :])
+    return (path,)
+
+
+def _route_prefixes(route_path: str) -> tuple[tuple[str, bool], ...]:
+    """The client prefixes one catalog route matches, and whether a tail is needed.
+
+    The ``/v1/`` twin of ``/v1beta/models/<path:model_path>`` is
+    ``/v1/models/<path:model_path>``: it needs a further segment, because
+    ``/v1/models`` itself is the OpenAI listing, not a Gemini call.
+    """
+    prefix = _route_prefix(route_path)
+    if not prefix.startswith(_GOOGLE_VERSION_PREFIX):
+        return ((prefix, False),)
+    twin = "/v1/" + prefix[len(_GOOGLE_VERSION_PREFIX) :]
+    return ((prefix, False), (twin, True))
+
+
 #: Client path prefix → error-envelope family, derived from the catalog's chat
-#: routes.  Longest prefix first, so ``/v1beta/models`` is tested before any
-#: shorter prefix that also matches; a path matching nothing is OpenAI-shaped
-#: (see :func:`detect_api_format`).
-_PATH_FORMAT_TABLE: list[tuple[str, str]] = sorted(
+#: routes and each route's ``/v1/`` twin.  Longest prefix first, so
+#: ``/v1beta/models`` is tested before any shorter prefix that also matches; a
+#: path matching nothing is OpenAI-shaped (see :func:`detect_api_format`).
+_PATH_FORMAT_TABLE: list[tuple[str, str, bool]] = sorted(
     {
-        (_route_prefix(spec.route_path), spec.wire_family)
+        (prefix, spec.wire_family, needs_tail)
         for spec in FORMAT_SPECS
         if spec.model_type == "llm" and spec.route_path
+        for prefix, needs_tail in _route_prefixes(spec.route_path)
     },
     key=lambda entry: (-len(entry[0]), entry[0]),
 )
@@ -122,9 +158,12 @@ def detect_api_format(path: str) -> str:
         One of ``"openai"``, ``"anthropic"``, or ``"google"``.
         Defaults to ``"openai"`` for unrecognised paths.
     """
-    for prefix, fmt in _PATH_FORMAT_TABLE:
-        if path.startswith(prefix):
-            return fmt
+    for prefix, fmt, needs_tail in _PATH_FORMAT_TABLE:
+        if not path.startswith(prefix):
+            continue
+        if needs_tail and not path.startswith(prefix + "/"):
+            continue
+        return fmt
     return "openai"
 
 
