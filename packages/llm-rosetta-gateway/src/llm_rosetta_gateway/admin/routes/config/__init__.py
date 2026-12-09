@@ -208,7 +208,7 @@ def register_config_routes(app: Any) -> None:
         methods=["POST"],
     )(_guard("providers", test_group_channel))
     app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
-        _guard("models", create_group_alias)
+        _guard("providers", create_group_alias)
     )
     app.route("/admin/api/config/models/<path:name>", methods=["PUT"])(
         _guard("models", put_model)
