@@ -39,6 +39,7 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       gateway: ${{ steps.filter.outputs.gateway }}
+      ui: ${{ steps.filter.outputs.ui }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v3
@@ -66,6 +67,14 @@ jobs:
               - 'tests/js/**'
               - 'tools/theme_matrix/**'
               - '.github/workflows/ci.yml'
+            ui:
+              # The theme matrix renders the admin panel, so only a change to
+              # what it renders can change its result.  A Python-only admin
+              # route change is covered by the gateway group instead.
+              - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.css'
+              - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.js'
+              - 'packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/**/*.html'
+              - 'tools/theme_matrix/**'
 
   shim-catalog:
     # The manifest sources are a hand-written record (`SHIM_SOURCES`), so a
@@ -268,8 +277,14 @@ jobs:
         run: |
           python -c "import importlib.metadata as m; reqs = m.requires('llm-rosetta') or []; assert any('typing_extensions' in r and 'python_version' in r for r in reqs), 'typing_extensions marker missing from llm-rosetta metadata'"
 
-      - name: Run the type and converter suites
-        run: python -m pytest tests/test_types/ tests/converters/ -q
+      - name: Run the type suite
+        # The full converter suite runs on 3.11 in lint-and-test.  On 3.10 the
+        # guard this job exists for is the type suite; the converter suite is
+        # only a syntax/import (collection) check here.
+        run: python -m pytest tests/test_types/ -q
+
+      - name: Collect the converter suite
+        run: python -m pytest tests/converters/ --collect-only -q
 
   conformance:
     # The wire, fields, drift, request-fields and stream-events suites are offline and
@@ -348,7 +363,10 @@ jobs:
     # screenshots ship as an artifact for review.  No pixel baseline, so the
     # job is not sensitive to fonts or the runner image.
     needs: changes
-    if: needs.changes.outputs.gateway == 'true'
+    # Only a change to what the matrix renders can change its result: 11 of 14
+    # sampled runs had no admin css/js/html change.  Job-level `if`, not a
+    # workflow-level paths filter, so a future required check reports success.
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
 
     steps:
