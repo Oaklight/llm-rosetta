@@ -2,6 +2,14 @@
 
 {{diagram:lanes}}
 
+<p class="legend">
+  <span><i class="sw http"></i>HTTP 槽位(<code>app.transport</code>)</span>
+  <span><i class="sw lane"></i>扩展 lane / <code>app.transports</code> 表</span>
+  <span><i class="sw missing"></i>配置与运行时不匹配:缺失 lane → 503,不回退 HTTP</span>
+  <span><i class="sw optional"></i>可选能力 Protocol(虚线描边)</span>
+</p>
+<p class="caption">颜色表示节点类别,不表示完成度;某个 lane 是否实现了某能力见第 7 节的矩阵。</p>
+
 <h3>为什么需要 resolver</h3>
 <p>以前请求路径直接读两个位置。结果是:</p>
 <ul>

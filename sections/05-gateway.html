@@ -31,6 +31,12 @@
 <h3>请求生命周期</h3>
 {{diagram:request-lifecycle}}
 
+<p class="legend">
+  <span><i class="sw http"></i>各路由共用的生命周期阶段</span>
+  <span><i class="sw optional"></i>仅 HTTP lane 的 raw relay(<code>send_raw</code>,虚线描边)</span>
+</p>
+<p class="caption">颜色表示节点类别,不表示完成度。</p>
+
 <ol>
   <li><strong>中间件。</strong>请求上下文(client IP、trusted proxies)、hop limit、认证(SQLite keystore + config 回退)、rate limit、circuit breaker。</li>
   <li><strong>统一 lifecycle。</strong>每个 proxy route 都包在 <code>instrumented_handler</code> 里,所以 telemetry、profiling、error dump、deferred dump、circuit breaker 不会只出现在 chat 一侧。lifecycle 负责解析 body、request id、最终状态与错误。</li>

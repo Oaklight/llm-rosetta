@@ -73,6 +73,14 @@
   .legend .dash { border-top-style: dashed; }
   .legend .red { border-color: var(--bad); }
   .legend .green { border-color: var(--good); }
+  /* Colour legend for a diagram's node classes: a small swatch, not a line. */
+  .legend span { white-space: nowrap; }
+  .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+    border: 1.5px solid #555; vertical-align: -2px; margin-right: 6px; }
+  .legend .sw.http { background: #dbeafe; border-color: #2563eb; }
+  .legend .sw.lane { background: #fde8c8; border-color: #e08a00; }
+  .legend .sw.missing { background: #f8d7da; border-color: #c0392b; }
+  .legend .sw.optional { background: #eeeeee; border: 1.5px dashed #888888; }
   .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; }
   .pill.bad { background: var(--bad-bg); color: var(--bad); }
   .pill.hot { background: var(--hot-bg); color: var(--hot); }

@@ -77,6 +77,14 @@
   .legend .dash { border-top-style: dashed; }
   .legend .red { border-color: var(--bad); }
   .legend .green { border-color: var(--good); }
+  /* Colour legend for a diagram's node classes: a small swatch, not a line. */
+  .legend span { white-space: nowrap; }
+  .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+    border: 1.5px solid #555; vertical-align: -2px; margin-right: 6px; }
+  .legend .sw.http { background: #dbeafe; border-color: #2563eb; }
+  .legend .sw.lane { background: #fde8c8; border-color: #e08a00; }
+  .legend .sw.missing { background: #f8d7da; border-color: #c0392b; }
+  .legend .sw.optional { background: #eeeeee; border: 1.5px dashed #888888; }
   .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; }
   .pill.bad { background: var(--bad-bg); color: var(--bad); }
   .pill.hot { background: var(--hot-bg); color: var(--hot); }
@@ -1036,12 +1044,17 @@ flowchart TB
   RELAY --&gt; RESP
 
   classDef shared fill:#dbeafe,stroke:#2563eb,color:#0b2545
-  classDef notfound fill:#f8d7da,stroke:#c0392b,color:#4a0f14
   classDef extra fill:#eeeeee,stroke:#888888,color:#333333,stroke-dasharray:4 3
   class RES,PREP,ENG,STR,FAIL shared
   class RAW extra
 </pre></div></div>
   </div>
+
+<p class="legend">
+  <span><i class="sw http"></i>各路由共用的生命周期阶段</span>
+  <span><i class="sw optional"></i>仅 HTTP lane 的 raw relay(<code>send_raw</code>,虚线描边)</span>
+</p>
+<p class="caption">颜色表示节点类别,不表示完成度。</p>
 
 <ol>
   <li><strong>中间件。</strong>请求上下文(client IP、trusted proxies)、hop limit、认证(SQLite keystore + config 回退)、rate limit、circuit breaker。</li>
@@ -1128,6 +1141,14 @@ flowchart TB
   class CT,LM,PR,LR opt
 </pre></div></div>
   </div>
+
+<p class="legend">
+  <span><i class="sw http"></i>HTTP 槽位(<code>app.transport</code>)</span>
+  <span><i class="sw lane"></i>扩展 lane / <code>app.transports</code> 表</span>
+  <span><i class="sw missing"></i>配置与运行时不匹配:缺失 lane → 503,不回退 HTTP</span>
+  <span><i class="sw optional"></i>可选能力 Protocol(虚线描边)</span>
+</p>
+<p class="caption">颜色表示节点类别,不表示完成度;某个 lane 是否实现了某能力见第 7 节的矩阵。</p>
 
 <h3>为什么需要 resolver</h3>
 <p>以前请求路径直接读两个位置。结果是:</p>
