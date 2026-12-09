@@ -803,6 +803,7 @@ def error_response_for_source(
     message: str,
     *,
     error_type: str | None = None,
+    error_code: str | None = None,
     google_status: str | None = None,
 ) -> Response:
     """Return an error response formatted for the source provider's envelope.
@@ -822,6 +823,8 @@ def error_response_for_source(
         status_code: HTTP status code.
         message: Human-readable message.
         error_type: Override for the OpenAI / Anthropic ``type`` field.
+        error_code: OpenAI-specific ``code`` field (e.g. ``model_not_found``);
+            ignored by the Anthropic and Google envelopes.
         google_status: Override for the Google ``status`` field.
 
     Returns:
@@ -844,5 +847,6 @@ def error_response_for_source(
         status_code,
         message,
         error_type=error_type,
+        error_code=error_code,
         google_status=google_status,
     )
