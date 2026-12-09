@@ -1,0 +1,99 @@
+{
+  "config_version": 1,
+
+  // ── provider_groups: one account, several LLM channels ────────────────
+  //
+  // A `provider_groups` entry answers "what does this account offer?".
+  // Each channel is still an ordinary runtime provider candidate: it compiles
+  // to the stable id `<group>/<channel>` (here `argo/claude`, `alcf/minerva`),
+  // keeps its own shim, wire format, host, models path and health, and is what
+  // a model alias names.
+  //
+  // Rules this example follows:
+  //   * Naming: a group and a channel id use letters, digits, '.', '_' and
+  //     '-'; the compiled id is always `<group>/<channel>`.
+  //   * Credential: a group is ONE credential scope. The key, token command or
+  //     shim sign-in lives on the group; a channel may not carry one. A channel
+  //     may override `models_path` and endpoint settings, never the credential.
+  //   * Typed faces (`embeddings`, `rerank`, `decisions`) belong to the group,
+  //     not to an LLM channel; they compile once under the group id.
+  //   * Model aliases name channel ids. Two channels are combined into one
+  //     alias only by listing their lanes explicitly — nothing is merged from
+  //     discovery alone. A model on several channels is never assumed to be
+  //     the same model.
+  //
+  // Vendor shims (`argo--*`, `alcf_*--chat_completions`) ship in extension
+  // sources; install them with `llm-rosetta ext install <source>` or declare
+  // `shims.install` below.
+
+  "provider_groups": {
+    // Argo exposes three LLM protocols under one account and one host.
+    "argo": {
+      "label": "Argo",
+      "logo": "argo",
+      "api_key": "${ARGO_API_KEY}",
+      "models_path": "/v1/models",
+      "channels": {
+        "claude": {
+          "shim": "argo--messages",
+          "base_url": "https://apps.inside.anl.gov/argoapi"
+        },
+        "gpt": {
+          "shim": "argo--open_responses",
+          "base_url": "https://apps.inside.anl.gov/argoapi"
+        },
+        "gemini": {
+          "shim": "argo--chat_completions",
+          // A channel owns its endpoint: Gemini lives under a different path.
+          "base_url": "https://apps.inside.anl.gov/argoapi/gemini",
+          "models_path": "/gemini/models"
+        }
+      }
+    },
+
+    // ALCF: the same credential (the shim's declared Globus exchange) across
+    // three clusters. `alcf/minerva` and `alcf/tara` serve the same family,
+    // so one alias below routes across both.
+    "alcf": {
+      "label": "ALCF",
+      "logo": "argonne",
+      "channels": {
+        "minerva": {
+          "shim": "alcf_minerva--chat_completions"
+        },
+        "tara": {
+          "shim": "alcf_tara--chat_completions"
+        },
+        "sophia": {
+          "shim": "alcf_sophia--chat_completions"
+        }
+      }
+    }
+  },
+
+  "models": {
+    // One lane: this alias always reaches Argo's Claude channel.
+    "claude-sonnet": {
+      "providers": [
+        {"name": "argo/claude", "upstream_model": "claude-sonnet-4-5"}
+      ]
+    },
+
+    // Two explicit lanes of one account: weighted, with session affinity.
+    // This is the manual, deliberate equivalent of "create one alias from
+    // these channels" in the admin panel.
+    "inkling": {
+      "providers": [
+        {"name": "alcf/minerva", "upstream_model": "inkling-bf16", "weight": 1},
+        {"name": "alcf/tara", "upstream_model": "inkling-bf16", "weight": 1}
+      ],
+      "routing": {"strategy": "weighted", "affinity": "session"},
+      "failover_on_error": true
+    }
+  },
+
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8765
+  }
+}
