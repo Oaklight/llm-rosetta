@@ -108,6 +108,11 @@ class _AppStateMembers:
 
         return _provider_lane_key(provider)
 
+    def provider_transport_name(self, provider: Any) -> str:
+        from ..transport import provider_transport_name as _provider_transport_name
+
+        return _provider_transport_name(provider)
+
     def missing_lane_message(self, provider_name: str) -> str:
         from ..transport import (
             lane_missing_message,

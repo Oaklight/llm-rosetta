@@ -50,7 +50,7 @@ async def test_provider_connectivity(request: Any, name: str) -> Response:
     lane = str(provider_cfg.get("transport") or "")
     pinfo = config.providers.get(name) if hasattr(config, "providers") else None
     if not lane and pinfo is not None:
-        lane = getattr(pinfo, "transport", "http")
+        lane = admin_context(request).provider_transport_name(pinfo)
     if lane and lane != "http":
         return await _probe_agent_lane(request, pinfo, name, base_url, lane)
 
