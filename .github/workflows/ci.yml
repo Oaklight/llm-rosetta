@@ -120,10 +120,6 @@ jobs:
     # this PR.  A commit to a docs branch is NOT covered until the next PR
     # here — that would need a workflow on those branches.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [docs_en, docs_zh]
 
     steps:
       - uses: actions/checkout@v6
@@ -165,7 +161,22 @@ jobs:
           pip install -r docs_en/requirements.txt
 
       - name: Run the branch's own Read the Docs steps
-        run: python scripts/dev/rtd_build.py ${{ matrix.language }}
+        # Both languages run in one job, sequentially: the two legs shared the
+        # setup, and neither depends on the other's result.  Same command per
+        # language, own ::group:: block for its output, and a failure in either
+        # fails the step after both have run.
+        run: |
+          status=0
+          for language in docs_en docs_zh; do
+            echo "::group::Read the Docs: $language"
+            if python scripts/dev/rtd_build.py "$language"; then
+              :
+            else
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   lint-and-test:
     needs: changes
@@ -424,10 +435,15 @@ jobs:
       - name: Run test suite
         run: /tmp/dev-extras-venv/bin/python -m pytest tests/ --ignore=tests/integration
 
-  smoke-test-core:
-    name: smoke-test (core)
+  build-wheels:
+    # Both smoke checks install the same two wheels, and each used to build
+    # both packages itself: four wheel builds per run.  Build once here and
+    # hand the wheels over as an artifact.
     needs: changes
-    if: github.event_name == 'push' || needs.changes.outputs.core == 'true'
+    if: |
+      github.event_name == 'push' ||
+      needs.changes.outputs.core == 'true' ||
+      needs.changes.outputs.gateway == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -439,11 +455,47 @@ jobs:
           cache: pip
           cache-dependency-path: packages/*/pyproject.toml
 
-      - name: Build wheel
+      - name: Build both wheels
         run: |
           python -m pip install --upgrade pip build
           python -m build --wheel packages/llm-rosetta --outdir dist
           python -m build --wheel packages/llm-rosetta-gateway --outdir dist
+
+      - name: Upload the wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-wheels
+          path: dist/*.whl
+          if-no-files-found: error
+
+  smoke-test-core:
+    name: smoke-test (core)
+    needs: [changes, build-wheels]
+    # build-wheels runs whenever either smoke check can run, so this waits only
+    # on the artifact.  A failed build skips the check instead of running it
+    # against a missing artifact.
+    if: |
+      needs.build-wheels.result == 'success' &&
+      (github.event_name == 'push' || needs.changes.outputs.core == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        # The source trees live under packages/*/src and are not on sys.path
+        # from the repository root, so only the installed wheel can satisfy
+        # the imports below.
+
+      - name: Download the built wheels
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-wheels
+          path: dist
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Install the core wheel in a clean venv
         run: |
@@ -461,15 +513,24 @@ jobs:
 
   smoke-test-gateway:
     name: smoke-test (gateway)
-    needs: changes
+    needs: [changes, build-wheels]
     # The gateway is downstream of the core, so a core change validates it too.
     if: |
-      github.event_name == 'push' ||
-      needs.changes.outputs.core == 'true' ||
-      needs.changes.outputs.gateway == 'true'
+      needs.build-wheels.result == 'success' &&
+      (github.event_name == 'push' ||
+       needs.changes.outputs.core == 'true' ||
+       needs.changes.outputs.gateway == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        # Same as the core smoke check: the source is under packages/*/src and
+        # not importable from here, so the installed wheel is what runs.
+
+      - name: Download the built wheels
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-wheels
+          path: dist
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v6
@@ -477,12 +538,6 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: packages/*/pyproject.toml
-
-      - name: Build wheel
-        run: |
-          python -m pip install --upgrade pip build
-          python -m build --wheel packages/llm-rosetta --outdir dist
-          python -m build --wheel packages/llm-rosetta-gateway --outdir dist
 
       - name: Install both wheels in a clean venv
         run: |
