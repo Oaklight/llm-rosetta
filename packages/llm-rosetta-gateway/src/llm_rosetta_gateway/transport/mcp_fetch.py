@@ -55,6 +55,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from .url import parse_origin
+
 #: Upper bound on how long a fetched listing may be reused, whatever the
 #: server's hint says.  The caller applies it; it is stated here so the policy
 #: has one home.
@@ -239,7 +241,6 @@ async def check_url(
     """
     try:
         parts = urlsplit(url)
-        port = parts.port
     except ValueError:
         raise FetchRefused("the MCP URL is malformed") from None
     host = (parts.hostname or "").strip()
@@ -255,7 +256,10 @@ async def check_url(
             f"the MCP host {host!r} has a zone id, which is never public",
             BLOCKED_ADDRESS,
         )
-    port = port or (443 if parts.scheme == "https" else 80)
+    origin = parse_origin(parts)
+    if origin is None:
+        raise FetchRefused("the MCP URL is malformed") from None
+    port = origin.port
     lookup = resolver or system_resolver
     try:
         resolved = await asyncio.wait_for(lookup(host, port), policy.dns_timeout)

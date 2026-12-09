@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import urlsplit
 
 from ..._vendor import httpclient
 from ..provider_info import ProviderInfo
@@ -218,12 +217,3 @@ async def fetch_model_limits(
         logger.debug("models listing for %s failed: %s", provider.name, exc)
         return None
     return normalize_limits(payload) or None
-
-
-def origin_of(url: str) -> str:
-    """The origin of *url*, for a cache key that ignores a trailing path."""
-    parts = urlsplit(url)
-    if not parts.scheme or not parts.hostname:
-        return url
-    port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
-    return f"{parts.scheme}://{parts.hostname.lower()}:{port}"

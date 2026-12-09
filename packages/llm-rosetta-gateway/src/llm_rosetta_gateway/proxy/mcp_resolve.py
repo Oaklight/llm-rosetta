@@ -43,6 +43,7 @@ from ..transport.mcp_fetch import (
     FetchRefused,
     fetch_tools,
 )
+from ..transport.url import parse_origin
 
 #: The whole fetch of one server may take this long when a request waits on it.
 REQUEST_FETCH_BUDGET_S = 5.0
@@ -84,12 +85,18 @@ class McpListingCache:
         """The cache key of ``url``, or ``None`` when it must not be cached.
 
         A URL with a query is not cached: the query can carry a credential.
+        A malformed URL, or one without an origin, is not cached either.
         """
-        parts = urlsplit(url)
-        if parts.query or not parts.hostname:
+        try:
+            parts = urlsplit(url)
+        except ValueError:
             return None
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        return (parts.scheme, parts.hostname.lower(), port, parts.path)
+        if parts.query:
+            return None
+        origin = parse_origin(parts)
+        if origin is None:
+            return None
+        return (origin.scheme, origin.host, origin.port, parts.path)
 
     def get(self, key: tuple[str, str, int, str]) -> list[dict[str, Any]] | None:
         entry = self._entries.get(key)
