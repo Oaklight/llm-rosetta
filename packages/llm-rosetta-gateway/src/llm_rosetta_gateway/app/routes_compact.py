@@ -22,7 +22,6 @@ import time
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import (
-    JSONResponse,
     Response,
     StreamingResponse,
 )
@@ -39,6 +38,7 @@ from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
+from ..proxy.errors import error_response_for_source
 from ..proxy.relay import relay_response
 from ..transport import UpstreamConnectionError, UpstreamTimeoutError
 
@@ -73,23 +73,28 @@ def _transport_failure(
     attempt.unreachable()
     if isinstance(exc, UpstreamTimeoutError):
         detail = f"Upstream timeout: {exc}"
-        return 504, detail, _error(request_id, 504, detail, "upstream_error")
+        return 504, detail, _error(request_id, 504, detail)
     detail = f"Upstream connection failed: {exc}"
-    return 502, detail, _error(request_id, 502, detail, "upstream_error")
+    return 502, detail, _error(request_id, 502, detail)
 
 
-def _error(request_id: str, status: int, message: str, error_type: str) -> Response:
-    """An error body in the Responses envelope, carrying the request id."""
-    response = JSONResponse(
-        {
-            "error": {
-                "message": message,
-                "type": error_type,
-                "code": None,
-                "param": None,
-            }
-        },
-        status_code=status,
+def _error(
+    request_id: str,
+    status: int,
+    message: str,
+    *,
+    error_code: str | None = None,
+) -> Response:
+    """An error body in the Responses envelope, carrying the request id.
+
+    The body comes from the shared builder, so this route's refusal has the
+    same shape as the chat route's for the same class of failure: the status
+    picks the ``type`` (``invalid_request_error`` for a 4xx, ``server_error``
+    for the gateway's own 5xx, ``api_error`` for an upstream one), and an
+    OpenAI-shaped dialect carries ``code`` when the answer names one.
+    """
+    response = error_response_for_source(
+        SOURCE_FORMAT, status, message, error_code=error_code
     )
     response.headers["x-request-id"] = request_id
     return response
@@ -141,18 +146,13 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
     try:
         body = request.json()
     except Exception:
-        return _error(request_id, 400, "Invalid JSON body", "invalid_request_error")
+        return _error(request_id, 400, "Invalid JSON body")
     if not isinstance(body, dict):
-        return _error(request_id, 400, "Invalid JSON body", "invalid_request_error")
+        return _error(request_id, 400, "Invalid JSON body")
 
     model = body.get("model")
     if not model:
-        return _error(
-            request_id,
-            400,
-            "Missing 'model' in request body",
-            "invalid_request_error",
-        )
+        return _error(request_id, 400, "Missing 'model' in request body")
 
     key_ctx = api_key_context_var.get()
     # The same allowlist the chat route enforces: this route relays a
@@ -162,20 +162,20 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
             request_id,
             403,
             f"This API key is not allowed to use model '{model}'",
-            "permission_error",
         )
 
     try:
         selection = config.selection_context(model, SOURCE_FORMAT)
     except KeyError:
-        # Same wording as the chat route's 404 (``_resolve_or_error``): the
-        # model is resolved here rather than in ``config.resolve``.
+        # Same wording and envelope as the chat route's 404
+        # (``_unknown_model_response``): the model is resolved here rather
+        # than in ``config.resolve``.
         note = unknown_model_note(key_ctx, config)
         return _error(
             request_id,
             404,
             f"Unknown model: '{model}'{note}",
-            "model_not_found",
+            error_code="model_not_found",
         )
     selection.with_client(key_ctx.key_hash if key_ctx else None)
     # A model with rules needs the request in IR form before the chain runs;
@@ -215,7 +215,6 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
             501,
             "context compaction needs an open_responses upstream; "
             f"provider '{route.provider_name}' speaks {route.target_provider}",
-            "not_implemented",
         )
 
     rejection = begin_typed(
