@@ -16,16 +16,21 @@ total that adds them counts the same tokens twice.
 
 Both are declared here and nowhere else::
 
-    shape             counters                                     cache
-    openai-details    prompt_tokens_details.cached_tokens           subset
-                      completion_tokens_details.reasoning_tokens
-    messages-fields   cache_read_input_tokens                      additive
-                      cache_creation_input_tokens
-                      output_tokens_details.thinking_tokens
-    google-metadata   cachedContentTokenCount, cached_content_...   subset
-                      thoughtsTokenCount, thoughts_token_count
+    shape               counters                                     cache
+    openai-details      prompt_tokens_details.cached_tokens           subset
+                        completion_tokens_details.reasoning_tokens
+    responses-details   input_tokens_details.cached_tokens            subset
+                        output_tokens_details.reasoning_tokens
+    messages-fields     cache_read_input_tokens                       additive
+                        cache_creation_input_tokens
+                        output_tokens_details.thinking_tokens
+    google-metadata     cachedContentTokenCount, cached_content_...   subset
+                        thoughtsTokenCount, thoughts_token_count
+    google-interactions total_cached_tokens, total_thought_tokens     reported
+    acp-tokens          cachedReadTokens, cachedWriteTokens           additive
 
-:meth:`UsageShape.extended` answers the first question for any payload,
+:meth:`UsageShape.read` answers the first question for any payload,
+:meth:`UsageShape.extended` the extended half of it,
 :func:`cache_is_additive` the second for any API standard, and
 :data:`ADDITIVE_CACHE_STANDARDS` is the derived set a repair can key on.
 
@@ -43,11 +48,15 @@ from types import MappingProxyType
 from typing import Any
 
 __all__ = [
+    "ACP_TOKENS",
     "ADDITIVE_CACHE_STANDARDS",
+    "GOOGLE_INTERACTIONS",
     "GOOGLE_METADATA",
     "MESSAGES_FIELDS",
     "OPENAI_DETAILS",
+    "RESPONSES_DETAILS",
     "STANDARD_SHAPES",
+    "UNKNOWN_DIALECT_SHAPES",
     "USAGE_SHAPES",
     "UsageShape",
     "cache_is_additive",
@@ -63,24 +72,74 @@ def _read(payload: Mapping[str, Any], path: tuple[str, ...]) -> int | None:
         if not isinstance(current, Mapping):
             return None
         current = current.get(key)
+    if isinstance(current, bool):
+        return None
     return current if isinstance(current, int) and current >= 0 else None
+
+
+def _first(
+    payload: Mapping[str, Any], paths: tuple[tuple[str, ...], ...]
+) -> int | None:
+    """The first counter *paths* finds in *payload*, or ``None``."""
+    for path in paths:
+        value = _read(payload, path)
+        if value is not None:
+            return value
+    return None
 
 
 @dataclass(frozen=True)
 class UsageShape:
-    """Where one dialect keeps its extended counters, and what they mean.
+    """Where one dialect keeps its counters, and what they mean.
 
     Each counter lists candidate paths rather than one path: a dialect may spell
     the same counter two ways (Google's ``camelCase`` and ``snake_case``), and
-    the first one present wins.
+    the first one present wins.  The prompt, completion and total paths answer
+    where the three headline counts sit; the extended paths answer where the
+    cache and reasoning breakdown sits (:meth:`extended`).
+
+    ``location`` is where a *body* keeps the usage object, for a caller that
+    has the whole response rather than the usage payload already in hand.  A
+    shape whose payload is the usage object itself (ACP's turn tally) lists no
+    location.
     """
 
     name: str
+    #: Where a response body keeps the usage object, first match wins.
+    location: tuple[tuple[str, ...], ...] = (("usage",),)
+    prompt: tuple[tuple[str, ...], ...] = ()
+    completion: tuple[tuple[str, ...], ...] = ()
+    total: tuple[tuple[str, ...], ...] = ()
     cache_read: tuple[tuple[str, ...], ...] = ()
     cache_creation: tuple[tuple[str, ...], ...] = ()
     reasoning: tuple[tuple[str, ...], ...] = ()
     #: Whether the cache counters are *additional* to the input token count.
     cache_additive: bool = False
+
+    def read(self, payload: Mapping[str, Any] | None) -> dict[str, int]:
+        """The headline counters and the extended ones this shape finds.
+
+        The provider's own total is read when it sends one; a dialect that
+        sends none (the Messages API) leaves ``total_tokens`` out, and the
+        caller derives it with :func:`~llm_rosetta.contracts.usage.token_total`
+        or its own rule.
+
+        Returns:
+            A ledger-view dict, holding only the counters that are present.
+        """
+        if not isinstance(payload, Mapping):
+            return {}
+        found: dict[str, int] = {}
+        for column, paths in (
+            ("prompt_tokens", self.prompt),
+            ("completion_tokens", self.completion),
+            ("total_tokens", self.total),
+        ):
+            value = _first(payload, paths)
+            if value is not None:
+                found[column] = value
+        found.update(self.extended(payload))
+        return found
 
     def extended(self, payload: Mapping[str, Any]) -> dict[str, int]:
         """The cache and reasoning counters this shape finds in *payload*.
@@ -102,18 +161,34 @@ class UsageShape:
         return found
 
 
-#: OpenAI-shaped usage: the cache counter is nested inside the prompt details,
-#: so it is already part of ``prompt_tokens``.
+#: OpenAI Chat Completions usage: the cache counter is nested inside the prompt
+#: details, so it is already part of ``prompt_tokens``.
 OPENAI_DETAILS = UsageShape(
     name="openai-details",
+    prompt=(("prompt_tokens",),),
+    completion=(("completion_tokens",),),
+    total=(("total_tokens",),),
     cache_read=(("prompt_tokens_details", "cached_tokens"),),
     reasoning=(("completion_tokens_details", "reasoning_tokens"),),
+)
+
+#: OpenAI Responses usage: same counters as Chat, but its detail blocks are
+#: named after the input and output halves rather than the prompt.
+RESPONSES_DETAILS = UsageShape(
+    name="responses-details",
+    prompt=(("input_tokens",),),
+    completion=(("output_tokens",),),
+    total=(("total_tokens",),),
+    cache_read=(("input_tokens_details", "cached_tokens"),),
+    reasoning=(("output_tokens_details", "reasoning_tokens"),),
 )
 
 #: Messages-shaped usage: the API sends no total at all, and both cache counters
 #: are additional to ``input_tokens``.
 MESSAGES_FIELDS = UsageShape(
     name="messages-fields",
+    prompt=(("input_tokens",),),
+    completion=(("output_tokens",),),
     cache_read=(("cache_read_input_tokens",),),
     cache_creation=(("cache_creation_input_tokens",),),
     reasoning=(("output_tokens_details", "thinking_tokens"),),
@@ -123,12 +198,54 @@ MESSAGES_FIELDS = UsageShape(
 #: Google ``usageMetadata``: the cache counter is part of ``promptTokenCount``.
 GOOGLE_METADATA = UsageShape(
     name="google-metadata",
+    location=(("usageMetadata",), ("usage_metadata",)),
+    prompt=(("promptTokenCount",), ("prompt_token_count",)),
+    completion=(("candidatesTokenCount",), ("candidates_token_count",)),
+    total=(("totalTokenCount",), ("total_token_count",)),
     cache_read=(("cachedContentTokenCount",), ("cached_content_token_count",)),
     reasoning=(("thoughtsTokenCount",), ("thoughts_token_count",)),
 )
 
-#: Every shape this table knows, for a reader that wants to try them all.
+#: Google Interactions usage: the counters are named after the whole turn
+#: (``total_*``), and the provider sends its own total.
+GOOGLE_INTERACTIONS = UsageShape(
+    name="google-interactions",
+    prompt=(("total_input_tokens",),),
+    completion=(("total_output_tokens",),),
+    total=(("total_tokens",),),
+    cache_read=(("total_cached_tokens",),),
+    reasoning=(("total_thought_tokens",),),
+)
+
+#: The ACP agent's per-turn tally: its adapter names the halves in camelCase,
+#: a v2 agent in snake_case, and the cache counters are additional to the
+#: input (a ``usage_update`` reports the context size, not this split).
+ACP_TOKENS = UsageShape(
+    name="acp-tokens",
+    location=(),
+    prompt=(("inputTokens",), ("input_tokens",)),
+    completion=(("outputTokens",), ("output_tokens",)),
+    total=(("totalTokens",), ("total_tokens",)),
+    cache_read=(("cachedReadTokens",), ("cache_read_tokens",)),
+    cache_creation=(("cachedWriteTokens",), ("cache_creation_tokens",)),
+    cache_additive=True,
+)
+
+#: Every shape this table declares, for a reader that wants to enumerate them.
 USAGE_SHAPES: tuple[UsageShape, ...] = (
+    OPENAI_DETAILS,
+    RESPONSES_DETAILS,
+    MESSAGES_FIELDS,
+    GOOGLE_METADATA,
+    GOOGLE_INTERACTIONS,
+    ACP_TOKENS,
+)
+
+#: The shapes an unknown dialect may take, for a reader that has a raw payload
+#: and no format name.  Deliberately only the three wire shapes the baseline
+#: stream reader has always tried: a shape declared for a known format is read
+#: by that format, never guessed at.
+UNKNOWN_DIALECT_SHAPES: tuple[UsageShape, ...] = (
     OPENAI_DETAILS,
     MESSAGES_FIELDS,
     GOOGLE_METADATA,
@@ -138,15 +255,17 @@ USAGE_SHAPES: tuple[UsageShape, ...] = (
 #: may carry is listed, legacy ones included, because the repair that reads this
 #: table works on rows written years apart.
 #:
-#: ``google_interactions`` is deliberately absent: its payload is none of the
-#: three shapes (it uses ``total_input_tokens`` / ``total_thought_tokens``) and
-#: is read by its own converter.  Nothing here claims to know its cache
-#: semantics, so nothing derives a total for it.
+#: ``google_interactions`` uses ``total_*`` names and is declared here now that
+#: its format names the shape; a row under a retired spelling still names no
+#: standard until the migrate command rewrites it.
 _SHAPES_BY_KEY: Mapping[str, UsageShape] = MappingProxyType(
     {
         "openai_details": OPENAI_DETAILS,
+        "responses_details": RESPONSES_DETAILS,
         "messages_fields": MESSAGES_FIELDS,
         "google_metadata": GOOGLE_METADATA,
+        "google_interactions": GOOGLE_INTERACTIONS,
+        "acp": ACP_TOKENS,
     }
 )
 

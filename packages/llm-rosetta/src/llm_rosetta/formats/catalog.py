@@ -76,7 +76,7 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
         api_key_env_hint="OPENAI_API_KEY",
         supports_custom_tools=True,
         sse="open_responses",
-        usage_shape="openai_details",
+        usage_shape="responses_details",
         route_path="/v1/responses",
         models_path="/models",
     ),
@@ -113,6 +113,7 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
         api_key_env_hint="GOOGLE_API_KEY",
         route_path="/v1beta/interactions",
         sse="google_interactions",
+        usage_shape="google_interactions",
         models_path="/v1beta/models",
     ),
     FormatSpec(

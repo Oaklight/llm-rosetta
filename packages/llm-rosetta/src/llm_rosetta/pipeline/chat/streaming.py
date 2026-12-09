@@ -9,7 +9,8 @@ from llm_rosetta.ir.passes import ToolNameMap
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
 from .response_order import ResponseState, apply_event_stages
 from llm_rosetta.conversion_warnings import recording_to
-from llm_rosetta.contracts.usage.semantics import GOOGLE_METADATA, USAGE_SHAPES
+from llm_rosetta.contracts.usage.reader import read_usage, read_usage_any
+from llm_rosetta.contracts.usage.semantics import GOOGLE_METADATA
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 
 logger = logging.getLogger("llm_rosetta.pipeline.chat")
@@ -93,22 +94,6 @@ class BaselineStreamProcessor:
         sub = parent.get(parent_key)
         return cls._extract_int(sub, child_key) if isinstance(sub, dict) else None
 
-    @classmethod
-    def _extract_extended_usage(
-        cls, usage: dict[str, Any], result: dict[str, int]
-    ) -> None:
-        """Extract cache/reasoning tokens from a usage payload.
-
-        Which fields carry them, and whether the cache ones add to the input or
-        sit inside it, is declared in
-        :mod:`llm_rosetta.contracts.usage.semantics` — the same declaration
-        the total's derivation and the historical repair read, so the three
-        cannot disagree.  Every shape is tried because a payload does not say
-        which dialect produced it.
-        """
-        for shape in USAGE_SHAPES:
-            result.update(shape.extended(usage))
-
     #: The objects a dialect nests its usage in, besides the chunk itself:
     #: Messages ``message_start`` (``message``), Responses ``response.completed``
     #: (``response``) and Interactions (``interaction``, with ``data`` around
@@ -132,44 +117,26 @@ class BaselineStreamProcessor:
 
     @classmethod
     def _extract_usage(cls, chunk: dict[str, Any]) -> dict[str, int] | None:
-        """Extract usage from a raw provider chunk (any format)."""
+        """Extract usage from a raw provider chunk (any format).
+
+        The field names are the reader's business
+        (:mod:`llm_rosetta.contracts.usage.reader`): this method only locates
+        the payload in a chunk and joins snapshots.  A payload already found
+        under ``usage`` may be any dialect, so the unnamed-dialect reader is
+        used; a Google chunk keeps its counters under ``usageMetadata``.
+        """
         usage = cls._usage_payload(chunk)
         if isinstance(usage, dict):
-            result: dict[str, int] = {}
-            for src, dst in (
-                ("prompt_tokens", "prompt_tokens"),
-                ("input_tokens", "prompt_tokens"),
-                ("completion_tokens", "completion_tokens"),
-                ("output_tokens", "completion_tokens"),
-                ("total_input_tokens", "prompt_tokens"),
-                ("total_output_tokens", "completion_tokens"),
-                ("total_tokens", "total_tokens"),
-            ):
-                v = usage.get(src)
-                if isinstance(v, int) and v >= 0:
-                    result[dst] = v
+            result = read_usage_any(usage)
             if "total_tokens" not in result and "prompt_tokens" in result:
                 result["total_tokens"] = result.get("prompt_tokens", 0) + result.get(
                     "completion_tokens", 0
                 )
-            cls._extract_extended_usage(usage, result)
             return result if result else None
         # Google format
         um = chunk.get("usageMetadata") or chunk.get("usage_metadata")
         if isinstance(um, dict):
-            result = {}
-            for src, dst in (
-                ("promptTokenCount", "prompt_tokens"),
-                ("prompt_token_count", "prompt_tokens"),
-                ("candidatesTokenCount", "completion_tokens"),
-                ("candidates_token_count", "completion_tokens"),
-                ("totalTokenCount", "total_tokens"),
-                ("total_token_count", "total_tokens"),
-            ):
-                v = um.get(src)
-                if isinstance(v, int) and v >= 0:
-                    result[dst] = v
-            result.update(GOOGLE_METADATA.extended(um))
+            result = read_usage(GOOGLE_METADATA, um)
             return result if result else None
         return None
 
