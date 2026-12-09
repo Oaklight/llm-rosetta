@@ -397,6 +397,53 @@ def _mask_provider_entry(name: str, cfg: Any) -> dict[str, Any]:
     return masked
 
 
+def _provider_groups_payload(gateway_config: Any) -> dict[str, Any]:
+    """The compiled ``provider_groups`` view, ready for the provider card.
+
+    The config builds this view while loading; it carries ids, labels, logos
+    and channel metadata but no credential value.  Each channel is enriched
+    here with the live format, shim and credential source, so the next PR's
+    card does not have to re-resolve the shim layer itself.
+
+    Args:
+        gateway_config: The served config, or ``None``.
+
+    Returns:
+        ``{group id: {...}}``; empty when the document declares no groups.
+    """
+    groups = getattr(gateway_config, "provider_groups", None)
+    if not isinstance(groups, dict):
+        return {}
+    provider_types = getattr(gateway_config, "provider_types", {}) or {}
+    shim_names = getattr(gateway_config, "provider_shim_names", {}) or {}
+    providers = getattr(gateway_config, "providers", {}) or {}
+    out: dict[str, Any] = {}
+    for group_id, group in groups.items():
+        if not isinstance(group, dict):
+            continue
+        channels: dict[str, Any] = {}
+        for channel_id, channel in (group.get("channels") or {}).items():
+            if not isinstance(channel, dict):
+                continue
+            compiled = channel.get("id") or f"{group_id}/{channel_id}"
+            info = providers.get(compiled)
+            channels[channel_id] = {
+                **channel,
+                "format": provider_types.get(compiled),
+                "shim": shim_names.get(compiled) or channel.get("shim"),
+                "credential_source": getattr(info, "credential_source", None),
+            }
+        owner = providers.get(group.get("credential_owner"))
+        out[group_id] = {
+            **group,
+            "channels": channels,
+            # The account's credential source, never its value.
+            "credential_source": getattr(owner, "credential_source", None),
+            "keyless": bool(getattr(owner, "keyless", False)),
+        }
+    return out
+
+
 def _effective_server_section(
     raw: dict[str, Any], config: GatewayConfig
 ) -> dict[str, Any]:
@@ -509,6 +556,9 @@ async def get_config(request: Any) -> Response:
             "config_path": os.path.basename(config_path),
             "config_path_full": config_path,
             "providers": masked_providers,
+            # Groups are read from the live compiled view, never flattened
+            # into ``providers``: the panel edits the grouped document.
+            "provider_groups": _provider_groups_payload(config),
             "models": models_normalized,
             "server": server,
             "mcp": mcp,
