@@ -32,8 +32,8 @@ from ..transport import (
 from ..transport.http.model_limits import (
     fetch_model_limits,
     normalize_limits,
-    origin_of,
 )
+from ..transport.url import origin_of
 
 logger = get_logger()
 

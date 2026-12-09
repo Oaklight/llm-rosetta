@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..transport import ProviderInfo
+from ..transport.url import origin_of as _origin
 from .errors import RetiredConfigName
 from .parse import first_pool_provider
 
@@ -601,6 +602,9 @@ def _face_base_url(
     if declared:
         return base_url.rstrip("/")
     candidates = _endpoint_hosts(shim, type_name, wire_format)
+    # Compare origins, not hostnames: a scheme or a port difference is a
+    # different place, and sending one host's traffic to the other is a silent
+    # misroute (#1595 review).
     if candidates and _origin(base_url) not in {_origin(host) for host in candidates}:
         logger.warning(
             "Provider %r: the %s endpoint inherits base_url %r, but %s; "
@@ -653,26 +657,6 @@ def _endpoint_hosts(shim: Any, type_name: str, wire_format: str) -> list[str]:
             if candidate_host and str(candidate_host) not in hosts:
                 hosts.append(str(candidate_host))
     return hosts
-
-
-def _origin(url: str) -> str:
-    """The origin of *url*: scheme, host and port.
-
-    Hostname alone called ``http://api.cohere.com`` and
-    ``https://api.cohere.com`` the same place, and two local services on
-    different ports the same place too — each a silent misroute, which is the
-    failure this check exists to name (#1595 review).
-    """
-    from urllib.parse import urlsplit
-
-    try:
-        parts = urlsplit(str(url))
-    except ValueError:
-        return str(url)
-    if not parts.scheme or not parts.hostname:
-        return str(url)
-    port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
-    return f"{parts.scheme}://{parts.hostname.lower()}:{port}"
 
 
 def resolve_endpoint_shim(cfg: dict[str, Any], *, type_name: str, shim_key: str) -> Any:
