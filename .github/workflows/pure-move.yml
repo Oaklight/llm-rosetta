@@ -23,6 +23,12 @@ on:
     branches: [master]
     types: [opened, synchronize, reopened, labeled, unlabeled, edited]
 
+# This workflow only runs for pull requests, so a superseded run is always
+# cancelled when its ref gets a newer one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
