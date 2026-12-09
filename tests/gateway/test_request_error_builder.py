@@ -101,7 +101,13 @@ async def _serve() -> AsyncIterator[_Served]:
 
 
 def test_google_unknown_method_is_a_google_404() -> None:
-    """A dispatch miss is the Google envelope, not a raw literal."""
+    """A dispatch miss is the Google envelope, not a raw literal.
+
+    No ``x-request-id`` is asserted here: the handler sets none, and the
+    server's response hook stamps the id it records the row under.  That the
+    header and the row agree is proven over a socket in
+    ``test_rejected_requests.py``.
+    """
     response = asyncio.run(handle_google_generate(_request({}), "m:rewrite"))
 
     assert response.status_code == 404
@@ -112,7 +118,6 @@ def test_google_unknown_method_is_a_google_404() -> None:
             "status": "INVALID_ARGUMENT",
         }
     }
-    assert response.headers["x-request-id"]
 
 
 def test_typed_missing_model_is_the_pre_parse_openai_envelope() -> None:
@@ -143,7 +148,9 @@ def test_typed_unknown_model_names_the_detected_dialect() -> None:
         "error": {
             "code": 404,
             "message": "Unknown model: 'nope'. Configured: (none)",
-            "status": "INVALID_ARGUMENT",
+            # Google names a missing resource NOT_FOUND, the word the chat
+            # route's unknown-model refusal already uses.
+            "status": "NOT_FOUND",
         }
     }
     assert response.headers["x-request-id"]

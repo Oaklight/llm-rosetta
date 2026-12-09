@@ -208,6 +208,31 @@ class TestEarlyRejectionsLeaveARow:
         served.metrics.record_request.assert_not_called()
 
 
+class TestARouteRefusalIsRecorded:
+    """A route that answers a 4xx itself is recorded by the response hook.
+
+    A handler refusal that names no request id (the Gemini dispatch miss)
+    leaves the header to the hook, so the id the client reads is the one the
+    row is stored under.  Before, the route minted a header id separately and
+    the two could disagree (#2052 review).
+    """
+
+    async def test_a_gemini_dispatch_miss_stamps_the_id_it_records(self, served):
+        status, headers, payload = await served.send(
+            "POST",
+            "/v1beta/models/foo:rewrite",
+            b"{}",
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert status == 404
+        assert json.loads(payload)["error"]["status"] == "INVALID_ARGUMENT"
+        (row,) = await served.rows()
+        assert row["status_code"] == 404
+        assert row["request_id"] == headers["x-request-id"]
+        assert row["source_provider"] == "google_generate"
+
+
 class TestRejectedRowsKeepTheOriginAddresses:
     """A refusal keeps the peer and the raw chain too (#1830 A12)."""
 
