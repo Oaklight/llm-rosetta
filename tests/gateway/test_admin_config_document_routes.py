@@ -1,0 +1,305 @@
+"""Route-level model and bulk edits leave a document the gateway loads.
+
+Each migrated route mutates the raw document through ``ConfigDocument``.  The
+one law these tests pin is the report's: a document a route saved is a
+document ``GatewayConfig`` accepts, and no provider reference the edit moved
+survives under its old name.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from llm_rosetta_gateway.admin.routes.config.bulk import bulk_add_models
+from llm_rosetta_gateway.admin.routes.config.model_providers import (
+    remove_model_provider,
+    reorder_model_providers,
+)
+from llm_rosetta_gateway.admin.routes.config.models import (
+    bulk_update_models,
+    put_model,
+)
+from llm_rosetta_gateway.admin.routes.config.providers import put_provider
+from llm_rosetta_gateway.admin.routes.routing import put_model_routing
+from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
+from llm_rosetta_gateway.config import GatewayConfig, JsoncConfigIO
+
+PROVIDER = {"type": "openai--chat_completions", "base_url": "https://p.test"}
+
+
+def _request(
+    tmp_path: Path,
+    raw: dict[str, Any],
+    *,
+    path_params: dict[str, str] | None = None,
+    body: dict[str, Any] | None = None,
+    method: str = "PUT",
+) -> SimpleNamespace:
+    """A request against a temporary config file, with the admin context set."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    app = SimpleNamespace(
+        config_path=str(path),
+        config_io=JsoncConfigIO(),
+        gateway_config=None,
+        provider_validation_warnings=[],
+        shim_source_signature=None,
+        rate_limit_state=None,
+    )
+    app.admin = GatewayAdminContext(app)
+    return SimpleNamespace(
+        app=app,
+        path_params=path_params or {},
+        method=method,
+        headers={},
+        query_params={},
+        json=lambda: dict(body or {}),
+    )
+
+
+def _on_disk(request: SimpleNamespace) -> dict[str, Any]:
+    return json.loads(Path(request.app.config_path).read_text(encoding="utf-8"))
+
+
+def _accepts(request: SimpleNamespace) -> GatewayConfig:
+    """Build the saved document the way the next start does."""
+    return GatewayConfig(_on_disk(request))
+
+
+@pytest.mark.asyncio
+async def test_put_model_rename_leaves_a_loadable_document(tmp_path: Path):
+    raw = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {"old": {"provider": "p", "upstream_model": "u"}},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "new"},
+        body={"provider": "p", "rename_from": "old", "upstream_model": "u"},
+    )
+
+    payload = json.loads((await put_model(request)).body)
+
+    assert payload["ok"] is True
+    on_disk = _on_disk(request)
+    assert "old" not in on_disk["models"]
+    assert on_disk["models"]["new"] == {
+        "provider": "p",
+        "upstream_model": "u",
+        "capabilities": ["text"],
+    }
+    config = _accepts(request)
+    assert [lane.name for lane in config.models["new"].providers] == ["p"]
+
+
+@pytest.mark.asyncio
+async def test_put_model_merge_keeps_both_lanes_and_the_document_loads(
+    tmp_path: Path,
+):
+    raw = {
+        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "models": {
+            "target": {"provider": "p", "upstream_model": "t"},
+            "source": {"provider": "q", "upstream_model": "s"},
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "target"},
+        body={"provider": "q", "rename_from": "source", "merge": True},
+    )
+
+    payload = json.loads((await put_model(request)).body)
+
+    assert payload["ok"] is True
+    on_disk = _on_disk(request)
+    assert "source" not in on_disk["models"]
+    lanes = on_disk["models"]["target"]["providers"]
+    assert [(lane["name"], lane.get("upstream_model")) for lane in lanes] == [
+        ("p", "t"),
+        ("q", "s"),
+    ]
+    config = _accepts(request)
+    assert [lane.name for lane in config.models["target"].providers] == ["p", "q"]
+
+
+@pytest.mark.asyncio
+async def test_bulk_add_appends_a_lane_and_the_document_loads(tmp_path: Path):
+    raw = {
+        "providers": {"p": dict(PROVIDER), "q": dict(PROVIDER)},
+        "models": {"m": {"provider": "p", "upstream_model": "u"}},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        body={"provider": "q", "models_append": ["m"]},
+        method="POST",
+    )
+
+    payload = json.loads((await bulk_add_models(request)).body)
+
+    assert payload["ok"] is True
+    assert payload["appended"] == ["m"]
+    on_disk = _on_disk(request)
+    lanes = on_disk["models"]["m"]["providers"]
+    assert [(lane["name"], lane.get("upstream_model")) for lane in lanes] == [
+        ("p", "u"),
+        ("q", None),
+    ]
+    config = _accepts(request)
+    assert [lane.name for lane in config.models["m"].providers] == ["p", "q"]
+
+
+@pytest.mark.asyncio
+async def test_bulk_add_creates_models_and_the_document_loads(tmp_path: Path):
+    raw = {"providers": {"p": dict(PROVIDER)}, "models": {}}
+    request = _request(
+        tmp_path,
+        raw,
+        body={"provider": "p", "models": ["a", "b"]},
+        method="POST",
+    )
+
+    payload = json.loads((await bulk_add_models(request)).body)
+
+    assert payload["added"] == ["a", "b"]
+    config = _accepts(request)
+    assert set(config.models) == {"a", "b"}
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_delete_leaves_a_loadable_document(tmp_path: Path):
+    raw = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {"m": {"provider": "p"}},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        body={"action": "delete", "models": ["m"]},
+        method="POST",
+    )
+
+    payload = json.loads((await bulk_update_models(request)).body)
+
+    assert payload["affected"] == ["m"]
+    assert _on_disk(request)["models"] == {}
+    _accepts(request)
+
+
+@pytest.mark.asyncio
+async def test_remove_lane_route_collapses_and_the_document_loads(tmp_path: Path):
+    raw = {
+        "providers": {"p": dict(PROVIDER)},
+        "models": {
+            "m": {
+                "providers": [
+                    {"name": "p", "upstream_model": "fast"},
+                    {"name": "p", "upstream_model": "eco"},
+                ]
+            }
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "m"},
+        body={"provider": "p", "upstream_model": "eco"},
+        method="POST",
+    )
+
+    payload = json.loads((await remove_model_provider(request)).body)
+
+    assert payload["ok"] is True
+    on_disk = _on_disk(request)
+    assert on_disk["models"]["m"] == {"provider": "p", "upstream_model": "fast"}
+    config = _accepts(request)
+    assert [lane.name for lane in config.models["m"].providers] == ["p"]
+
+
+@pytest.mark.asyncio
+async def test_reorder_route_writes_order_and_the_document_loads(tmp_path: Path):
+    raw = {
+        "providers": {"a": dict(PROVIDER), "b": dict(PROVIDER)},
+        "models": {"m": {"providers": ["a", "b"]}},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "m"},
+        body={"providers": ["b", "a"]},
+        method="POST",
+    )
+
+    payload = json.loads((await reorder_model_providers(request)).body)
+
+    assert payload["ok"] is True
+    assert _on_disk(request)["models"]["m"]["providers"] == ["b", "a"]
+    config = _accepts(request)
+    assert [lane.name for lane in config.models["m"].providers] == ["b", "a"]
+
+
+@pytest.mark.asyncio
+async def test_routing_rule_write_leaves_a_loadable_document(tmp_path: Path):
+    raw = {
+        "providers": {"a": dict(PROVIDER), "b": dict(PROVIDER)},
+        "models": {"m": {"providers": ["a", "b"]}},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"model": "m"},
+        body={
+            "routing": {
+                "strategy": "ordered",
+                "rules": [{"when": {"images": True}, "use": "b"}],
+            }
+        },
+    )
+
+    payload = json.loads((await put_model_routing(request)).body)
+
+    assert payload["ok"] is True
+    config = _accepts(request)
+    assert config.models["m"].routing.rules[0].use == "b"
+
+
+@pytest.mark.asyncio
+async def test_provider_rename_updates_legacy_sections_and_the_document_loads(
+    tmp_path: Path,
+):
+    raw = {
+        "providers": {"old": dict(PROVIDER)},
+        "models": {"m": {"provider": "old"}},
+        "embeddings_providers": {
+            "old": {"format": "openai", "base_url": "https://e.test"}
+        },
+        "embeddings_models": {"embed": "old"},
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"name": "new"},
+        body={
+            "rename_from": "old",
+            "type": "openai--chat_completions",
+            "base_url": "https://p.test",
+            "api_key": "test-key",
+        },
+    )
+
+    response = await put_provider(request)
+
+    assert response.status_code == 200
+    on_disk = _on_disk(request)
+    assert "old" not in json.dumps(on_disk)
+    assert on_disk["embeddings_models"]["embed"] == "new"
+    config = _accepts(request)
+    assert "new" in config.providers

@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-import llm_rosetta_gateway.admin.routes.config.model_providers as model_providers
 from llm_rosetta_gateway.admin.routes._shared import _handle_provider_rename
 from llm_rosetta_gateway.admin.routes.config.model_providers import (
     _remove_all_lanes_of_provider,
@@ -26,7 +25,7 @@ from llm_rosetta_gateway.admin.routes.config.model_providers import (
 )
 from llm_rosetta_gateway.admin.routes.config.providers import put_provider
 from llm_rosetta_gateway.app.admin_context import GatewayAdminContext
-from llm_rosetta_gateway.config import GatewayConfig, JsoncConfigIO
+from llm_rosetta_gateway.config import ConfigDocument, GatewayConfig, JsoncConfigIO
 
 OLD = "anthropic claude"
 NEW = "claude school"
@@ -96,7 +95,7 @@ class TestProviderRenameCascade:
             },
         }
 
-        assert _handle_provider_rename(data, OLD, NEW) is None
+        assert _handle_provider_rename(ConfigDocument(data), OLD, NEW) is None
 
         assert OLD not in data["providers"]
         assert "other" in data["providers"]
@@ -138,7 +137,7 @@ class TestProviderRenameCascade:
             },
         }
 
-        assert _handle_provider_rename(data, OLD, NEW) is None
+        assert _handle_provider_rename(ConfigDocument(data), OLD, NEW) is None
 
         lane = data["models"]["m"]["providers"][1]
         assert lane == {"name": "other", "weight": 2, "upstream_model": "b"}
@@ -202,7 +201,10 @@ class TestProviderRemovalKeepsRulesValid:
             }
         }
 
-        assert _remove_provider_from_entry(models, "m", "p") is None
+        assert (
+            _remove_provider_from_entry(ConfigDocument({"models": models}), "m", "p")
+            is None
+        )
 
         assert models["m"]["provider"] == "q"
         assert models["m"]["routing"]["rules"] == [{"when": {}, "pause": "q"}]
@@ -219,7 +221,12 @@ class TestProviderRemovalKeepsRulesValid:
             }
         }
 
-        assert _remove_provider_from_entry(models, "m", "p", "a") is None
+        assert (
+            _remove_provider_from_entry(
+                ConfigDocument({"models": models}), "m", "p", "a"
+            )
+            is None
+        )
 
         assert models["m"]["routing"]["rules"] == [{"when": {}, "use": "p"}]
 
@@ -237,7 +244,10 @@ class TestProviderRemovalKeepsRulesValid:
             }
         }
 
-        assert _remove_all_lanes_of_provider(models, "m", "p") == "trimmed"
+        assert (
+            _remove_all_lanes_of_provider(ConfigDocument({"models": models}), "m", "p")
+            == "trimmed"
+        )
 
         assert models["m"]["provider"] == "q"
         assert models["m"]["routing"]["rules"] == [{"when": {}, "use": "q"}]
@@ -250,23 +260,19 @@ class TestProviderRemovalKeepsRulesValid:
             }
         }
 
-        assert _remove_all_lanes_of_provider(models, "m", "p") == "trimmed"
+        assert (
+            _remove_all_lanes_of_provider(ConfigDocument({"models": models}), "m", "p")
+            == "trimmed"
+        )
 
         assert "routing" not in models["m"]
 
 
-def test_a_lane_the_document_layer_cannot_remove_is_not_a_silent_success(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The route's preview and the document layer must not disagree quietly."""
-    monkeypatch.setattr(
-        model_providers,
-        "_lanes_named",
-        lambda existing, provider: [("p", None)],
-    )
+def test_a_lane_the_document_layer_cannot_remove_is_not_a_silent_success():
+    """A lane the document layer cannot find is a 404, not a successful save."""
     models: dict[str, Any] = {"m": {"providers": ["q"]}}
 
-    response = _remove_provider_from_entry(models, "m", "p")
+    response = _remove_provider_from_entry(ConfigDocument({"models": models}), "m", "p")
 
     assert response is not None
     assert response.status_code == 404

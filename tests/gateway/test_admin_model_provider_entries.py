@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, cast
 
 from llm_rosetta_gateway.admin.routes.config.model_providers import (
     _reorder_providers,
-    _set_provider_attrs,
 )
 from llm_rosetta_gateway.admin.routes.config.models import (
     _declared_providers,
     _to_multi_provider_entry,
     _update_multi_provider_entry,
 )
+from llm_rosetta_gateway.config import ConfigDocument
 from llm_rosetta_gateway.config.parse import parse_multi_provider
 from llm_rosetta_gateway.routing import ModelRoute, ProviderEntry
 from llm_rosetta_gateway.routing.context import SelectionContext
@@ -50,20 +50,24 @@ class TestMergeSecondProvider:
     """A second provider joins an existing model instead of replacing it."""
 
     def test_converts_single_provider_entry(self):
-        existing = {"provider": "a", "capabilities": ["text", "vision"]}
-        entry = _to_multi_provider_entry(existing, "b", {"capabilities": ["text"]})
+        models = {"m": {"provider": "a", "capabilities": ["text", "vision"]}}
+        document = ConfigDocument({"models": models})
+        entry = _to_multi_provider_entry(document, "m", "b", {"capabilities": ["text"]})
 
         assert _declared_providers(entry) == ["a", "b"]
         assert "provider" not in entry
         assert entry["capabilities"] == ["text"]
 
     def test_moves_upstream_model_onto_its_provider(self):
-        existing = {
-            "provider": "a",
-            "upstream_model": "a-upstream",
-            "capabilities": ["text"],
+        models = {
+            "m": {
+                "provider": "a",
+                "upstream_model": "a-upstream",
+                "capabilities": ["text"],
+            }
         }
-        entry = _to_multi_provider_entry(existing, "b", {"capabilities": ["text"]})
+        document = ConfigDocument({"models": models})
+        entry = _to_multi_provider_entry(document, "m", "b", {"capabilities": ["text"]})
 
         assert entry["providers"][0] == {
             "name": "a",
@@ -73,8 +77,9 @@ class TestMergeSecondProvider:
         assert "upstream_model" not in entry
 
     def test_carries_the_model_enabled_flag(self):
-        existing = {"provider": "a", "capabilities": ["text"], "enabled": False}
-        entry = _to_multi_provider_entry(existing, "b", {"capabilities": ["text"]})
+        models = {"m": {"provider": "a", "capabilities": ["text"], "enabled": False}}
+        document = ConfigDocument({"models": models})
+        entry = _to_multi_provider_entry(document, "m", "b", {"capabilities": ["text"]})
 
         assert entry["enabled"] is False
 
@@ -83,97 +88,122 @@ class TestUpdateMultiProviderEntry:
     """The merge flag adds the provider; a plain edit leaves the list alone."""
 
     def test_merge_appends_provider(self):
-        entry = {"providers": [{"name": "a"}], "capabilities": ["text"]}
-        _update_multi_provider_entry(entry, {"merge": True}, "b")
+        models = {"m": {"providers": [{"name": "a"}], "capabilities": ["text"]}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(document, "m", {"merge": True}, "b")
 
         assert _declared_providers(entry) == ["a", "b"]
 
     def test_merge_is_idempotent(self):
-        entry = {"providers": [{"name": "a"}, {"name": "b"}]}
-        _update_multi_provider_entry(entry, {"merge": True}, "b")
+        models = {"m": {"providers": [{"name": "a"}, {"name": "b"}]}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(document, "m", {"merge": True}, "b")
 
         assert _declared_providers(entry) == ["a", "b"]
 
     def test_edit_without_merge_keeps_the_list(self):
-        entry = {"providers": [{"name": "a"}, {"name": "b"}]}
-        _update_multi_provider_entry(entry, {"capabilities": ["text"]}, "b")
+        models = {"m": {"providers": [{"name": "a"}, {"name": "b"}]}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(
+            document, "m", {"capabilities": ["text"]}, "b"
+        )
 
         assert _declared_providers(entry) == ["a", "b"]
         assert entry["capabilities"] == ["text"]
 
     def test_the_old_quota_key_is_normalised_away(self):
         """On is the default, so an old opt-in leaves no key behind."""
-        entry = {"providers": [{"name": "a"}], "failover_on_quota": True}
-
-        _update_multi_provider_entry(entry, {}, "a")
+        models = {"m": {"providers": [{"name": "a"}], "failover_on_quota": True}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(document, "m", {}, "a")
 
         assert "failover_on_error" not in entry
         assert "failover_on_quota" not in entry
 
     def test_a_body_that_turns_it_off_writes_false(self):
-        entry = {"providers": [{"name": "a"}]}
-
-        _update_multi_provider_entry(entry, {"failover_on_error": False}, "a")
+        models = {"m": {"providers": [{"name": "a"}]}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(
+            document, "m", {"failover_on_error": False}, "a"
+        )
 
         assert entry["failover_on_error"] is False
 
     def test_a_body_that_turns_it_on_removes_the_key(self):
-        entry = {"providers": [{"name": "a"}], "failover_on_error": False}
-
-        _update_multi_provider_entry(entry, {"failover_on_error": True}, "a")
+        models = {"m": {"providers": [{"name": "a"}], "failover_on_error": False}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(
+            document, "m", {"failover_on_error": True}, "a"
+        )
 
         assert "failover_on_error" not in entry
 
     def test_an_existing_opt_out_survives_a_body_that_omits_it(self):
-        entry = {"providers": [{"name": "a"}], "failover_on_error": False}
-
-        _update_multi_provider_entry(entry, {}, "a")
+        models = {"m": {"providers": [{"name": "a"}], "failover_on_error": False}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(document, "m", {}, "a")
 
         assert entry["failover_on_error"] is False
 
     def test_a_body_that_clears_the_flag_removes_it(self):
-        entry = {"providers": [{"name": "a"}], "failover_on_error": False}
-
-        _update_multi_provider_entry(entry, {"failover_on_error": None}, "a")
+        models = {"m": {"providers": [{"name": "a"}], "failover_on_error": False}}
+        document = ConfigDocument({"models": models})
+        entry = _update_multi_provider_entry(
+            document, "m", {"failover_on_error": None}, "a"
+        )
 
         assert "failover_on_error" not in entry
 
 
 class TestProviderEntrySwitches:
-    """``_set_provider_attrs`` turns one provider of a model on or off."""
+    """``ConfigDocument.set_lane_attrs`` turns one lane on or off."""
+
+    @staticmethod
+    def _document(plist: list) -> ConfigDocument:
+        return ConfigDocument({"models": {"m": {"providers": plist}}})
 
     def test_disables_one_entry(self):
         plist = [{"name": "a"}, {"name": "b"}]
-        assert _set_provider_attrs(plist, "b", None, False) is True
+        assert self._document(plist).set_lane_attrs("m", "b", enabled=False) is True
 
         assert plist[0] == {"name": "a"}
         assert plist[1] == {"name": "b", "enabled": False}
 
     def test_enabling_removes_the_key(self):
         plist = [{"name": "a"}, {"name": "b", "enabled": False}]
-        assert _set_provider_attrs(plist, "b", None, True) is True
+        assert self._document(plist).set_lane_attrs("m", "b", enabled=True) is True
 
         assert plist[1] == {"name": "b"}
 
     def test_weight_and_enabled_together(self):
         plist = [{"name": "a"}]
-        assert _set_provider_attrs(plist, "a", 3, False) is True
+        assert (
+            self._document(plist).set_lane_attrs("m", "a", weight=3, enabled=False)
+            is True
+        )
 
         assert plist[0] == {"name": "a", "weight": 3, "enabled": False}
 
     def test_weight_one_is_the_default_and_drops_the_key(self):
         plist = [{"name": "a", "weight": 3}]
-        _set_provider_attrs(plist, "a", 1, None)
+        self._document(plist).set_lane_attrs("m", "a", weight=1)
 
         assert plist[0] == {"name": "a"}
 
     def test_unknown_provider(self):
         plist = [{"name": "a"}]
-        assert _set_provider_attrs(plist, "z", None, False) is False
+        assert self._document(plist).set_lane_attrs("m", "z", enabled=False) is False
 
 
 class TestReorderProviders:
     """The provider list is the route order, so a drag writes it in place."""
+
+    @staticmethod
+    def _document(models: dict, providers: dict | None = None) -> ConfigDocument:
+        data: dict = {"models": models}
+        if providers is not None:
+            data["providers"] = providers
+        return ConfigDocument(data)
 
     def test_moves_an_entry_with_its_own_attributes(self):
         models = {
@@ -186,7 +216,7 @@ class TestReorderProviders:
             }
         }
 
-        assert _reorder_providers(models, "m", ["c", "a", "b"]) is None
+        assert self._document(models).reorder_lanes("m", ["c", "a", "b"]) is None
         assert models["m"]["providers"] == [
             {"name": "c", "capabilities": ["vision"]},
             {"name": "a", "weight": 3},
@@ -207,7 +237,7 @@ class TestReorderProviders:
             }
         }
 
-        assert _reorder_providers(models, "m", ["c", "a", "b"]) is None
+        assert self._document(models).reorder_lanes("m", ["c", "a", "b"]) is None
         assert models["m"]["providers"] == [
             "c",
             {"name": "off", "enabled": False},
@@ -219,16 +249,11 @@ class TestReorderProviders:
         # A disabled provider is dropped before the route is built, so the
         # lane is not on the board even though the entry still names it.
         models = {"m": {"providers": ["a", "gone", "b"]}}
-
-        assert (
-            _reorder_providers(
-                models,
-                "m",
-                ["b", "a"],
-                raw_providers={"a": {}, "b": {}, "gone": {"enabled": False}},
-            )
-            is None
+        document = self._document(
+            models, {"a": {}, "b": {}, "gone": {"enabled": False}}
         )
+
+        assert document.reorder_lanes("m", ["b", "a"]) is None
         assert models["m"]["providers"] == ["b", "gone", "a"]
 
     def test_a_full_list_may_name_the_hidden_entries_too(self):
@@ -236,7 +261,7 @@ class TestReorderProviders:
         # its drag sends every entry; that list is written as given.
         models = {"m": {"providers": ["a", {"name": "off", "enabled": False}, "b"]}}
 
-        assert _reorder_providers(models, "m", ["b", "off", "a"]) is None
+        assert self._document(models).reorder_lanes("m", ["b", "off", "a"]) is None
         assert models["m"]["providers"] == [
             "b",
             {"name": "off", "enabled": False},
@@ -245,8 +270,9 @@ class TestReorderProviders:
 
     def test_refuses_a_name_the_model_does_not_list(self):
         models = {"m": {"providers": ["a", "b"]}}
+        document = self._document(models)
 
-        error = _reorder_providers(models, "m", ["a", "z"])
+        error = _reorder_providers(document, "m", ["a", "z"])
 
         assert error is not None and error.status_code == 400
         assert "'z'" in error.body.decode()
@@ -254,31 +280,35 @@ class TestReorderProviders:
 
     def test_refuses_a_list_that_drops_a_provider(self):
         models = {"m": {"providers": ["a", "b"]}}
+        document = self._document(models)
 
-        error = _reorder_providers(models, "m", ["a"])
+        error = _reorder_providers(document, "m", ["a"])
 
         assert error is not None and error.status_code == 400
         assert models["m"]["providers"] == ["a", "b"]
 
     def test_refuses_a_repeated_name(self):
         models = {"m": {"providers": ["a", "b"]}}
+        document = self._document(models)
 
-        error = _reorder_providers(models, "m", ["a", "a"])
+        error = _reorder_providers(document, "m", ["a", "a"])
 
         assert error is not None and error.status_code == 400
 
     def test_refuses_a_single_provider_entry(self):
         models = {"m": {"provider": "a"}}
+        document = self._document(models)
 
-        error = _reorder_providers(models, "m", ["a"])
+        error = _reorder_providers(document, "m", ["a"])
 
         assert error is not None and error.status_code == 400
         assert models["m"] == {"provider": "a"}
 
     def test_refuses_a_body_that_is_not_a_list_of_names(self):
         models = {"m": {"providers": ["a", "b"]}}
+        document = self._document(models)
 
-        error = _reorder_providers(models, "m", [{"name": "b"}, "a"])
+        error = _reorder_providers(document, "m", [{"name": "b"}, "a"])
 
         assert error is not None and error.status_code == 400
 

@@ -32,7 +32,7 @@ from .model_providers import (
     update_model_provider,
 )
 from .models import (
-    _build_model_entry,
+    _model_fields,
     bulk_update_models,
     delete_model,
     put_model,
@@ -96,10 +96,10 @@ __all__ = [
     "_add_new_models",
     "_append_provider_to_model",
     "_base_formats_payload",
-    "_build_model_entry",
     "_get_model_type_metadata",
     "_merge_outcome",
     "_merge_provider_into_model",
+    "_model_fields",
     "_merge_shim_sources_body",
     "_shim_status_payload",
     "_validate_shim_sources_body",

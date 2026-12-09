@@ -566,15 +566,19 @@ class ConfigDraft:
         if name in models and not replace:
             raise ConfigEditError(f"model {name!r} already exists")
 
-        entry: dict[str, Any] = {"provider": provider}
+        fields: dict[str, Any] = {}
         if model_type != "llm":
-            entry["type"] = model_type
-        if upstream_model:
-            entry["upstream_model"] = upstream_model
+            fields["type"] = model_type
         if capabilities:
-            entry["capabilities"] = list(capabilities)
-        models[name] = entry
-        return entry
+            fields["capabilities"] = list(capabilities)
+        # The provider and its upstream are the document layer's to write;
+        # this method only decides the fields the model carries.
+        return ConfigDocument(self.data).set_model(
+            name,
+            provider,
+            upstream_model=upstream_model,
+            fields=fields,
+        )
 
     def remove_model(self, name: str) -> None:
         """Remove one model entry.

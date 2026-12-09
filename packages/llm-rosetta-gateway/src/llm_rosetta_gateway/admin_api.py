@@ -348,7 +348,111 @@ class AdminShimSourceFacts(Protocol):
 
 @runtime_checkable
 class AdminConfigDocument(Protocol):
-    """A raw config document that keeps provider references in step."""
+    """A raw config document that keeps provider references in step.
+
+    Every provider or lane reference is written through this surface, so no
+    admin route keeps its own copy of the reference rules.  The methods change
+    the wrapped document in place; persistence and audit stay with
+    ``config_mutate``.
+    """
+
+    def provider_entry(self, name: str) -> Any:
+        """Return one provider entry, or ``None`` when it is not configured."""
+        ...
+
+    def set_provider(self, name: str, entry: Any) -> Any:
+        """Store *entry* under *name* in the ``providers`` section."""
+        ...
+
+    def model_names(self) -> list[str]:
+        """Return the configured model names in document order."""
+        ...
+
+    def has_model(self, name: str) -> bool:
+        """Whether the document defines model *name*."""
+        ...
+
+    def model_entry(self, name: str) -> Any:
+        """Return one model entry, or ``None`` when it is not defined."""
+        ...
+
+    def entry_lanes(self, entry: Any) -> list[tuple[str, str | None]]:
+        """Return every lane a model entry declares, in declared order."""
+        ...
+
+    def model_lanes(self, model: str, provider: str) -> list[tuple[str, str | None]]:
+        """Return every lane of *provider* model *model* declares."""
+        ...
+
+    def lane_outcome(
+        self, model: str, provider: str, upstream: str | None = None
+    ) -> str:
+        """Say what adding one lane would do, without changing the document."""
+        ...
+
+    def normalize_model(self, name: str) -> Any:
+        """Return model *name* as an object, converting a bare provider name."""
+        ...
+
+    def set_model(
+        self,
+        name: str,
+        provider: str,
+        *,
+        upstream_model: str | None = None,
+        fields: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Write a single-provider model entry."""
+        ...
+
+    def set_model_enabled(self, name: str, enabled: bool) -> bool:
+        """Turn model *name* on or off."""
+        ...
+
+    def delete_model(self, name: str) -> bool:
+        """Remove model *name*, returning whether it was there."""
+        ...
+
+    def set_model_routing(self, model: str, routing: Any) -> None:
+        """Write or clear a model's ``routing`` block."""
+        ...
+
+    def add_lane(
+        self,
+        model: str,
+        provider: str,
+        *,
+        upstream: str | None = None,
+        weight: int | None = None,
+        capabilities: list[str] | None = None,
+        string_capabilities: list[str] | None = None,
+    ) -> str:
+        """Add one provider lane to *model*, converting the entry if needed."""
+        ...
+
+    def resolve_lane(
+        self, model: str, provider: str, upstream: str | None = None
+    ) -> tuple[str, str | None]:
+        """Return the lane a request addresses, or raise why it cannot."""
+        ...
+
+    def set_lane_attrs(
+        self,
+        model: str,
+        provider: str,
+        *,
+        upstream: str | None = None,
+        weight: int | None = None,
+        enabled: bool | None = None,
+        capabilities: Any = None,
+        set_capabilities: bool = False,
+    ) -> bool:
+        """Change one lane's weight, switch or capability override."""
+        ...
+
+    def reorder_lanes(self, model: str, providers: Any) -> None:
+        """Put a model's provider lanes in the order given."""
+        ...
 
     def rename_provider(self, rename_from: str, name: str) -> None:
         """Rename a provider and rewrite every model reference to it."""

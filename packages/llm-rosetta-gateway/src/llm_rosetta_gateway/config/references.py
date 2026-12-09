@@ -51,6 +51,24 @@ def entry_name(item: Any) -> str:
     return ""
 
 
+def lane_hidden(item: Any, raw_providers: dict[str, Any] | None) -> bool:
+    """Whether the routing board skips this lane, so a drag cannot name it.
+
+    A lane is off the board when its own entry is switched off, or when the
+    provider behind it is not in the document at all — a disabled provider is
+    dropped before the route is built, and the model entry it leaves behind is
+    inert.  Reordering keeps such a lane at the index it already holds.
+    """
+    if isinstance(item, dict) and item.get("enabled") is False:
+        return True
+    if raw_providers is None:
+        return False
+    provider = raw_providers.get(entry_name(item))
+    if provider is None:
+        return True
+    return isinstance(provider, dict) and provider.get("enabled") is False
+
+
 def entry_uses_single_provider(entry: Any) -> bool:
     """Return whether *entry* has a usable single-provider declaration.
 
@@ -110,6 +128,177 @@ def lanes_named(entry: Any, provider: str) -> list[Lane]:
         return []
     resolved = [lane_of(item) for item in lanes]
     return [lane for lane in resolved if lane is not None and lane[0] == provider]
+
+
+def entry_lanes(entry: Any) -> list[Lane]:
+    """Return every lane a model entry declares, in declared order.
+
+    The singular ``provider`` key wins when present, the same precedence the
+    parser's structural checks and :func:`model_provider_names` use.  A bare
+    string is one lane without an upstream override.
+    """
+    if isinstance(entry, str):
+        return [lane_key(entry, None)] if entry else []
+    if not isinstance(entry, dict):
+        return []
+    if entry_uses_single_provider(entry):
+        return [lane_key(entry["provider"], entry.get("upstream_model"))]
+    lanes = entry.get("providers")
+    if not isinstance(lanes, list):
+        return []
+    resolved = [lane_of(item) for item in lanes]
+    return [lane for lane in resolved if lane is not None]
+
+
+def lane_outcome(entry: Any, lane: Lane) -> str:
+    """Say what adding *lane* to a model entry would do, without mutating it.
+
+    A merge that adds nothing is not a no-op a caller may ignore: the
+    rename-merge flow deletes the source model afterwards, so a silent skip
+    would lose a model.  Deciding without mutating lets the caller offer a
+    merge only when it can happen.
+    """
+    if isinstance(entry, str):
+        return "skipped" if lane_key(entry, None) == lane else "merged"
+    if not isinstance(entry, dict):
+        return "ignored"
+    if "providers" in entry:
+        return "skipped" if lane in entry_lanes(entry) else "merged"
+    provider = entry.get("provider")
+    if isinstance(provider, str) and provider:
+        existing = lane_key(provider, entry.get("upstream_model"))
+        return "skipped" if existing == lane else "merged"
+    return "ignored"
+
+
+def make_lane(
+    provider: str,
+    upstream: str | None = None,
+    *,
+    weight: int | None = None,
+    capabilities: list[str] | None = None,
+    enabled: bool | None = None,
+) -> dict[str, Any]:
+    """Build one ``providers[]`` lane for *provider*.
+
+    ``weight`` is written only when given: the editor's own lane add stores no
+    weight and lets the default apply, while a bulk append writes ``1`` so the
+    lane reads back the same way the file spells it.  ``capabilities`` is
+    written only when non-empty; an empty list means "inherit the provider's",
+    which is the absence of the key.
+    """
+    item: dict[str, Any] = {"name": provider}
+    if weight is not None:
+        item["weight"] = weight
+    if upstream:
+        item["upstream_model"] = upstream
+    if capabilities:
+        item["capabilities"] = list(capabilities)
+    if enabled is False:
+        item["enabled"] = False
+    return item
+
+
+def make_model_entry(
+    provider: str,
+    *,
+    upstream: str | None = None,
+    fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a single-provider model entry.
+
+    *fields* carries everything that belongs to the model rather than to the
+    lane (capabilities, type, templates, limits).  The provider and its
+    upstream are written here so no caller has to spell the reference.
+    """
+    entry: dict[str, Any] = {"provider": provider}
+    if fields:
+        entry.update(fields)
+    if upstream:
+        entry["upstream_model"] = upstream
+    return entry
+
+
+def legacy_model_sections(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Return each legacy ``<type>_models`` section paired with its type name.
+
+    Only registered model types are read, so an unrelated top-level key that
+    happens to end in ``_models`` is left alone.  The section maps a model name
+    to the same provider-reference shapes the main ``models`` section uses.
+
+    The legacy sections are a separate provider namespace, keyed by the same
+    name only by coincidence.  A rename or removal treats a same-named entry
+    as the same account: the loader merges both namespaces with the unified
+    entry winning, so a shadowed legacy entry would otherwise become live the
+    moment the unified one left.
+    """
+    types = _legacy_model_types()
+    sections: list[tuple[str, dict[str, Any]]] = []
+    for type_name in types:
+        models = data.get(f"{type_name}_models")
+        if isinstance(models, dict):
+            sections.append((type_name, models))
+    return sections
+
+
+def legacy_provider_sections(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Return each legacy ``<type>_providers`` section paired with its type."""
+    types = _legacy_model_types()
+    sections: list[tuple[str, dict[str, Any]]] = []
+    for type_name in types:
+        providers = data.get(f"{type_name}_providers")
+        if isinstance(providers, dict):
+            sections.append((type_name, providers))
+    return sections
+
+
+def _legacy_model_types() -> tuple[str, ...]:
+    """The registered non-chat model types whose config sections are legacy."""
+    from llm_rosetta.api import MODEL_TYPES
+
+    return tuple(name for name in MODEL_TYPES if name != "llm")
+
+
+def rename_legacy_refs(data: dict[str, Any], rename_from: str, name: str) -> None:
+    """Rewrite every legacy ``<type>_models`` reference to *rename_from*.
+
+    The sections keep their own provider namespace, but a model entry that
+    names the provider being renamed must follow it; the loader resolves these
+    entries against the merged typed pool, so a stale name would silently drop
+    the lane.
+    """
+    for _type_name, models in legacy_model_sections(data):
+        for model_name, value in models.items():
+            if isinstance(value, str):
+                if value == rename_from:
+                    models[model_name] = name
+            else:
+                rename_model_provider_refs(value, rename_from, name)
+
+
+def rename_legacy_provider(data: dict[str, Any], rename_from: str, name: str) -> None:
+    """Move a same-named legacy provider entry onto the new name.
+
+    Raises:
+        ValueError: A legacy section already defines *name*, so moving the
+            old entry onto it would replace an account.  The caller maps this
+            to its own conflict response.
+    """
+    for type_name, providers in legacy_provider_sections(data):
+        if rename_from not in providers:
+            continue
+        if name in providers:
+            raise ValueError(f"{type_name}_providers already defines {name!r}")
+        items = list(providers.items())
+        providers.clear()
+        for key, value in items:
+            providers[name if key == rename_from else key] = value
+
+
+def drop_legacy_provider(data: dict[str, Any], name: str) -> None:
+    """Remove a same-named entry from every legacy provider section."""
+    for _type_name, providers in legacy_provider_sections(data):
+        providers.pop(name, None)
 
 
 def _rename_lane_refs(lanes: Any, rename_from: str, name: str) -> None:

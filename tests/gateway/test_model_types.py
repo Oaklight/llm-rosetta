@@ -629,36 +629,36 @@ class TestDistributeTypedModels:
 
 
 # ---------------------------------------------------------------------------
-# Admin route integration: _build_model_entry validates type
+# Admin route integration: _model_fields validates type
 # ---------------------------------------------------------------------------
 
 
 class TestAdminModelEntry:
-    """Verify that admin _build_model_entry validates against registry."""
+    """Verify that admin _model_fields validates against registry."""
 
     def test_valid_type_accepted(self) -> None:
-        from llm_rosetta_gateway.admin.routes.config import _build_model_entry
+        from llm_rosetta_gateway.admin.routes.config import _model_fields
 
-        entry = _build_model_entry({"type": "embeddings"}, "provider-a")
+        entry = _model_fields({"type": "embeddings"})
         assert entry["type"] == "embeddings"
 
     def test_llm_type_omitted_from_entry(self) -> None:
-        from llm_rosetta_gateway.admin.routes.config import _build_model_entry
+        from llm_rosetta_gateway.admin.routes.config import _model_fields
 
-        entry = _build_model_entry({"type": "llm"}, "provider-a")
+        entry = _model_fields({"type": "llm"})
         assert "type" not in entry
 
     def test_unknown_type_falls_back_to_llm(self) -> None:
-        from llm_rosetta_gateway.admin.routes.config import _build_model_entry
+        from llm_rosetta_gateway.admin.routes.config import _model_fields
 
-        entry = _build_model_entry({"type": "nonexistent_xyz"}, "provider-a")
+        entry = _model_fields({"type": "nonexistent_xyz"})
         # Unknown type should fall back to LLM (no "type" key in entry)
         assert "type" not in entry
 
     def test_no_type_defaults_to_llm(self) -> None:
-        from llm_rosetta_gateway.admin.routes.config import _build_model_entry
+        from llm_rosetta_gateway.admin.routes.config import _model_fields
 
-        entry = _build_model_entry({}, "provider-a")
+        entry = _model_fields({})
         assert "type" not in entry
 
 
