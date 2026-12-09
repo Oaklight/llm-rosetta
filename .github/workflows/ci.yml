@@ -83,6 +83,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Compare the sources with the published repositories
         # The script adds both package source trees to ``sys.path`` itself, so
@@ -131,6 +133,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            packages/*/pyproject.toml
+            docs_en/requirements.txt
+            docs_zh/requirements.txt
 
       - name: Check that every documented extra is declared
         # The docs name extras in install lines and nothing else compares them
@@ -162,11 +169,23 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Cache pre-commit environments
+        # pre-commit/action rebuilds each hook environment on a cold key; the
+        # key is the config, so an unchanged config restores the environments.
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: |
+            pre-commit-
 
       - name: Install dependencies
         run: |
@@ -232,6 +251,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.10"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Install dependencies
         run: |
@@ -268,6 +289,10 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            packages/*/pyproject.toml
+            tools/conformance/sdk-pins.txt
 
       - name: Install dependencies
         # `[conformance]` carries the provider SDKs this job needs and nothing
@@ -333,6 +358,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Install dependencies
         run: |
@@ -367,6 +394,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Install dev extras alone in a fresh venv
         run: |
@@ -389,6 +418,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Build wheel
         run: |
@@ -426,6 +457,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Build wheel
         run: |

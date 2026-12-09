@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Resolve tag and verify version
         run: |
@@ -89,6 +91,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
 
       - name: Bundle the changelog
         # The admin panel shows a release's notes from a file shipped inside
