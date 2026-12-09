@@ -1238,7 +1238,8 @@ for_key("&lt;extension&gt;:&lt;lane&gt;")  -&gt; app.transports[key]
   <thead><tr><th>动作</th><th>行为</th></tr></thead>
   <tbody>
     <tr><td>app 创建</td><td><code>build_lane_transports</code> 为每个被 shim 或配置 provider 引用的 <code>(extension, transport)</code> 建一个实例;扩展模块只导入一次,坏模块在启动时失败并点名扩展。</td></tr>
-    <tr><td>配置热重载</td><td><code>refresh_lane_transports</code> 重建表;key 仍存在的 lane 保留实例(agent 的 subprocess / session 不被无关配置编辑打断);新表不再包含的 lane 在 swap 后关闭。</td></tr>
+    <tr><td>配置热重载</td><td><code>refresh_lane_transports</code> 重建表;key 仍存在的 lane 保留实例(agent 的 subprocess / session 不被无关配置编辑打断);新表不再包含的 lane 立刻离开表,但实例先进入退休队列,宽限期 <code>max(60 s, upstream_timeout)</code> 后才关闭——swap 前解析到它的请求可能仍在其中。一个任务按最早 deadline 关闭,后续重载继续追加。</td></tr>
+    <tr><td>关停</td><td><code>close_lane_transports</code> 取消退休任务,并立即关闭退休实例,不等待宽限期;每个实例只关一次。</td></tr>
     <tr><td>HTTP 槽位</td><td><code>app.transport</code> 永远不由 lane reload 关闭或重建;embedder 可以替换它,resolver 每次请求读取当前属性。</td></tr>
     <tr><td>embedder 覆盖</td><td><code>GatewayExtensions.transport</code> 设置时,每个 lane key 都映射到同一个对象,不导入扩展代码;gateway 不在背后启动本地进程。</td></tr>
   </tbody>
@@ -1628,7 +1629,7 @@ jobs / maintenance(异步、管理动作)</pre>
     <tr><td>failover / ACP / extension transport / MCP / admin models / typed</td><td>252 passed</td><td>已验证</td></tr>
     <tr><td>admin boundary / MCP</td><td>323 passed</td><td>已验证</td></tr>
     <tr><td>layers / surface / admin import boundary</td><td>27 passed</td><td>已验证</td></tr>
-    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2016 merge head)</td><td>已验证</td></tr>
+    <tr><td>完整测试套件</td><td>CI 全绿:lint-and-test、dev-extras-test、test-310(#2017 merge head)</td><td>已验证</td></tr>
     <tr><td>完全离线(无 CDN)的 Mermaid 渲染</td><td>未跑</td><td>未验证</td></tr>
   </tbody>
 </table>
