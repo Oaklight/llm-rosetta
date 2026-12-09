@@ -773,6 +773,322 @@ class ConfigDocument:
         del providers[name]
         return entry
 
+    # ── provider groups ────────────────────────────────────────────────
+    #
+    # A group is one account that declares several LLM channels.  The grouped
+    # document is what the panel edits; the compiled ``<group>/<channel>`` ids
+    # exist only in the runtime pool, so every mutation here writes the group
+    # section and the model references that name a compiled id.
+
+    @property
+    def provider_groups(self) -> dict[str, Any]:
+        """The document's ``provider_groups`` mapping, created when absent."""
+        return self._section("provider_groups")
+
+    def group_entry(self, group_id: str) -> Any:
+        """Return one group's raw entry, or ``None`` when it is missing."""
+        groups = self._existing_section("provider_groups")
+        if groups is None:
+            return None
+        return groups.get(group_id)
+
+    def group_channels(self, group_id: str) -> dict[str, Any] | None:
+        """Return one group's channel mapping, or ``None``.
+
+        An entry whose ``channels`` is not an object is reported as missing
+        here; the loader names the malformed shape on reload, and a route must
+        not invent a channel list for it.
+        """
+        group = self.group_entry(group_id)
+        if not isinstance(group, dict):
+            return None
+        channels = group.get("channels")
+        return channels if isinstance(channels, dict) else None
+
+    def set_group(self, group_id: str, entry: Any) -> Any:
+        """Store *entry* under *group_id* in the ``provider_groups`` section."""
+        self.provider_groups[group_id] = entry
+        return entry
+
+    def delete_group_entry(self, group_id: str) -> Any:
+        """Remove one group entry and return it.
+
+        Raises:
+            ConfigDocumentError: The group is missing.
+        """
+        groups = self._existing_section("provider_groups")
+        if groups is None or group_id not in groups:
+            raise ConfigDocumentError(
+                f"Provider group '{group_id}' not found", kind="missing_group"
+            )
+        return groups.pop(group_id)
+
+    def channel_entry(self, group_id: str, channel_id: str) -> Any:
+        """Return one channel's raw entry, or ``None`` when it is missing."""
+        channels = self.group_channels(group_id)
+        if channels is None:
+            return None
+        return channels.get(channel_id)
+
+    def set_channel(self, group_id: str, channel_id: str, entry: Any) -> Any:
+        """Store *entry* under *channel_id* in one group's ``channels``.
+
+        Raises:
+            ConfigDocumentError: The group is missing, or its ``channels`` is
+                not an object.
+        """
+        group = self.group_entry(group_id)
+        if group is None:
+            raise ConfigDocumentError(
+                f"Provider group '{group_id}' not found", kind="missing_group"
+            )
+        if not isinstance(group, dict):
+            raise ConfigDocumentError(
+                f"Provider group '{group_id}' is not an object", kind="invalid_group"
+            )
+        channels = group.get("channels")
+        if not isinstance(channels, dict):
+            raise ConfigDocumentError(
+                f"Provider group '{group_id}' has no 'channels' object",
+                kind="invalid_group",
+            )
+        channels[channel_id] = entry
+        return entry
+
+    @staticmethod
+    def channel_runtime_id(group_id: str, channel_id: str) -> str:
+        """The compiled runtime id of one channel."""
+        return f"{group_id}/{channel_id}"
+
+    def channel_models(self, group_id: str, channel_id: str) -> list[str]:
+        """The models that route through one channel's compiled id."""
+        return self.models_using_provider(self.channel_runtime_id(group_id, channel_id))
+
+    def channel_lanes(self, group_id: str, channel_id: str) -> list[dict[str, str]]:
+        """Every model lane that names one channel, as ``{model, upstream_model}``."""
+        provider = self.channel_runtime_id(group_id, channel_id)
+        out: list[dict[str, str]] = []
+        models = self._existing_section("models")
+        if models is None:
+            return out
+        for model_name, value in models.items():
+            for lane in lanes_named(value, provider):
+                out.append(
+                    {
+                        "model": str(model_name),
+                        "upstream_model": lane[1] or "",
+                    }
+                )
+        return out
+
+    def channel_impact(self, group_id: str, channel_id: str) -> dict[str, Any]:
+        """What removing one channel would do to the models that name it.
+
+        The panel shows this before a removal or a rename, so no lane is
+        orphaned silently.  ``deleted`` names a model that has no other lane;
+        ``trimmed`` keeps the lanes another provider serves.  Renaming the
+        channel keeps every lane, but the same list tells the operator which
+        ones the rename rewrites.
+        """
+        provider = self.channel_runtime_id(group_id, channel_id)
+        models = self._existing_section("models") or {}
+        lanes = self.channel_lanes(group_id, channel_id)
+        deleted: list[str] = []
+        trimmed: list[str] = []
+        for model_name in {str(item["model"]) for item in lanes}:
+            entry = models.get(model_name)
+            all_lanes = self.entry_lanes(entry)
+            named = [lane for lane in all_lanes if lane[0] == provider]
+            if not named:
+                continue
+            if len(named) == len(all_lanes):
+                deleted.append(model_name)
+            else:
+                trimmed.append(model_name)
+        return {
+            "channel": provider,
+            "lanes": lanes,
+            "deleted": sorted(deleted),
+            "trimmed": sorted(trimmed),
+        }
+
+    def rename_channel(
+        self, group_id: str, rename_from: str, channel_id: str
+    ) -> list[dict[str, str]]:
+        """Rename one channel and rewrite every model reference to it.
+
+        Args:
+            group_id: The group the channel belongs to.
+            rename_from: The channel's current id inside the group.
+            channel_id: The new channel id.
+
+        Returns:
+            The model lanes the rename rewrote.
+
+        Raises:
+            ConfigDocumentError: The group or channel is missing, the new id is
+                empty, or it already names another channel.
+        """
+        if not isinstance(channel_id, str) or not channel_id:
+            raise ConfigDocumentError(
+                "A channel id is required", kind="invalid_channel_name"
+            )
+        if rename_from == channel_id:
+            return []
+        channels = self.group_channels(group_id)
+        if channels is None or rename_from not in channels:
+            raise ConfigDocumentError(
+                f"Channel '{rename_from}' not found in group '{group_id}'",
+                kind="missing_channel",
+            )
+        if channel_id in channels:
+            raise ConfigDocumentError(
+                f"Channel '{channel_id}' already exists in group '{group_id}'",
+                kind="channel_exists",
+            )
+        old_id = self.channel_runtime_id(group_id, rename_from)
+        new_id = self.channel_runtime_id(group_id, channel_id)
+        affected = self.channel_lanes(group_id, rename_from)
+
+        # Rebuild in place so the renamed channel keeps its position.
+        items = list(channels.items())
+        channels.clear()
+        for key, value in items:
+            channels[channel_id if key == rename_from else key] = value
+
+        models = self._existing_section("models")
+        if models is not None:
+            for model_name, value in models.items():
+                if isinstance(value, str):
+                    if value == old_id:
+                        models[model_name] = new_id
+                else:
+                    rename_model_provider_refs(value, old_id, new_id)
+        return affected
+
+    def delete_channel(
+        self, group_id: str, channel_id: str, *, cascade: str = "refuse"
+    ) -> ProviderRemoval:
+        """Remove one channel and the model lanes that name it.
+
+        Args:
+            group_id: The group the channel belongs to.
+            channel_id: The channel id inside the group.
+            cascade: ``"refuse"`` stops when a model names the channel;
+                ``"trim"`` removes its lanes and deletes a model only when no
+                lane remains; ``"delete"`` deletes every affected model whole.
+
+        Returns:
+            The models that were trimmed or deleted with the channel.
+
+        Raises:
+            ConfigDocumentError: The group or channel is missing, *cascade* is
+                not a known mode, the channel is the group's last one, or
+                models still use it while *cascade* is ``"refuse"``.
+        """
+        if cascade not in ("refuse", "trim", "delete"):
+            raise ConfigDocumentError(
+                f"unknown cascade {cascade!r}; expected 'refuse', 'trim' or 'delete'",
+                kind="invalid_cascade",
+            )
+        channels = self.group_channels(group_id)
+        if channels is None or channel_id not in channels:
+            raise ConfigDocumentError(
+                f"Channel '{channel_id}' not found in group '{group_id}'",
+                kind="missing_channel",
+            )
+        if len(channels) <= 1:
+            raise ConfigDocumentError(
+                f"'{group_id}' has one channel left; delete the group instead",
+                kind="last_channel",
+            )
+        provider = self.channel_runtime_id(group_id, channel_id)
+        used = self.models_using_provider(provider)
+        if used and cascade == "refuse":
+            raise ConfigDocumentError(
+                f"channel {provider!r} is used by models: {', '.join(sorted(used))}",
+                kind="provider_in_use",
+            )
+        deleted: list[str] = []
+        trimmed: list[str] = []
+        for model in sorted(used):
+            if cascade == "delete":
+                self.delete_model(model)
+                deleted.append(model)
+                continue
+            outcome = self.remove_provider_lanes(model, provider)
+            if outcome == "deleted":
+                deleted.append(model)
+            elif outcome == "trimmed":
+                trimmed.append(model)
+        del channels[channel_id]
+        return ProviderRemoval(
+            tuple(dict.fromkeys(deleted)), tuple(dict.fromkeys(trimmed))
+        )
+
+    def delete_group(
+        self, group_id: str, *, cascade: str = "refuse"
+    ) -> ProviderRemoval:
+        """Remove a whole group and every lane that names one of its ids.
+
+        Args:
+            group_id: The group to remove.
+            cascade: Same modes as :meth:`delete_channel`.
+
+        Returns:
+            The models that were trimmed or deleted with the group.
+
+        Raises:
+            ConfigDocumentError: The group is missing, *cascade* is unknown, or
+                models still use it while *cascade* is ``"refuse"``.
+        """
+        if cascade not in ("refuse", "trim", "delete"):
+            raise ConfigDocumentError(
+                f"unknown cascade {cascade!r}; expected 'refuse', 'trim' or 'delete'",
+                kind="invalid_cascade",
+            )
+        group = self.group_entry(group_id)
+        if group is None:
+            raise ConfigDocumentError(
+                f"Provider group '{group_id}' not found", kind="missing_group"
+            )
+        channels = self.group_channels(group_id) or {}
+        runtime_ids = [
+            self.channel_runtime_id(group_id, channel_id) for channel_id in channels
+        ]
+        # A typed face compiles to the group id itself; it is one more runtime
+        # entry a model may name.
+        if isinstance(group, dict) and group.get("typed_faces"):
+            runtime_ids.append(group_id)
+        used: set[str] = set()
+        for runtime_id in runtime_ids:
+            used.update(self.models_using_provider(runtime_id))
+        if used and cascade == "refuse":
+            raise ConfigDocumentError(
+                f"provider group {group_id!r} is used by models: "
+                f"{', '.join(sorted(used))}",
+                kind="provider_in_use",
+            )
+        deleted: list[str] = []
+        trimmed: list[str] = []
+        for model in sorted(used):
+            if cascade == "delete":
+                self.delete_model(model)
+                deleted.append(model)
+                continue
+            outcomes = [
+                self.remove_provider_lanes(model, runtime_id)
+                for runtime_id in runtime_ids
+            ]
+            if "deleted" in outcomes:
+                deleted.append(model)
+            elif "trimmed" in outcomes:
+                trimmed.append(model)
+        self.delete_group_entry(group_id)
+        return ProviderRemoval(
+            tuple(dict.fromkeys(deleted)), tuple(dict.fromkeys(trimmed))
+        )
+
     def _existing_section(self, key: str) -> dict[str, Any] | None:
         value = self.data.get(key)
         return value if isinstance(value, dict) else None

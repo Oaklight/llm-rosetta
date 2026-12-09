@@ -111,10 +111,19 @@ def _extract_model_ids(
     return model_ids, upstream_map
 
 
-async def fetch_upstream_models(request: Any, **kwargs: Any) -> Response:
-    """Fetch the model list from an upstream provider's /v1/models endpoint."""
+async def fetch_upstream_models(
+    request: Any, name: str | None = None, **kwargs: Any
+) -> Response:
+    """Fetch the model list from an upstream provider's /v1/models endpoint.
 
-    provider_name = request.path_params["name"]
+    Args:
+        request: The admin request.
+        name: The runtime provider id.  A group channel's id carries a slash,
+            so its route passes the compiled id explicitly rather than through
+            ``<name>``, which cannot match one.
+    """
+
+    provider_name = name or request.path_params["name"]
     config = _get_gateway_config(request)
     if config is None:
         return JSONResponse({"error": "Gateway config not loaded"}, status_code=500)

@@ -489,6 +489,64 @@ class AdminConfigDocument(Protocol):
         """Remove and return one provider entry."""
         ...
 
+    # ── provider groups ────────────────────────────────────────────────
+    #
+    # A group is one account with several LLM channels.  The panel edits the
+    # grouped document; these methods keep the compiled ``<group>/<channel>``
+    # ids and the model references that name them in step.
+
+    def group_entry(self, group_id: str) -> Any:
+        """Return one provider group's raw entry, or ``None``."""
+        ...
+
+    def set_group(self, group_id: str, entry: Any) -> Any:
+        """Store *entry* under *group_id* in the ``provider_groups`` section."""
+        ...
+
+    def group_channels(self, group_id: str) -> dict[str, Any] | None:
+        """Return one group's channel mapping, or ``None``."""
+        ...
+
+    def channel_entry(self, group_id: str, channel_id: str) -> Any:
+        """Return one channel's raw entry, or ``None``."""
+        ...
+
+    def set_channel(self, group_id: str, channel_id: str, entry: Any) -> Any:
+        """Store *entry* under *channel_id* in one group's channels."""
+        ...
+
+    def channel_runtime_id(self, group_id: str, channel_id: str) -> str:
+        """The compiled runtime id of one channel."""
+        ...
+
+    def channel_models(self, group_id: str, channel_id: str) -> list[str]:
+        """The models that route through one channel's compiled id."""
+        ...
+
+    def channel_lanes(self, group_id: str, channel_id: str) -> list[dict[str, str]]:
+        """Every model lane that names one channel."""
+        ...
+
+    def channel_impact(self, group_id: str, channel_id: str) -> dict[str, Any]:
+        """What removing one channel would do to the models that name it."""
+        ...
+
+    def rename_channel(
+        self, group_id: str, rename_from: str, channel_id: str
+    ) -> list[dict[str, str]]:
+        """Rename one channel and rewrite every model reference to it."""
+        ...
+
+    def delete_channel(
+        self, group_id: str, channel_id: str, *, cascade: str = "refuse"
+    ) -> Any:
+        """Remove one channel and the model lanes that name it."""
+        ...
+
+    def delete_group(self, group_id: str, *, cascade: str = "refuse") -> Any:
+        """Remove a whole provider group and every lane that names it."""
+        ...
+
 
 @runtime_checkable
 class AdminSupport(Protocol):
@@ -496,6 +554,20 @@ class AdminSupport(Protocol):
 
     def config_document(self, data: dict[str, Any]) -> AdminConfigDocument:
         """Wrap a raw config document with reference-aware mutations."""
+        ...
+
+    def provider_channel_keys(self) -> tuple[str, ...]:
+        """The keys one ``provider_groups`` channel may declare."""
+        ...
+
+    def provider_group_setting_keys(self) -> tuple[str, ...]:
+        """The group-level settings the panel may edit."""
+        ...
+
+    def provider_groups_preflight_error(
+        self, data: dict[str, Any], data_dir: str | None = None
+    ) -> str | None:
+        """Compile and build every group channel, returning the first refusal."""
         ...
 
     def http_client(self, **options: Any) -> Any:

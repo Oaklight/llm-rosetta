@@ -188,6 +188,46 @@ class GatewayCatalogue:
 
         return ConfigDocument(data)
 
+    def provider_channel_keys(self) -> tuple[str, ...]:
+        """The keys one ``provider_groups`` channel may declare."""
+        from ..config.groups import _CHANNEL_KEYS
+
+        return _CHANNEL_KEYS
+
+    def provider_group_setting_keys(self) -> tuple[str, ...]:
+        """The group-level settings the panel may edit.
+
+        The credential keys are deliberately absent: a group's key is edited
+        through the credential surface, never rebuilt from a card form, and a
+        card never receives its value.
+        """
+        return ("label", "logo", "models_path", "proxy")
+
+    def provider_groups_preflight_error(
+        self, data: dict[str, Any], data_dir: str | None = None
+    ) -> str | None:
+        """Compile and build every group channel, returning the first refusal.
+
+        ``provider_groups`` is validated by the same parser the loader uses,
+        and the compiled channels are built with the same factory as a flat
+        provider.  Without this the route would save first and discover a bad
+        channel on reload, leaving a document the next start cannot load.
+        """
+        from ..config.groups import parse_provider_groups
+
+        try:
+            compilation = parse_provider_groups(
+                data.get("provider_groups"), data.get("providers") or {}
+            )
+        except ValueError as exc:
+            return str(exc)
+        entries = {
+            name: cfg
+            for name, cfg in compilation.runtime_entries().items()
+            if cfg.get("enabled", True) is not False
+        }
+        return self.provider_preflight_error(entries, data_dir)
+
     def provider_preflight_error(
         self, providers: Mapping[str, Any], data_dir: str | None = None
     ) -> str | None:
