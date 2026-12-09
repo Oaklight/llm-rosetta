@@ -29,6 +29,7 @@ from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 
 from ..error_codes.envelopes import detect_api_format, format_error_response
 from ..keystore import INTERNAL_LABEL, INTERNAL_USAGE_BUCKET, KeyContext, KeyStore
+from ..transport.credential_schemes import extract_credential
 from .request_context import is_admin_path as _is_admin_path, request_context_var
 
 ADMIN_COOKIE_NAME = "rosetta_admin_session"
@@ -61,40 +62,17 @@ _PUBLIC_PATHS = frozenset(
     }
 )
 
-# Key extraction strategies per API format.  The format is detected by the
-# request-context middleware and stored in ``request_context_var``.  Auth
-# uses it to decide *how* to extract the API key from the request.
-_FORMAT_KEY_STRATEGY: dict[str, str] = {
-    "openai": "openai",
-    "anthropic": "anthropic",
-    "google": "google",
-}
-
 
 def _extract_key(request: Any) -> str | None:
-    """Extract API key from the request using the appropriate strategy."""
+    """Extract the API key the request presents.
+
+    The request-context middleware stores the detected API format; the
+    credential-scheme table says which headers (and query parameter) that
+    format accepts, plus the Bearer fallback every client may use.
+    """
     rctx = request_context_var.get()
-    strategy = (
-        _FORMAT_KEY_STRATEGY.get(rctx.api_format or "", "openai") if rctx else "openai"
-    )
-
-    # Always extract Bearer token as a fallback — gateway clients may
-    # use a single Authorization header regardless of API format.
-    auth = request.headers.get("authorization", "")
-    bearer_key = auth[7:] if auth.startswith("Bearer ") else None
-
-    if strategy == "anthropic":
-        return request.headers.get("x-api-key") or bearer_key
-    elif strategy == "google":
-        google_key = request.headers.get("x-goog-api-key")
-        if google_key:
-            return google_key
-        vals = request.query_params.get("key")
-        if vals:
-            return vals[0]
-        return bearer_key
-    else:
-        return bearer_key
+    auth = rctx.api_format if rctx else None
+    return extract_credential(auth, request.headers, request.query_params)
 
 
 def _error_for_path(path: str, status: int, message: str) -> Response:

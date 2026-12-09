@@ -21,23 +21,10 @@ from typing import Any
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 from llm_rosetta.api import FORMAT_SPECS, MODEL_TYPES, FormatSpec
 
+from ...admin_api import catalogue
 from ._shared import _qp
 
 logger = logging.getLogger("llm-rosetta-gateway")
-
-#: How a client presents the gateway key for a wire family.  The value holds
-#: ``{key}`` where the secret goes; the panel substitutes the expression its
-#: language needs.  These mirror ``middleware.auth._extract_key``: a client
-#: that copies the sample presents the key the way the gateway reads it.
-_AUTH_HEADERS: dict[str, dict[str, str]] = {
-    "openai": {"name": "Authorization", "value": "Bearer {key}"},
-    "anthropic": {"name": "x-api-key", "value": "{key}"},
-    "google": {"name": "x-goog-api-key", "value": "{key}"},
-}
-
-#: A format with no declared wire family accepts a bearer token, which is
-#: what ``_extract_key`` falls back to.
-_DEFAULT_WIRE_FAMILY = "openai"
 
 #: The model identifier inside a catalog path template.
 _MODEL_SLOT = "{model}"
@@ -154,11 +141,10 @@ def _example(spec: FormatSpec, model: str) -> dict[str, Any] | None:
     except Exception as exc:  # a sample must never take the page down
         logger.warning("No sample for %s/%s: %s", spec.model_type, spec.format, exc)
         return None
-    family = spec.wire_family or _DEFAULT_WIRE_FAMILY
     return {
         "format": spec.format,
         "path": path,
-        "auth": dict(_AUTH_HEADERS.get(family, _AUTH_HEADERS[_DEFAULT_WIRE_FAMILY])),
+        "auth": catalogue().client_auth_example(spec.auth),
         "content_type": "application/json",
         "body": body,
         "warnings": warnings,

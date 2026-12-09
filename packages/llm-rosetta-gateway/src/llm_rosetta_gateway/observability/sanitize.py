@@ -1,7 +1,9 @@
 """Credential sanitization for upstream error bodies and headers.
 
-Framework-agnostic: any proxy that logs upstream errors can redact credentials
-without importing the gateway.
+The auth-header names redacted here come from the one credential-scheme table
+(:mod:`transport.credential_schemes`), so a scheme registered there is redacted
+without touching this module.  The credential *shapes* are matched locally and
+do not depend on the table.
 """
 
 from __future__ import annotations
@@ -9,14 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-_AUTH_HEADER_NAMES = frozenset(
-    {
-        "authorization",
-        "x-api-key",
-        "x-goog-api-key",
-        "proxy-authorization",
-    }
-)
+from ..transport.credential_schemes import redaction_header_names
 
 _CREDENTIAL_PATTERNS = re.compile(
     r"|".join(
@@ -129,9 +124,10 @@ def scrub_body_text(text: str, secrets: Iterable[str] = ()) -> str:
 
 def sanitize_headers(headers: dict[str, str]) -> dict[str, str]:
     """Return a copy of *headers* with auth values redacted."""
+    redact = redaction_header_names()
     result = {}
     for k, v in headers.items():
-        if k.lower() in _AUTH_HEADER_NAMES:
+        if k.lower() in redact:
             result[k] = "[REDACTED]"
         else:
             result[k] = v

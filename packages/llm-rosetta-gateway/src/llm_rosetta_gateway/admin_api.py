@@ -148,6 +148,14 @@ class AdminRegistries(Protocol):
         """The placeholder ``base_url`` / ``api_key_env`` hints of a base format."""
         ...
 
+    def client_auth_example(self, auth: str | None) -> dict[str, str]:
+        """The header an API Keys page sample shows for an auth scheme.
+
+        Returns:
+            ``{"name": <header name>, "value": <value template>}``.
+        """
+        ...
+
     def default_supports_custom_tools(self, provider_type: str) -> bool:
         """Whether a base format supports custom tools by default."""
         ...
