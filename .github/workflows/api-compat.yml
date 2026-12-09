@@ -21,6 +21,12 @@ on:
       - '.github/pull_request_template.md'
       - '.github/ISSUE_TEMPLATE/**'
 
+# A superseded pull-request run is cancelled when its ref gets a newer one.
+# A push to master is never cancelled: its completed run is the record.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   public-api-diff:
     runs-on: ubuntu-latest
