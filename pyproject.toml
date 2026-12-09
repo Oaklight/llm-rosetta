@@ -36,5 +36,16 @@ paths = ["packages", "tests"]
 max-complexity-allowed = 30
 exclude = ["packages/*/src/*/_vendor"]
 
+# Coverage is opt-in (`make test-cov`), not part of the default pytest run.
+# These two sections hold the scope the old pytest.ini addopts measured.
+[tool.coverage.run]
+source = [
+    "packages/llm-rosetta/src/llm_rosetta",
+    "packages/llm-rosetta-gateway/src/llm_rosetta_gateway",
+]
+
+[tool.coverage.report]
+show_missing = true
+
 [tool.zerodep]
 vendor-dir = "packages/llm-rosetta/src/llm_rosetta/_vendor"

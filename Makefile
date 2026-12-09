@@ -43,6 +43,14 @@ test:
 	pytest tests/ --ignore=tests/integration -v --tb=short
 	@echo "Tests completed."
 
+# Run tests with coverage.  Not the default: coverage costs 1.7-5x, and no
+# workflow consumes the report.  The measured scope comes from
+# pyproject.toml's [tool.coverage.run]; this target only turns it on.
+test-cov:
+	@echo "Running tests with coverage..."
+	pytest tests/ --ignore=tests/integration -v --tb=short --cov --cov-report=term-missing
+	@echo "Tests completed."
+
 # Run the admin UI's JavaScript tests.  The picker's tree builder is a pure ES
 # module, so node's own test runner covers it; node is not a build dependency,
 # so a machine without it skips rather than fails.
@@ -435,6 +443,7 @@ help:
 	@echo "  lint           - Run ruff linter and format check"
 	@echo "  lint-fix       - Auto-fix lint and formatting issues"
 	@echo "  test               - Run unit tests with pytest"
+	@echo "  test-cov           - Run unit tests with coverage (opt-in)"
 	@echo "  test-integration   - Run integration tests via proxychains"
 	@echo "  test-gateway       - Run gateway integration tests (all SDKs × all models)"
 	@echo ""
@@ -491,4 +500,4 @@ help:
 	@echo ""
 	@echo "Detected version: $(VERSION)"
 
-.PHONY: all lint bench lint-fix test test-js theme-matrix test-integration test-gateway check-shim-catalog check-public-api build-package build-wheel push-package clean-package build push clean build-binary build-binary-musl clean-binary clean-binary-all build-docker-alpine build-docker-glibc build-docker-python build-docker push-docker clean-docker deploy-dev help
+.PHONY: all lint bench lint-fix test test-cov test-js theme-matrix test-integration test-gateway check-shim-catalog check-public-api build-package build-wheel push-package clean-package build push clean build-binary build-binary-musl clean-binary clean-binary-all build-docker-alpine build-docker-glibc build-docker-python build-docker push-docker clean-docker deploy-dev help
