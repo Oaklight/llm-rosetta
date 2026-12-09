@@ -104,6 +104,12 @@ class RuleFacts:
     now: datetime | None = None
 
 
+#: The rule keys that name a provider.  The config reference inventory
+#: (``config.references.PROVIDER_NAME_FIELDS``) must rewrite or exempt every
+#: one; a new action has to be added here so the registry law sees it.
+PROVIDER_ACTION_KEYS: tuple[str, ...] = ("use", "pause")
+
+
 def parse_rules(raw: Any, *, label: str) -> tuple[Rule, ...]:
     """Parse a model's rule list.
 
@@ -129,7 +135,7 @@ def parse_rules(raw: Any, *, label: str) -> tuple[Rule, ...]:
 def _parse_rule(raw: Any, *, label: str) -> Rule:
     if not isinstance(raw, dict):
         raise ValueError(f"config: {label} must be an object, got {raw!r}")
-    unknown = set(raw) - {"when", "use", "pause"}
+    unknown = set(raw) - {"when", *PROVIDER_ACTION_KEYS}
     if unknown:
         names = ", ".join(sorted(unknown))
         raise ValueError(f"config: {label} has unknown key(s): {names}")
@@ -145,10 +151,10 @@ def _parse_rule(raw: Any, *, label: str) -> Rule:
             f"known conditions: {', '.join(CONDITIONS)}"
         )
 
-    use, pause = raw.get("use"), raw.get("pause")
+    use, pause = (raw.get(action) for action in PROVIDER_ACTION_KEYS)
     if (use is None) == (pause is None):
         raise ValueError(f"config: {label} must name exactly one of 'use' or 'pause'")
-    for name, value in (("use", use), ("pause", pause)):
+    for name, value in zip(PROVIDER_ACTION_KEYS, (use, pause)):
         if value is not None and not isinstance(value, str):
             raise ValueError(f"config: {label}.{name} must be a provider name")
 

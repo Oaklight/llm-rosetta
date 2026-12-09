@@ -19,6 +19,12 @@ from typing import Any, cast
 #: The identity of one provider lane: provider name and upstream model.
 Lane = tuple[str, str | None]
 
+#: The model-entry keys that can name a provider.  ``config.parse`` reads a
+#: model entry through these names, and the inventory below must hold a row
+#: for each; ``tests/gateway/test_config_reference_inventory.py`` ties the two
+#: together.
+MODEL_PROVIDER_KEYS: tuple[str, ...] = ("provider", "providers")
+
 
 @dataclass(frozen=True)
 class ProviderNameField:
@@ -29,8 +35,9 @@ class ProviderNameField:
     rule needs a written reason.
 
     Attributes:
-        path: The field's path in a config document.  ``*`` matches one
-            mapping key or array item, and ``[]`` stands for one array item.
+        path: The field's path in a config document.  ``*`` matches one whole
+            segment, or a part of one (``*_models``), and ``[]`` stands for
+            one array item.
         shape: What the field holds, e.g. "lane as a bare name".
         rewrite: The name of the reference-map function that rewrites the
             field on a rename, or ``None`` when it needs no rewrite.
@@ -535,6 +542,10 @@ PROVIDER_NAME_FIELDS: tuple[ProviderNameField, ...] = (
         "routing rule that pauses a provider",
         "rename_model_provider_refs",
     ),
+    # Legacy rows are conditional by design: ``rename_legacy_provider`` and
+    # ``rename_legacy_refs`` only touch a section the unified entry shadows
+    # for that type.  A chat-only provider leaves a same-named live typed
+    # account alone (see ``test_config_document``).
     ProviderNameField(
         "*_providers.*",
         "legacy typed provider definition key",

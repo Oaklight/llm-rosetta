@@ -176,6 +176,31 @@ def test_the_fixture_exercises_every_inventory_row():
     assert missing == []
 
 
+def test_the_inventory_covers_every_key_the_parser_reads():
+    """The table is tied to the parser's declared key sets, not only itself.
+
+    ``config.parse`` reads a model entry through ``MODEL_PROVIDER_KEYS`` and
+    the routing parser reads a rule through ``PROVIDER_ACTION_KEYS``.  A key
+    added there has no inventory row until one is written, so the law cannot
+    pass with a parser field the map does not know.
+    """
+    from llm_rosetta_gateway.config.parse import MODEL_PROVIDER_KEYS
+    from llm_rosetta_gateway.routing.rules import PROVIDER_ACTION_KEYS
+
+    rows = {row.path for row in references.PROVIDER_NAME_FIELDS}
+
+    def covered(prefix: str) -> bool:
+        """A row names the field itself or a shape inside it (a lane list)."""
+        return any(path == prefix or path.startswith(prefix + ".") for path in rows)
+
+    for key in MODEL_PROVIDER_KEYS:
+        assert covered(f"models.*.{key}"), key
+        assert covered(f"*_models.*.{key}"), key
+    for action in PROVIDER_ACTION_KEYS:
+        assert covered(f"models.*.routing.rules.[].{action}"), action
+        assert covered(f"*_models.*.routing.rules.[].{action}"), action
+
+
 def test_rename_rewrites_every_declared_field():
     document = _document()
     before_values = {path for path, value in _value_paths(document) if value == "old"}

@@ -543,12 +543,14 @@ class ConfigDraft:
             exact: Use *upstream* as the lane key without re-resolving it.
 
         Returns:
-            ``True`` when a lane was removed, ``False`` when the model does
-            not name that lane.
+            ``True`` when a lane was removed.  ``False`` when the model does
+            not name that lane, including a single-provider entry that names
+            a different provider.
 
         Raises:
-            ConfigEditError: The model is missing, the lane is ambiguous, or
-                it is the model's last lane.
+            ConfigEditError: The model is missing, the lane is ambiguous, the
+                entry is not a shape that can hold lanes, or it is the model's
+                last lane.
         """
         try:
             return ConfigDocument(self.data).remove_lane(
