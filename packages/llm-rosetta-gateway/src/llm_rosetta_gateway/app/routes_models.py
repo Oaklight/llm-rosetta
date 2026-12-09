@@ -209,7 +209,10 @@ async def handle_list_models(request: Any) -> Response:
                 }
             )
 
-    # Decision models
+    # Decision models.  A legacy `decisions_providers` section can name a model
+    # the llm pool already lists; embeddings and rerank behave the same, and
+    # the `type` makes the two entries distinct.  No dedupe: it would hide a
+    # real endpoint.
     if type_filter is None or type_filter == "decisions":
         for name in _visible(sorted(config.decisions_models.keys())):
             provider_name = config.decisions_models[name]

@@ -11,6 +11,7 @@ does that once and hands either handler a :class:`PreparedRequest`, or raises
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -96,7 +97,7 @@ _MODEL_IN_PATH = re.compile(r"/v1(?:beta)?/models/([^/:]+)")
 
 
 def extract_model(
-    source_provider: ProviderType, body: dict[str, Any], path: str = ""
+    source_provider: ProviderType, body: Mapping[str, Any], path: str = ""
 ) -> str | None:
     """Extract the model name from a source-format request.
 
@@ -120,7 +121,8 @@ def extract_model(
         match = _MODEL_IN_PATH.search(path)
         if match:
             return match.group(1)
-    return body.get("model")
+    model = body.get("model")
+    return model if isinstance(model, str) else None
 
 
 _REQUEST_STAGES = RoutingChain(
