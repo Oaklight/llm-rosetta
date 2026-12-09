@@ -17,6 +17,7 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.parts import ContentPart
 from ...base import BaseContentOps
 from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.formats.wire_types import INTERACTIONS_THOUGHT_STEP
 from ...base.helpers.citations import (
     CITATION_TYPE_URL,
     citation_end_index,
@@ -101,7 +102,7 @@ class GoogleInteractionsContentOps(BaseContentOps):
     @staticmethod
     def ir_reasoning_to_p(ir_reasoning: ReasoningPart, **kwargs: Any) -> dict:
         """IR ReasoningPart → Interactions ThoughtStep."""
-        step: dict[str, Any] = {"type": "thought"}
+        step: dict[str, Any] = {"type": INTERACTIONS_THOUGHT_STEP}
         # Prefer the Google-namespace carrier (survives a foreign hop); a
         # flat signature is used only when it is Google-origin or unrecorded.
         signature = google_thought_signature(ir_reasoning)

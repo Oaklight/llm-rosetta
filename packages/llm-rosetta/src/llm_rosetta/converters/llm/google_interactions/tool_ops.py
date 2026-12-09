@@ -12,6 +12,10 @@ from llm_rosetta.ir.model import ToolCallPart, ToolResultPart
 from llm_rosetta.ir.model.tools import ToolChoice, ToolDefinition
 from ...base import BaseToolOps, IntrinsicLeg
 from llm_rosetta.conversion_warnings import DOWNGRADED, WIDENED, report_loss
+from llm_rosetta.formats.wire_types import (
+    INTERACTIONS_FUNCTION_CALL_STEP,
+    INTERACTIONS_FUNCTION_RESULT_STEP,
+)
 from ...base.tools.intrinsic_catalogue import CATALOGUE
 from ...base.tools.ops import report_intrinsic_dropped
 from ...base.tools import (
@@ -172,7 +176,7 @@ class GoogleInteractionsToolOps(BaseToolOps):
         """IR ToolCallPart → Interactions FunctionCallStep."""
         preserve_metadata = kwargs.get("preserve_metadata", True)
         step: dict[str, Any] = {
-            "type": "function_call",
+            "type": INTERACTIONS_FUNCTION_CALL_STEP,
             "id": ir_tool_call["tool_call_id"],
             "name": ir_tool_call["tool_name"],
             "arguments": object_arguments(ir_tool_call),
@@ -386,7 +390,7 @@ class GoogleInteractionsToolOps(BaseToolOps):
         ir_part = ir_tool_result
         call_id = ir_part["tool_call_id"]
         result = {
-            "type": "function_result",
+            "type": INTERACTIONS_FUNCTION_RESULT_STEP,
             "call_id": call_id,
             "result": ir_part["result"],
         }

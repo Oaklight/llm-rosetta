@@ -39,6 +39,15 @@ from llm_rosetta.ir.model.passthrough import ProviderPassthroughItem
 from ...base import BaseMessageOps
 from ...base.helpers.citations import report_dropped_citation
 from llm_rosetta.conversion_warnings import DOWNGRADED, DROPPED, report_loss
+from llm_rosetta.formats.wire_types import (
+    RESPONSES_MESSAGE_ITEM,
+    RESPONSES_OPAQUE_ITEM_TYPES,
+    RESPONSES_PASSTHROUGH_ITEM_TYPES,
+    RESPONSES_REASONING_ITEM,
+    RESPONSES_SYSTEM_EVENT_ITEM,
+    RESPONSES_TOOL_CALL_TYPES,
+    RESPONSES_TOOL_RESULT_TYPES,
+)
 from ...base.tools import sanitize_tool_call_id
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids
 from llm_rosetta.ir.tools.intrinsic import history_native_calls
@@ -271,7 +280,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
         if content_parts:
             result_items.append(
                 {
-                    "type": "message",
+                    "type": RESPONSES_MESSAGE_ITEM,
                     "role": role,
                     "content": content_parts,
                     **_recorded_status(provider_metadata),
@@ -330,7 +339,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
             nonlocal message_item
             if message_item is None:
                 message_item = {
-                    "type": "message",
+                    "type": RESPONSES_MESSAGE_ITEM,
                     "role": "assistant",
                     "content": content_parts,
                     **_recorded_status(provider_metadata),
@@ -494,10 +503,10 @@ class OpenResponsesMessageOps(BaseMessageOps):
         warnings: list[str] = []
         extension_type = item.get("type")
 
-        if extension_type == "system_event":
+        if extension_type == RESPONSES_SYSTEM_EVENT_ITEM:
             items.append(
                 {
-                    "type": "system_event",
+                    "type": RESPONSES_SYSTEM_EVENT_ITEM,
                     "event_type": item.get("event_type"),
                     "timestamp": item.get("timestamp"),
                     "message": item.get("message", ""),
@@ -544,7 +553,11 @@ class OpenResponsesMessageOps(BaseMessageOps):
                 else:
                     normalized.append(part)
             content = normalized
-        return {"type": "message", "role": item["role"], "content": content}
+        return {
+            "type": RESPONSES_MESSAGE_ITEM,
+            "role": item["role"],
+            "content": content,
+        }
 
     @staticmethod
     def _append_or_start(
@@ -561,42 +574,18 @@ class OpenResponsesMessageOps(BaseMessageOps):
             ir_input.append(current_message)
         return {"role": target_role, "content": [part]}
 
-    _TOOL_CALL_TYPES = frozenset(
-        {
-            "function_call",
-            "custom_tool_call",
-            "mcp_call",
-            "shell_call",
-            "computer_call",
-            "code_interpreter_call",
-            "web_search_call",
-            "file_search_call",
-        }
-    )
+    _TOOL_CALL_TYPES = RESPONSES_TOOL_CALL_TYPES
 
-    _PASSTHROUGH_INPUT_TYPES = frozenset(
-        {"tool_search_call", "tool_search_output", "additional_tools"}
-    )
+    _PASSTHROUGH_INPUT_TYPES = RESPONSES_PASSTHROUGH_ITEM_TYPES
 
     # Bare (non-slug) item types with no IR equivalent.  Unlike
     # ``_PASSTHROUGH_INPUT_TYPES`` — which re-emits across providers — these
     # are tagged with the source provider via ``ProviderPassthroughItem`` so
     # they survive same-format round-trips but are dropped for other targets
     # (the payload is provider-bound, e.g. ``compaction``'s encrypted blob).
-    _OPAQUE_ITEM_TYPES = frozenset({"compaction"})
+    _OPAQUE_ITEM_TYPES = RESPONSES_OPAQUE_ITEM_TYPES
 
-    _TOOL_RESULT_TYPES = frozenset(
-        {
-            "function_call_output",
-            "custom_tool_call_output",
-            "mcp_call_output",
-            "code_interpreter_call_output",
-            "web_search_call_output",
-            "file_search_call_output",
-            "shell_call_output",
-            "computer_call_output",
-        }
-    )
+    _TOOL_RESULT_TYPES = RESPONSES_TOOL_RESULT_TYPES
 
     @classmethod
     def is_portable_response_output_item(cls, item: Any) -> bool:
@@ -612,7 +601,8 @@ class OpenResponsesMessageOps(BaseMessageOps):
         # purpose: the stream leg has no event for them yet, and a portable
         # item that a stream cannot build would be dropped instead of kept.
         return (
-            item_type in {"message", "reasoning"} or item_type in cls._TOOL_CALL_TYPES
+            item_type in {RESPONSES_MESSAGE_ITEM, RESPONSES_REASONING_ITEM}
+            or item_type in cls._TOOL_CALL_TYPES
         )
 
     def p_messages_to_ir(  # noqa: C901
@@ -643,7 +633,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
 
             item_type = item.get("type") if isinstance(item, dict) else None
 
-            if item_type == "message":
+            if item_type == RESPONSES_MESSAGE_ITEM:
                 new_message = self._p_message_to_ir(item)
                 if new_message:
                     current_message = self._append_message(
@@ -661,7 +651,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
                     ir_input, current_message, tool_result, "tool"
                 )
 
-            elif item_type == "reasoning":
+            elif item_type == RESPONSES_REASONING_ITEM:
                 reasoning = self.content_ops.p_reasoning_to_ir(item)
                 if reasoning:
                     current_message = self._append_or_start(
@@ -671,7 +661,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
             elif item_type in mcp_items.ITEM_TYPES:
                 current_message = self._append_mcp_item(ir_input, current_message, item)
 
-            elif item_type == "system_event":
+            elif item_type == RESPONSES_SYSTEM_EVENT_ITEM:
                 current_message = self._append_system_event(
                     ir_input, current_message, item
                 )
@@ -827,7 +817,7 @@ class OpenResponsesMessageOps(BaseMessageOps):
     def _make_system_event(item: dict[str, Any]) -> dict[str, Any]:
         """Build an IR system_event from a Responses API system_event item."""
         return {
-            "type": "system_event",
+            "type": RESPONSES_SYSTEM_EVENT_ITEM,
             "event_type": item.get("event_type", "unknown"),
             "timestamp": item.get("timestamp", ""),
             "message": item.get("message", ""),

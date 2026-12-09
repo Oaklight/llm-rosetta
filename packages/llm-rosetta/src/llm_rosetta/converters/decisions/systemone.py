@@ -27,6 +27,10 @@ from typing import Any
 from llm_rosetta.ir.context import ConversionContext
 from llm_rosetta.converters.base.decision_converter import BaseDecisionConverter
 from llm_rosetta.converters.base.helpers.extensions import wire_extensions
+from llm_rosetta.formats.wire_types import (
+    SYSTEMONE_IR_TO_WIRE_TYPE as _IR_TO_WIRE_TYPE,
+    SYSTEMONE_WIRE_TO_IR_TYPE as _WIRE_TO_IR_TYPE,
+)
 from llm_rosetta.ir.model.decision import (
     DecisionEntry,
     DecisionUsageInfo,
@@ -34,11 +38,8 @@ from llm_rosetta.ir.model.decision import (
     IRDecisionResponse,
 )
 
-_WIRE_ASSERTION = "noul"
+_WIRE_ASSERTION = _IR_TO_WIRE_TYPE["assertion"]
 _IMAGE_PLACEHOLDER = "[image omitted: provider does not support image input]"
-
-_IR_TO_WIRE_TYPE = {"assertion": "noul", "choice": "choice", "score": "score"}
-_WIRE_TO_IR_TYPE = {"noul": "assertion", "choice": "choice", "score": "score"}
 
 
 class SystemOneDecisionConverter(BaseDecisionConverter):

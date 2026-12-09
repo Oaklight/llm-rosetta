@@ -37,6 +37,18 @@ from llm_rosetta.ir.model import (
 from ...base import BaseMessageOps
 from ...base.helpers.citations import report_dropped_citation
 from llm_rosetta.conversion_warnings import DOWNGRADED, report_loss
+from llm_rosetta.formats.wire_types import (
+    ANTHROPIC_CONTENT_TYPES,
+    ANTHROPIC_DOCUMENT_BLOCK,
+    ANTHROPIC_IMAGE_BLOCK,
+    ANTHROPIC_REDACTED_THINKING_BLOCK,
+    ANTHROPIC_SERVER_TOOL_RESULT_SUFFIX,
+    ANTHROPIC_SERVER_TOOL_USE_BLOCK,
+    ANTHROPIC_TEXT_BLOCK,
+    ANTHROPIC_THINKING_BLOCK,
+    ANTHROPIC_TOOL_RESULT_BLOCK,
+    ANTHROPIC_TOOL_USE_BLOCK,
+)
 from ...base.tools import intrinsic_kind_of, is_intrinsic_part
 from llm_rosetta.ir.tools.batch import assign_tool_batch_ids, merge_tool_messages
 from . import mcp_blocks
@@ -106,6 +118,19 @@ def _inline_server_results(ir_messages: Any) -> list[Any]:
         if keep:
             out.append({**message, "content": keep})
     return out
+
+
+def _is_readable_anthropic_block(part_type: Any) -> bool:
+    """Whether *part_type* names a content block the Messages converter reads.
+
+    The vocabulary is the one the converter reads; a new block type is added in
+    ``formats.wire_types``, so detection and this dispatch move together.
+    Provider tool result blocks are ad-hoc suffixed types.
+    """
+    return isinstance(part_type, str) and (
+        part_type in ANTHROPIC_CONTENT_TYPES
+        or part_type.endswith(ANTHROPIC_SERVER_TOOL_RESULT_SUFFIX)
+    )
 
 
 class MessagesMessageOps(BaseMessageOps):
@@ -590,6 +615,20 @@ class MessagesMessageOps(BaseMessageOps):
             cast(Message, {"role": "user", "content": other_parts}),
         ]
 
+    def _text_block_to_ir(self, provider_part: dict[str, Any]) -> list[ContentPart]:
+        """Convert an Anthropic text block, keeping its citations.
+
+        Anthropic embeds citations in the text block; the IR keeps them as
+        their own parts, right after the text they annotate.
+        """
+        parts: list[ContentPart] = [self.content_ops.p_text_to_ir(provider_part)]
+        citations = provider_part.get("citations")
+        if isinstance(citations, list):
+            for citation in citations:
+                if isinstance(citation, dict):
+                    parts.append(self.content_ops.p_citation_to_ir(citation))
+        return parts
+
     def _p_content_part_to_ir(self, provider_part: Any) -> list[ContentPart]:
         """Convert a single Anthropic content block to IR content part(s).
 
@@ -611,29 +650,24 @@ class MessagesMessageOps(BaseMessageOps):
         if mcp_reader is not None:
             return [mcp_reader(provider_part)]
 
-        if part_type == "text":
-            parts: list[ContentPart] = [self.content_ops.p_text_to_ir(provider_part)]
-            # Anthropic embeds citations in the text block; the IR keeps them as
-            # their own parts, right after the text they annotate.
-            citations = provider_part.get("citations")
-            if isinstance(citations, list):
-                for citation in citations:
-                    if isinstance(citation, dict):
-                        parts.append(self.content_ops.p_citation_to_ir(citation))
-            return parts
-        elif part_type == "image":
+        if not _is_readable_anthropic_block(part_type):
+            return []
+
+        if part_type == ANTHROPIC_TEXT_BLOCK:
+            return self._text_block_to_ir(provider_part)
+        elif part_type == ANTHROPIC_IMAGE_BLOCK:
             return [self.content_ops.p_image_to_ir(provider_part)]
-        elif part_type == "document":
+        elif part_type == ANTHROPIC_DOCUMENT_BLOCK:
             return [self.content_ops.p_file_to_ir(provider_part)]
-        elif part_type in ("tool_use", "server_tool_use"):
+        elif part_type in (ANTHROPIC_TOOL_USE_BLOCK, ANTHROPIC_SERVER_TOOL_USE_BLOCK):
             return [self.tool_ops.p_tool_call_to_ir(provider_part)]
-        elif part_type == "tool_result":
+        elif part_type == ANTHROPIC_TOOL_RESULT_BLOCK:
             return [self.tool_ops.p_tool_result_to_ir(provider_part)]
-        elif part_type == "thinking":
+        elif part_type == ANTHROPIC_THINKING_BLOCK:
             return [self.content_ops.p_reasoning_to_ir(provider_part)]
-        elif part_type == "redacted_thinking":
+        elif part_type == ANTHROPIC_REDACTED_THINKING_BLOCK:
             return [self.content_ops.p_redacted_thinking_to_ir(provider_part)]
-        elif isinstance(part_type, str) and part_type.endswith("_tool_result"):
+        elif part_type.endswith(ANTHROPIC_SERVER_TOOL_RESULT_SUFFIX):
             return [self.tool_ops.p_server_tool_result_to_ir(provider_part)]
 
         return []

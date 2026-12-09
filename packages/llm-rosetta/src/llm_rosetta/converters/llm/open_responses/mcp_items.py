@@ -25,11 +25,17 @@ from llm_rosetta.ir.tools.arguments import (
     parse_tool_arguments,
     with_raw_arguments,
 )
+from llm_rosetta.formats.wire_types import (
+    RESPONSES_MCP_APPROVAL_REQUEST_ITEM,
+    RESPONSES_MCP_APPROVAL_RESPONSE_ITEM,
+    RESPONSES_MCP_ITEM_TYPES,
+    RESPONSES_MCP_LISTING_ITEM,
+)
 from llm_rosetta.ir.tools.mcp_listing import listed_tool
 
-LISTING_ITEM = "mcp_list_tools"
-APPROVAL_REQUEST_ITEM = "mcp_approval_request"
-APPROVAL_RESPONSE_ITEM = "mcp_approval_response"
+LISTING_ITEM = RESPONSES_MCP_LISTING_ITEM
+APPROVAL_REQUEST_ITEM = RESPONSES_MCP_APPROVAL_REQUEST_ITEM
+APPROVAL_RESPONSE_ITEM = RESPONSES_MCP_APPROVAL_RESPONSE_ITEM
 
 ITEM_ID_KEY = "responses_item_id"
 
@@ -216,7 +222,7 @@ READERS: dict[str, Any] = {
     APPROVAL_REQUEST_ITEM: lambda item: (approval_request_to_ir(item), "assistant"),
     APPROVAL_RESPONSE_ITEM: lambda item: (approval_response_to_ir(item), "user"),
 }
-ITEM_TYPES = frozenset(READERS)
+ITEM_TYPES = RESPONSES_MCP_ITEM_TYPES
 
 
 def call_result_to_ir(item: dict[str, Any]) -> Any | None:

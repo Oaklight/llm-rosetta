@@ -16,6 +16,13 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.parts import AssistantContentPart, ContentPart
 from llm_rosetta.ir.model.request import IRInputItem
 from llm_rosetta.conversion_warnings import report_loss
+from llm_rosetta.formats.wire_types import (
+    INTERACTIONS_FUNCTION_CALL_STEP,
+    INTERACTIONS_FUNCTION_RESULT_STEP,
+    INTERACTIONS_MODEL_OUTPUT_STEP,
+    INTERACTIONS_THOUGHT_STEP,
+    INTERACTIONS_USER_INPUT_STEP,
+)
 from ...base import BaseMessageOps
 from ...base.helpers.citations import report_dropped_citation
 from ...base.helpers.opaque import inject_interactions_function_call_signature
@@ -73,26 +80,26 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
         for step in steps:
             step_type = step.get("type")
 
-            if step_type == "user_input":
+            if step_type == INTERACTIONS_USER_INPUT_STEP:
                 _flush_assistant()
                 parts = self._p_content_list_to_parts(step.get("content", []))
                 if parts:
                     messages.append(cast(Message, {"role": "user", "content": parts}))
 
-            elif step_type == "model_output":
+            elif step_type == INTERACTIONS_MODEL_OUTPUT_STEP:
                 assistant_parts.extend(
                     self._p_content_list_to_assistant_parts(step.get("content", []))
                 )
 
-            elif step_type == "thought":
+            elif step_type == INTERACTIONS_THOUGHT_STEP:
                 reasoning = self.content_ops.p_thought_to_ir(step)
                 assistant_parts.append(reasoning)
 
-            elif step_type == "function_call":
+            elif step_type == INTERACTIONS_FUNCTION_CALL_STEP:
                 tc = self.tool_ops.p_function_call_to_ir(step)
                 assistant_parts.append(tc)
 
-            elif step_type == "function_result":
+            elif step_type == INTERACTIONS_FUNCTION_RESULT_STEP:
                 _flush_assistant()
                 tr = self.tool_ops.p_function_result_to_ir(step)
                 msg_t: ToolMessage = {"role": "tool", "content": [tr]}
@@ -197,7 +204,7 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                 p_content.append(self.content_ops.ir_image_to_p(part))
             elif ptype in _MCP_PART_TYPES:
                 _report_unwritten_mcp_part(part)
-        return {"type": "user_input", "content": p_content}
+        return {"type": INTERACTIONS_USER_INPUT_STEP, "content": p_content}
 
     def _ir_assistant_to_steps(
         self, content: list, warnings: list[str] | None = None
@@ -209,7 +216,7 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
             if ptype == "text":
                 steps.append(
                     {
-                        "type": "model_output",
+                        "type": INTERACTIONS_MODEL_OUTPUT_STEP,
                         "content": [self.content_ops.ir_text_to_p(part)],
                     }
                 )
@@ -231,7 +238,7 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                     report_dropped_citation(part, warnings=warnings)
                 elif (
                     steps
-                    and steps[-1].get("type") == "model_output"
+                    and steps[-1].get("type") == INTERACTIONS_MODEL_OUTPUT_STEP
                     and steps[-1].get("content")
                     and steps[-1]["content"][-1].get("type") == "text"
                 ):
@@ -248,7 +255,7 @@ class GoogleInteractionsMessageOps(BaseMessageOps):
                 # ordinary model output.
                 steps.append(
                     {
-                        "type": "model_output",
+                        "type": INTERACTIONS_MODEL_OUTPUT_STEP,
                         "content": [self.content_ops.ir_refusal_to_p(part)],
                     }
                 )
