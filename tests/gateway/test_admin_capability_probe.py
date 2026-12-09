@@ -125,6 +125,15 @@ class TestInterpretProbe:
         assert result["result"] == "unknown"
         assert "did not show" in result["reason"]
 
+    def test_a_numeric_string_reasoning_count_is_evidence(self) -> None:
+        """A provider that JSON-strings its counters still showed reasoning."""
+        body = {
+            "choices": [{"message": {"content": "555"}}],
+            "usage": {"completion_tokens_details": {"reasoning_tokens": "8"}},
+        }
+        result = testing.interpret_probe("reasoning", 200, body)
+        assert result["result"] == "supported"
+
     @pytest.mark.parametrize(
         ("capability", "error"),
         [

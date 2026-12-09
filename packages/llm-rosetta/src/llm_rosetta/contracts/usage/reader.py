@@ -91,22 +91,30 @@ def usage_object(
 
     Returns:
         The usage mapping, or ``None`` when the body carries none.
+
+    Notes:
+        A value that is not a mapping — a list, a string — is treated as
+        absent: the reader takes typed input, and a caller that wants to see a
+        malformed field reads the body itself.  (``mcp_loop.add_usage`` sums
+        whatever the step reported and is unaffected.)
     """
     shape = STANDARD_SHAPES.get(format)
     if shape is None or not isinstance(body, Mapping):
         return None
-    empty: Mapping[str, Any] | None = None
+    if len(shape.location) == 1:
+        # One location keeps what is there, even an empty object: the
+        # compaction relay records zeros for an empty ``usage``, as it always
+        # has.  A malformed value is not a usage object.
+        value = _at(body, shape.location[0])
+        return value if isinstance(value, Mapping) else None
+    # Several spellings behave like the old ``or`` chain: an empty one falls
+    # through to the next, and a body whose every spelling is empty carries
+    # none (``{"usageMetadata": {}}`` is absent, not an empty usage).
     for path in shape.location:
         value = _at(body, path)
-        if isinstance(value, Mapping):
-            if value:
-                return value
-            if empty is None:
-                empty = value
-    # A body that carries only an empty usage object still carries one (an
-    # empty ``usage`` records zeros, not nothing); a non-empty later spelling
-    # wins over an empty earlier one, which is what the old ``or`` chain did.
-    return empty
+        if isinstance(value, Mapping) and value:
+            return value
+    return None
 
 
 def read_usage(
@@ -114,8 +122,11 @@ def read_usage(
 ) -> dict[str, int]:
     """The ledger view of one usage payload under *shape*.
 
-    A numeric string spelling an integer is read as that number, the same
-    leniency the stored usage's own total applies.
+    A numeric string spelling an integer, and a finite float, are read as the
+    integer ``int(...)`` yielded for the callers that used it — the headline
+    and the extended counters alike.  The baseline fallbacks
+    (:func:`read_usage_any`, :func:`read_usage_google`) stay strict, because
+    their record has always accepted only a JSON integer.
 
     Args:
         shape: A shape key (``openai_details``, ``messages_fields``, ...), an
