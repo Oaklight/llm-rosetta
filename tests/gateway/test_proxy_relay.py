@@ -41,3 +41,22 @@ def test_a_body_that_is_not_json_is_relayed_as_text() -> None:
     assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
     assert response.headers["x-request-id"] == "rid"
     assert response.headers["x-rosetta-conversion"] == "passthrough"
+
+
+def test_no_body_and_no_bytes_is_an_empty_answer() -> None:
+    """An answer with neither a body nor bytes stays empty, not ``{}``."""
+    response = relay_response(UpstreamResponse(204, None, b""), "rid")
+
+    assert response.status_code == 204
+    assert response.body in (b"", None)
+    assert response.headers["x-rosetta-conversion"] == "passthrough"
+
+
+def test_raw_bytes_win_over_a_differing_parsed_body() -> None:
+    """The bytes are what the upstream sent, even when a body was parsed too."""
+    raw = b'{"input_tokens": 7}'
+
+    response = relay_response(UpstreamResponse(200, {"input_tokens": 999}, raw), "rid")
+
+    assert response.body == raw
+    assert response.headers["Content-Type"] == "application/json"

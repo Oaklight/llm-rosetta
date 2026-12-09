@@ -379,12 +379,35 @@ class TestFailoverAfterARefusal:
     async def test_an_opted_out_model_passes_the_refusal_through(self):
         config = GatewayConfig(_openai_raw(failover=False, opt_out=True))
         request = _request()
-        request.app.transport.send = AsyncMock(return_value=_rate_limited())
+        refusal = _rate_limited()
+        request.app.transport.send = AsyncMock(return_value=refusal)
 
         response = await handle_embeddings(request, config)
 
         assert response.status_code == 429
+        # The one relay helper marks the answer and keeps the bytes; the old
+        # per-site copy did not add the passthrough marker here.
+        assert response.headers["x-rosetta-conversion"] == "passthrough"
+        assert response.headers["Content-Type"] == "application/json"
+        assert response.body == refusal.raw_content
         assert request.app.transport.send.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_a_non_json_refusal_is_not_relabelled_as_json(self):
+        """An upstream error the transport could not parse keeps its own type."""
+        config = GatewayConfig(_openai_raw(failover=False, opt_out=True))
+        request = _request()
+        refusal = UpstreamResponse(
+            status_code=502, body=None, raw_content=b"<html>bad gateway</html>"
+        )
+        request.app.transport.send = AsyncMock(return_value=refusal)
+
+        response = await handle_embeddings(request, config)
+
+        assert response.status_code == 502
+        assert response.body == refusal.raw_content
+        assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
+        assert response.headers["x-rosetta-conversion"] == "passthrough"
 
 
 class TestATransportFailureIsCounted:
