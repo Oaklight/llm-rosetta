@@ -56,6 +56,9 @@ dev = [
     "pytest-asyncio",
     "llm-comply>=0.2.0",
     "pytest-cov",
+    # CI runs the two full-suite jobs with `-n auto`; keep the worker plugin
+    # in the same extra those jobs install.
+    "pytest-xdist",
     "hypothesis>=6.100,<7",
     "crosshair-tool>=0.0.80",
     "pre-commit>=4.0.0",

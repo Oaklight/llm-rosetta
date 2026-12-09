@@ -227,8 +227,11 @@ jobs:
 
       - name: Run gateway tests
         # The gateway imports the core, so a core change is a gateway change.
+        # xdist: the suite is the longest single step in this job; `-n auto`
+        # uses the runner's cores.  Measured 6245 passed in 122 s with 8
+        # workers against 273-297 s serial in CI.
         if: needs.changes.outputs.gateway == 'true' || needs.changes.outputs.core == 'true'
-        run: python -m pytest tests/gateway -v
+        run: python -m pytest tests/gateway -q -n auto
 
       - name: Run root tests that reference the gateway
         # `tests/gateway/` is not the whole gateway surface: root-level tests
@@ -433,7 +436,9 @@ jobs:
           /tmp/dev-extras-venv/bin/pip install -e "packages/llm-rosetta[dev]" -e packages/llm-rosetta-gateway
 
       - name: Run test suite
-        run: /tmp/dev-extras-venv/bin/python -m pytest tests/ --ignore=tests/integration
+        # Same xdist setting as the gateway step: the full suite is this job's
+        # long pole.  The full pass is kept; only its wall time changes.
+        run: /tmp/dev-extras-venv/bin/python -m pytest tests/ --ignore=tests/integration -q -n auto
 
   build-wheels:
     # Both smoke checks install the same two wheels, and each used to build
