@@ -234,21 +234,6 @@ jobs:
         if: needs.changes.outputs.gateway == 'true'
         run: node --test tests/js/*.test.mjs
 
-      - name: Run gateway tests
-        # The gateway imports the core, so a core change is a gateway change.
-        # xdist: the suite is the longest single step in this job; `-n auto`
-        # uses the runner's cores.  `--dist loadfile` keeps a module's tests in
-        # one worker: test_store_closer_fixture's second test is the witness
-        # for the first's cleanup, and must run after it.
-        # test_acp_transport runs serially: its fake agents carry 0.2 s turn
-        # deadlines, and process startup under three parallel workers can miss
-        # one and answer 503 instead of the expected 502.
-        if: needs.changes.outputs.gateway == 'true' || needs.changes.outputs.core == 'true'
-        run: |
-          python -m pytest tests/gateway -q -n auto --dist loadfile \
-            --ignore=tests/gateway/test_acp_transport.py
-          python -m pytest tests/gateway/test_acp_transport.py -q
-
       - name: Run root tests that reference the gateway
         # `tests/gateway/` is not the whole gateway surface: root-level tests
         # exercise the deprecated alias, the shim loader and the split itself
@@ -272,6 +257,49 @@ jobs:
       - name: Run type compatibility tests
         if: needs.changes.outputs.core == 'true'
         run: python -m pytest tests/test_types/ -v
+
+  gateway-test:
+    # The gateway suite is the longest step either heavy job ran; it is its own
+    # two-shard matrix so a PR's wall time is one shard, not the whole suite.
+    # `--splits/--group` use the committed `.test_durations`; pytest-split puts
+    # a test with no recorded duration on the lighter shard, so a new test
+    # cannot unbalance the pair.  `--dist loadfile` keeps a module's tests in
+    # one worker (test_store_closer_fixture's second test is the witness for
+    # the first's cleanup).
+    # test_acp_transport runs serially on group 1 only: its fake agents carry
+    # 0.2 s turn deadlines that parallel process startup can miss (503 instead
+    # of the expected 502).
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true' || needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "packages/llm-rosetta[all]" -e packages/llm-rosetta-gateway
+
+      - name: Run gateway tests (shard ${{ matrix.group }}/2)
+        run: |
+          python -m pytest tests/gateway -q -n auto --dist loadfile \
+            --ignore=tests/gateway/test_acp_transport.py \
+            --splits 2 --group ${{ matrix.group }}
+          if [ "${{ matrix.group }}" = "1" ]; then
+            python -m pytest tests/gateway/test_acp_transport.py -q
+          fi
 
   test-310:
     # 3.10 is still supported, and it is the one version whose TypedDict
@@ -431,10 +459,15 @@ jobs:
   dev-extras-test:
     needs: changes
     # The full suite is the cross-package safety net: it runs when the core
-    # changed (a gateway-only PR is covered by the gateway group above) and
-    # always on master, so the merge commit is never under-tested.
+    # changed (a gateway-only PR is covered by the gateway shards above) and
+    # always on master, so the merge commit is never under-tested.  Two shards
+    # by recorded duration; the ACP serial suite runs on group 1 only.
     if: github.event_name == 'push' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2]
     steps:
       - uses: actions/checkout@v6
 
@@ -451,17 +484,19 @@ jobs:
           /tmp/dev-extras-venv/bin/pip install --upgrade pip
           /tmp/dev-extras-venv/bin/pip install -e "packages/llm-rosetta[dev]" -e packages/llm-rosetta-gateway
 
-      - name: Run test suite
-        # Same xdist settings as the gateway step, including `--dist loadfile`:
-        # the full suite is this job's long pole and holds the same witness
-        # pairs.  The full pass is kept; only its wall time changes.
-        # test_acp_transport runs serially here for the same reason as in the
-        # gateway step: its 0.2 s turn deadlines are not safe under parallel
-        # process startup.
+      - name: Run test suite (shard ${{ matrix.group }}/2)
+        # Same xdist settings as the gateway job, including `--dist loadfile`:
+        # the full suite holds the same witness pairs.  The full pass is kept;
+        # two duration-balanced shards change only its wall time.
+        # test_acp_transport runs serially on group 1 only, for the reason the
+        # gateway job states.
         run: |
           /tmp/dev-extras-venv/bin/python -m pytest tests/ --ignore=tests/integration \
-            -q -n auto --dist loadfile --ignore=tests/gateway/test_acp_transport.py
-          /tmp/dev-extras-venv/bin/python -m pytest tests/gateway/test_acp_transport.py -q
+            -q -n auto --dist loadfile --ignore=tests/gateway/test_acp_transport.py \
+            --splits 2 --group ${{ matrix.group }}
+          if [ "${{ matrix.group }}" = "1" ]; then
+            /tmp/dev-extras-venv/bin/python -m pytest tests/gateway/test_acp_transport.py -q
+          fi
 
   build-wheels:
     # Both smoke checks install the same two wheels, and each used to build
