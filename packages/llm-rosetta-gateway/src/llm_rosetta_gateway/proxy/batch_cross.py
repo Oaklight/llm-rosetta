@@ -72,7 +72,7 @@ _OPENAI_ENDPOINTS: dict[str, str] = {
 _POSITIONAL = frozenset({"gemini_inline", "gemini_file"})
 
 #: States after which a dialect serves results.
-TERMINAL_STATES = frozenset(
+BATCH_TERMINAL_STATES = frozenset(
     {"completed", "partially_completed", "cancelled", "expired", "failed"}
 )
 
@@ -608,11 +608,11 @@ async def _download(
 
 
 __all__ = [
+    "BATCH_TERMINAL_STATES",
     "BatchUpstreamError",
     "CrossFailure",
     "CrossSubmission",
     "CrossTarget",
-    "TERMINAL_STATES",
     "cancel",
     "dedupe_key",
     "item_refs",

@@ -40,13 +40,13 @@ from ..proxy.batch_cross import BatchUpstreamError
 from ..proxy.batch_relay import (
     ResolvedBatchProvider,
     ResolutionFailure,
-    Surface,
     batch_collection_url,
     batch_url,
     error_format as _error_format,
     files_url,
     resolve_batch_provider,
 )
+from ..proxy.batch_surfaces import Surface
 from ..proxy.errors import error_response_for_source
 from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handler
 from ..transport._base import (

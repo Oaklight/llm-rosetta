@@ -29,12 +29,12 @@ SURFACE_TABLE: dict[Surface, tuple[tuple[str, ...], ProviderType]] = {
 #: The chat formats whose provider pool answers for each surface.  ``openai``
 #: spans two: they share the Files/Batches API and differ only in which chat
 #: endpoint a batch line names.
-SURFACE_FORMATS: dict[str, tuple[str, ...]] = {
+SURFACE_FORMATS: dict[Surface, tuple[str, ...]] = {
     surface: formats for surface, (formats, _representative) in SURFACE_TABLE.items()
 }
 
 #: One representative format per surface, for the client-facing error envelope.
-ERROR_FORMAT: dict[str, ProviderType] = {
+ERROR_FORMAT: dict[Surface, ProviderType] = {
     surface: representative
     for surface, (_formats, representative) in SURFACE_TABLE.items()
 }
