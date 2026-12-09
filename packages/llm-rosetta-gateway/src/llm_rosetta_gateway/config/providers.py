@@ -22,6 +22,7 @@ from ..transport.provider_info import (
     no_auth,
     openai_auth,
 )
+from ..transport.resolver import provider_transport_name
 
 from llm_rosetta.api import FORMAT_SPECS, spec_for
 
@@ -384,7 +385,7 @@ def duplicate_profile_errors(providers: Any) -> dict[str, str]:
     auth_dirs: dict[str, str] = {}
     for name, pinfo in providers.items():
         home = getattr(pinfo, "acp_state_dir", None)
-        if home and getattr(pinfo, "transport", "http") != "http":
+        if home and provider_transport_name(pinfo) != "http":
             key = _profile_key(str(home))
             other = acp_homes.get(key)
             if other is not None and other != name:

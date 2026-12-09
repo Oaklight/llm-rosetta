@@ -11,6 +11,7 @@ from llm_rosetta_gateway.transport import (
     TransportResolver,
     lane_missing_message,
     provider_lane_key,
+    provider_transport_name,
     resolver_for_app,
 )
 
@@ -127,6 +128,16 @@ def test_provider_lane_key_reads_the_resolved_spelling() -> None:
     assert provider_lane_key(_Resolved()) == "acme:pigeon"
     assert provider_lane_key(_Provider("p", transport="pigeon")) == "pigeon"
     assert provider_lane_key(object()) == "http"
+
+
+def test_provider_transport_name_reads_the_name_without_the_owner() -> None:
+    class _Resolved:
+        transport = "acp"
+        transport_key = "acme:acp"
+
+    assert provider_transport_name(_Resolved()) == "acp"
+    assert provider_transport_name(_Provider("p", transport="acp")) == "acp"
+    assert provider_transport_name(object()) == "http"
 
 
 def test_the_missing_lane_sentence_names_the_provider_and_the_remedy() -> None:

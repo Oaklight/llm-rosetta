@@ -37,6 +37,7 @@ from llm_rosetta_gateway.observability.sanitize import scrub_credential_patterns
 # and asserts on the routing snapshot would be green for the wrong reason;
 # patch the defining module instead.
 from ..transport.acp.usage import ACP_QUOTA_PROBE
+from ..transport.resolver import provider_transport_name
 from ._common import provider_config_key  # noqa: F401
 from .allowance import (  # noqa: F401
     READING_MAX_AGE_SECONDS,
@@ -382,7 +383,7 @@ def _lane_reports_its_own_quota(pinfo: Any) -> bool:
     if not bool(getattr(pinfo, "keyless", False)):
         return False
     return bool(
-        (getattr(pinfo, "transport", "http") or "http") != "http"
+        (provider_transport_name(pinfo) or "http") != "http"
         or getattr(pinfo, "quota_local_argv", ())
     )
 
