@@ -1,13 +1,16 @@
 """The ``llm-rosetta ext`` subcommands.
 
-``list``, ``show``, ``install``, ``remove``, ``update`` and ``doctor`` wrap the
-installer, the index and the loader in this package.  ``new`` and ``check`` wrap
-the scaffold in :mod:`llm_rosetta.authoring.ext_scaffold`, which hands them in as
-:class:`ExtVerb` records (this package imports no dev tool).  ``list``, ``show`` and
-``doctor`` take ``--json``; ``install``, ``remove`` and ``update`` take
-``--dry-run``, which reports what would change and changes nothing.  Every
-function here returns an exit code: ``0`` success, ``1`` a failure or a problem
-found, ``2`` a usage error.
+``list``, ``show``, ``search``, ``install``, ``remove``, ``update`` and
+``doctor`` wrap the installer, the index and the loader in this package.
+``search`` reads the index (the official ext-contrib one by default) and lists
+what could be installed; it never touches the extensions directory.  ``new``
+and ``check`` wrap the scaffold in
+:mod:`llm_rosetta.authoring.ext_scaffold`, which hands them in as
+:class:`ExtVerb` records (this package imports no dev tool).  ``list``,
+``show``, ``search`` and ``doctor`` take ``--json``; ``install``, ``remove``
+and ``update`` take ``--dry-run``, which reports what would change and changes
+nothing.  Every function here returns an exit code: ``0`` success, ``1`` a
+failure or a problem found, ``2`` a usage error.
 """
 
 from __future__ import annotations
@@ -36,10 +39,15 @@ from ._dirs import (
 )
 from ._discovery import retired_entry_points
 from ._index import (
+    IndexEntry,
+    choose_release,
+    entry_problems,
+    index_location,
     install_from_index,
     load_index,
     plan_updates,
     select_entry,
+    version_key,
 )
 from ._install import (
     InstalledExtension,
@@ -139,6 +147,22 @@ def _build_parser(verbs: Sequence[ExtVerb] = ()) -> argparse.ArgumentParser:
     _add_json(p)
 
     p = sub.add_parser(
+        "search",
+        help="Search the official extension index (ext-contrib) for extensions",
+    )
+    p.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Text matched against the id, name, maturity, tags and shims",
+    )
+    p.add_argument(
+        "--limit", type=int, default=None, help="Show at most this many results"
+    )
+    _add_index(p)
+    _add_json(p)
+
+    p = sub.add_parser(
         "install",
         help="Install an extension: a wheel file, an https URL, or an id from the index",
     )
@@ -221,13 +245,15 @@ def ext_main(argv: Sequence[str] | None = None, verbs: Sequence[ExtVerb] = ()) -
     for verb in verbs:
         if args.action == verb.name:
             return verb.run(args)
-    if args.dir is not None:
+    if getattr(args, "dir", None) is not None:
         configure_extensions_dir(args.dir)
     try:
         if args.action == "list":
             return _list(args.json)
         if args.action == "show":
             return _show(args.ext_id, args.json)
+        if args.action == "search":
+            return _search(args)
         if args.action == "install":
             return _install(parser, args)
         if args.action == "remove":
@@ -241,7 +267,7 @@ def ext_main(argv: Sequence[str] | None = None, verbs: Sequence[ExtVerb] = ()) -
         _err(f"{PROG} {args.action}: {exc}")
         return 1
     finally:
-        if args.dir is not None:
+        if getattr(args, "dir", None) is not None:
             configure_extensions_dir(None)
 
 
@@ -284,6 +310,94 @@ def _rows() -> list[dict[str, Any]]:
         for item in stray
     ]
     return rows
+
+
+def _matches(entry: IndexEntry, query: str) -> bool:
+    """Whether *query* (already lowercased) names *entry*."""
+    fields = [
+        entry.id,
+        entry.name or "",
+        entry.maturity or "",
+        *entry.tags,
+        *entry.shims,
+    ]
+    return any(query in field.lower() for field in fields)
+
+
+def _entry_document(entry: IndexEntry, problems: Sequence[str]) -> dict[str, Any]:
+    """Return one search result as JSON-ready data."""
+    return {
+        "id": entry.id,
+        "version": entry.version,
+        "name": entry.name,
+        "maturity": entry.maturity,
+        "tags": list(entry.tags),
+        "shims": list(entry.shims),
+        "url": entry.url,
+        "requires_python": entry.requires_python,
+        "surface": entry.surface,
+        "ir": entry.ir,
+        "problems": list(problems),
+    }
+
+
+def _search(args: argparse.Namespace) -> int:
+    """List the index's extensions, filtered by a free-text query."""
+    index = load_index(args.index)
+    location = index_location(args.index)
+    query = (args.query or "").strip().lower()
+    results: list[tuple[IndexEntry, tuple[str, ...]]] = []
+    for ext_id in sorted(index):
+        entries = index[ext_id]
+        chosen, _skipped = choose_release(entries)
+        entry = chosen or max(entries, key=lambda item: version_key(item.version))
+        problems = tuple(entry_problems(entry))
+        if query and not _matches(entry, query):
+            continue
+        results.append((entry, problems))
+    if args.limit is not None:
+        results = results[: max(0, args.limit)]
+
+    if args.json:
+        _dump(
+            {
+                "index": location,
+                "source": index.source,
+                "generated_at": index.generated_at,
+                "results": [
+                    _entry_document(entry, problems) for entry, problems in results
+                ],
+            }
+        )
+        return 0
+
+    if not results:
+        where = f" in {index.source}" if index.source else ""
+        if query:
+            print(f"no extension matches {query!r}{where} ({location})")
+        else:
+            print(f"the index is empty{where} ({location})")
+        return 0
+
+    header = ("ID", "VERSION", "MATURITY", "NAME", "SHIMS", "STATUS")
+    rows = [
+        (
+            entry.id,
+            entry.version,
+            entry.maturity or "-",
+            entry.name or "-",
+            ", ".join(entry.shims) or "-",
+            "installable" if not problems else "unavailable: " + "; ".join(problems),
+        )
+        for entry, problems in results
+    ]
+    widths = [
+        max(len(str(row[i])) for row in (header, *rows)) for i in range(len(header))
+    ]
+    for row in (header, *rows):
+        cells = [str(row[i]).ljust(widths[i]) for i in range(len(header))]
+        print("  ".join(cells).rstrip())
+    return 0
 
 
 def _list(as_json: bool = False) -> int:

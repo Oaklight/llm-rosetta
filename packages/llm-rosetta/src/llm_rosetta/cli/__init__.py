@@ -31,8 +31,8 @@ PROG = "llm-rosetta"
 
 _CORE_SUMMARIES = {
     "ext": (
-        "Manage extensions: list, show, install, remove, update, install-cli, "
-        "doctor, new, check, migrate"
+        "Manage extensions: list, show, search, install, remove, update, "
+        "install-cli, doctor, new, check, migrate"
     ),
     "help": "Show this list, or the help of one command",
 }
