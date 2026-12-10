@@ -51,41 +51,16 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **Smaller conveniences** ([#1298](https://github.com/Oaklight/llm-rosetta/issues/1298)): one type name, a dashboard, a shared filter bar, a Zen lane filter, a shim hint and a migration scan.
 - **Provider and request settings** ([#1479](https://github.com/Oaklight/llm-rosetta/issues/1479)): endpoints on different hosts, a minted typed-route credential, and `server.max_body_size`.
 - **A container can be built straight from the repository tree** ([#1475](https://github.com/Oaklight/llm-rosetta/pull/1475)): the image installs from the tree instead of PyPI.
+- **`llm-rosetta gateway migrate` rewrites what the 0.14.0 removals break** ([#1656](https://github.com/Oaklight/llm-rosetta/pull/1656)): config, database and import paths.
 
 ### Changed
-- **Paths and discovery move into the ROOT** ([#2070](https://github.com/Oaklight/llm-rosetta/issues/2070)): `<ROOT>/config.jsonc` is the only default config path, and discovery follows it.
-- **One install policy and one upstream-attempt seam** ([#1840](https://github.com/Oaklight/llm-rosetta/pull/1840)): `choose_release` picks the release, and `attempt_upstream` is the one bookkeeping point.
-- **Usage events add up, and are read where the dialect keeps them** ([#1756](https://github.com/Oaklight/llm-rosetta/pull/1756)): usage events of one stream sum, and the same-format record reads its own field.
-- **The gateway is its own distribution, and its layers moved** ([#1708](https://github.com/Oaklight/llm-rosetta/pull/1708)): the 0.13.0 forwarders are gone, `auto_detect` split, and `devtools` became `authoring`.
-- **Gateway packages became one-way, and manifest sources are a package** ([#1782](https://github.com/Oaklight/llm-rosetta/pull/1782)): dependencies are acyclic, and internal shim paths moved.
-- **Manifest sources are extension indexes** ([#1704](https://github.com/Oaklight/llm-rosetta/issues/1704)): the gateway reads `index.json`, and an ACP agent version is separate from its sign-in.
-- **A config write keeps `<config>.prev`, and a manifest is read record by record** ([#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)): a bad shim record no longer rejects the manifest.
-- **Breaking:** The error-dump export streams with one metadata member per dump ([#1544](https://github.com/Oaklight/llm-rosetta/issues/1544)): scripts that read the archive must accept the layout.
-- **A key's `allowed_shims` column is gone, and rows lead with content** ([#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)): the field is removed, and the observability views are the switch.
-- **The console owns its address bar, weight, caching and phone layout** ([#1551](https://github.com/Oaklight/llm-rosetta/pull/1551)): the address bar describes the page, and the phone layout wraps.
-- **The console's design system landed in phases** ([#1472](https://github.com/Oaklight/llm-rosetta/issues/1472)): shared tokens, file schemes, a wider rail, one dialog and control skin, dark mode.
-- **The Routing tab reports a held-out lane, and a shim's group and path are validated** ([#1463](https://github.com/Oaklight/llm-rosetta/issues/1463)): the ladder is reported and TypeSafe titles its group.
-- **The tool cache's miss path serializes a tool once** ([#1415](https://github.com/Oaklight/llm-rosetta/issues/1415)): one eligibility predicate now decides who serves a request.
-- **The Zen free lane is standalone, and converter packages take the plural spelling** ([#884](https://github.com/Oaklight/llm-rosetta/issues/884)): the packages are plural, and shims are grouped by model type.
-- **The response legs were restructured** ([#1238](https://github.com/Oaklight/llm-rosetta/issues/1238)): a response expands into its stream, losses report per leg, and the finish reason has one home.
-- **A filtered turn keeps its word, a blocked prompt keeps its field, and a failed turn is a `502`** ([#1236](https://github.com/Oaklight/llm-rosetta/issues/1236)): three losses are handled consistently.
-- **Tool pairing is repaired once on the IR, and terminal reasons are typed** ([#1228](https://github.com/Oaklight/llm-rosetta/issues/1228)): ids and orphans are repaired, and inexpressible reasons are typed.
-- **A stripped image and every conversion loss go through one warning type and sink** ([#990](https://github.com/Oaklight/llm-rosetta/issues/990)): losses are recorded instead of dropped silently.
-- **Same-format non-chat requests go through the IR** ([#926](https://github.com/Oaklight/llm-rosetta/issues/926)): embedding, rerank and decision traffic is converted like chat traffic.
-- **A published shim package tracks its branch, and packages gained a `<type>` level** ([#1573](https://github.com/Oaklight/llm-rosetta/issues/1573)): the catalogue and package stop waiting on each other.
-- **The admin depends on one small `admin_api`, and the gateway imports core only through `llm_rosetta.api`** ([#1632](https://github.com/Oaklight/llm-rosetta/pull/1632)): loaders split, and `public_api_diff.py` measures the tree.
-- **The gateway root is grouped by role, guarded by a layer test, and its oversized modules split** ([#1674](https://github.com/Oaklight/llm-rosetta/pull/1674)): the layer table names every package.
-- **Breaking:** Extension install declarations move out of `shims` to `extensions.*` ([#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)): config generators must write the new keys.
-- **Breaking:** `server.trusted_proxies` replaces `rate_limit.trust_proxy` as the one trusted-proxy policy ([#1830](https://github.com/Oaklight/llm-rosetta/issues/1830)).
-- **Breaking:** 0.14.0 retires the legacy shim install path ([#1672](https://github.com/Oaklight/llm-rosetta/issues/1672)): `shims.presets`, `include`, `exclude` and `remotes` are no longer read.
-- **Breaking:** Fifteen shim vendors moved from core to the contrib shim source ([#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)).
-- **Breaking:** `ProviderShim.base`, `default_path` and `max_tool_description_length` are removed ([#1661](https://github.com/Oaklight/llm-rosetta/pull/1661)), and a moved vendor's shim is no longer auto-installed.
-- **Breaking:** Large modules split and no longer re-export imports, the SDK extras are gone, and embedding no longer falls back to chat ([#1616](https://github.com/Oaklight/llm-rosetta/pull/1616)).
-- **Breaking:** The model types are spelled `embeddings` and `decisions`, and retired usage tags are no longer interpreted ([#1267](https://github.com/Oaklight/llm-rosetta/issues/1267)).
-- **Breaking:** One vision policy replaces the old transform, formats and shims were renamed, and Google's `system_instruction` moved into `config` ([#990](https://github.com/Oaklight/llm-rosetta/issues/990)).
-- **Breaking:** The 0.13.0 compat packages, aliases, forwarders, facades and spellings are removed ([#1640](https://github.com/Oaklight/llm-rosetta/pull/1640)); contracts live in `llm_rosetta.contracts`.
-- **`llm-rosetta-migrate` rewrites what the 0.14.0 removals break** ([#1656](https://github.com/Oaklight/llm-rosetta/pull/1656)): config, database and import paths.
-- **The catalogue names the package OpenDesign**: the card and every shim use the vendor's real name.
+- **Breaking:** Config discovery reads only `<ROOT>/config.jsonc` ([#2070](https://github.com/Oaklight/llm-rosetta/issues/2070)): the three 0.13.0 locations are moved into the ROOT at the first start.
+- **Breaking:** `server.trusted_proxies` replaces `server.rate_limit.trust_proxy` ([#1830](https://github.com/Oaklight/llm-rosetta/issues/1830)): a CIDR list, not one boolean.
+- **Breaking:** Error-dump archives hold one `metadata/<id>.json` per dump ([#1544](https://github.com/Oaklight/llm-rosetta/issues/1544)): the single `metadata.json` is gone, and the archive streams from the store.
+- **Breaking:** `ProviderShim.base` and `max_tool_description_length` are renamed ([#1661](https://github.com/Oaklight/llm-rosetta/pull/1661)): a shim declares `format:` and `tools.max_description_length`.
+- **Breaking:** The `embedding` model type is spelled `embeddings` ([#1267](https://github.com/Oaklight/llm-rosetta/issues/1267)): its converter package is `converters/embeddings/`.
+- Same-format embedding and rerank requests round-trip through the IR ([#926](https://github.com/Oaklight/llm-rosetta/issues/926)) instead of skipping conversion.
+- Conversion losses share one `ConversionWarning` sink ([#990](https://github.com/Oaklight/llm-rosetta/issues/990)): the context list, a logger call and stdlib `warnings` become one, and a stripped image reports its loss.
 
 ### Fixed
 - **Python 3.14 and the `-glibc` image work, and a native binary accepts its own `-c`** ([#2076](https://github.com/Oaklight/llm-rosetta/pull/2076)): libc/libz and the `Traversable` import are fixed.
@@ -128,9 +103,13 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **Scheduled cleanup and the Jobs board** ([#1320](https://github.com/Oaklight/llm-rosetta/pull/1320)): cleanup is weekly across restarts, and the board separates Requests from Ops.
 
 ### Removed
-- **Console scripts and entry points** ([#1707](https://github.com/Oaklight/llm-rosetta/pull/1707)): `llm-rosetta-usage`/`-migrate` become gateway verbs, and `python -m llm_rosetta_gateway` is gone.
-- **The gateway's local shim sources and the scaffold's package shell** ([#1732](https://github.com/Oaklight/llm-rosetta/pull/1732)): `shims.yaml`/`shims.paths` are refused, and `shims new/check/migrate` become `ext` verbs.
-- **The 0.13.0 names** ([#919](https://github.com/Oaklight/llm-rosetta/issues/919)): compat packages, aliases, forwarders, facades and six `tool_ops` aliases are removed, with no forwarder.
+- **`python -m llm_rosetta.gateway`** ([#1707](https://github.com/Oaklight/llm-rosetta/pull/1707)): run `python -m llm_rosetta serve` or `llm-rosetta gateway serve`; the `llm-rosetta-gateway` script remains.
+- **The `llm_rosetta.gateway` and `llm_rosetta.observability` modules** ([#1708](https://github.com/Oaklight/llm-rosetta/pull/1708)): import `llm_rosetta_gateway` and `llm_rosetta_gateway.observability`.
+- **The 0.13.0 compat packages, aliases, forwarders and facades** ([#1640](https://github.com/Oaklight/llm-rosetta/pull/1640)): there is no forwarding module, and contracts live in `llm_rosetta.contracts`.
+- **The 0.13.0 provider types, bare shim names and provider-specific `tool_ops` aliases** ([#919](https://github.com/Oaklight/llm-rosetta/issues/919)): use `chat_completions`, `messages`, `google_generate` and `<vendor>--<format>`, and `to_chat_completions`, `to_messages` or `to_open_responses` (with their `from_*` counterparts) for the renamed tool helpers.
+- **The `openai`, `anthropic`, `google` and `profiling` extras** ([#1616](https://github.com/Oaklight/llm-rosetta/pull/1616)): the provider SDKs are the `conformance` extra, not runtime dependencies.
+- **The shim vendors core shipped** ([#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)): `argo`, `moonshot`, `openrouter`, `qwen`, `volcengine`, `xai` and `zhipu` install from the contrib shim source.
+- **A key's `allowed_shims` column** ([#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)): `allowed_models` and `rate_limit` replace it.
 
 ### Infrastructure
 - **Docs: where a shim lives and how it moves** ([#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)): the placement rule, maturity ladder, promotion criteria and source grammar are written down.
