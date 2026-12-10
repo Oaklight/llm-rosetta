@@ -34,10 +34,12 @@ Three image variants are available on [DockerHub](https://hub.docker.com/r/oakli
 | Tag | Base | Size | Use case |
 |-----|------|------|----------|
 | `:<ver>` / `latest` | Alpine + binary | ~21 MB | Default, smallest |
-| `:<ver>-glibc` | busybox:glibc + binary | ~25 MB | glibc-only environments |
+| `:<ver>-glibc` | debian:trixie-slim + binary | ~100 MB | glibc-only environments |
 | `:<ver>-python` | python:alpine + pip | ~80 MB | Need pip extensions; also runs `ext install-cli` |
 
 No image carries Node.js or an agent CLI: `llm-rosetta ext install-cli <id>` installs them into `/config/tools`, so they stay when the image changes ([External programs](../guide/extensions.md#external-programs)).
+
+The mounted `/config` is the gateway's ROOT — `config.jsonc`, `extensions/`, `tools/`, `data/`, `state/` and `cache/`. See [Paths and the ROOT](../gateway/paths.md).
 
 ```bash
 # Default (Alpine, recommended)

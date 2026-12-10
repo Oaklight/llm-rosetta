@@ -93,15 +93,18 @@ admin sign-in with `--gemini-dir` pointing at it. On desktop Linux `agy` keeps
 the token in the keyring, which is shared by the machine; on a headless host or
 in a container there is no keyring, and `agy` writes its file-based token under
 that directory. Mount the gateway's data directory on a volume to reuse the
-sign-in after a restart and after a new image is deployed. Set `acp.home` on the
+sign-in after a restart and after a new image is deployed. Set `lane.home` on the
 provider entry to use another saved directory:
 
 ```jsonc
 "antigravity": {
   "type": "antigravity--acp",
-  "acp": {"home": "saved/antigravity-work"}
+  "lane": {"home": "saved/antigravity-work"}
 }
 ```
+
+`lane` is the canonical block in 0.14.0; `acp` is its deprecated alias and still
+works for one minor. A provider entry may carry one or the other, never both.
 
 The Authentication card offers **Start browser sign-in**. It runs
 `agy acp --login --gemini-dir <home>`, opens the Google URL, accepts the pasted
@@ -112,13 +115,13 @@ still reads **Connected** after a restart. It holds a timestamp, never a token.
 
 ## Switching the agent version
 
-The agent command names an **install**; `acp.home` names the **profile**. To
-run a different `agy` build, point `acp.argv` at it and leave the home alone:
+The agent command names an **install**; `lane.home` names the **profile**. To
+run a different `agy` build, point `lane.argv` at it and leave the home alone:
 
 ```jsonc
 "antigravity": {
   "type": "antigravity--acp",
-  "acp": {
+  "lane": {
     "home": "saved/antigravity-work",
     "argv": ["/opt/agy-1.7/bin/agy", "acp"]
   }
@@ -143,7 +146,7 @@ refuses to drive its sign-in; use `["<agy>", "acp"]`, or run the CLI's own
 sign-in in that profile.
 
 If the command already names `--gemini-dir`, that directory is the home the
-sign-in writes. Leave `acp.home` unset, or set it to the same path: two
+sign-in writes. Leave `lane.home` unset, or set it to the same path: two
 different directories are refused rather than split between the agent and its
 sign-in.
 
@@ -226,10 +229,10 @@ with the old bridge.
 - **A restart replays every conversation once.** The ledger is volatile: it
   describes live agent sessions, so it starts empty and the first turn of each
   conversation after a restart sends the whole history again.
-- **Processes and sessions are bounded.** `acp.processes` (default 1) sets how
+- **Processes and sessions are bounded.** `lane.processes` (default 1) sets how
   many agent processes the provider runs — one process serves its sessions one
   turn at a time, so this is what lets two conversations run at once;
-  `acp.max_sessions` (default 32) and `acp.session_ttl` (seconds, default
+  `lane.max_sessions` (default 32) and `lane.session_ttl` (seconds, default
   1800) bound what those processes hold, and an idle session is given back by a
   periodic sweep rather than only when the next request arrives.
 - **The working directory is still the host's.** The agent's built-in tools
@@ -264,5 +267,5 @@ with the old bridge.
 - The process inherits the gateway's environment. A shim's
   `connection.acp_env` or a provider's `acp_env` adds or overrides named
   variables without dropping `PATH` or the sign-in store; if `agy` reads
-  anything sensitive from the environment, use `acp_argv` with a wrapper that
+  anything sensitive from the environment, use `lane.argv` with a wrapper that
   clears it.

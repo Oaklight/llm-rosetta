@@ -288,15 +288,16 @@ quota:
   local:
     argv: ["{acp_argv0}", "-p", "/usage", "--output-format", "json"]
     env:
-      ANTIGRAVITY_APP_DATA_DIR: "{acp_home}"
+      ANTIGRAVITY_APP_DATA_DIR: "{lane_home}"
     timeout: 60
 ```
 
 The gateway runs the command with the lane's environment and profile — the
-same sign-in and account the agent uses. `{acp_home}`, `{acp_state_dir}` and
-`{acp_argv0}` are expanded from the provider entry, and `acp.env` is applied
-before `local.env`, so a declaration can override one vendor variable for the
-read alone. `local.timeout` defaults to 30 seconds. The probe's
+same sign-in and account the agent uses. `{lane_home}`, `{lane_state_dir}` and
+`{acp_argv0}` are expanded from the provider entry (`{acp_home}` and
+`{acp_state_dir}` remain aliases), and the provider entry's top-level `acp_env`
+is applied before `local.env`, so a declaration can override one vendor variable
+for the read alone. `local.timeout` defaults to 30 seconds. The probe's
 `parse_local(body)` decodes the JSON stdout and returns `(plan, windows)`; it
 may be sync or async.
 

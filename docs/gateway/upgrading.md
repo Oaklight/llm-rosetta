@@ -19,8 +19,9 @@ version number, so "which versions go together" has one answer: the same one.
   The `.dev0` lower bound exists so a dev pair on TestPyPI resolves; the final
   `0.14.0` release drops it (`>=0.14.0,<0.15`), so a released gateway cannot
   pull a development core from PyPI.
-- **Dev builds** (`0.14.0.devN`) go to TestPyPI and the Docker `-dev` tags.
-  They are for testing the release line, not for production.
+- **Dev builds** (`0.14.0.devN`) go to TestPyPI. A Docker image built for one is
+  tagged with that exact pre-release version (`0.14.0.devN-python`). They are
+  for testing the release line, not for production.
 
 ## 0.14.0: the ROOT layout
 
@@ -40,8 +41,8 @@ docker compose pull && docker compose up -d
 
 - Pin an exact tag in production. `:latest-python` follows the newest release;
   it is convenient for a test box and surprising in production.
-- Never run the `-dev` tags in production: they move with the development
-  branch, not with a release.
+- Never run a development tag in production: it names a pre-release, not a
+  released pair.
 
 ## Upgrade with pip
 

@@ -87,7 +87,7 @@ Without `--config`, the gateway reads `<ROOT>/config.jsonc`. It no longer search
 | `tunnel/profile.json` | `data/tunnel/profile.json` |
 | `tunnel/` control sockets | not moved; archived under the conflict directory, because a socket cannot be moved and the next start creates its own |
 
-A collision is archived, never overwritten. A tree that cannot be read is recorded as an error and the run continues; the server still starts. The marker prevents a second run, and a move never deletes a file it could not place.
+A collision is archived, never overwritten. A tree that cannot be read is recorded as an error and the run continues; the server still starts. The marker prevents a second full run; the two old names inside the ROOT are still checked on every start (below), and a move never deletes a file it could not place.
 
 The Docker volume is the ROOT. A volume written by a pre-ROOT image carries `data/acp` and `shims-cache` directly under `/config`; the first start moves them to `data/lanes` and `cache`. That check also runs on a volume that already carries the marker, so a volume written by an early 0.14 development image does not keep the old names.
 
