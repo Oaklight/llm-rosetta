@@ -7,12 +7,19 @@ on:
         description: "Version to test-release (e.g. 0.14.0.dev1)"
         required: true
         type: string
+      dist_run_id:
+        description: "Re-publish the dist artifact of this run id instead of building (skips the Docker image)"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build-publish:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +37,7 @@ jobs:
           cache-dependency-path: packages/*/pyproject.toml
 
       - name: Verify version matches package
+        if: inputs.dist_run_id == ''
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
@@ -43,6 +51,7 @@ jobs:
             (echo "::error::Version mismatch: llm_rosetta_gateway has $GW_VER but release requested $INPUT_VERSION"; exit 1)
 
       - name: Bundle the changelog
+        if: inputs.dist_run_id == ''
         # The admin panel shows a release's notes from a file shipped inside
         # the wheel; the text lives on the docs branches, so the build takes
         # it from there instead of a second copy in the tree.  Mounted as
@@ -60,6 +69,7 @@ jobs:
             --docs-en /tmp/docs_en --docs-zh /tmp/docs_zh --keep 10
 
       - name: Minify admin CSS
+        if: inputs.dist_run_id == ''
         # JS is left alone: see scripts/dev/minify_admin.py's docstring for
         # the regex-literal construct it corrupts in two of the lightweight
         # minifiers tried.  The script's own brace-balance check (what
@@ -71,10 +81,31 @@ jobs:
           python scripts/dev/minify_admin.py
 
       - name: Build wheel + sdist
+        if: inputs.dist_run_id == ''
         run: |
           pip install --upgrade pip build
           python -m build packages/llm-rosetta --outdir dist
           python -m build packages/llm-rosetta-gateway --outdir dist
+
+      - name: Download the dist artifact
+        if: inputs.dist_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+          run-id: ${{ inputs.dist_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify the artifact version
+        if: inputs.dist_run_id != ''
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          ls -l dist
+          ls dist | grep -q "^llm_rosetta-${INPUT_VERSION}-" || {
+            echo "::error::dist has no llm_rosetta ${INPUT_VERSION}"; exit 1; }
+          ls dist | grep -q "^llm_rosetta_gateway-${INPUT_VERSION}-" || {
+            echo "::error::dist has no llm_rosetta_gateway ${INPUT_VERSION}"; exit 1; }
 
       - name: Publish to Test PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -90,6 +121,7 @@ jobs:
 
   docker:
     needs: build-publish
+    if: inputs.dist_run_id == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
