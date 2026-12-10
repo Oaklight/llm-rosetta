@@ -29,6 +29,8 @@ One module per contract:
   capabilities a lane adds (probe, token count, model listing, allowance);
 - :mod:`llm_rosetta.contracts.usage` — usage metering semantics and the report
   (the package, never one of its submodules).
+- :mod:`llm_rosetta.contracts.yaml` — YAML reading for extension commands
+  (the vendored, stdlib-only parser; ``load`` mirrors ``yaml.safe_load``).
 
 This package itself holds only constants, so importing it loads no converter
 and no shim registry.  The sidecar hook names below are the names the shim
