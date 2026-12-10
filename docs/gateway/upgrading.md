@@ -22,6 +22,12 @@ version number, so "which versions go together" has one answer: the same one.
 - **Dev builds** (`0.14.0.devN`) go to TestPyPI and the Docker `-dev` tags.
   They are for testing the release line, not for production.
 
+## 0.14.0: the ROOT layout
+
+0.14.0 puts the config file, extensions, agent CLIs, databases, lane profiles and caches under one per-user ROOT — `$XDG_DATA_HOME/llm-rosetta` on Linux, `~/Library/Application Support/llm-rosetta` on macOS, `%LOCALAPPDATA%\llm-rosetta` on Windows, and `/config` in the container. `LLM_ROSETTA_HOME` moves it as a whole.
+
+The first start migrates a 0.13.x installation into the ROOT and writes `state/migrated.json`; later starts change nothing. The gateway no longer searches `./config.jsonc` or the old `~/.config` locations after that, so an existing config is moved rather than read where it was. A container volume written by a pre-ROOT image is cleaned of `data/acp` and `shims-cache` at the first start as well. Back up the ROOT before the first 0.14.0 start; `data/` is the part that cannot be rebuilt. See [Paths and the ROOT](paths.md).
+
 ## Upgrade with Docker
 
 The image installs both packages at the same version, so upgrading the image

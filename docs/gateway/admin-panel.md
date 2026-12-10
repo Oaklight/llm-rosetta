@@ -482,14 +482,17 @@ Model type names are the exception, and they have their own switch: the panel sp
 
 ## Data Persistence
 
-Metrics and request log data are persisted in a single SQLite database alongside the config file:
+Metrics and request log data are persisted in SQLite files under the ROOT's `data/` directory, beside the config file:
 
 ```
-~/.config/llm-rosetta-gateway/
+~/.local/share/llm-rosetta/
     config.jsonc
     data/
         gateway.db    # SQLite database — request log + metrics (WAL mode)
+        keys.db       # gateway API keys
 ```
+
+`<ROOT>` is `%LOCALAPPDATA%\llm-rosetta` on Windows and `~/Library/Application Support/llm-rosetta` on macOS; see [Paths and the ROOT](paths.md).
 
 ### How it works
 

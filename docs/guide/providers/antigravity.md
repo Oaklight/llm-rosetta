@@ -88,7 +88,7 @@ conversion like any other provider.
 ## Sign-in and a persistent profile
 
 The gateway gives each provider its own directory under its data directory,
-`<data_dir>/acp/<provider>` by default, and starts both the ACP agent and the
+`<data_dir>/lanes/<provider>` by default, and starts both the ACP agent and the
 admin sign-in with `--gemini-dir` pointing at it. On desktop Linux `agy` keeps
 the token in the keyring, which is shared by the machine; on a headless host or
 in a container there is no keyring, and `agy` writes its file-based token under

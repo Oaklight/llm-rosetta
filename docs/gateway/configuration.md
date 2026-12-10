@@ -72,7 +72,7 @@ and cache settings.
   // Shim names to switch off (the per-shim switch in the admin panel).
   "disabled": ["argo--messages"],
 
-  "cache_dir": "./shims-cache",   // optional; default <config_dir>/shims-cache
+  "cache_dir": "./cache",   // optional; default <ROOT>/cache
   "remote_ttl": 86400,            // optional; index freshness (seconds)
   "strict": false                 // optional; true => a failed source aborts startup
 }
@@ -138,7 +138,7 @@ the `extensions.install` entry to add. A vendor that moved out of core is instal
 by itself when a config names its shim.
 
 **Cache and refresh.** Indexes and the install records are stored under
-`cache_dir` (default `<config_dir>/shims-cache`, next to the config file) and
+`cache_dir` (default `<ROOT>/cache`; a relative value is anchored at the config file) and
 an index is reused for `remote_ttl` seconds. A warm cache covers a transport
 failure, an HTTP error, a disk that cannot be written and an unset
 `token_env`: the cached index is served and reported as stale. A `sha256`

@@ -244,8 +244,9 @@ These rows were checked against the head of PR #1659 (commit `cdc6354af3`, versi
 Fifteen vendors left core for the
 [contrib extension repository](https://github.com/Oaklight/llm-rosetta-ext-contrib)
 ([#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)); the rule that
-decides what stays is in [Shim placement](shim-placement.md). Their shim names
-did not change, so nothing here is a rename and nothing needs an edit:
+decides what stays is in [Shim placement](shim-placement.md). Most shim names
+did not change; the four 0.13 bare model-maker names were later qualified, and
+the migration command rewrites them:
 
 | Vendor | Shim names | Why it left core |
 |--------|------------|------------------|
@@ -253,7 +254,7 @@ did not change, so nothing here is a rename and nothing needs an edit:
 | `openai_chatgpt` | `openai_chatgpt--open_responses` (quota probe `openai_codex`) | OAuth (Sign in with ChatGPT) |
 | `antigravity` | `antigravity--acp` | agent CLI lane |
 | `kilo`, `openrouter`, `groq`, `nvidia`, `siliconflow`, `modelscope` | `kilo--chat_completions`; `openrouter--chat_completions`, `--messages`, `--open_responses`, `--rerank`; `groq--chat_completions`; `nvidia--chat_completions`; `siliconflow--chat_completions`, `--embedding`, `--rerank`; `modelscope--chat_completions` | aggregators and hosted endpoints |
-| `zhipu`, `zai`, `xai`, `qwen`, `moonshot`, `volcengine` | `zhipu`, `zhipu--embedding`, `--rerank`; `zai--chat_completions`, `--messages`, `--embedding`, `--rerank`; `xai`; `qwen`; `moonshot`; `volcengine--chat_completions`, `--open_responses`, `--embedding` | model makers that start in contrib and are eligible for promotion |
+| `zhipu`, `zai`, `xai`, `qwen`, `moonshot`, `volcengine` | `zhipu--chat_completions`, `zhipu--embedding`, `--rerank`; `zai--chat_completions`, `--messages`, `--embedding`, `--rerank`; `xai--chat_completions`; `qwen--chat_completions`; `moonshot--chat_completions`; `volcengine--chat_completions`, `--open_responses`, `--embedding` | model makers that start in contrib and are eligible for promotion |
 
 **Gateway.** A config that names one of these shims — a provider `type:` /
 `shim:` / key, a typed endpoint (`embeddings_shim`, an `embeddings: {shim}`
@@ -287,12 +288,14 @@ load, as for any source.
 names the extension repository `llm-rosetta-ext-contrib`. To use the shim without the gateway, install the vendor as an extension: `llm-rosetta ext install <vendor>`. `llm_rosetta` loads installed extensions on import; call `llm_rosetta.extensions.load_extensions()` to pick up a later install.
 The table is `llm_rosetta.retired_names.MOVED_VENDORS`.
 
-**`llm-rosetta gateway migrate`.** `--config` and `--scan` report each moved name as a
-`note` — `--scan` also finds the probe ids `openai_codex` and `opencode_go`,
-and the bare names `xai`, `qwen`, `zhipu` and `moonshot` where they are a whole
-`type`/`shim` value, a provider key or an `install` item — ("now in the
-contrib extension repository; install it with `llm-rosetta ext install
-<vendor>` or declare extensions.install"), which never counts in the exit code.
+**`llm-rosetta gateway migrate`.** `--config` rewrites the 0.13 bare names
+`xai`, `qwen`, `zhipu` and `moonshot` to their qualified shim names and adds
+the matching `extensions.install` selector. `--scan` reports every moved name
+as a `note`, including the probe ids `openai_codex` and `opencode_go` and the
+same bare names in a whole `type`/`shim` value, a provider key or an `install`
+item — ("now in the contrib extension repository; install it with
+`llm-rosetta ext install <vendor>` or declare extensions.install"), which
+never counts in the exit code.
 
 ## Retired extension paths {#retired-extension-paths}
 
@@ -347,13 +350,13 @@ grep -rnE "converters\.(openai_chat|openai_responses|anthropic|google_genai|goog
 
 ## Retired names {#retired-names}
 
-`llm_rosetta.retired_names.RETIRED_NAMES` lists 31 names that earlier releases renamed. Each row says what the name became. The table is an error table, not an alias table: every row raises `ValueError` and nothing is translated, for example:
+`llm_rosetta.retired_names.RETIRED_NAMES` lists 37 names that earlier releases renamed. Each row says what the name became. The table is an error table, not an alias table: every row raises `ValueError` and nothing is translated, for example:
 
 ```text
 'openai_chat' was renamed to 'chat_completions' in 0.14 and the old spelling is no longer accepted (use 'chat_completions'); run 'llm-rosetta gateway migrate --config <path>' (add --write to apply), see the migration guide (https://llm-rosetta.readthedocs.io/en/latest/guide/migrating-to-0.14/)
 ```
 
-For a shim that moved to a standalone package, the message also names the `shims.presets` key to declare. Every retired-name error ends with the migrate command (`retired_names.MIGRATE_HINT`), including the gateway's config guard.
+For a shim that moved to an external package, the message also names the `extensions.install` selector to declare. Every retired-name error ends with the migrate command (`retired_names.MIGRATE_HINT`), including the gateway's config guard.
 
 ### Provider types and formats {#provider-types}
 
@@ -373,30 +376,36 @@ The `type:` value of a provider entry, and the `format` argument of `convert()`,
 
 ### Shim names {#shim-names}
 
-The `shim:` value of a provider entry. The `shims.presets` column is the preset to declare when the shim now ships as a standalone package.
+The `shim:` value of a provider entry. The `extensions.install` column is the selector to declare when the shim now ships as an external package.
 
-| Old name | Replacement | `shims.presets` |
+| Old name | Replacement | `extensions.install` |
 | --- | --- | --- |
 | `openai` | `openai--chat_completions` |  |
+| `deepseek` | `deepseek--chat_completions` |  |
 | `google` | `google--google_generate` |  |
 | `google_generate` | `google--google_generate` |  |
 | `google_interactions` | `google--google_interactions` |  |
+| `openai_responses` | `openai--open_responses` |  |
 | `anthropic` | `anthropic--messages` |  |
-| `argo--openai_chat` | `argo--chat_completions` | `argo` |
-| `argo--openai_responses` | `argo--open_responses` | `argo` |
+| `argo--openai_chat` | `argo--chat_completions` | `argonne:argo` |
+| `argo--openai_responses` | `argo--open_responses` | `argonne:argo` |
 | `minimax--openai_chat` | `minimax--chat_completions` |  |
 | `openrouter--openai_chat` | `openrouter--chat_completions` |  |
 | `volcengine--openai_chat` | `volcengine--chat_completions` |  |
 | `volcengine--openai_responses` | `volcengine--open_responses` |  |
-| `argo--anthropic` | `argo--messages` | `argo` |
+| `argo--anthropic` | `argo--messages` | `argonne:argo` |
 | `minimax--anthropic` | `minimax--messages` |  |
 | `openrouter--anthropic` | `openrouter--messages` |  |
-| `alcf--metis` | `alcf_metis--chat_completions` | `alcf` |
-| `alcf--minerva` | `alcf_minerva--chat_completions` | `alcf` |
-| `alcf--sophia` | `alcf_sophia--chat_completions` | `alcf` |
-| `asksage--anthropic` | `asksage--messages` | `asksage` |
-| `asksage--openai_chat` | `asksage--chat_completions` | `asksage` |
-| `asksage--openai_responses` | `asksage--open_responses` | `asksage` |
+| `alcf--metis` | `alcf_metis--chat_completions` | `argonne:alcf` |
+| `alcf--minerva` | `alcf_minerva--chat_completions` | `argonne:alcf` |
+| `alcf--sophia` | `alcf_sophia--chat_completions` | `argonne:alcf` |
+| `asksage--anthropic` | `asksage--messages` | `argonne:asksage` |
+| `asksage--openai_chat` | `asksage--chat_completions` | `argonne:asksage` |
+| `asksage--openai_responses` | `asksage--open_responses` | `argonne:asksage` |
+| `moonshot` | `moonshot--chat_completions` | `contrib:moonshot` |
+| `qwen` | `qwen--chat_completions` | `contrib:qwen` |
+| `xai` | `xai--chat_completions` | `contrib:xai` |
+| `zhipu` | `zhipu--chat_completions` | `contrib:zhipu` |
 
 ### Model types {#model-types}
 
@@ -441,6 +450,20 @@ Persisted internal keys stay as they are by decision: the `provider_metadata` ta
 | `1` | Something needs a person: an unmapped item, or any `--scan` mention. |
 | `2` | The command could not run: an unreadable file, a parse error, a database held by a running process, or a database locked by another writer (`--force` skips the open-file check, not a SQLite lock; the message is one line naming the lock). |
 | `3` | `--check` found pending rewrites, or a load-time migration only the gateway can run. |
+
+## Paths and the ROOT {#paths}
+
+0.14.0 gives every install one ROOT: `$XDG_DATA_HOME/llm-rosetta` (or `~/.local/share/llm-rosetta`) on Linux, `~/Library/Application Support/llm-rosetta` on macOS, `%LOCALAPPDATA%\llm-rosetta` on Windows, and `/config` in the container. `LLM_ROSETTA_HOME` moves it; `LLM_ROSETTA_EXTENSIONS_DIR` and `LLM_ROSETTA_TOOLS_DIR` still name those two directories alone.
+
+The config file is `<ROOT>/config.jsonc`. After the layout migration the gateway no longer searches `./config.jsonc`, `~/.config/llm-rosetta-gateway/config.jsonc` or `~/.llm-rosetta-gateway/config.jsonc`; `--config` still names any file. The first `serve` moves a pre-ROOT installation into the ROOT and writes `state/migrated.json`; it runs once. What moves:
+
+- the legacy config files, the first `config.jsonc` winning; a collision is archived under `state/migration-conflicts/<UTC>/`
+- `data/keys.db` and `data/gateway.db`, with their SQLite sidecars
+- `data/acp/` to `data/lanes/`, and `shims-cache/` to `cache/`
+- `data/extensions/` and `data/tools/` to the ROOT as siblings of `data`
+- `tunnel/profile.json` to `data/tunnel/`; control sockets are not moved
+
+`llm-rosetta gateway migrate` is a different command: it rewrites retired names and moves no files. See [Paths and the ROOT](../gateway/paths.md).
 
 ## Upgrade recipe {#upgrade-recipe}
 

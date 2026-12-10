@@ -59,11 +59,7 @@ llm-rosetta-gateway init     # writes a template config
 llm-rosetta-gateway          # serves on :8765
 ```
 
-The gateway auto-discovers config files at these locations (first match wins):
-
-1. `./config.jsonc` (current directory)
-2. `~/.config/llm-rosetta-gateway/config.jsonc`
-3. `~/.llm-rosetta-gateway/config.jsonc`
+Without `--config`, the gateway reads `<ROOT>/config.jsonc` (see [Paths and the ROOT](../gateway/paths.md)). The pre-ROOT locations are migrated at the first start and are not searched afterwards.
 
 You can also specify a config file explicitly:
 

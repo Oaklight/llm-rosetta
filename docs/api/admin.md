@@ -82,7 +82,7 @@ GET /admin/api/config
 
 ```json
 {
-  "config_path": "/home/user/.config/llm-rosetta-gateway/config.jsonc",
+  "config_path": "/home/user/.local/share/llm-rosetta/config.jsonc",
   "providers": {
     "openai": {
       "api_key": "sk-a***abcd",

@@ -10,7 +10,7 @@ The `llm-rosetta` command is a dispatcher. Core owns two names, `ext` (manage ex
 
 | Command | Does |
 |---------|------|
-| `llm-rosetta gateway <verb>` | The gateway's verbs: `serve`, `init`, `add`, `credential`, `password`, `db`, `usage`, `migrate` |
+| `llm-rosetta gateway <verb>` | The gateway's verbs: `serve`, `init`, `add`, `configure`, `credential`, `password`, `db`, `usage`, `paths`, `migrate` |
 | `llm-rosetta serve` | Shortcut for `llm-rosetta gateway serve` |
 | `llm-rosetta ext <verb>` | Extensions: `list`, `show`, `install`, `remove`, `update`, `doctor`, `new`, `check`, `migrate`; see [Extensions](../guide/extensions.md) |
 | `llm-rosetta <id> <verb>` | A command an installed extension adds |
@@ -58,11 +58,38 @@ llm-rosetta-gateway [OPTIONS] [COMMAND]
 
 ### `init`
 
-Create a template `config.jsonc` at `~/.config/llm-rosetta-gateway/`:
+Create a template `config.jsonc` at `<ROOT>/config.jsonc` (see [Paths and the ROOT](paths.md)):
 
 ```bash
 llm-rosetta gateway init
 ```
+
+### `configure`
+
+Edit the config interactively. The command holds every change in memory,
+validates the document, shows a unified diff, and writes once after
+confirmation. It edits providers, models, server settings, the admin password,
+and logging settings.
+
+```bash
+llm-rosetta gateway configure
+llm-rosetta gateway configure --config config.jsonc --section providers
+llm-rosetta gateway configure --dry-run
+```
+
+| Flag | Description |
+|------|-------------|
+| `--config`, `-c` PATH | Config file path (auto-discovered if omitted; created on save when missing) |
+| `--section` | Run one of `providers`, `models`, `server`, `admin`, `logging`, then review |
+| `--dry-run` | Validate and print the diff, but do not write |
+| `--yes`, `-y` | Skip the final save and discard confirmations |
+| `--force` | Prompt even when stdin is not a TTY (tests and wrappers) |
+
+Credentials default to a `${ENV_VAR}` placeholder. A literal key is accepted
+only after an explicit choice, and a shim with an interactive sign-in is
+reported with the matching `gateway credential` command. The review diff
+redacts literal provider keys and the admin password, so it is safe to paste
+into a ticket. For scripted one-shot changes, keep using `gateway add`.
 
 ### `add provider <name>`
 
@@ -128,6 +155,17 @@ llm-rosetta gateway migrate --scan src/ --json
 
 See [Migrating to 0.14](../guide/migrating-to-0.14.md#llm-rosetta-migrate).
 
+### `paths`
+
+Print the resolved ROOT and every directory of the layout. `--json` is for scripts; the command creates nothing and exits `0` even when the layout has not been migrated (`migrated: no`).
+
+```bash
+llm-rosetta gateway paths
+llm-rosetta gateway paths --json
+```
+
+See [Paths and the ROOT](paths.md).
+
 ### `ext`
 
 `llm-rosetta ext` is not a gateway verb, but the gateway binary forwards it. See [Extensions](../guide/extensions.md#the-ext-verbs).
@@ -168,11 +206,7 @@ login()`).
 
 ## Config Auto-Discovery
 
-When `--config` is not specified, the gateway searches these paths in order:
-
-1. `./config.jsonc` — current working directory
-2. `~/.config/llm-rosetta-gateway/config.jsonc` — XDG standard location
-3. `~/.llm-rosetta-gateway/config.jsonc` — dotfile convention
+Without `--config`, the gateway reads `<ROOT>/config.jsonc` (see [Paths and the ROOT](paths.md)). The pre-ROOT locations (`./config.jsonc`, `~/.config/llm-rosetta-gateway/config.jsonc`, `~/.llm-rosetta-gateway/config.jsonc`) are moved into the ROOT by the one-shot layout migration at the first start; they are not searched afterwards. An explicit `--config` still names any file.
 
 ## Programmatic Usage
 
