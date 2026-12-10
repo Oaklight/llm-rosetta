@@ -44,6 +44,11 @@ class FormatSpec:
         upstream_only: The format is a target and never a source.  No client
             sends it to the gateway, so it has no route, no SSE key and no
             detector; it is reachable only as a provider's own upstream.
+        requires_system_hoist: The wire has no inline system role, so hoisting
+            is the only lossless representation of a mid-conversation system
+            message.  The admin panel shows the hoist switch locked on for a
+            provider targeting this format.  False for a format that accepts
+            the role on at least one model (``messages`` decides per model).
     """
 
     model_type: str
@@ -65,3 +70,4 @@ class FormatSpec:
     models_path: str | None = None
     stream_echo_fields: tuple[str, ...] = ()
     upstream_only: bool = False
+    requires_system_hoist: bool = False

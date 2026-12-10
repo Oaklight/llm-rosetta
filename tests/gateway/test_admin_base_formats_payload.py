@@ -16,6 +16,7 @@ _KEYS = {
     "placeholder_base_url",
     "placeholder_api_key_env",
     "supports_custom_tools",
+    "requires_system_hoist",
 }
 
 
@@ -44,6 +45,24 @@ def test_supports_custom_tools_defaults():
 
     assert by_name["chat_completions"]["supports_custom_tools"] is True
     assert by_name["messages"]["supports_custom_tools"] is False
+
+
+def test_requires_system_hoist_follows_the_wire():
+    """A format with no inline system role says so; the panel locks the switch.
+
+    Probed 2026-12-09: Google generateContent and interactions reject a
+    ``system`` role anywhere in the conversation, so hoisting is the only
+    lossless representation.  Messages accepts it on current models, so it
+    must stay configurable.
+    """
+    load_providers()
+    by_name = {b["name"]: b for b in admin_config._base_formats_payload()}
+
+    assert by_name["google_generate"]["requires_system_hoist"] is True
+    assert by_name["google_interactions"]["requires_system_hoist"] is True
+    assert by_name["chat_completions"]["requires_system_hoist"] is False
+    assert by_name["open_responses"]["requires_system_hoist"] is False
+    assert by_name["messages"]["requires_system_hoist"] is False
 
 
 def test_a_model_entry_carries_its_derived_type():

@@ -237,7 +237,11 @@ class GoogleInteractionsConverter(BaseConverter):
         result: dict[str, Any] = {"model": ir_request["model"]}
 
         self._extract_system_instruction(ir_request, result)
-        self._convert_messages_to_input(ir_request, result)
+        self._convert_messages_to_input(
+            ir_request,
+            result,
+            hoist_late=context.options.get("hoist_late_system_messages", True),
+        )
 
         tools = ir_request.get("tools")
         if tools:
@@ -300,11 +304,17 @@ class GoogleInteractionsConverter(BaseConverter):
         self,
         ir_request: IRRequest,
         result: dict[str, Any],
+        *,
+        hoist_late: bool = True,
     ) -> None:
         messages = list(ir_request.get("messages", []))
 
         # Defense-in-depth: idempotent with pipeline's intrinsic transform.
-        messages, hoisted_si = hoist_system_in_converter(messages, ir_request)
+        # Leading messages are always extracted; late ones are rewritten only
+        # when the caller kept the configured hoist on.
+        messages, hoisted_si = hoist_system_in_converter(
+            messages, ir_request, hoist_late=hoist_late
+        )
         if hoisted_si and "system_instruction" not in result:
             texts = [
                 p["text"]
@@ -317,6 +327,16 @@ class GoogleInteractionsConverter(BaseConverter):
         non_system: list = []
         for msg in messages:
             if hasattr(msg, "get") and msg.get("role") == "system":
+                if not hoist_late:
+                    # The steps input has no system step.  Hoisting was
+                    # disabled, so report the loss instead of silently
+                    # turning the message into a system instruction.
+                    report_loss(
+                        "Google Interactions has no inline system role; "
+                        "the system message was dropped",
+                        subject="system_message",
+                    )
+                    continue
                 content = msg.get("content", [])
                 sys_texts = [
                     cast(dict[str, Any], p).get("text", "")

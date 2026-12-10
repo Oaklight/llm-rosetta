@@ -360,7 +360,12 @@ def resolve(
     upstream_model = entry.upstream_model or config.model_upstream_names.get(model)
     reasoning = config.model_reasoning_overrides.get(model)
     flatten_system = config.model_flatten_system.get(model, False)
-    from llm_rosetta.api import resolve_capabilities, resolve_format, resolve_shim
+    from llm_rosetta.api import (
+        resolve_capabilities,
+        resolve_format,
+        resolve_shim,
+        spec_for,
+    )
 
     _shim = resolve_shim(shim_name) if shim_name else None
     # One capability source (#1908): a model the operator (or a shim's
@@ -395,6 +400,13 @@ def resolve(
     hoist_system = config.provider_hoist_system_messages.get(
         provider_name, _shim.hoist_system_messages if _shim else True
     )
+    # A format whose wire has no inline system role cannot honour an off
+    # switch: the system message would be dropped.  Its requirement outranks
+    # the shim and the per-provider override, and the admin panel shows the
+    # switch locked on for such a provider.
+    _target_spec = spec_for("llm", resolve_format(provider_type))
+    if _target_spec is not None and _target_spec.requires_system_hoist:
+        hoist_system = True
     preflight = config.provider_preflight_token_count.get(provider_name, False)
 
     _mtdl_model = config.model_max_tool_description_length.get(model)

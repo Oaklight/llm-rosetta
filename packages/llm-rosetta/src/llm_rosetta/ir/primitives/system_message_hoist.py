@@ -130,12 +130,21 @@ def hoist_late_system_messages_ir(
     ir_request: dict[str, Any],
     *,
     request_id: str = "-",
+    hoist_late: bool = True,
 ) -> dict[str, Any]:
     """Hoist late system messages to preserve prompt cache prefix.
+
+    Leading system messages are always extracted into ``system_instruction``:
+    every target format has a place for the conversation's opening system
+    text, and a ``system`` role at index 0 is not a valid inline message on
+    any of them.  Mid-conversation system messages are rewritten only when
+    *hoist_late* is true; a target that accepts the native role keeps them.
 
     Args:
         ir_request: The IR request dict (not mutated).
         request_id: For logging.
+        hoist_late: Rewrite mid-conversation system messages as user
+            envelopes.  ``False`` keeps them as ``role: "system"``.
 
     Returns:
         A new IR request with system messages hoisted, or the original
@@ -161,6 +170,8 @@ def hoist_late_system_messages_ir(
         else:
             late_indices.add(i)
 
+    if not hoist_late:
+        late_indices = set()
     if not leading_indices and not late_indices:
         return ir_request
 
@@ -190,11 +201,22 @@ def hoist_late_system_messages_ir(
 def hoist_system_in_converter(
     ir_messages: list,
     ir_request: dict[str, Any] | Any,
+    *,
+    hoist_late: bool = True,
 ) -> tuple[list, list[dict[str, Any]] | None]:
     """Hoist system messages for converters that don't support inline system.
 
     Applies ``hoist_late_system_messages_ir`` and returns the updated message
     list plus any system_instruction parts extracted from leading messages.
+    Leading messages are always extracted; *hoist_late* controls whether
+    mid-conversation system messages are rewritten.
+
+    Args:
+        ir_messages: The IR message list.
+        ir_request: The IR request, read for an existing
+            ``system_instruction``.
+        hoist_late: Rewrite mid-conversation system messages as user
+            envelopes.  ``False`` keeps them as ``role: "system"``.
 
     Returns:
         Tuple of (updated messages, hoisted system_instruction parts or None).
@@ -213,5 +235,5 @@ def hoist_system_in_converter(
             else []
         ),
     }
-    hoisted = hoist_late_system_messages_ir(hoist_ir)
+    hoisted = hoist_late_system_messages_ir(hoist_ir, hoist_late=hoist_late)
     return hoisted["messages"], hoisted.get("system_instruction") or None

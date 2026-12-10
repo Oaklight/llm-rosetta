@@ -167,6 +167,21 @@ class TestTheConfigPayload:
         assert "zen/v1" in hint["en"]
         assert by_name["openai--open_responses"]["hint_msg"] is None
 
+    def test_a_shim_carries_the_format_s_hoist_requirement(self, monkeypatch):
+        """The panel locks the hoist switch from the shim's format fact.
+
+        A vendor shim and its bare base format answer the same way because the
+        fact comes from the format catalog, not from the vendor.
+        """
+        payload = self._payload(monkeypatch, SimpleNamespace(providers={}))
+
+        by_name = {s["name"]: s for s in payload["registered_shims"]}
+        assert by_name["google--google_generate"]["requires_system_hoist"] is True
+        assert by_name["google--google_interactions"]["requires_system_hoist"] is True
+        assert by_name["openai--open_responses"]["requires_system_hoist"] is False
+        assert by_name["openai--chat_completions"]["requires_system_hoist"] is False
+        assert by_name["anthropic--messages"]["requires_system_hoist"] is False
+
     def test_a_vendor_managed_shim_says_so_and_mints_nothing(self, monkeypatch):
         """The editor hides the credential ring from such a lane."""
         from llm_rosetta.contracts.shim import ConnectionConfig, ProviderShim

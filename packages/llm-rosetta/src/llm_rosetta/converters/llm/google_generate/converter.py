@@ -268,8 +268,13 @@ class GoogleGenerateConverter(
         # converter boundary, over the same repaired list.
 
         # Hoist mid-conversation system messages and extract leading ones.
+        # The pipeline resolves the model/flag into the context; a direct
+        # call keeps the configured default.
         ir_messages, system_instruction = _hoist_and_extract_system(
-            ir_messages, ir_request, system_instruction
+            ir_messages,
+            ir_request,
+            system_instruction,
+            hoist_late=ctx.options.get("hoist_late_system_messages", True),
         )
 
         # Convert non-system messages
