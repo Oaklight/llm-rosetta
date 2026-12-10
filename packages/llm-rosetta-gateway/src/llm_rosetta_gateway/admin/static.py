@@ -16,7 +16,11 @@ from __future__ import annotations
 import importlib.resources
 import os
 import re
-from importlib.abc import Traversable
+
+try:  # Python 3.11+
+    from importlib.resources.abc import Traversable  # type: ignore
+except ImportError:  # Python 3.10 has it only in importlib.abc.
+    from importlib.abc import Traversable
 
 _MIME_TYPES = {
     ".css": "text/css; charset=utf-8",
