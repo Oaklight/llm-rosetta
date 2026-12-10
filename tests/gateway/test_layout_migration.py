@@ -179,3 +179,34 @@ def test_a_tunnel_profile_moves_to_data_and_its_socket_is_not_moved(
     assert (root / "data" / "tunnel" / "profile.json").read_text() == "{}"
     assert not (root / "state" / "tunnel" / "ssh-abc").exists()
     assert list((root / "state" / "migration-conflicts").rglob("ssh-abc"))
+
+
+def test_the_roots_own_old_names_move_too(tmp_path, _legacy_home):
+    """A Docker volume mounted at /config holds the old names already."""
+    root = _root(tmp_path)
+    _write(root / "data" / "acp" / "claude--messages" / "claude" / "settings.json")
+    _write(root / "shims-cache" / "manifests" / "src-1" / "index.json")
+
+    migrate_layout()
+
+    assert (
+        root / "data" / "lanes" / "claude--messages" / "claude" / "settings.json"
+    ).is_file()
+    assert (root / "cache" / "manifests" / "src-1" / "index.json").is_file()
+    assert not (root / "data" / "acp").exists()
+    assert not (root / "shims-cache").exists()
+
+
+def test_an_old_volume_is_cleaned_even_after_the_marker(tmp_path, _legacy_home):
+    """A dev image wrote the marker before the ROOT's old names were moved."""
+    root = _root(tmp_path)
+    assert migrate_layout().migrated is True
+    _write(root / "data" / "acp" / "claude" / "settings.json")
+    _write(root / "shims-cache" / "index.json")
+
+    second = migrate_layout()
+
+    assert second.migrated is False
+    assert second.actions
+    assert (root / "data" / "lanes" / "claude" / "settings.json").is_file()
+    assert (root / "cache" / "index.json").is_file()

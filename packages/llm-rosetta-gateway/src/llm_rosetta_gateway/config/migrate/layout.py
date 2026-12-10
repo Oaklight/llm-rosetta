@@ -337,6 +337,20 @@ def _drop_stale_locks(result: LayoutMigration) -> None:
             )
 
 
+def _migrate_root_legacy(root: Path, conflicts: Path, result: LayoutMigration) -> None:
+    """Move the old names a pre-ROOT installation left *inside* the ROOT.
+
+    A container has always mounted the ROOT at ``/config``, so its old
+    ``data/acp`` and ``shims-cache`` sit beside the new tree rather than in a
+    legacy configuration directory.  They are the same move: the lane profiles
+    become ``data/lanes`` and the shim cache becomes ``cache``.
+    """
+    _merge_tree(root / "data" / "acp", root / "data" / "lanes", conflicts, result)
+    _merge_tree(root / "shims-cache", root / "cache", conflicts, result)
+    _prune(root / "data" / "acp")
+    _prune(root / "shims-cache")
+
+
 def _migrate_legacy_dir(
     root: Path, legacy: Path, conflicts: Path, result: LayoutMigration
 ) -> None:
@@ -427,14 +441,18 @@ def migrate_layout(root: str | os.PathLike[str] | None = None) -> LayoutMigratio
     target_root = Path(root) if root is not None else paths.root()
     marker = target_root / "state" / MARKER_NAME
     result = LayoutMigration(root=str(target_root), migrated=False, marker=str(marker))
-    if _marker_done(marker):
-        return result
     _ensure_layout(target_root)
     with _lock(target_root / "state" / "locks" / "layout.lock"):
-        if _marker_done(marker):
-            return result
         when = _now()
         conflicts = target_root / "state" / CONFLICTS_DIRNAME / _stamp(when)
+        # The ROOT's own old names are checked on every start: a container
+        # volume can carry a marker from a build that did not move them yet.
+        try:
+            _migrate_root_legacy(target_root, conflicts, result)
+        except OSError as exc:
+            result.errors.append(f"{target_root}: {exc}")
+        if _marker_done(marker):
+            return result
         try:
             _migrate_config_files(target_root, conflicts, result, when)
             for legacy in _legacy_config_dirs():
