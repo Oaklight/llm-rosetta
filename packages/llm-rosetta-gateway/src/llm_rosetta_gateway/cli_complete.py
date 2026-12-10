@@ -24,6 +24,7 @@ VERB_NAMES: tuple[str, ...] = (
     "password",
     "db",
     "usage",
+    "paths",
     "migrate",
 )
 
