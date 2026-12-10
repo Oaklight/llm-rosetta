@@ -51,41 +51,16 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **更小的便利功能**（[#1298](https://github.com/Oaklight/llm-rosetta/issues/1298)）：一个类型名、一个仪表盘、共享筛选栏、Zen lane 筛选、shim 提示和迁移扫描。
 - **提供方与请求设置**（[#1479](https://github.com/Oaklight/llm-rosetta/issues/1479)）：不同主机上的端点、签发的 typed-route 凭据，以及 `server.max_body_size`。
 - **可直接从仓库目录树构建容器**（[#1475](https://github.com/Oaklight/llm-rosetta/pull/1475)）：镜像从目录树安装，而不是从 PyPI。
+- **`llm-rosetta gateway migrate` 重写 0.14.0 移除所破坏的内容**（[#1656](https://github.com/Oaklight/llm-rosetta/pull/1656)）：配置、数据库和导入路径。
 
 ### 变更
-- **路径与发现移入 ROOT**（[#2070](https://github.com/Oaklight/llm-rosetta/issues/2070)）：`<ROOT>/config.jsonc` 是唯一的默认配置路径，发现逻辑随之调整。
-- **一个安装策略和一个上游尝试接缝**（[#1840](https://github.com/Oaklight/llm-rosetta/pull/1840)）：`choose_release` 选择发布，`attempt_upstream` 是唯一的记账点。
-- **用量事件可累加，并在方言保存它的位置读取**（[#1756](https://github.com/Oaklight/llm-rosetta/pull/1756)）：同一流的事件求和，同格式记录读取自己的字段。
-- **网关是独立发行版，其分层已移动**（[#1708](https://github.com/Oaklight/llm-rosetta/pull/1708)）：0.13.0 的转发器消失，`auto_detect` 拆分，`devtools` 变为 `authoring`。
-- **网关各包变为单向依赖，清单来源成为一个包**（[#1782](https://github.com/Oaklight/llm-rosetta/pull/1782)）：依赖无环，内部 shim 路径已移动。
-- **清单来源即扩展索引**（[#1704](https://github.com/Oaklight/llm-rosetta/issues/1704)）：网关读取 `index.json`，ACP agent 版本与其登录分离。
-- **配置写入保留 `<config>.prev`，清单逐条记录读取**（[#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)）：坏的 shim 记录不再拒绝整个清单。
-- **破坏性变更：** 错误转储导出改为流式，每个转储一个元数据成员（[#1544](https://github.com/Oaklight/llm-rosetta/issues/1544)）：读取归档的脚本必须接受该布局。
-- **密钥的 `allowed_shims` 列已删除，行以内容开头**（[#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)）：该字段被移除，可观测性视图成为开关。
-- **控制台拥有自己的地址栏、字重、缓存和手机布局**（[#1551](https://github.com/Oaklight/llm-rosetta/pull/1551)）：地址栏描述页面，手机布局可换行。
-- **控制台设计系统分阶段落地**（[#1472](https://github.com/Oaklight/llm-rosetta/issues/1472)）：共享令牌、文件方案、更宽的侧栏、统一的对话框和控件外观、深色模式。
-- **Routing 标签页报告被搁置的 lane，shim 的分组和路径经过校验**（[#1463](https://github.com/Oaklight/llm-rosetta/issues/1463)）：阶梯会被报告，TypeSafe 为其分组命名。
-- **工具缓存的未命中路径只序列化一次工具**（[#1415](https://github.com/Oaklight/llm-rosetta/issues/1415)）：现在由一个资格判定决定谁来服务请求。
-- **Zen 免费 lane 独立，转换器包采用复数拼写**（[#884](https://github.com/Oaklight/llm-rosetta/issues/884)）：包名为复数，shim 按模型类型分组。
-- **响应各段被重构**（[#1238](https://github.com/Oaklight/llm-rosetta/issues/1238)）：响应展开为流，损失按段报告，结束原因只有一个归属。
-- **被过滤的轮次保留其词，被阻止的提示保留其字段，失败的轮次返回 `502`**（[#1236](https://github.com/Oaklight/llm-rosetta/issues/1236)）：三种损失得到一致处理。
-- **工具配对在 IR 上一次性修复，终止原因有类型**（[#1228](https://github.com/Oaklight/llm-rosetta/issues/1228)）：id 和孤儿结果被修复，无法表达的原因获得类型。
-- **被剥离的图片和每次转换损失都经过同一个警告类型和接收器**（[#990](https://github.com/Oaklight/llm-rosetta/issues/990)）：损失被记录，而不是静默丢弃。
-- **同格式非聊天请求也经过 IR**（[#926](https://github.com/Oaklight/llm-rosetta/issues/926)）：embedding、rerank 和 decision 流量像聊天流量一样转换。
-- **已发布的 shim 包跟踪其分支，包新增 `<type>` 层级**（[#1573](https://github.com/Oaklight/llm-rosetta/issues/1573)）：目录和包不再互相等待。
-- **管理端只依赖一个小 `admin_api`，网关只通过 `llm_rosetta.api` 导入核心**（[#1632](https://github.com/Oaklight/llm-rosetta/pull/1632)）：加载器拆分，`public_api_diff.py` 度量目录树。
-- **网关根目录按角色分组，由分层测试守护，超大模块已拆分**（[#1674](https://github.com/Oaklight/llm-rosetta/pull/1674)）：分层表列出每个包。
-- **破坏性变更：** 扩展安装声明从 `shims` 移到 `extensions.*`（[#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)）：配置生成器必须写入新键。
-- **破坏性变更：** `server.trusted_proxies` 取代 `rate_limit.trust_proxy`，成为唯一的可信代理策略（[#1830](https://github.com/Oaklight/llm-rosetta/issues/1830)）。
-- **破坏性变更：** 0.14.0 停用旧版 shim 安装路径（[#1672](https://github.com/Oaklight/llm-rosetta/issues/1672)）：不再读取 `shims.presets`、`include`、`exclude` 和 `remotes`。
-- **破坏性变更：** 十五个 shim 厂商从核心移至 contrib shim 源（[#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)）。
-- **破坏性变更：** 移除 `ProviderShim.base`、`default_path` 和 `max_tool_description_length`（[#1661](https://github.com/Oaklight/llm-rosetta/pull/1661)），已迁移厂商的 shim 不再自动安装。
-- **破坏性变更：** 大型模块拆分且不再重导出导入，SDK 附加项移除，embedding 不再回退到聊天（[#1616](https://github.com/Oaklight/llm-rosetta/pull/1616)）。
-- **破坏性变更：** 模型类型拼写为 `embeddings` 和 `decisions`，退役的用量标签不再解释（[#1267](https://github.com/Oaklight/llm-rosetta/issues/1267)）。
-- **破坏性变更：** 统一的视觉策略取代旧转换，格式和 shim 已重命名，Google 的 `system_instruction` 移入 `config`（[#990](https://github.com/Oaklight/llm-rosetta/issues/990)）。
-- **破坏性变更：** 移除 0.13.0 兼容包、别名、转发器、门面和拼写（[#1640](https://github.com/Oaklight/llm-rosetta/pull/1640)）；契约位于 `llm_rosetta.contracts`。
-- **`llm-rosetta-migrate` 重写 0.14.0 移除所破坏的内容**（[#1656](https://github.com/Oaklight/llm-rosetta/pull/1656)）：配置、数据库和导入路径。
-- **目录把该包命名为 OpenDesign**：卡片和每个 shim 都使用厂商的真实名称。
+- **破坏性变更：** 配置发现只读取 `<ROOT>/config.jsonc`（[#2070](https://github.com/Oaklight/llm-rosetta/issues/2070)）：0.13.0 的三处位置在首次启动时迁入 ROOT。
+- **破坏性变更：** `server.trusted_proxies` 取代 `server.rate_limit.trust_proxy`（[#1830](https://github.com/Oaklight/llm-rosetta/issues/1830)）：代理是 CIDR 列表，不再是一个布尔值。
+- **破坏性变更：** 错误转储归档为每个转储保存一个 `metadata/<id>.json`（[#1544](https://github.com/Oaklight/llm-rosetta/issues/1544)）：单一的 `metadata.json` 已移除，归档从存储流式读取。
+- **破坏性变更：** `ProviderShim.base` 和 `max_tool_description_length` 已改名（[#1661](https://github.com/Oaklight/llm-rosetta/pull/1661)）：shim 声明 `format:` 和 `tools.max_description_length`。
+- **破坏性变更：** `embedding` 模型类型拼写为 `embeddings`（[#1267](https://github.com/Oaklight/llm-rosetta/issues/1267)）：其转换器包为 `converters/embeddings/`。
+- 同格式 embedding 和 rerank 请求经由 IR 往返（[#926](https://github.com/Oaklight/llm-rosetta/issues/926)），不再跳过转换。
+- 转换损失共用同一个 `ConversionWarning` 接收器（[#990](https://github.com/Oaklight/llm-rosetta/issues/990)）：上下文列表、日志调用和标准库 `warnings` 合而为一，被剥离的图片会报告损失。
 
 ### 修复
 - **Python 3.14 和 `-glibc` 镜像可用，原生二进制接受自己的 `-c`**（[#2076](https://github.com/Oaklight/llm-rosetta/pull/2076)）：修复了 libc/libz 和 `Traversable` 导入。
@@ -128,9 +103,13 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **定时清理与任务板**（[#1320](https://github.com/Oaklight/llm-rosetta/pull/1320)）：清理跨重启每周运行，任务板把 Requests 和 Ops 分开。
 
 ### 移除
-- **控制台脚本与入口点**（[#1707](https://github.com/Oaklight/llm-rosetta/pull/1707)）：`llm-rosetta-usage`/`-migrate` 变为网关动词，`python -m llm_rosetta_gateway` 移除。
-- **网关本地 shim 源和脚手架包外壳**（[#1732](https://github.com/Oaklight/llm-rosetta/pull/1732)）：拒绝 `shims.yaml`/`shims.paths`，`shims new/check/migrate` 变为 `ext` 动词。
-- **0.13.0 名称**（[#919](https://github.com/Oaklight/llm-rosetta/issues/919)）：移除兼容包、别名、转发器、门面和六个 `tool_ops` 别名，不保留转发器。
+- **`python -m llm_rosetta.gateway`**（[#1707](https://github.com/Oaklight/llm-rosetta/pull/1707)）：改用 `python -m llm_rosetta serve` 或 `llm-rosetta gateway serve`；`llm-rosetta-gateway` 脚本保留。
+- **`llm_rosetta.gateway` 和 `llm_rosetta.observability` 模块**（[#1708](https://github.com/Oaklight/llm-rosetta/pull/1708)）：改用 `llm_rosetta_gateway` 和 `llm_rosetta_gateway.observability`。
+- **0.13.0 的兼容包、别名、转发器和门面**（[#1640](https://github.com/Oaklight/llm-rosetta/pull/1640)）：不再有转发模块，契约位于 `llm_rosetta.contracts`。
+- **0.13.0 的提供方类型、裸 shim 名和按提供方命名的 `tool_ops` 别名**（[#919](https://github.com/Oaklight/llm-rosetta/issues/919)）：改用 `chat_completions`、`messages`、`google_generate` 和 `<vendor>--<format>`；改名的工具函数用 `to_chat_completions`、`to_messages` 或 `to_open_responses`（以及对应的 `from_*`）。
+- **`openai`、`anthropic`、`google` 和 `profiling` 附加项**（[#1616](https://github.com/Oaklight/llm-rosetta/pull/1616)）：提供方 SDK 属于 `conformance` 附加项，不是运行时依赖。
+- **核心随附的 shim 厂商**（[#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)）：`argo`、`moonshot`、`openrouter`、`qwen`、`volcengine`、`xai` 和 `zhipu` 从 contrib shim 源安装。
+- **密钥的 `allowed_shims` 列**（[#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)）：由 `allowed_models` 和 `rate_limit` 取代。
 
 ### 基础设施
 - **文档：shim 的所在与迁移方式**（[#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)）：放置规则、成熟度阶梯、晋升标准和来源语法已写明。
