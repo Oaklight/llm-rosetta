@@ -145,8 +145,14 @@ def is_agy(argv: list[str] | tuple[str, ...]) -> bool:
 
 
 def fallback_root() -> Path:
-    """Where profiles live when the gateway has no data directory."""
-    return Path.home() / ".config" / "llm-rosetta" / "acp"
+    """Where lane profiles live when the caller names no data directory.
+
+    The default is ``<ROOT>/data/lanes``, so a profile survives an upgrade of
+    the binary or the wheel and sits beside the databases it belongs with.
+    """
+    from llm_rosetta.api import paths
+
+    return paths.data() / "lanes"
 
 
 def slug_of(provider: str) -> str:
@@ -156,7 +162,7 @@ def slug_of(provider: str) -> str:
 
 def state_dir_for(data_dir: str | None, provider: str) -> str:
     """The directory the gateway keeps one ACP provider's agent profile in."""
-    root = Path(data_dir) / "acp" if data_dir else fallback_root()
+    root = Path(data_dir) / "lanes" if data_dir else fallback_root()
     return str(root / slug_of(provider))
 
 

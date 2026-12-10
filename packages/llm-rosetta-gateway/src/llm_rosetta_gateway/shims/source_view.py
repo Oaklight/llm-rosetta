@@ -23,7 +23,7 @@ from typing import Any
 from llm_rosetta.api import ExtensionIndex, IndexEntry, choose_release, version_key
 from llm_rosetta.contracts import IR_VERSION, SURFACE_VERSION
 
-from ._cache import _file_lock
+from ._cache import _file_lock, _source_lock
 from ._types import HttpGet, ShimSourceStatus
 from .manifest_sources.freshness import _load_manifest
 from .manifest_sources.plan import (
@@ -290,7 +290,7 @@ def source_catalogue(
     for spec in specs:
         root = _source_root(cache_root, spec)
         root.mkdir(parents=True, exist_ok=True)
-        with _file_lock(root.parent / f"{root.name}.lock"):
+        with _file_lock(_source_lock(root)):
             state = _load_manifest(
                 spec,
                 root,

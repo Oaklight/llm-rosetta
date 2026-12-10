@@ -18,7 +18,7 @@ def test_an_entry_resolves_to_a_frozen_record(tmp_path):
 
     assert isinstance(lane, ResolvedLane)
     assert (lane.transport, lane.transport_owner) == ("acp", None)
-    assert lane.acp_state_dir == str(tmp_path / "acp" / "claude")
+    assert lane.acp_state_dir == str(tmp_path / "lanes" / "claude")
     assert lane.managed_acp_state_dir == lane.acp_state_dir
     with pytest.raises(dataclasses.FrozenInstanceError):
         setattr(lane, "transport", "http")

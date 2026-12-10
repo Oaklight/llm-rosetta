@@ -32,6 +32,12 @@ from _admin_app import fake_app
 
 
 @pytest.fixture(autouse=True)
+def _isolated_root(tmp_path, monkeypatch):
+    """The shim cache is the ROOT's; keep each test out of the real one (#2070)."""
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+
+
+@pytest.fixture(autouse=True)
 def _clean_registry():
     """Reset the shim registry before and after each test.
 
@@ -69,9 +75,11 @@ class TestResolveSourceConfig:
         cache = resolve_source_config({"cache_dir": "./cc"}, cfg)
         assert cache == os.path.join(str(tmp_path), "./cc")
 
-    def test_no_config_path_uses_home_cache(self):
+    def test_no_config_path_uses_the_root_cache(self, tmp_path):
+        from llm_rosetta.api import paths
+
         cache = resolve_source_config({"install": ["x"]}, None)
-        assert cache == str(Path("~/.cache/llm-rosetta/shims").expanduser())
+        assert cache == str(paths.cache())
 
     @pytest.mark.parametrize(
         "section",

@@ -43,6 +43,12 @@ from .test_shim_manifest_sources import (
 
 
 @pytest.fixture(autouse=True)
+def _isolated_root(tmp_path, monkeypatch):
+    """The shim cache is the ROOT's; keep each test out of the real one (#2070)."""
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+
+
+@pytest.fixture(autouse=True)
 def _registry():
     from llm_rosetta.testing import restore_registry, snapshot_registry
 

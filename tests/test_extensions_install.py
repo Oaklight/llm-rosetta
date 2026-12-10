@@ -463,17 +463,19 @@ class TestInstall:
         assert len(installed_extensions(dest)) == 1
 
     def test_a_held_lock_blocks_then_times_out(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         dest = tmp_path / "ext"
         dest.mkdir()
-        (dest / _install._LOCK_NAME).write_text("1")
+        _install._lock_path(dest).write_text("1")
         monkeypatch.setattr(_install, "LOCK_WAIT_SECONDS", 0.1)
         with pytest.raises(ExtensionInstallError, match="holds"):
             install_wheel(_wheel(tmp_path), dest=dest)
 
     def test_a_stale_lock_is_taken_over(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         dest = tmp_path / "ext"
         dest.mkdir()
-        lock = dest / _install._LOCK_NAME
+        lock = _install._lock_path(dest)
         lock.write_text("1")
         os.utime(lock, (1, 1))
         assert install_wheel(_wheel(tmp_path), dest=dest).id == "acme"

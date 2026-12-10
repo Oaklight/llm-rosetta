@@ -518,5 +518,5 @@ class TestArgvHelpers:
         assert out[-2:] == ["--agent", AGENT_NAME]
 
     def test_state_dir_is_per_provider_under_the_data_dir(self):
-        assert state_dir_for("/data", "agy one") == "/data/acp/agy_one"
-        assert state_dir_for("/data", "../x") == "/data/acp/_x"
+        assert state_dir_for("/data", "agy one") == "/data/lanes/agy_one"
+        assert state_dir_for("/data", "../x") == "/data/lanes/_x"

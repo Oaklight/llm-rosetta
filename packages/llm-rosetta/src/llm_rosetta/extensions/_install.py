@@ -454,11 +454,29 @@ def _create_directory(dest: Path) -> None:
         ) from None
 
 
+def _lock_path(dest: Path) -> Path:
+    """The install lock for *dest*: ``state/locks``, or beside *dest* as fallback.
+
+    The lock is keyed by the destination's absolute path, so one ROOT can
+    guard several extension directories and two installs into the same
+    directory still meet.  When the ROOT cannot name one (no usable home, a
+    read-only state directory), the lock falls back beside the destination so
+    ``ext install --dir`` keeps working.
+    """
+    from .. import paths
+
+    digest = hashlib.sha256(os.path.abspath(dest).encode("utf-8")).hexdigest()[:12]
+    try:
+        return paths.lock(f"extensions-{digest}.lock")
+    except (paths.HomeError, OSError):
+        return dest / _LOCK_NAME
+
+
 @contextlib.contextmanager
 def _locked(dest: Path) -> Iterator[None]:
     """Hold an exclusive lock on *dest* (an ``O_EXCL`` file with a stale limit)."""
     _create_directory(dest)
-    lock = dest / _LOCK_NAME
+    lock = _lock_path(dest)
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
         try:

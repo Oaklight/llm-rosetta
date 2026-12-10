@@ -20,7 +20,6 @@ REMOTE_TTL_SECONDS = 24 * 3600
 #: HTTP timeout for fetch + ref resolution (seconds).
 HTTP_TIMEOUT = 30.0
 #: Default cache directory name, resolved next to the config file by the gateway.
-DEFAULT_CACHE_DIRNAME = "shims-cache"
 
 HttpGet = Callable[..., bytes]
 
