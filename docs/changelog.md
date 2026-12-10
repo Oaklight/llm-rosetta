@@ -9,7 +9,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 ## [Unreleased]
 
 ### Added
-- **`serve` reports a newer release at startup**: the probe behind the admin bubble also prints one line after the banner, naming the upgrade for this installation — a pip command, the release binary's URL, or `docker pull` — and performs nothing itself. A stable build is offered finals, a release candidate later candidates and finals, and a development build nothing.
+- **`serve` reports a newer release at startup, and `gateway update` installs it**: the probe behind the admin bubble also prints one line after the banner, naming the upgrade for this installation — a pip command, the release binary's URL, or `docker pull`. `gateway update` runs the pip path behind a confirmation (`--check` only reports, `--yes` skips the question); a binary or container install is pointed at its own download instead. A stable build is offered finals, a release candidate later candidates and finals, and a development build nothing.
 - **One ROOT for every install** ([#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)): one per-user ROOT (`LLM_ROSETTA_HOME`), printed by `gateway paths`.
 - **Extensions own their install declarations** ([#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)): `extensions.sources`/`extensions.install` replace `shims.*`, and config v6 migrates.
 - **Batch codecs and gateway support** ([#1934](https://github.com/Oaklight/llm-rosetta/pull/1934)): `llm_rosetta.batch` packs IR items into four dialects, and the gateway relays, proxies or emulates them.

@@ -66,6 +66,22 @@ Create a template `config.jsonc` at `<ROOT>/config.jsonc` (see [Paths and the RO
 llm-rosetta gateway init
 ```
 
+### `update`
+
+Check the package index, and install a newer release in a pip environment:
+
+```bash
+llm-rosetta gateway update --check   # report only
+llm-rosetta gateway update           # ask, then install
+llm-rosetta gateway update --yes     # no question (scripts)
+```
+
+Only a pip environment is replaced. A binary or container installation is
+not touched: the command prints the release asset URL or the `docker pull`
+line instead. After an install, restart the gateway — the running process
+keeps the code it started with. A development build is not offered releases;
+they live on TestPyPI.
+
 ### `configure`
 
 Edit the config interactively. The command holds every change in memory,
