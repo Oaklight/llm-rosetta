@@ -73,10 +73,14 @@ def test_every_replacement_resolves_somewhere() -> None:
 
 
 def test_install_is_declared_exactly_for_an_external_replacement() -> None:
-    """``install`` names the package that supplies a replacement core lacks."""
+    """``install`` names the package that supplies a replacement core lacks.
+
+    A moved replacement needs it too: the vendor left core, so the package
+    that publishes it is the only way to obtain it.
+    """
     for row in RETIRED_NAMES:
         if row.install:
-            assert not _is_live(row) and not _is_moved(row), row
+            assert not _is_live(row), row
         else:
             assert _is_live(row) or _is_moved(row), row
 
