@@ -105,6 +105,7 @@ _CHANNEL_KEYS: tuple[str, ...] = (
     "session_header",
     "transport",
     "transport_options",
+    "lane",
     "acp",
     "acp_argv",
     "acp_env",
