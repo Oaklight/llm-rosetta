@@ -1008,3 +1008,102 @@ class TestDoctorImport:
         document = json.loads(capsys.readouterr().out)
         assert document["extensions"][0]["problems"]
         assert document["retired"] == []
+
+
+# --------------------------------------------------------------------------- #
+# search
+# --------------------------------------------------------------------------- #
+
+
+def _search_index(root: Path) -> Path:
+    """A published index with two extensions whose names both contain "tool"."""
+    return _publish(
+        root / "pub",
+        {
+            "acme": [
+                (
+                    "0.2.0",
+                    _wheel("acme", "0.2.0"),
+                    {
+                        "name": "Acme Tool",
+                        "maturity": "beta",
+                        "tags": ["tier:free"],
+                        "shims": ["acme--chat_completions"],
+                    },
+                )
+            ],
+            "other": [
+                (
+                    "0.1.0",
+                    _wheel("other", "0.1.0"),
+                    {
+                        "name": "Other Tool",
+                        "maturity": "stable",
+                        "shims": ["other--chat_completions"],
+                    },
+                )
+            ],
+        },
+    )
+
+
+def test_search_filters_by_id_name_tags_and_shims(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    published = _search_index(tmp_path)
+
+    assert _ext("search", "acme", "--index", str(published)) == 0
+    out = capsys.readouterr().out
+    assert "acme" in out and "Acme Tool" in out
+    assert "other" not in out
+
+    assert _ext("search", "tier:free", "--index", str(published)) == 0
+    out = capsys.readouterr().out
+    assert "acme" in out and "other" not in out
+
+
+def test_search_without_a_query_lists_everything(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    published = _search_index(tmp_path)
+
+    assert _ext("search", "--index", str(published)) == 0
+    out = capsys.readouterr().out
+    assert "acme" in out and "other" in out
+    assert "Acme Tool" in out and "Other Tool" in out
+
+
+def test_search_json_names_the_index_and_the_entries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    published = _search_index(tmp_path)
+
+    assert _ext("search", "tool", "--json", "--index", str(published)) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["index"] == str(published)
+    assert [row["id"] for row in document["results"]] == ["acme", "other"]
+    assert document["results"][0]["name"] == "Acme Tool"
+    assert document["results"][0]["problems"] == []
+
+
+def test_search_reports_no_match(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    published = _search_index(tmp_path)
+
+    assert _ext("search", "zzz", "--index", str(published)) == 0
+    assert "no extension matches 'zzz'" in capsys.readouterr().out
+
+
+def test_search_limit_reports_the_first_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    published = _search_index(tmp_path)
+
+    assert _ext("search", "--json", "--limit", "1", "--index", str(published)) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert [row["id"] for row in document["results"]] == ["acme"]
+
+
+def test_the_default_index_is_ext_contrib() -> None:
+    assert "llm-rosetta-ext-contrib" in index_mod.DEFAULT_INDEX_URL
