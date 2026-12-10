@@ -25,6 +25,7 @@ RUN addgroup -g 1000 appgroup && \
     adduser -D -u 1000 -G appgroup appuser
 
 RUN mkdir -p /config && chown appuser:appgroup /config
+ENV LLM_ROSETTA_HOME=/config
 VOLUME /config
 
 COPY --chmod=755 docker/entrypoint-binary.sh /entrypoint.sh

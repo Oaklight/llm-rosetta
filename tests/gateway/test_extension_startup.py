@@ -1,4 +1,4 @@
-"""Startup points core at the gateway's extensions directory (epic #1703 E6)."""
+"""Startup points core at the ROOT's extensions directory (#1703 E6, #2070)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,13 @@ def _raw(tmp_path: Path) -> dict:
     return {"providers": {}, "server": {"data_dir": str(tmp_path / "state")}}
 
 
-def test_startup_chooses_the_data_directorys_extensions_folder(tmp_path, monkeypatch):
+def _root(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+
+
+def test_startup_chooses_the_roots_extensions_folder(tmp_path, monkeypatch):
+    _root(monkeypatch, tmp_path)
     seen: list[object] = []
     monkeypatch.setattr(
         cli, "apply_shim_sources", lambda raw, path: seen.append(raw) or "report"
@@ -22,7 +27,7 @@ def test_startup_chooses_the_data_directorys_extensions_folder(tmp_path, monkeyp
 
     result = cli._apply_shim_sources_or_exit(_raw(tmp_path), str(tmp_path / "c.jsonc"))
 
-    assert extensions_dir() == tmp_path / "state" / "extensions"
+    assert extensions_dir() == tmp_path / "root" / "extensions"
     # Nothing is installed there and no source is configured: no rebuild.
     assert result is None and seen == []
 
@@ -30,8 +35,8 @@ def test_startup_chooses_the_data_directorys_extensions_folder(tmp_path, monkeyp
 def test_an_extension_already_in_that_folder_is_loaded_without_a_shims_section(
     tmp_path, monkeypatch
 ):
-    monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
-    target = tmp_path / "state" / "extensions"
+    _root(monkeypatch, tmp_path)
+    target = tmp_path / "root" / "extensions"
     target.mkdir(parents=True)
     install_wheel(build_wheel("acme", "0.1.0", ["acme--chat_completions"]), dest=target)
     assert get_shim("acme--chat_completions") is None

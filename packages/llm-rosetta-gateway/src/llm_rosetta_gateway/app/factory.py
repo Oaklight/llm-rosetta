@@ -634,10 +634,10 @@ async def create_app(
     apply_extension_disable(config.disabled_extensions)
 
     if shim_source_report is None and load_shim_sources and config.shims:
-        from ..config.settings import configure_extensions_for
+        from ..config.settings import configure_extensions
         from ..shims.shim_sources import apply_shim_section
 
-        configure_extensions_for(config.data_dir, config_path or config.config_path)
+        configure_extensions()
 
         shim_source_report = apply_shim_section(
             config.shims, config_path, proxy=config.proxy

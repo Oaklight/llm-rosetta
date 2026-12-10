@@ -32,7 +32,7 @@ from ..cli_complete import complete_gateway as _complete_gateway
 from ..cli_complete import complete_serve as _complete_serve
 from .banner import print_banner, print_shim_sources
 from ..config import (
-    PATHS_TO_TRY,
+    search_paths,
     GatewayConfig,
     JsoncConfigIO,
     discover_config,
@@ -58,7 +58,7 @@ logger = get_logger()
 
 def _open_in_editor(config_path: str | None = None) -> None:
     """Open a config file in the user's preferred editor."""
-    paths = [config_path] if config_path else list(PATHS_TO_TRY)
+    paths = [config_path] if config_path else search_paths()
 
     editors: list[str] = []
     env_editor = os.getenv("EDITOR")
@@ -118,7 +118,7 @@ def _write_jsonc(path: str, data: dict[str, Any]) -> None:
 
 def _cmd_init(args: argparse.Namespace) -> None:
     """Create a template config.jsonc at the XDG default location."""
-    config_path = args.config or PATHS_TO_TRY[1]  # XDG: ~/.config/…
+    config_path = args.config or search_paths()[0]
     if os.path.isfile(config_path):
         print(f"Config already exists at {config_path}", file=sys.stderr)
         print("Use --edit / -e to modify it, or remove it first.", file=sys.stderr)
@@ -153,7 +153,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
 
 def _cmd_add_provider(args: argparse.Namespace) -> None:
-    config_path = discover_config(args.config) or PATHS_TO_TRY[0]
+    config_path = discover_config(args.config) or search_paths()[0]
     data, path = _load_or_create_config(config_path)
 
     name: str = args.name
@@ -200,7 +200,7 @@ def _cmd_add_provider(args: argparse.Namespace) -> None:
 
 
 def _cmd_add_model(args: argparse.Namespace) -> None:
-    config_path = discover_config(args.config) or PATHS_TO_TRY[0]
+    config_path = discover_config(args.config) or search_paths()[0]
     data, path = _load_or_create_config(config_path)
 
     model_name: str = args.name
@@ -615,16 +615,13 @@ def _apply_shim_sources_or_exit(
     ``strict`` source failure raises ``ShimSourceError`` — either way the
     process exits.
     """
-    from ..config.settings import configure_extensions_for
+    from ..config.settings import configure_extensions
     from ..shims.moved import moved_references
 
     # Where extensions live is chosen once, before the first shim load.  An
     # extensions directory that already holds extensions needs a rebuild even
     # with no ``shims`` section, so they are loaded.
-    server = raw_config.get("server")
-    extensions = configure_extensions_for(
-        server.get("data_dir") if isinstance(server, dict) else None, config_path
-    )
+    extensions = configure_extensions()
     has_extensions = extensions is not None and os.path.isdir(extensions)
     if (
         not raw_config.get("shims")
@@ -941,7 +938,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
             "No config file found. Searched:\n  %s\n"
             "Provide one with --config or create a config at one of the above paths.\n"
             "Tip: use 'llm-rosetta-gateway init' to create a template config.",
-            "\n  ".join(PATHS_TO_TRY),
+            "\n  ".join(search_paths()),
         )
         sys.exit(1)
 

@@ -9,16 +9,23 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from llm_rosetta.api import paths
+
 from .core import GatewayConfig
 from .errors import RetiredConfigName
 from .io import JsoncConfigIO
 
 
-PATHS_TO_TRY = [
-    "./config.jsonc",
-    os.path.expanduser("~/.config/llm-rosetta-gateway/config.jsonc"),
-    os.path.expanduser("~/.llm-rosetta-gateway/config.jsonc"),
-]
+def search_paths() -> list[str]:
+    """Return the config paths discovery tries, in order.
+
+    One path: ``<ROOT>/config.jsonc``.  The legacy locations
+    (``./config.jsonc``, ``~/.config/llm-rosetta-gateway/config.jsonc``,
+    ``~/.llm-rosetta-gateway/config.jsonc``) are moved into the ROOT by the
+    one-shot layout migration and are not searched afterwards.  An explicit
+    ``--config`` still names any file.
+    """
+    return [str(paths.config_file())]
 
 
 def load_config(path: str) -> dict[str, Any]:
@@ -55,11 +62,11 @@ def discover_config(explicit_path: str | None = None) -> str | None:
 
     If *explicit_path* is given, return it unconditionally (caller is
     responsible for handling missing files).  Otherwise search
-    ``PATHS_TO_TRY`` in order and return the first hit, or ``None``.
+    :func:`search_paths` in order and return the first hit, or ``None``.
     """
     if explicit_path is not None:
         return explicit_path
-    for path in PATHS_TO_TRY:
+    for path in search_paths():
         if os.path.isfile(path):
             return path
     return None
