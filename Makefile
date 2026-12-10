@@ -236,6 +236,7 @@ NUITKA_FLAGS = \
 	--python-flag=no_docstrings \
 	--python-flag=-O \
 	--python-flag=no_warnings \
+	--no-deployment-flag=self-execution \
 	--include-package=llm_rosetta \
 	--include-package=llm_rosetta_gateway \
 	--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
@@ -292,6 +293,7 @@ build-binary-musl:
 				--python-flag=no_docstrings \
 				--python-flag=-O \
 				--python-flag=no_warnings \
+				--no-deployment-flag=self-execution \
 				--include-package=llm_rosetta \
 	--include-package=llm_rosetta_gateway \
 				--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
