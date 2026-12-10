@@ -9,6 +9,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 ## [未发布]
 
 ### 新增
+- **`serve` 启动时提示新版本**：管理面板气泡背后的探测也会在 banner 之后打印一行，按本安装形态给出升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull` —— 但自己不执行任何安装。稳定版只会看到正式版，候选版会看到后续候选版与正式版，开发版不提示。
 - **每次安装只有一个 ROOT**（[#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)）：每个用户一个 ROOT（`LLM_ROSETTA_HOME`），由 `gateway paths` 打印。
 - **扩展拥有自己的安装声明**（[#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)）：`extensions.sources`/`extensions.install` 取代 `shims.*`，配置 v6 会自动迁移。
 - **批次编解码与网关支持**（[#1934](https://github.com/Oaklight/llm-rosetta/pull/1934)）：`llm_rosetta.batch` 把 IR 条目打包成四种方言，网关可转发、代理或模拟它们。
@@ -114,6 +115,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **密钥的 `allowed_shims` 列**（[#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)）：由 `allowed_models` 和 `rate_limit` 取代。
 
 ### 基础设施
+- **发布产物包含各平台二进制**：发布工作流把 Nuitka 构建挂到 GitHub Release 上，启动行给出的 URL 因此可用。
 - **文档：shim 的所在与迁移方式**（[#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)）：放置规则、成熟度阶梯、晋升标准和来源语法已写明。
 - **文档：契约路径与工具配对修复**（[#1659](https://github.com/Oaklight/llm-rosetta/pull/1659)）：API 参考命名 `llm_rosetta.contracts`，修复已记录。
 - **文档：0.14 接口面**：README 和站点入口页以三级控制、IR 作为载荷模型和零依赖开篇。

@@ -719,7 +719,7 @@ keystore（`keys.db`）中。
 
 | 键 | 作用 |
 |-----|--------|
-| `update_check` | 网关向包索引查询最新的 `llm-rosetta` / `llm-rosetta-gateway` 版本，结果缓存六小时；有更新的版本时面板右上角出现气泡。设为 `false` 则完全不发外部请求。 |
+| `update_check` | 网关向包索引查询最新的 `llm-rosetta` / `llm-rosetta-gateway` 版本，结果缓存六小时；有更新的版本时面板右上角出现气泡，`serve` 也会在 banner 之后打印一行，按本安装形态给出升级方式。只提示非开发版：稳定版看到正式版，候选版看到后续候选版与正式版。设为 `false` 则完全不发外部请求。 |
 | `self_update` | 面板里的 **立即更新** 会在当前环境执行 `pip install --upgrade`，然后用同一命令行替换进程。设为 `false` 时气泡和更新日志仍在，只禁用按钮。 |
 
 ```jsonc
