@@ -111,12 +111,19 @@ def _print_help(file=None) -> None:
     catalog = command_catalog()
     rows = _rows(catalog)
     width = max(len(name) for name, _, _ in rows)
+    commands = [row for row in rows if not row[2].startswith("extension ")]
+    extensions = [row for row in rows if row[2].startswith("extension ")]
     print(f"usage: {PROG} <command> [arguments]", file=out)
     print(f"       {PROG} help <command>", file=out)
     print(file=out)
     print("commands:", file=out)
-    for name, summary, owner in rows:
+    for name, summary, owner in commands:
         print(f"  {name.ljust(width)}  {summary}  [{owner}]", file=out)
+    if extensions:
+        print(file=out)
+        print("extensions:", file=out)
+        for name, summary, owner in extensions:
+            print(f"  {name.ljust(width)}  {summary}  [{owner}]", file=out)
     for name, message in sorted(catalog.conflicts.items()):
         print(f"  {name.ljust(width)}  unavailable: {message}", file=out)
     for problem in catalog.problems:
