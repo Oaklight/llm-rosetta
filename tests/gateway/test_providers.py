@@ -158,7 +158,7 @@ class TestKeylessProvider:
         info = build_provider_info(
             "chat_completions",
             {"token_command": ["echo", "tok"]},
-            shim_name="xai",
+            shim_name="xai--chat_completions",
         )
 
         assert info.token_command == ["echo", "tok"]
@@ -176,7 +176,7 @@ class TestKeylessProvider:
         info = build_provider_info(
             "chat_completions",
             {"api_key": "", "token_command": ["echo", "tok"]},
-            shim_name="xai",
+            shim_name="xai--chat_completions",
         )
 
         assert info.token_command == ["echo", "tok"]
@@ -186,11 +186,11 @@ class TestKeylessProvider:
         """The error must name a key the config actually contains."""
         load_providers_with_moved()
 
-        with pytest.raises(ValueError, match=r"Provider 'xai'"):
+        with pytest.raises(ValueError, match=r"Provider 'xai--chat_completions'"):
             build_provider_info(
                 "chat_completions",
                 {"api_key": "sk-x", "token_command": ["echo", "tok"]},
-                shim_name="xai",
+                shim_name="xai--chat_completions",
             )
 
     def test_empty_base_url_falls_back_to_shim_default(self, keyless_shim):
@@ -288,7 +288,7 @@ class TestSessionHeader:
 
     def test_provider_without_session_header(self):
         load_providers_with_moved()
-        info = build_provider_info("xai", {"api_key": "k"})
+        info = build_provider_info("xai--chat_completions", {"api_key": "k"})
 
         assert info.session_header is None
         assert info.session_headers() == {}
@@ -411,7 +411,7 @@ class TestTheCredentialChannel:
             build_provider_info(
                 "chat_completions",
                 {"api_key": "sk-x", "token_command": ["echo", "tok"]},
-                shim_name="xai",
+                shim_name="xai--chat_completions",
             )
 
     def test_the_account_is_the_key_not_the_command(self, vendor_shim):
