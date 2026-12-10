@@ -54,6 +54,8 @@ llm-rosetta-gateway [选项] [命令]
 | `--tls-cert` PEM、`--tls-key` PEM | 提供 TLS；二者需同时给出 |
 | `--data-dir` DIR | 存放 `gateway.db` 等持久化数据的目录（覆盖配置） |
 
+启动横幅之后，`serve` 会在后台向包索引查询一次；有新版本时打印一行：版本，以及本安装形态的升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull`。它不会执行任何安装。`server.update_check: false` 关闭该探测（见[配置](configuration.md#update_check-and-self_update)）。
+
 ## 命令
 
 ### `init`
