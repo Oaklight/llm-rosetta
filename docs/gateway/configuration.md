@@ -895,7 +895,7 @@ The admin panel can report a newer release, and can install it. Both behaviours 
 
 | Key | Effect |
 |-----|--------|
-| `update_check` | The gateway asks the package index for the newest `llm-rosetta` / `llm-rosetta-gateway` release and caches the answer for six hours; the panel shows a bubble while a newer release exists. `false` sends no outbound request at all. |
+| `update_check` | The gateway asks the package index for the newest `llm-rosetta` / `llm-rosetta-gateway` release and caches the answer for six hours; the panel shows a bubble while a newer release exists, and `serve` prints one line after its banner naming the upgrade for this installation. Only non-development releases are offered: a stable build sees finals, a release candidate sees later candidates and finals. `false` sends no outbound request at all. |
 | `self_update` | **Update now** in the panel runs `pip install --upgrade` in this environment and then replaces the process with the same command line. `false` leaves the bubble (and the changelog) in place and disables the button. |
 
 ```jsonc

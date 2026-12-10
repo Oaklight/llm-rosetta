@@ -9,6 +9,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 ## [Unreleased]
 
 ### Added
+- **`serve` reports a newer release at startup**: the probe behind the admin bubble also prints one line after the banner, naming the upgrade for this installation — a pip command, the release binary's URL, or `docker pull` — and performs nothing itself. A stable build is offered finals, a release candidate later candidates and finals, and a development build nothing.
 - **One ROOT for every install** ([#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)): one per-user ROOT (`LLM_ROSETTA_HOME`), printed by `gateway paths`.
 - **Extensions own their install declarations** ([#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)): `extensions.sources`/`extensions.install` replace `shims.*`, and config v6 migrates.
 - **Batch codecs and gateway support** ([#1934](https://github.com/Oaklight/llm-rosetta/pull/1934)): `llm_rosetta.batch` packs IR items into four dialects, and the gateway relays, proxies or emulates them.
@@ -114,6 +115,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **A key's `allowed_shims` column** ([#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)): `allowed_models` and `rate_limit` replace it.
 
 ### Infrastructure
+- **Release artifacts include the platform binaries**: the release workflow attaches the Nuitka builds to the GitHub release, so the URL the startup line names resolves.
 - **Docs: where a shim lives and how it moves** ([#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)): the placement rule, maturity ladder, promotion criteria and source grammar are written down.
 - **Docs: the contracts paths and the tool-pairing repair** ([#1659](https://github.com/Oaklight/llm-rosetta/pull/1659)): the API reference names `llm_rosetta.contracts`, and the repair is documented.
 - **Docs: the 0.14 surface**: the READMEs and site entry pages lead with the three levels of control, the IR-as-payload model and zero dependencies.
