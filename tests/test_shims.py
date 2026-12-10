@@ -935,9 +935,14 @@ class TestGroupedProviders:
         assert responses.reasoning.effort_field == "reasoning.effort"
         assert responses.reasoning.effort_range == ("minimal", "max")
 
-    def test_mixed_flat_and_grouped(self):
-        """Flat shims and grouped shims coexist in the registry."""
-        flat_names = ("moonshot", "qwen", "xai", "zhipu")
+    def test_moved_and_builtin_shims_coexist(self):
+        """The frozen moved-vendor shims and the built-in ones coexist."""
+        flat_names = (
+            "moonshot--chat_completions",
+            "qwen--chat_completions",
+            "xai--chat_completions",
+            "zhipu--chat_completions",
+        )
         grouped_names = (
             "openai--chat_completions",
             "openai--open_responses",
@@ -1676,7 +1681,10 @@ class TestRequestConstraintDeclarations:
             for shim in load_providers_with_moved()
             if shim.request
         }
-        assert set(declared) == {"zhipu", "zai--chat_completions"}, sorted(declared)
+        assert set(declared) == {
+            "zhipu--chat_completions",
+            "zai--chat_completions",
+        }, sorted(declared)
 
 
 class TestZhipuRequestRanges:
@@ -1706,28 +1714,30 @@ class TestZhipuRequestRanges:
         return body, pipe
 
     def test_temperature_above_one_is_clamped_and_reported(self):
-        body, pipe = self._convert("zhipu", temperature=1.8)
+        body, pipe = self._convert("zhipu--chat_completions", temperature=1.8)
         assert body["temperature"] == 1.0
         assert [w.subject for w in pipe.warnings if "outside the range" in str(w)] == [
             "generation.temperature"
         ]
 
     def test_top_p_below_the_minimum_is_clamped_and_reported(self):
-        body, pipe = self._convert("zhipu", top_p=0.001)
+        body, pipe = self._convert("zhipu--chat_completions", top_p=0.001)
         assert body["top_p"] == 0.01
         assert [w.subject for w in pipe.warnings if "outside the range" in str(w)] == [
             "generation.top_p"
         ]
 
     def test_top_p_above_one_is_clamped_and_reported(self):
-        body, pipe = self._convert("zhipu", top_p=1.5)
+        body, pipe = self._convert("zhipu--chat_completions", top_p=1.5)
         assert body["top_p"] == 1.0
         assert [w.subject for w in pipe.warnings if "outside the range" in str(w)] == [
             "generation.top_p"
         ]
 
     def test_values_inside_the_ranges_are_untouched(self):
-        body, pipe = self._convert("zhipu", temperature=0.7, top_p=0.9)
+        body, pipe = self._convert(
+            "zhipu--chat_completions", temperature=0.7, top_p=0.9
+        )
         assert (body["temperature"], body["top_p"]) == (0.7, 0.9)
         assert not [w for w in pipe.warnings if "outside the range" in str(w)]
 

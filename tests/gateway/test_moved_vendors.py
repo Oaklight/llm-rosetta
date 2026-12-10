@@ -576,7 +576,7 @@ class TestMigrate:
                             "type": "openai--open_responses",
                             "quota": {"probe": "openai_codex"},
                         },
-                        "grok": {"shim": "xai"},
+                        "grok": {"shim": "xai--chat_completions"},
                     }
                 }
             )
@@ -591,7 +591,7 @@ class TestMigrate:
         assert notes == {
             ("providers.go.type", "opencode--chat_completions"),
             ("providers.plan.quota.probe", "openai_codex"),
-            ("providers.grok.shim", "xai"),
+            ("providers.grok.shim", "xai--chat_completions"),
         }
         assert all(
             "install it with `llm-rosetta ext install" in n["detail"]

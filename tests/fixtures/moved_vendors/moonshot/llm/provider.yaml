@@ -1,4 +1,4 @@
-name: moonshot
+name: moonshot--chat_completions
 model_type: llm
 format: chat_completions
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/moonshot.svg

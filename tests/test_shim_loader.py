@@ -242,7 +242,7 @@ class TestLoadProviders:
     def test_xai_has_transforms(self):
         """xAI shim should strip logit_bias."""
         load_providers_with_moved()
-        s = get_shim("xai")
+        s = get_shim("xai--chat_completions")
         assert s is not None
         assert len(s.post_ir_transforms) == 1
         assert len(s.pre_ir_transforms) == 0
@@ -254,7 +254,7 @@ class TestLoadProviders:
     def test_moonshot_has_transforms(self):
         """Moonshot shim should strip logprobs, top_logprobs, logit_bias, seed."""
         load_providers_with_moved()
-        s = get_shim("moonshot")
+        s = get_shim("moonshot--chat_completions")
         assert s is not None
         assert len(s.post_ir_transforms) == 1
         assert len(s.pre_ir_transforms) == 0
@@ -275,7 +275,7 @@ class TestLoadProviders:
     def test_qwen_has_transforms(self):
         """Qwen shim should strip frequency_penalty, logit_bias."""
         load_providers_with_moved()
-        s = get_shim("qwen")
+        s = get_shim("qwen--chat_completions")
         assert s is not None
         assert len(s.post_ir_transforms) == 1
         assert len(s.pre_ir_transforms) == 0
@@ -309,7 +309,7 @@ class TestLoadProviders:
     def test_zhipu_has_transforms(self):
         """Zhipu shim should strip n, penalties, logprobs, logit_bias, seed."""
         load_providers_with_moved()
-        s = get_shim("zhipu")
+        s = get_shim("zhipu--chat_completions")
         assert s is not None
         assert len(s.post_ir_transforms) == 1
         assert len(s.pre_ir_transforms) == 0
@@ -362,12 +362,12 @@ class TestLoadProviders:
             "deepseek--open_responses": "open_responses",
             "minimax--chat_completions": "chat_completions",
             "minimax--messages": "messages",
-            "moonshot": "chat_completions",
-            "qwen": "chat_completions",
+            "moonshot--chat_completions": "chat_completions",
+            "qwen--chat_completions": "chat_completions",
             "volcengine--chat_completions": "chat_completions",
             "volcengine--open_responses": "open_responses",
-            "xai": "chat_completions",
-            "zhipu": "chat_completions",
+            "xai--chat_completions": "chat_completions",
+            "zhipu--chat_completions": "chat_completions",
             "typesafe--systemone": "systemone",
             "openai--openai_decisions": "openai_decisions",
         }

@@ -70,8 +70,8 @@ def _brace(text: str) -> str:
     return text
 
 
-def test_the_table_has_the_31_rows_the_guide_counts() -> None:
-    assert len(ROWS) == 31
+def test_the_table_has_the_rows_the_guide_counts() -> None:
+    assert len(ROWS) == 37
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r.kind}:{r.name}")
@@ -319,6 +319,39 @@ def test_presets_become_install_entries_and_comments_stay() -> None:
         ("asksage", "argonne:asksage"),
         ("alcf", "argonne:alcf"),
         ("argo", "argonne:argo"),
+    ]
+    assert not mig.migrate_config_text(result.new_text).changed
+
+
+def test_0_13_shim_names_get_qualified_and_install_entries() -> None:
+    text = _doc(
+        "«",
+        '  "providers": «',
+        '    "deep": « "shim": "deepseek" »,',
+        '    "responses": « "shim": "openai_responses" »,',
+        '    "moon": « "type": "moonshot" »,',
+        '    "grok": « "shim": "xai" »,',
+        '    "qwen": « "api_key": "k" »,',
+        '    "zhipu": « "api_key": "k" »',
+        "  »,",
+        '  "shims": « "install": ["xai", "contrib:moonshot"] »',
+        "»",
+    )
+    result = mig.migrate_config_text(text)
+    assert result.error is None
+    assert not [i for i in result.items if i.action == "unmapped"]
+    new = _load(result.new_text)
+    assert new["providers"]["deep"]["shim"] == "deepseek--chat_completions"
+    assert new["providers"]["responses"]["shim"] == "openai--open_responses"
+    assert new["providers"]["moon"]["type"] == "moonshot--chat_completions"
+    assert new["providers"]["grok"]["shim"] == "xai--chat_completions"
+    assert new["providers"]["qwen"]["shim"] == "qwen--chat_completions"
+    assert new["providers"]["zhipu"]["shim"] == "zhipu--chat_completions"
+    assert new["shims"]["install"] == [
+        "contrib:xai",
+        "contrib:moonshot",
+        "contrib:qwen",
+        "contrib:zhipu",
     ]
     assert not mig.migrate_config_text(result.new_text).changed
 
@@ -965,7 +998,18 @@ def test_scan_of_a_clean_tree_exits_0(tmp_path) -> None:
 
 def test_the_scan_vocabulary_is_the_table_plus_derived_keys() -> None:
     vocab = mig._scan_vocabulary()
-    bare_shims = set(["openai", "google", "anthropic"])
+    bare_shims = set(
+        [
+            "openai",
+            "google",
+            "anthropic",
+            "deepseek",
+            "moonshot",
+            "qwen",
+            "xai",
+            "zhipu",
+        ]
+    )
     current = set(["google_generate", "google_interactions"])
     for row in ROWS:
         if row.kind == retired_names.MODEL_TYPE:

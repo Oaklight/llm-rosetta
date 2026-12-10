@@ -62,7 +62,11 @@ class TestVendorTableAndRetiredNamesAgree:
     @pytest.mark.parametrize("row", _INSTALL_ROWS, ids=lambda r: r.name)
     def test_every_retired_name_resolves_within_its_vendor(self, row):
         vendor = find_standalone(row.replacement)
-        assert vendor is not None, row.name
+        if vendor is None:
+            moved = retired_names.moved_vendor(row.replacement)
+            assert moved is not None, row.name
+            assert row.install == f"contrib:{moved.vendor}"
+            return
         assert row.install == vendor.install
 
     @pytest.mark.parametrize("row", _INSTALL_ROWS, ids=lambda r: r.name)
@@ -80,6 +84,10 @@ class TestVendorTableAndRetiredNamesAgree:
             "argonne:argo",
             "argonne:alcf",
             "argonne:asksage",
+            "contrib:moonshot",
+            "contrib:qwen",
+            "contrib:xai",
+            "contrib:zhipu",
         }
 
 

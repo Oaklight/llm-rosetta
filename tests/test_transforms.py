@@ -259,7 +259,7 @@ class TestBuiltinTransforms:
         assert result["temperature"] == 0.7
 
     def test_xai_strips_logit_bias(self):
-        shim = get_shim("xai")
+        shim = get_shim("xai--chat_completions")
         assert shim is not None
         body = {
             "model": "grok-3",
@@ -273,7 +273,7 @@ class TestBuiltinTransforms:
         assert result["temperature"] == 1.0
 
     def test_moonshot_strips_unsupported(self):
-        shim = get_shim("moonshot")
+        shim = get_shim("moonshot--chat_completions")
         assert shim is not None
         body = {
             "model": "moonshot-v1-8k",
@@ -293,7 +293,7 @@ class TestBuiltinTransforms:
         assert result["temperature"] == 0.5
 
     def test_qwen_strips_unsupported(self):
-        shim = get_shim("qwen")
+        shim = get_shim("qwen--chat_completions")
         assert shim is not None
         body = {
             "model": "qwen-max",
@@ -329,7 +329,7 @@ class TestBuiltinTransforms:
         assert result["temperature"] == 0.8
 
     def test_zhipu_strips_unsupported(self):
-        shim = get_shim("zhipu")
+        shim = get_shim("zhipu--chat_completions")
         assert shim is not None
         body = {
             "model": "glm-4",

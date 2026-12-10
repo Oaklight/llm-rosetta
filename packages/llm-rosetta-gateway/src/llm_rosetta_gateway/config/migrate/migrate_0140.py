@@ -71,7 +71,7 @@ from typing import Any
 
 from llm_rosetta.api import FORMATS_BY_TYPE, retired_entry_points, retired_names
 
-from ...shims.catalog import STANDALONE_VENDORS
+from ...shims.catalog import STANDALONE_VENDORS, external_vendor
 
 from .legacy_sources import index_for, is_old_manifest
 from .jsonc_spans import (
@@ -235,6 +235,7 @@ class _ConfigPlanner:
         self.edits = Edits(text)
         self.items: list[Item] = []
         self.presets: dict[str, str] = {}
+        self.extra_installs: list[str] = []
         self._handled: set[int] = set()
         self.provider_keys: set[str] = set()
         self._types = _model_type_map()
@@ -304,6 +305,8 @@ class _ConfigPlanner:
             )
             if vendor is not None:
                 self.presets.setdefault(vendor.key, row.name)
+            elif row.install not in self.extra_installs:
+                self.extra_installs.append(row.install)
         if moved is not None:
             self._note_moved(node, where, row.replacement, moved)
 
@@ -312,6 +315,17 @@ class _ConfigPlanner:
             return
         for index, item in enumerate(node.items):
             self._shim(item, f"{where}[{index}]")
+
+    def _install(self, node: Node, where: str) -> None:
+        """Spell a bare moved-vendor install item as its source-qualified selector."""
+        self._handled.add(id(node))
+        if node.kind != "str":
+            return
+        value = str(node.value)
+        new = _install_selector(value)
+        if new is None or new == value:
+            return
+        self._rewrite(node, new, where)
 
     def _type(self, node: Node, where: str) -> None:
         """A provider ``type:``: a format first, else a shim name."""
@@ -447,7 +461,8 @@ class _ConfigPlanner:
 
         The key doubles as the identity, and keys are user identifiers (models
         refer to them), so the tool does not rename it.  It adds the explicit
-        ``type``/``shim`` field that 0.14.0 reads instead.
+        ``type``/``shim`` field that 0.14.0 reads instead.  A provider-type
+        replacement that is itself a shim identity wins over a shim row.
         """
         shim = retired_names.lookup(name, retired_names.SHIM)
         ptype = retired_names.lookup(name, retired_names.PROVIDER_TYPE)
@@ -455,13 +470,18 @@ class _ConfigPlanner:
         if moved is not None and shim is None and ptype is None:
             self._note_moved(entry, where, name, moved)
             return
-        if shim is not None:
+        if ptype is not None and "--" in ptype.replacement:
+            field, replacement = "type", ptype.replacement
+        elif shim is not None:
             field, replacement = "shim", shim.replacement
         elif ptype is not None:
             field, replacement = "type", ptype.replacement
         else:
             return
         append_member(self.edits, entry, field, json.dumps(replacement))
+        if field == "shim" and shim is not None and shim.install:
+            if shim.install not in self.extra_installs:
+                self.extra_installs.append(shim.install)
         self.items.append(
             Item(
                 "config",
@@ -577,6 +597,10 @@ class _ConfigPlanner:
         member = obj.member("disabled")
         if member is not None:
             self._shim_list(member.value, "shims.disabled")
+        install = obj.member("install")
+        if install is not None and install.value.kind == "arr":
+            for index, item in enumerate(install.value.items):
+                self._install(item, f"shims.install[{index}]")
         sources = obj.member("sources")
         if sources is not None and sources.value.kind == "arr":
             for index, item in enumerate(sources.value.items):
@@ -812,7 +836,8 @@ class _ConfigPlanner:
         include = self._selection(obj, "include")
         exclude = self._selection(obj, "exclude")
         rewrite = presets_as_install(keys, include, exclude)
-        if not rewrite.converted or self._blocked(obj):
+        self._apply_extra_installs(obj, rewrite)
+        if (not rewrite.converted and not rewrite.install) or self._blocked(obj):
             self._keep_presets(obj, keys, rewrite)
             return
         self._report_conversion(presets_member, keys, include, exclude, rewrite)
@@ -822,6 +847,41 @@ class _ConfigPlanner:
             )
             return
         self._write_conversion(obj, keys, include, exclude, rewrite)
+
+    def _apply_extra_installs(self, obj: Node | None, rewrite: Any) -> None:
+        """Add the install entries the rewritten legacy shim names need.
+
+        A shim name in the retired-name table can point at a vendor that is
+        not declared yet; its ``<source>:<vendor>`` selector is appended to the
+        rewrite and reported as a new ``shims.install`` item, unless the file
+        already spells it.
+        """
+        install_member = obj.member("install") if obj is not None else None
+        declared: set[str] = set()
+        if install_member is not None and install_member.value.kind == "arr":
+            declared = {
+                selector
+                for item in install_member.value.items
+                if item.kind == "str"
+                if (selector := _install_selector(item.value)) is not None
+            }
+        for selector in self.extra_installs:
+            if selector not in rewrite.install:
+                rewrite.install.append(selector)
+            source = selector.split(":", 1)[0]
+            if source not in rewrite.sources:
+                rewrite.sources.append(source)
+            if selector not in declared:
+                self.items.append(
+                    Item(
+                        "config",
+                        "add",
+                        self.file,
+                        "shims.install",
+                        detail="needed by a legacy shim name",
+                        new=selector,
+                    )
+                )
 
     def _blocked(self, obj: Node | None) -> bool:
         """Whether a key the rewrite writes into is not an array.
@@ -994,7 +1054,11 @@ class _ConfigPlanner:
         if member is None:
             return [(key, json.dumps(values))] if values else []
         if member.value.kind == "arr":
-            have = {i.value for i in member.value.items if i.kind == "str"}
+            have = {
+                _install_selector(item.value)
+                for item in member.value.items
+                if item.kind == "str"
+            }
             for value in values:
                 if value not in have:
                     append_item(self.edits, member.value, json.dumps(value))
@@ -1013,6 +1077,16 @@ class _ConfigPlanner:
                 "retired name in a place this tool does not rewrite; "
                 f"its replacement is {_replacement(child.value)!r}",
             )
+
+
+def _install_selector(value: object) -> str | None:
+    """The canonical selector of an install item, including a bare vendor."""
+    if not isinstance(value, str):
+        return None
+    ref = external_vendor(value)
+    if ref is not None and value == ref.vendor:
+        return ref.install_selector
+    return value
 
 
 def _plain(node: Node) -> Any:
@@ -1603,6 +1677,14 @@ class _MovedScan:
                     bare.append(name)
             for probe in row.probes:
                 self.rows[probe] = row
+        for row in retired_names.RETIRED_NAMES:
+            if row.kind != retired_names.SHIM or not row.install:
+                continue
+            moved = retired_names.moved_vendor(row.replacement)
+            if moved is None or row.name in self.rows:
+                continue
+            self.rows[row.name] = moved
+            bare.append(row.name)
         distinctive = sorted(
             (n for n in self.rows if n not in bare), key=len, reverse=True
         )
