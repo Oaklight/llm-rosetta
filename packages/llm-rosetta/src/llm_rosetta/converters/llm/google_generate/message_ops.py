@@ -196,8 +196,16 @@ class GoogleGenerateMessageOps(BaseMessageOps):
                 msg = cast(Message, item)
                 role = msg.get("role")
                 if role == "system":
-                    # System messages are handled at converter level
-                    # Skip them here
+                    # ``contents`` has no inline system role.  The converter
+                    # extracts leading messages and hoists late ones; a
+                    # remaining one means hoisting was disabled, so report
+                    # the loss instead of silently dropping it.
+                    report_loss(
+                        "Google Generate has no inline system role; "
+                        "the system message was dropped",
+                        subject="system_message",
+                        warnings=warnings_list,
+                    )
                     continue
                 # Accumulate tool_call_id → tool_name before converting,
                 # so tool_results in this or later messages can look up

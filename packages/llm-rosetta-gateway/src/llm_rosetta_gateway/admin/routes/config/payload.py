@@ -12,6 +12,7 @@ from llm_rosetta.api import (
     list_shims,
     match_model_reasoning,
     reasoning_capability,
+    spec_for,
 )
 
 from ....admin_api import RetiredNameError, admin_context, catalogue
@@ -47,6 +48,8 @@ def _base_formats_payload() -> list[dict[str, Any]]:
     runtime fallbacks.
     ``hoist_system_messages`` is not carried: every format defaults it to true
     (the JS reads ``!== false``), so there is nothing to override.
+    ``requires_system_hoist`` carries the format-level fact that its wire has
+    no inline system role, so the panel locks the hoist switch on.
     """
     out: list[dict[str, Any]] = []
     for name in catalogue().base_formats():
@@ -59,9 +62,21 @@ def _base_formats_payload() -> list[dict[str, Any]]:
                 "supports_custom_tools": catalogue().default_supports_custom_tools(
                     name
                 ),
+                "requires_system_hoist": _requires_system_hoist("llm", name),
             }
         )
     return out
+
+
+def _requires_system_hoist(model_type: str, fmt: str | None) -> bool:
+    """Whether hoisting is the only representation this wire accepts.
+
+    Reads the format catalog: the fact belongs to the format, not to a
+    vendor shim, so a bare base format and every vendor shim for it answer
+    the same way.
+    """
+    spec = spec_for(model_type, fmt) if fmt else None
+    return bool(spec and spec.requires_system_hoist)
 
 
 def _get_model_type_metadata() -> list[dict[str, Any]]:
@@ -769,6 +784,9 @@ async def get_config(request: Any) -> Response:
                     "consumes_key": bool(getattr(s.auth, "consumes_key", False)),
                     "supports_custom_tools": s.tools.custom_tools,
                     "hoist_system_messages": s.hoist_system_messages,
+                    "requires_system_hoist": _requires_system_hoist(
+                        s.model_type, s.format
+                    ),
                     "max_tool_description_length": s.tools.max_description_length,
                 }
                 for s in list_shims()

@@ -98,6 +98,10 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
         sse="google",
         usage_shape="google_metadata",
         models_path="/v1beta/models",
+        # Probed 2026-12-09: generateContent rejects ``role: system`` in
+        # leading, middle and post-model positions.  Only
+        # ``system_instruction`` carries it.
+        requires_system_hoist=True,
     ),
     FormatSpec(
         model_type="llm",
@@ -115,6 +119,9 @@ FORMAT_SPECS: tuple[FormatSpec, ...] = (
         sse="google_interactions",
         usage_shape="google_interactions",
         models_path="/v1beta/models",
+        # Probed 2026-12-09: interactions rejects a ``system`` step and has
+        # only ``system_instruction``.
+        requires_system_hoist=True,
     ),
     FormatSpec(
         model_type="llm",

@@ -158,16 +158,22 @@ class MessagesMessageOps(BaseMessageOps):
         """IR Messages → Anthropic messages.
 
         Processes each IR message by role and converts to Anthropic format.
-        System messages are skipped here (handled at converter level).
+        System messages are skipped here unless ``inline_system`` is true:
+        the converter normally extracts them to the top-level ``system``
+        parameter, but a model that accepts mid-conversation system messages
+        keeps the remaining (late) ones inline.
 
         Args:
             ir_messages: IR message list (may contain ExtensionItems).
+            inline_system: Write ``role: "system"`` messages into the
+                messages list instead of skipping them.
 
         Returns:
             Tuple of (converted messages list, warnings list).
         """
         messages: list[dict[str, Any]] = []
         warnings: list[str] = []
+        inline_system = bool(kwargs.get("inline_system"))
         reasoning_cap = kwargs.get("reasoning_cap")
         if not isinstance(reasoning_cap, ReasoningCapability):
             reasoning_cap = None
@@ -188,7 +194,16 @@ class MessagesMessageOps(BaseMessageOps):
                 msg = cast(Message, item)
                 role = msg.get("role")
                 if role == "system":
-                    # System messages handled at converter level
+                    # The converter extracts leading system messages; a
+                    # remaining one is mid-conversation and is written
+                    # inline only for a model that accepts the role.
+                    if inline_system:
+                        content = msg.get("content", [])
+                        if isinstance(content, str):
+                            content = [{"type": "text", "text": content}]
+                        blocks = self._ir_system_to_p(content)
+                        if blocks:
+                            messages.append({"role": "system", "content": blocks})
                     continue
                 converted, msg_warnings = self._ir_message_to_p(
                     msg, reasoning_cap=reasoning_cap

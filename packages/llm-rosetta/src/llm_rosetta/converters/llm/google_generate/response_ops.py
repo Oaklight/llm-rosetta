@@ -109,12 +109,34 @@ def _hoist_and_extract_system(
     ir_messages: list,
     ir_request: Mapping[str, Any],
     system_instruction: dict[str, Any] | None,
+    *,
+    hoist_late: bool = True,
 ) -> tuple[list, dict[str, Any] | None]:
     """Hoist late system messages and extract leading ones for system_instruction.
 
+    Leading system messages are always extracted: Google's ``contents`` array
+    has no system role at all (probed 2026-12-09: ``Role 'system' is not
+    supported`` for first, middle and post-model positions).  A
+    mid-conversation system message is rewritten as a user envelope only when
+    *hoist_late* is true; the configured off state keeps it for the writer to
+    report rather than silently bypassing the setting.
+
     Defense-in-depth: idempotent with pipeline's intrinsic transform.
+
+    Args:
+        ir_messages: The IR message list.
+        ir_request: The IR request, read for an existing system instruction.
+        system_instruction: The provider's current system instruction, if any.
+        hoist_late: Rewrite mid-conversation system messages as user
+            envelopes.  ``False`` leaves them for the writer, which has no
+            inline system role and reports the loss.
+
+    Returns:
+        The updated messages and the system instruction.
     """
-    ir_messages, hoisted_si = hoist_system_in_converter(ir_messages, ir_request)
+    ir_messages, hoisted_si = hoist_system_in_converter(
+        ir_messages, ir_request, hoist_late=hoist_late
+    )
     if hoisted_si and system_instruction is None:
         texts = [
             p["text"]
@@ -129,18 +151,19 @@ def _hoist_and_extract_system(
 
     # Defensive: hoist_system_in_converter already rewrites all system
     # messages (leading → extracted, late → user envelope), so this loop
-    # should not match. Kept as a safety net for edge cases.
-    for item in ir_messages:
-        if is_message(item) and item.get("role") == "system":
-            msg_parts = [
-                {"text": part["text"]}
-                for part in item.get("content", [])
-                if is_text_part(part)
-            ]
-            if system_instruction is None:
-                system_instruction = {"role": "user", "parts": msg_parts}
-            else:
-                cast(list, system_instruction["parts"]).extend(msg_parts)
+    # should not match while hoisting is on.  Kept as a safety net.
+    if hoist_late:
+        for item in ir_messages:
+            if is_message(item) and item.get("role") == "system":
+                msg_parts = [
+                    {"text": part["text"]}
+                    for part in item.get("content", [])
+                    if is_text_part(part)
+                ]
+                if system_instruction is None:
+                    system_instruction = {"role": "user", "parts": msg_parts}
+                else:
+                    cast(list, system_instruction["parts"]).extend(msg_parts)
 
     return ir_messages, system_instruction
 

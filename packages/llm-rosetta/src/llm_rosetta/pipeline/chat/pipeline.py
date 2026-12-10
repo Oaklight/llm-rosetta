@@ -470,6 +470,22 @@ class ConversionPipeline(PipelineIntrospection):
             self._baseline_request_body = result
             return {}
         ctx.options["metadata_mode"] = self._metadata_mode
+        # A Messages target whose model accepts mid-conversation system
+        # messages keeps them natively.  An older or unknown model falls back
+        # to the shim's ``hoist_system_messages`` declaration; the converter
+        # reads the same value from the context, so its defense-in-depth
+        # cannot bypass the config.
+        from llm_rosetta.converters.llm.messages.model_capabilities import (
+            supports_mid_conversation_system,
+        )
+
+        target_format = resolve_format(self._target_provider)
+        target_model = self._upstream_model or str(body.get("model") or "")
+        preserve_late = target_format == "messages" and (
+            supports_mid_conversation_system(target_model)
+        )
+        effective_hoist = self._hoist_system_messages and not preserve_late
+        ctx.options["hoist_late_system_messages"] = effective_hoist
         # Source-side profile traits: request echo is captured from the source
         # request (see the converter's ``request_from_provider``).
         ctx.options["preserve_fields"] = self._source_preserve_fields
@@ -750,13 +766,18 @@ class ConversionPipeline(PipelineIntrospection):
             request_id=request_id,
         )
 
-        # Phase 2a: Intrinsic + shim-driven IR transforms
+        # Phase 2a: Intrinsic + shim-driven IR transforms.  ``convert_request``
+        # resolved this against the target model; a direct ``read_request`` /
+        # ``write_request`` pair still gets the configured value.
+        effective_hoist = ctx.options.get(
+            "hoist_late_system_messages", self._hoist_system_messages
+        )
         ir_request = apply_ir_transforms(
             ir_request,
             self._resolved_target_shim,
             upstream_model=self._upstream_model or body.get("model"),
             request_id=request_id,
-            hoist_system_messages=self._hoist_system_messages,
+            hoist_system_messages=effective_hoist,
             converter=self._target_converter,
             warnings=ctx.warnings,
         )

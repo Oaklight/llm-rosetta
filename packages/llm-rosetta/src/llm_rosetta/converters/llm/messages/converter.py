@@ -56,6 +56,7 @@ from . import mcp_blocks
 from .config_ops import MessagesConfigOps
 from .content_ops import MessagesContentOps
 from .message_ops import MessagesMessageOps
+from .model_capabilities import supports_mid_conversation_system
 from .stream_reader import MessagesStreamReader
 from .stream_writer import MessagesStreamWriter, _anthropic_stop_reason
 from .tool_ops import MessagesToolOps
@@ -127,27 +128,37 @@ class MessagesConverter(MessagesStreamReader, MessagesStreamWriter, BaseConverte
         ctx = context
         result: dict[str, Any] = {"model": ir_request["model"]}
 
-        # 1. System instruction → top-level system parameter
-        # system_instruction is list[TextPart]; convert via content_ops
-        # so each block's metadata (e.g. cache_hint) is preserved.
-        system_parts = ir_request.get("system_instruction")
-        if system_parts:
-            result["system"] = self.message_ops._ir_system_to_p(system_parts)
-
-        # 2. Messages — the pairing repair already ran at the converter
-        #    boundary, so every target sees the same repaired history.
+        # 1. System instruction and leading system messages → top-level
+        #    system parameter.  A system message at messages[0] (and every
+        #    leading system message) is extracted here; mid-conversation ones
+        #    stay inline only when the target model accepts the native role.
         ir_messages = ir_request.get("messages", [])
         # Batch ids and the stripped tool config were applied at the
         # converter boundary, over the same repaired list.
-
+        hoist_late = ctx.options.get("hoist_late_system_messages")
+        if hoist_late is None:
+            hoist_late = not supports_mid_conversation_system(
+                ir_request.get("model", "")
+            )
         # Defense-in-depth: idempotent with pipeline's intrinsic transform.
-        ir_messages, hoisted_si = hoist_system_in_converter(ir_messages, ir_request)
-        if hoisted_si and "system" not in result:
-            result["system"] = self.message_ops._ir_system_to_p(hoisted_si)
+        ir_messages, hoisted_si = hoist_system_in_converter(
+            ir_messages, ir_request, hoist_late=hoist_late
+        )
+        system_parts = (
+            hoisted_si
+            if hoisted_si is not None
+            else ir_request.get("system_instruction")
+        )
+        if system_parts:
+            result["system"] = self.message_ops._ir_system_to_p(system_parts)
 
         message_kwargs: dict[str, Any] = {}
         if ctx and "reasoning_cap" in ctx.options:
             message_kwargs["reasoning_cap"] = ctx.options["reasoning_cap"]
+        # A remaining system message is mid-conversation and this target
+        # accepts the native role, so it is written inline instead of being
+        # skipped by the message-level writer.
+        message_kwargs["inline_system"] = not hoist_late
         message_kwargs["target_provider"] = self._CONVERTER_TAG
         converted_msgs, msg_warnings = self.message_ops.ir_messages_to_p(
             ir_messages, **message_kwargs

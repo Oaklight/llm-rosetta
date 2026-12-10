@@ -29,6 +29,7 @@ import { extensionForVendor, unreadyPrograms } from '../core/extension-manage.js
 import { cssValue, html, jsArg, logoUrl, raw, render } from '../core/html.js';
 import { filteredEmptyHtml } from '../core/empty.js';
 import { providerFormError } from '../core/form-validate.js';
+import { hoistControlState } from '../core/hoist-lock.js';
 import { isDialogPristine, markDialogPristine } from '../core/dialog.js';
 import { typeOptionHtml } from '../core/type-switch.js';
 import {
@@ -1709,6 +1710,26 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     _syncKeylessUI();
   }
 
+  // The hoist switch follows the target format: a format whose wire has no
+  // inline system role locks it on, so the panel never offers a choice the
+  // upstream would answer by dropping the message.
+  function _applyHoistState(s, provCfg) {
+    const el = document.getElementById('provHoistSystem');
+    const stored =
+      provCfg && 'hoist_system_messages' in provCfg
+        ? provCfg.hoist_system_messages
+        : undefined;
+    const state = hoistControlState(s, stored);
+    el.checked = state.checked;
+    el.disabled = state.disabled;
+    el.title = state.locked
+      ? t(
+          'label.hoistSystemLocked',
+          'This format has no inline system role, so hoisting is required'
+        )
+      : '';
+  }
+
   // The entry's host, key variable and per-shim defaults belong to its LLM
   // face, so they follow that face — the preset only moves it when it follows.
   // A face set by hand to another service refills them for itself, and a host
@@ -1733,9 +1754,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     if (!provCfg || !('supports_custom_tools' in provCfg)) {
       document.getElementById('provCustomTools').checked = !!s.supports_custom_tools;
     }
-    if (!provCfg || !('hoist_system_messages' in provCfg)) {
-      document.getElementById('provHoistSystem').checked = s.hoist_system_messages !== false;
-    }
+    _applyHoistState(s, provCfg);
     if (!provCfg || !('preflight_token_count' in provCfg)) {
       document.getElementById('provPreflightTokens').checked = false;
     }
@@ -1794,14 +1813,9 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     const shimDefault = (shimMap[_llmInit] || {}).supports_custom_tools;
     customToolsCb.checked = !!shimDefault;
   }
-  // Hoist system messages checkbox: config value > shim default
-  const hoistCb = document.getElementById('provHoistSystem');
-  if (provCfg && 'hoist_system_messages' in provCfg) {
-    hoistCb.checked = !!provCfg.hoist_system_messages;
-  } else {
-    const shimHoist = (shimMap[_llmInit] || {}).hoist_system_messages;
-    hoistCb.checked = shimHoist !== false;
-  }
+  // Hoist system messages checkbox: a format that has no inline system role
+  // locks it on; otherwise config value > shim default.
+  _applyHoistState(shimMap[_llmInit] || {}, provCfg);
   // Preflight token count checkbox: config value only (no shim default)
   const preflightCb = document.getElementById('provPreflightTokens');
   preflightCb.checked = !!(provCfg && provCfg.preflight_token_count);
@@ -3797,6 +3811,7 @@ async function _saveProvider() {
   if (urlTemplate) body.url_template = urlTemplate;
   if (streamUrlTemplate) body.stream_url_template = streamUrlTemplate;
   body.supports_custom_tools = document.getElementById('provCustomTools').checked;
+  // A locked switch stays checked, so saving it records the forced `true`.
   body.hoist_system_messages = document.getElementById('provHoistSystem').checked;
   body.preflight_token_count = document.getElementById('provPreflightTokens').checked;
   body.allow_permission_widening = document.getElementById('provAllowWidening').checked;

@@ -781,7 +781,13 @@ class ProviderShim:
             ``store``); ``True`` selects OpenAI's server-side-storage
             default.
         hoist_system_messages: Whether to hoist late system messages
-            for prompt cache prefix stability.  Default ``True``.
+            for prompt cache prefix stability.  Default ``True``.  A Messages
+            target whose model accepts mid-conversation system messages keeps
+            them natively; this is the fallback for an older or unknown model,
+            and the switch for target formats with no inline system role.  For
+            such a format (``FormatSpec.requires_system_hoist``) the gateway
+            turns hoisting on regardless of this value and of a per-provider
+            override, because the alternative is dropping the message.
         params: Defaults this shim declares for its own model type's request
             fields (an ``embeddings:``, ``rerank:`` or ``decisions:`` section in
             the YAML).  Keys are IR field names; the gateway fills a field the
