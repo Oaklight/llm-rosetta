@@ -169,13 +169,19 @@ jobs:
         run: |
           TAG="v${{ inputs.version }}"
           REPO="${{ github.repository }}"
+          PRE=""
+          if [[ "${{ inputs.version }}" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+            PRE="--prerelease"
+          fi
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             # Back-release: release already exists, just (re)upload artifacts.
             echo "Release $TAG already exists — uploading artifacts."
             gh release upload "$TAG" dist/* --repo "$REPO" --clobber
+            [ -z "$PRE" ] || gh release edit "$TAG" --repo "$REPO" --prerelease
           else
             gh release create "$TAG" dist/* \
               --repo "$REPO" \
               --title "$TAG" \
-              --generate-notes
+              --generate-notes \
+              $PRE
           fi
