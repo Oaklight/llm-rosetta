@@ -65,7 +65,7 @@ shim 不必放在包内。顶层 `extensions` 段会读取**扩展索引**并从
   // 要关闭的 shim 名称（管理面板里每个 shim 的开关）。
   "disabled": ["argo--messages"],
 
-  "cache_dir": "./shims-cache",   // 可选；默认 <config_dir>/shims-cache
+  "cache_dir": "./cache",   // 可选；默认 <ROOT>/cache
   "remote_ttl": 86400,            // 可选；索引的新鲜期（秒）
   "strict": false                 // 可选；true 表示某个源失败即拒绝启动
 }
@@ -108,7 +108,7 @@ Docker 镜像把它设为 `/config/extensions`。
 `contrib:tag:tier:free`（免费端点）、`contrib:opendesign`。若提供方配置仍使用这些 shim 却没有声明源，
 启动时会得到一条错误，指明服务方与应加入的 `extensions.install` 条目。已迁出 core 的服务方，在配置里提到其 shim 时会被自动安装。
 
-**缓存与刷新。** 索引与安装记录存放在 `cache_dir`（默认 `<config_dir>/shims-cache`，与配置文件同级），
+**缓存与刷新。** 索引与安装记录存放在 `cache_dir`（默认 `<ROOT>/cache`；相对值以配置文件为基准），
 索引在 `remote_ttl` 秒内复用。热缓存覆盖传输失败、HTTP 错误、磁盘写不进去和 `token_env` 未设置：
 改用缓存的索引并标记为 stale。`sha256` 不符永远不会被掩盖，`generated_at` 早于缓存副本的索引也永远不会替换缓存。
 

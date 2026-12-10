@@ -171,6 +171,7 @@ nav:
   - 网关:
       - gateway/index.md
       - 配置: gateway/configuration.md
+      - 路径与 ROOT: gateway/paths.md
       - 工具搜索: guide/tool-search.md
       - 升级: gateway/upgrading.md
       - CLI:

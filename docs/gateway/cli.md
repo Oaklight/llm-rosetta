@@ -10,7 +10,7 @@ title: CLI 参考
 
 | 命令 | 作用 |
 |---------|------|
-| `llm-rosetta gateway <verb>` | 网关的动词：`serve`、`init`、`add`、`credential`、`password`、`db`、`usage`、`migrate` |
+| `llm-rosetta gateway <verb>` | 网关的动词：`serve`、`init`、`add`、`configure`、`credential`、`password`、`db`、`usage`、`paths`、`migrate` |
 | `llm-rosetta serve` | `llm-rosetta gateway serve` 的快捷方式 |
 | `llm-rosetta ext <verb>` | 扩展：`list`、`show`、`install`、`remove`、`update`、`doctor`、`new`、`check`、`migrate`；见[扩展](../guide/extensions.md) |
 | `llm-rosetta <id> <verb>` | 已安装扩展新增的命令 |
@@ -58,11 +58,31 @@ llm-rosetta-gateway [选项] [命令]
 
 ### `init`
 
-在 `~/.config/llm-rosetta-gateway/` 创建模板 `config.jsonc`：
+在 `<ROOT>/config.jsonc` 创建模板（见[路径与 ROOT](paths.md)）：
 
 ```bash
 llm-rosetta gateway init
 ```
+
+### `configure`
+
+交互式编辑配置。命令把所有改动保存在内存中，先校验文档并显示 unified diff，确认后一次性写入。它可编辑提供方、模型、服务器设置、管理员密码和日志设置。
+
+```bash
+llm-rosetta gateway configure
+llm-rosetta gateway configure --config config.jsonc --section providers
+llm-rosetta gateway configure --dry-run
+```
+
+| 参数 | 说明 |
+|------|------|
+| `--config`, `-c` PATH | 配置文件路径（未指定时自动搜索；文件不存在时在保存时创建） |
+| `--section` | 运行 `providers`、`models`、`server`、`admin`、`logging` 之一，然后复核 |
+| `--dry-run` | 只校验并打印 diff，不写入 |
+| `--yes`, `-y` | 跳过最后的保存和放弃确认 |
+| `--force` | stdin 不是 TTY 时仍进行提示（测试和包装脚本用） |
+
+凭据默认写成 `${ENV_VAR}` 占位符。只有明确选择后才接受字面密钥；带交互式登录的 shim 会提示对应的 `gateway credential` 命令。复核用的 diff 会隐藏字面提供方密钥和管理员密码，可以直接粘贴到工单。需要脚本化的一次性修改时，继续使用 `gateway add`。
 
 ### `add provider <name>`
 
@@ -128,6 +148,17 @@ llm-rosetta gateway migrate --scan src/ --json
 
 见[迁移到 0.14](../guide/migrating-to-0.14.md#llm-rosetta-migrate)。
 
+### `paths`
+
+打印解析后的 ROOT 与布局中的每个目录。`--json` 供脚本使用；该命令不创建任何内容，即使布局尚未迁移（`migrated: no`）也以 `0` 退出。
+
+```bash
+llm-rosetta gateway paths
+llm-rosetta gateway paths --json
+```
+
+见[路径与 ROOT](paths.md)。
+
 ### `ext`
 
 `llm-rosetta ext` 不是网关的动词，但网关二进制会转发它。见[扩展](../guide/extensions.md#the-ext-verbs)。
@@ -160,11 +191,7 @@ implement login()`）。
 
 ## 配置文件自动发现
 
-未指定 `--config` 时，网关按以下顺序搜索配置文件：
-
-1. `./config.jsonc` — 当前工作目录
-2. `~/.config/llm-rosetta-gateway/config.jsonc` — XDG 标准位置
-3. `~/.llm-rosetta-gateway/config.jsonc` — dotfile 约定
+未指定 `--config` 时，网关只读取 `<ROOT>/config.jsonc`（见[路径与 ROOT](paths.md)）。pre-ROOT 位置（`./config.jsonc`、`~/.config/llm-rosetta-gateway/config.jsonc`、`~/.llm-rosetta-gateway/config.jsonc`）在第一次启动时由一次性布局迁移搬进 ROOT，之后不再搜索。显式 `--config` 仍然可以指向任何文件。
 
 ## 编程方式使用
 

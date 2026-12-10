@@ -479,14 +479,17 @@ Embedding 模型只显示单一的 Test 按钮，因为只有一种测试适用�
 
 ## 数据持久化
 
-指标和请求日志数据持久化到配置文件旁的单个 SQLite 数据库中：
+指标和请求日志数据持久化到 ROOT 的 `data/` 目录，与配置文件同处 ROOT：
 
 ```
-~/.config/llm-rosetta-gateway/
+~/.local/share/llm-rosetta/
     config.jsonc
     data/
         gateway.db    # SQLite 数据库 — 请求日志 + 指标（WAL 模式）
+        keys.db       # 网关 API key
 ```
+
+Windows 上 `<ROOT>` 为 `%LOCALAPPDATA%\llm-rosetta`，macOS 上为 `~/Library/Application Support/llm-rosetta`；见[路径与 ROOT](paths.md)。
 
 ### 工作原理
 

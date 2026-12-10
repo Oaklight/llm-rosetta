@@ -244,7 +244,8 @@ grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observabi
 有 15 个提供方离开 core，迁入
 [contrib 扩展仓库](https://github.com/Oaklight/llm-rosetta-ext-contrib)
 （[#1660](https://github.com/Oaklight/llm-rosetta/issues/1660)）；决定谁留在 core 的规则见
-[Shim 归属](shim-placement.md)。它们的 shim 名称没有变，因此这里没有改名，也不需要修改配置：
+[Shim 归属](shim-placement.md)。多数 shim 名称没有变；四个 0.13 裸名后来改为带格式限定的名称，
+迁移命令会改写它们：
 
 | 提供方 | Shim 名称 | 离开 core 的原因 |
 |--------|-----------|------------------|
@@ -252,7 +253,7 @@ grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observabi
 | `openai_chatgpt` | `openai_chatgpt--open_responses`（额度探测 `openai_codex`） | OAuth（Sign in with ChatGPT） |
 | `antigravity` | `antigravity--acp` | agent CLI 通道 |
 | `kilo`、`openrouter`、`groq`、`nvidia`、`siliconflow`、`modelscope` | `kilo--chat_completions`；`openrouter--chat_completions`、`--messages`、`--open_responses`、`--rerank`；`groq--chat_completions`；`nvidia--chat_completions`；`siliconflow--chat_completions`、`--embedding`、`--rerank`；`modelscope--chat_completions` | 聚合商与托管端点 |
-| `zhipu`、`zai`、`xai`、`qwen`、`moonshot`、`volcengine` | `zhipu`、`zhipu--embedding`、`--rerank`；`zai--chat_completions`、`--messages`、`--embedding`、`--rerank`；`xai`；`qwen`；`moonshot`；`volcengine--chat_completions`、`--open_responses`、`--embedding` | 先在 contrib 起步、具备晋升资格的模型服务方 |
+| `zhipu`、`zai`、`xai`、`qwen`、`moonshot`、`volcengine` | `zhipu--chat_completions`、`zhipu--embedding`、`--rerank`；`zai--chat_completions`、`--messages`、`--embedding`、`--rerank`；`xai--chat_completions`；`qwen--chat_completions`；`moonshot--chat_completions`；`volcengine--chat_completions`、`--open_responses`、`--embedding` | 先在 contrib 起步、具备晋升资格的模型服务方 |
 
 **网关。** 配置中引用了上述 shim 之一——提供方的 `type:` / `shim:` / 键名、类型化端点
 （`embeddings_shim`、`embeddings: {shim}` 块）、旧式 `<type>_providers` 条目，或
@@ -278,9 +279,10 @@ true` 下，安装失败与任何源失败一样会中止加载。
 shim 时，把该服务方作为扩展安装：`llm-rosetta ext install <vendor>`。`llm_rosetta` 在导入时加载已安装的扩展；之后再安装时，调用 `llm_rosetta.extensions.load_extensions()` 来拾取。
 这张表是 `llm_rosetta.retired_names.MOVED_VENDORS`。
 
-**`llm-rosetta gateway migrate`。** `--config` 与 `--scan` 把每个已迁移的名字报告为 `note`——`--scan`
-还会找出探测 id `openai_codex` 与 `opencode_go`，以及作为完整 `type`/`shim` 值、提供方键名或
-`install` 条目出现的裸名 `xai`、`qwen`、`zhipu`、`moonshot`——
+**`llm-rosetta gateway migrate`。** `--config` 会把裸名 `xai`、`qwen`、`zhipu`、`moonshot`
+改写成对应的限定 shim 名称，并添加相应的 `extensions.install` 选择器。`--scan` 仍把每个
+已迁移的名字报告为 `note`——包括探测 id `openai_codex` 与 `opencode_go`，以及作为完整
+`type`/`shim` 值、提供方键名或 `install` 条目出现的这些裸名——
 （“now in the contrib extension repository; install it with `llm-rosetta ext install
 <vendor>` or declare extensions.install”），不计入退出码。
 
@@ -337,13 +339,13 @@ grep -rnE "converters\.(openai_chat|openai_responses|anthropic|google_genai|goog
 
 ## 已退役的名字 {#retired-names}
 
-`llm_rosetta.retired_names.RETIRED_NAMES` 列出 31 个早先版本改过名的名字，每一行说明该名字变成了什么。这张表是错误表，不是别名表：每一行都会抛 `ValueError`，不做任何翻译，例如：
+`llm_rosetta.retired_names.RETIRED_NAMES` 列出 37 个早先版本改过名的名字，每一行说明该名字变成了什么。这张表是错误表，不是别名表：每一行都会抛 `ValueError`，不做任何翻译，例如：
 
 ```text
 'openai_chat' was renamed to 'chat_completions' in 0.14 and the old spelling is no longer accepted (use 'chat_completions'); run 'llm-rosetta gateway migrate --config <path>' (add --write to apply), see the migration guide (https://llm-rosetta.readthedocs.io/en/latest/guide/migrating-to-0.14/)
 ```
 
-对于已迁入独立包的 shim，消息还会写出需要声明的 `shims.presets` 键。每条退役名称错误都以迁移命令结尾（`retired_names.MIGRATE_HINT`），网关的配置检查也一样。
+对于已迁入外部包的 shim，消息还会写出需要声明的 `extensions.install` 选择器。每条退役名称错误都以迁移命令结尾（`retired_names.MIGRATE_HINT`），网关的配置检查也一样。
 
 ### 提供方类型与格式 {#provider-types}
 
@@ -363,30 +365,36 @@ grep -rnE "converters\.(openai_chat|openai_responses|anthropic|google_genai|goog
 
 ### Shim 名称 {#shim-names}
 
-提供方条目的 `shim:` 值。`shims.presets` 一列是该 shim 已作为独立包发布时需要声明的预设。
+提供方条目的 `shim:` 值。`extensions.install` 一列是该 shim 已作为外部包发布时需要声明的选择器。
 
-| 旧名字 | 替代 | `shims.presets` |
+| 旧名字 | 替代 | `extensions.install` |
 | --- | --- | --- |
 | `openai` | `openai--chat_completions` |  |
+| `deepseek` | `deepseek--chat_completions` |  |
 | `google` | `google--google_generate` |  |
 | `google_generate` | `google--google_generate` |  |
 | `google_interactions` | `google--google_interactions` |  |
+| `openai_responses` | `openai--open_responses` |  |
 | `anthropic` | `anthropic--messages` |  |
-| `argo--openai_chat` | `argo--chat_completions` | `argo` |
-| `argo--openai_responses` | `argo--open_responses` | `argo` |
+| `argo--openai_chat` | `argo--chat_completions` | `argonne:argo` |
+| `argo--openai_responses` | `argo--open_responses` | `argonne:argo` |
 | `minimax--openai_chat` | `minimax--chat_completions` |  |
 | `openrouter--openai_chat` | `openrouter--chat_completions` |  |
 | `volcengine--openai_chat` | `volcengine--chat_completions` |  |
 | `volcengine--openai_responses` | `volcengine--open_responses` |  |
-| `argo--anthropic` | `argo--messages` | `argo` |
+| `argo--anthropic` | `argo--messages` | `argonne:argo` |
 | `minimax--anthropic` | `minimax--messages` |  |
 | `openrouter--anthropic` | `openrouter--messages` |  |
-| `alcf--metis` | `alcf_metis--chat_completions` | `alcf` |
-| `alcf--minerva` | `alcf_minerva--chat_completions` | `alcf` |
-| `alcf--sophia` | `alcf_sophia--chat_completions` | `alcf` |
-| `asksage--anthropic` | `asksage--messages` | `asksage` |
-| `asksage--openai_chat` | `asksage--chat_completions` | `asksage` |
-| `asksage--openai_responses` | `asksage--open_responses` | `asksage` |
+| `alcf--metis` | `alcf_metis--chat_completions` | `argonne:alcf` |
+| `alcf--minerva` | `alcf_minerva--chat_completions` | `argonne:alcf` |
+| `alcf--sophia` | `alcf_sophia--chat_completions` | `argonne:alcf` |
+| `asksage--anthropic` | `asksage--messages` | `argonne:asksage` |
+| `asksage--openai_chat` | `asksage--chat_completions` | `argonne:asksage` |
+| `asksage--openai_responses` | `asksage--open_responses` | `argonne:asksage` |
+| `moonshot` | `moonshot--chat_completions` | `contrib:moonshot` |
+| `qwen` | `qwen--chat_completions` | `contrib:qwen` |
+| `xai` | `xai--chat_completions` | `contrib:xai` |
+| `zhipu` | `zhipu--chat_completions` | `contrib:zhipu` |
 
 ### 模型类型 {#model-types}
 
@@ -431,6 +439,20 @@ llm-rosetta gateway migrate --scan src/                            # 仅提示�
 | `1` | 有项目需要人工处理：存在无法映射的项，或任何 `--scan` 提及。 |
 | `2` | 命令无法运行：文件不可读、解析错误、数据库被运行中的进程占用，或数据库被其他写入方锁定（`--force` 只跳过打开文件检查，不跳过 SQLite 锁；信息为一行，指明该锁）。 |
 | `3` | `--check` 发现有待改写项，或有只有网关能运行的加载期迁移。 |
+
+## 路径与 ROOT {#paths}
+
+0.14.0 让每个安装只有一个 ROOT：Linux 为 `$XDG_DATA_HOME/llm-rosetta`（或 `~/.local/share/llm-rosetta`），macOS 为 `~/Library/Application Support/llm-rosetta`，Windows 为 `%LOCALAPPDATA%\llm-rosetta`，容器内为 `/config`。`LLM_ROSETTA_HOME` 可以整体移动它；`LLM_ROSETTA_EXTENSIONS_DIR` 与 `LLM_ROSETTA_TOOLS_DIR` 仍然只指定这两个目录。
+
+配置文件是 `<ROOT>/config.jsonc`。布局迁移之后，网关不再搜索 `./config.jsonc`、`~/.config/llm-rosetta-gateway/config.jsonc` 或 `~/.llm-rosetta-gateway/config.jsonc`；`--config` 仍然可以指向任何文件。第一次 `serve` 会把 pre-ROOT 安装搬进 ROOT 并写入 `state/migrated.json`，只运行一次。搬迁内容：
+
+- 旧配置文件，第一个 `config.jsonc` 优先；冲突归档到 `state/migration-conflicts/<UTC>/`
+- `data/keys.db` 与 `data/gateway.db`，连同 SQLite 边车文件
+- `data/acp/` → `data/lanes/`，`shims-cache/` → `cache/`
+- `data/extensions/` 与 `data/tools/` 移到 ROOT，成为 `data` 的同级目录
+- `tunnel/profile.json` → `data/tunnel/`；控制套接字不移动
+
+`llm-rosetta gateway migrate` 是另一个命令：它改写已退役的名称，不移动文件。见[路径与 ROOT](../gateway/paths.md)。
 
 ## 升级流程 {#upgrade-recipe}
 

@@ -58,11 +58,7 @@ llm-rosetta-gateway init     # 生成模板配置
 llm-rosetta-gateway          # 在 :8765 启动
 ```
 
-网关会按以下顺序自动搜索配置文件（首个匹配生效）：
-
-1. `./config.jsonc`（当前目录）
-2. `~/.config/llm-rosetta-gateway/config.jsonc`
-3. `~/.llm-rosetta-gateway/config.jsonc`
+未指定 `--config` 时，网关只读取 `<ROOT>/config.jsonc`（见[路径与 ROOT](../gateway/paths.md)）。pre-ROOT 位置会在第一次启动时迁移，之后不再搜索。
 
 也可以显式指定配置文件：
 

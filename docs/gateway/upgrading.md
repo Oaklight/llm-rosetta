@@ -12,6 +12,12 @@ title: 升级
 - **同 minor 兼容。** 网关声明 `llm-rosetta>=0.14.0.dev0,<0.15`：核心的 patch 版本无需新网关即可被接受；核心升 minor 则需要配套的网关发布。下界的 `.dev0` 是为了让 TestPyPI 上的 dev 配对能够解析；正式的 `0.14.0` 发布时会去掉它（`>=0.14.0,<0.15`），以免已发布的网关从 PyPI 拉到开发版核心。
 - **dev 构建**（`0.14.0.devN`）发布到 TestPyPI 与 Docker 的 `-dev` 标签，用于验证发布线，不用于生产。
 
+## 0.14.0：ROOT 布局
+
+0.14.0 把配置文件、扩展、agent CLI、数据库、lane 档案与缓存放到同一个按用户划分的 ROOT 下 —— Linux 为 `$XDG_DATA_HOME/llm-rosetta`，macOS 为 `~/Library/Application Support/llm-rosetta`，Windows 为 `%LOCALAPPDATA%\llm-rosetta`，容器内为 `/config`。`LLM_ROSETTA_HOME` 可以整体移动它。
+
+第一次启动会把 0.13.x 安装迁移进 ROOT 并写入 `state/migrated.json`；之后的启动不再改变任何内容。此后网关不再搜索 `./config.jsonc` 或旧的 `~/.config` 位置，因此已有配置会被搬走，而不是仍在原处读取。pre-ROOT 镜像写出的容器卷也会在第一次启动时清理 `data/acp` 与 `shims-cache`。第一次以 0.14.0 启动前请备份 ROOT；`data/` 是无法重建的部分。见[路径与 ROOT](paths.md)。
+
 ## 用 Docker 升级
 
 镜像内两个包版本相同，因此升级镜像就是升级整套——不需要第二步。

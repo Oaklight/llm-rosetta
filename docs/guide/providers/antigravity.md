@@ -80,7 +80,7 @@ generateContent 请求照常转换后就到达它。
 ## 登录与持久配置
 
 网关给每个提供方一个位于数据目录下的独立目录，默认是
-`<data_dir>/acp/<provider>`，并用 `--gemini-dir` 指向它来启动 ACP agent 和管理面板的
+`<data_dir>/lanes/<provider>`，并用 `--gemini-dir` 指向它来启动 ACP agent 和管理面板的
 登录。桌面 Linux 上 `agy` 把 token 放在整机共享的 keyring 里；无头主机或容器里没有
 keyring，`agy` 会把文件形式的 token 写在该目录下。把网关的数据目录挂载到卷上，
 重启网关或部署新镜像后都能复用这次登录。在提供方条目里设置 `acp.home` 可以切换到
