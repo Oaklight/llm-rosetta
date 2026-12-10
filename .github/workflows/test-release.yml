@@ -96,6 +96,13 @@ jobs:
           run-id: ${{ inputs.dist_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Drop the PyPI attestations
+        if: inputs.dist_run_id != ''
+        # The files were attested when the original run published them; the
+        # attestation names that index and the action refuses to make a second
+        # one.  The upload creates fresh attestations for TestPyPI.
+        run: find dist -name '*.publish.attestation' -delete
+
       - name: Verify the artifact version
         if: inputs.dist_run_id != ''
         env:
