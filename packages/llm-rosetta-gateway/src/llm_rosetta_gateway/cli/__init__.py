@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 from ..cli_complete import ALIASES as _ALIASES
 from ..cli_complete import complete_gateway as _complete_gateway
 from ..cli_complete import complete_serve as _complete_serve
+from ._tls import ensure_ca_bundle
 from .banner import print_banner, print_shim_sources
 from ..config import (
     search_paths,
@@ -1383,6 +1384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         The exit code.
     """
     args = list(sys.argv[1:] if argv is None else argv)
+    ensure_ca_bundle()
     register_commands()
     at = _first_positional(args)
     if at is None:
