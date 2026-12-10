@@ -63,6 +63,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - Conversion losses share one `ConversionWarning` sink ([#990](https://github.com/Oaklight/llm-rosetta/issues/990)): the context list, a logger call and stdlib `warnings` become one, and a stripped image reports its loss.
 
 ### Fixed
+- **`llm-rosetta gateway init` writes no placeholder providers or models**: the three example entries are comments, and the file carries `config_version`, so the first load keeps them.
 - **Python 3.14 and the `-glibc` image work, and a native binary accepts its own `-c`** ([#2076](https://github.com/Oaklight/llm-rosetta/pull/2076)): libc/libz and the `Traversable` import are fixed.
 - **`quota.local` expands `{lane_home}` and `{lane_state_dir}`** ([#2077](https://github.com/Oaklight/llm-rosetta/pull/2077)): the canonical lane placeholders reach the quota command; the `acp` spellings remain aliases.
 - **An old container volume is cleaned even with the migration marker** ([#2073](https://github.com/Oaklight/llm-rosetta/pull/2073)): `data/acp` and `shims-cache` move to `data/lanes` and `cache`.
