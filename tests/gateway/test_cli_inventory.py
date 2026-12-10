@@ -137,13 +137,9 @@ def test_the_declared_gateway_commands_carry_the_summary_the_binary_registers():
     from llm_rosetta_gateway import cli as gateway_cli
 
     text = (ROOT / "packages/llm-rosetta-gateway/pyproject.toml").read_text()
-    declared = dict(
-        re.findall(
-            r'^(\w+)\s*=\s*"([\w.]+:\w+)"',
-            text.split('[project.entry-points."llm_rosetta.commands"]')[1],
-            re.M,
-        )
-    )
+    section = text.split('[project.entry-points."llm_rosetta.commands"]', 1)[1]
+    section = re.split(r"^\[", section, maxsplit=1, flags=re.M)[0]
+    declared = dict(re.findall(r'^(\w+)\s*=\s*"([\w.]+:\w+)"', section, re.M))
     assert set(declared) == {spec.name for spec in gateway_cli._COMMANDS}
     for spec in gateway_cli._COMMANDS:
         module, attr = declared[spec.name].split(":")
@@ -170,7 +166,7 @@ def test_the_ext_summary_names_every_ext_verb(capsys):
     assert missing == []
 
 
-@pytest.mark.parametrize("name", ["ext", "help"])
+@pytest.mark.parametrize("name", ["ext", "help", "completions"])
 def test_each_core_command_is_listed_by_help(name, capsys):
     cli.main(["help"])
     rows = [

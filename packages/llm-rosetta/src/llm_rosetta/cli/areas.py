@@ -13,10 +13,21 @@ The dispatcher learns the areas, their verbs and the verbs' summaries from the
 manifests alone (:func:`extension_areas` imports no extension code), so help
 works without importing the extension and in a build that strips docstrings.  The
 extension's code is imported only when a verb runs.
+
+An extension may also opt in to completing the words after a verb.  Its
+``commands`` module then defines::
+
+    def build_parser(verb: str) -> argparse.ArgumentParser | None:
+        # Return the parser ``llm-rosetta <area> <verb>`` reads, or None.
+
+The dispatcher imports the module only once the area and the verb are typed,
+and reads the parser's subcommands and option strings.  Without the function,
+a verb's words are not completed; the extension is otherwise unaffected.
 """
 
 from __future__ import annotations
 
+import argparse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -182,6 +193,40 @@ def resolve_extension_command(
             f"{COMMANDS_ATTRIBUTE} holds no callable for it"
         )
     return target
+
+
+#: The optional function an extension's ``commands`` module defines to let the
+#: dispatcher complete the words after a verb.
+COMPLETION_PARSER_ATTRIBUTE = "build_parser"
+
+
+def completion_parser(area: ExtensionArea, verb: str) -> argparse.ArgumentParser | None:
+    """Return the parser an extension offers for completing *verb*, if any.
+
+    The module is imported here, so call this only once the area and the verb
+    are typed; area-level completion reads the manifest and imports nothing.
+
+    Args:
+        area: The area, from :func:`extension_areas`.
+        verb: The verb whose arguments are being completed.
+
+    Returns:
+        The parser, or ``None`` when the extension does not opt in, its module
+        cannot be imported, or the function returns something else.  Completion
+        never reports an extension's failure.
+    """
+    try:
+        module = import_extension_module(area.ext_id, COMMANDS_MODULE)
+    except Exception:  # noqa: BLE001 - completion must never fail the shell
+        return None
+    builder = getattr(module, COMPLETION_PARSER_ATTRIBUTE, None)
+    if not callable(builder):
+        return None
+    try:
+        parser = builder(verb)
+    except Exception:  # noqa: BLE001 - one verb's parser must not break the rest
+        return None
+    return parser if isinstance(parser, argparse.ArgumentParser) else None
 
 
 def area_verbs(area: ExtensionArea) -> list[tuple[str, str]]:

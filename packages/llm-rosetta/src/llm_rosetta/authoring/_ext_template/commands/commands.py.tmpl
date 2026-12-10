@@ -11,3 +11,18 @@ from collections.abc import Sequence
 #: 2 usage error).  The verb's one-line summary is in plugin.yaml, under
 #: provides.commands.  Keep this a dict literal: ``llm-rosetta ext check`` reads it.
 COMMANDS = {{command_mapping}}
+
+# Optional: let ``llm-rosetta __complete`` complete the words after a verb.
+# The dispatcher imports this module only once the area and the verb are typed,
+# then reads the parser's subcommands and option strings.  Without it, only
+# ``-h`` and ``--help`` are offered after a verb.
+#
+# import argparse
+#
+# def build_parser(verb: str) -> argparse.ArgumentParser | None:
+#     """The parser ``llm-rosetta {{id}} <verb>`` reads, or None."""
+#     parser = argparse.ArgumentParser(prog=f"llm-rosetta {{id}} {verb}")
+#     parser.add_argument("--example", action="store_true")
+#     sub = parser.add_subparsers(dest="action")
+#     sub.add_parser("start")
+#     return parser

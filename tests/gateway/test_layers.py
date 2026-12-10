@@ -80,7 +80,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("operations", ("ops",)),
     ("engine", ("pipelines", "proxy")),
     ("serving", ("admin", "admin_api", "app")),
-    ("entry", ("__init__", "cli")),
+    ("entry", ("__init__", "cli", "cli_complete")),
 )
 
 #: The modules the package root keeps, and why each is not in a package.
@@ -90,6 +90,8 @@ ROOT_MODULES: dict[str, str] = {
     "surface": "the core surface level this gateway needs; its boundary with core",
     "updates": "reads the changelog the release workflow writes beside the "
     "package root, so a move changes that lookup",
+    "cli_complete": "the completion entry points load it on every <TAB>; a "
+    "move under cli/ would import the cli package first, and with it the server",
 }
 
 #: Function-local imports that reach a higher layer, as ``(file, layer unit,
@@ -310,11 +312,13 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "cli": (
         "app",
+        "cli_complete",
         "config",
         "observability",
         "ops",
         "shims",
     ),
+    "cli_complete": ("config",),
     "config": (
         "middleware",
         "model_types",

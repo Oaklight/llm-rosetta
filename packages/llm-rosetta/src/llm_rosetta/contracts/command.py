@@ -41,8 +41,14 @@ from typing import Any
 #: The entry point group a distribution declares its commands in.
 COMMAND_ENTRY_POINT_GROUP = "llm_rosetta.commands"
 
+#: The entry point group a distribution declares completion hooks in.  Each
+#: entry point is named after a command and points at a callable that takes the
+#: typed words after that command and returns candidates.  The target module
+#: must stay light: it is imported in a fresh process on every ``<TAB>``.
+COMPLETION_ENTRY_POINT_GROUP = "llm_rosetta.completions"
+
 #: Names the dispatcher owns; no distribution can register or declare them.
-CORE_COMMAND_NAMES: tuple[str, ...] = ("ext", "help")
+CORE_COMMAND_NAMES: tuple[str, ...] = ("ext", "help", "completions")
 
 #: The names the gateway distribution owns: its ``gateway`` area and the
 #: ``serve`` shortcut.  An extension id spelled like one would be shadowed by
@@ -61,10 +67,12 @@ _TARGET_RE = re.compile(
 
 __all__ = [
     "COMMAND_ENTRY_POINT_GROUP",
+    "COMPLETION_ENTRY_POINT_GROUP",
     "CORE_COMMAND_NAMES",
     "GATEWAY_COMMAND_NAMES",
     "CORE_OWNER",
     "CommandCatalog",
+    "CommandComplete",
     "CommandConflict",
     "CommandError",
     "CommandLoadError",
@@ -81,6 +89,11 @@ __all__ = [
 ]
 
 CommandMain = Callable[[Sequence[str] | None], int]
+
+#: Suggests the words that may follow a command.  It receives the words already
+#: typed after the command name (the word being completed excluded) and returns
+#: the candidates; an empty result means "no suggestion".
+CommandComplete = Callable[[Sequence[str]], Sequence[str]]
 
 
 class CommandError(Exception):
@@ -112,11 +125,17 @@ class CommandSpec:
         summary: One line for the help text.
         target: ``"package.module:callable"``; the callable is
             ``main(argv: Sequence[str] | None = None) -> int``.
+        complete: Optional suggestion hook for ``llm-rosetta __complete``.  It
+            receives the words typed after the command name, without the word
+            being completed, and returns the candidates.  The hook runs in the
+            completion process, so it must not import the command's own module
+            or do other slow work; a command with no hook offers no words.
     """
 
     name: str
     summary: str
     target: str
+    complete: CommandComplete | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _NAME_RE.match(self.name):

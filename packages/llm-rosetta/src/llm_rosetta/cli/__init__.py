@@ -1,6 +1,7 @@
 """The ``llm-rosetta`` command: a dispatcher over registered subcommands.
 
-Core owns two names, ``ext`` (manage extensions) and ``help``.  Every other
+Core owns three names: ``ext`` (manage extensions), ``help`` and
+``completions`` (shell completion).  Every other
 command is contributed by an installed distribution through
 :mod:`llm_rosetta.contracts.command`: the gateway adds ``gateway`` (with the
 verbs ``serve``, ``init`` and the rest) and the ``serve`` shortcut.  Running ``llm-rosetta`` with no arguments prints the list; it never
@@ -35,6 +36,7 @@ _CORE_SUMMARIES = {
         "install-cli, doctor, new, check, migrate"
     ),
     "help": "Show this list, or the help of one command",
+    "completions": "Print or install the shell completion script",
 }
 
 _GATEWAY_HINT = (
@@ -252,6 +254,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         target, extra = rest[0], list(rest[1:])
         if target == "ext":
             return _ext([*extra, "--help"])
+        if target == "completions":
+            return _completions([*extra, "--help"])
         catalog = command_catalog()
         if target not in catalog.commands and target not in catalog.conflicts:
             areas, _ = _areas()
@@ -263,6 +267,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_named(target, [*extra, "--help"] if extra else ["--help"])
     if name == "ext":
         return _ext(rest)
+    if name in ("completions", "auto-completions"):
+        return _completions(rest)
+    if name == "__complete":
+        return _complete(rest)
     return _run_named(name, rest)
 
 
@@ -271,6 +279,30 @@ def _ext(argv: Sequence[str]) -> int:
     from llm_rosetta.extensions._cli import ext_main
 
     return _guarded("ext", lambda: ext_main(argv, EXT_VERBS))
+
+
+def _completions(argv: Sequence[str]) -> int:
+    from llm_rosetta.cli.completions import main as completions_main
+
+    return _guarded("completions", lambda: completions_main(argv))
+
+
+def _complete(argv: Sequence[str]) -> int:
+    """The hidden ``__complete`` command: print candidates, one per line.
+
+    It is what the generated shell scripts call on every ``<TAB>``.  A failure
+    while resolving the context prints nothing and exits 0, so a broken
+    extension can never leave the shell without completion.
+    """
+    from llm_rosetta.cli.completions import candidates
+
+    try:
+        words = candidates(argv)
+    except Exception:  # noqa: BLE001 - completion must never fail the shell
+        words = []
+    for word in words:
+        print(word)
+    return 0
 
 
 if __name__ == "__main__":
