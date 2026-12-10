@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from _ext_wheels import build_wheel
@@ -45,3 +46,18 @@ def test_an_extension_already_in_that_folder_is_loaded_without_a_shims_section(
 
     assert report is not None
     assert get_shim("acme--chat_completions") is not None
+
+
+def test_startup_puts_the_tools_bin_first_on_path(tmp_path, monkeypatch):
+    from llm_rosetta_gateway.config.settings import configure_extensions
+
+    _root(monkeypatch, tmp_path)
+    tools_bin = tmp_path / "root" / "tools" / "bin"
+    tools_bin.mkdir(parents=True)
+    monkeypatch.setenv("PATH", "/usr/bin")
+
+    configure_extensions()
+    configure_extensions()
+
+    assert os.environ["PATH"].split(os.pathsep)[0] == str(tools_bin)
+    assert os.environ["PATH"].split(os.pathsep).count(str(tools_bin)) == 1
