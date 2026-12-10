@@ -5,6 +5,13 @@ the one in memory, and — when the operator presses update — may this process
 replace itself.  Both are facts about the running installation, so they live
 beside the gateway rather than in the admin layer.
 
+Only PyPI is asked.  Every release that is not a development build — alpha,
+beta, release candidate and final — is published there, and development
+builds on TestPyPI are not offered at all: :func:`release_channel` decides
+from the running version which of those a build may see.  A stable build is
+offered finals only; a release candidate is offered later candidates and
+finals.
+
 Nothing here talks to PyPI on import.  :func:`check` caches a successful
 answer for :data:`CACHE_SECONDS` and a failed one for
 :data:`FAILURE_CACHE_SECONDS`, so a panel left open costs one request per six
@@ -33,6 +40,15 @@ PYPI_RELEASE_JSON = "https://pypi.org/pypi/{name}/{version}/json"
 CORE_DIST = "llm-rosetta"
 GATEWAY_DIST = "llm-rosetta-gateway"
 
+#: A released binary is a GitHub release asset.  GitHub serves those through
+#: its own CDN, so the notice names this URL and nothing else.
+BINARY_ASSET_URL = (
+    "https://github.com/Oaklight/llm-rosetta/releases/download/v{version}/{asset}"
+)
+BINARY_ASSET = "llm-rosetta-gateway-{version}-{platform}{exe}"
+RELEASE_PAGE = "https://github.com/Oaklight/llm-rosetta/releases/tag/v{version}"
+DOCKER_IMAGE = "oaklight/llm-rosetta-gateway:{version}"
+
 #: How long one probe of PyPI is reused.  A release is not news for six hours.
 CACHE_SECONDS = 6 * 3600
 
@@ -49,6 +65,10 @@ _VERSION_RE = re.compile(
     r"^(?:(\d+)!)?(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?(?:\.post(\d+))?(?:\.dev(\d+))?$",
     re.IGNORECASE,
 )
+
+#: A development build, and the pre-release forms (:func:`release_channel`).
+_DEV_RE = re.compile(r"\.dev\d+", re.IGNORECASE)
+_PRE_RE = re.compile(r"(a|b|rc)\d+$", re.IGNORECASE)
 
 
 def parse_version(text: str) -> tuple[Any, ...]:
@@ -152,6 +172,177 @@ def self_update_status(target: str | None) -> dict[str, Any]:
     return {"allowed": True, "reason": None}
 
 
+# -- Which releases this build may see -------------------------------------
+
+
+def release_channel(version: str) -> str:
+    """The channel a running version belongs to.
+
+    Args:
+        version: The version string, normally ``__version__``.
+
+    Returns:
+        ``"dev"`` for a development build, ``"prerelease"`` for an alpha,
+        beta or release candidate, and ``"stable"`` for a final release.  A
+        local build segment (``+g1234abc``) does not change the answer.
+    """
+    base = (version or "").strip().split("+", 1)[0]
+    if _DEV_RE.search(base):
+        return "dev"
+    if _PRE_RE.search(base):
+        return "prerelease"
+    return "stable"
+
+
+def offered_versions(releases: dict[str, Any], channel: str) -> list[str]:
+    """The published versions *channel* may be offered.
+
+    Development builds are never offered — they live on TestPyPI, which this
+    module does not ask — and a stable build is offered finals only, so an
+    alpha or a release candidate of the next minor is not pushed at it.
+    """
+    versions = []
+    for version in releases:
+        if not isinstance(version, str):
+            continue
+        base = version.split("+", 1)[0]
+        if _DEV_RE.search(base):
+            continue
+        if channel == "stable" and _PRE_RE.search(base):
+            continue
+        versions.append(version)
+    return versions
+
+
+def latest_release(releases: dict[str, Any], channel: str) -> str | None:
+    """The newest offered version in a PyPI ``releases`` mapping."""
+    versions = offered_versions(releases, channel)
+    if not versions:
+        return None
+    return max(versions, key=parse_version)
+
+
+# -- How this installation would take an update ---------------------------
+
+
+def metadata_installed(name: str) -> bool:
+    """Whether *name* has distribution metadata in this interpreter."""
+    try:
+        importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    except Exception:
+        return False
+    return True
+
+
+def in_container() -> bool:
+    """Whether this process runs in a container."""
+    return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+
+
+def install_kind() -> str:
+    """How this installation is updated.
+
+    Returns:
+        ``"editable"`` for a source checkout, ``"container"`` inside a
+        container (the image is the artifact, not the files in it),
+        ``"binary"`` when no distribution metadata is present — a Nuitka
+        build — ``"pip"`` when pip can replace this environment, and
+        ``"unknown"`` otherwise.
+    """
+    if is_editable(CORE_DIST) or is_editable(GATEWAY_DIST):
+        return "editable"
+    if in_container():
+        return "container"
+    if not metadata_installed(GATEWAY_DIST) and not metadata_installed(CORE_DIST):
+        return "binary"
+    if pip_available():
+        return "pip"
+    return "unknown"
+
+
+_ARCHES = {
+    "x86_64": "x86_64",
+    "amd64": "x86_64",
+    "aarch64": "arm64",
+    "arm64": "arm64",
+}
+
+
+def _is_musl() -> bool:
+    """Whether the C library is musl, by the one call glibc answers."""
+    try:
+        os.confstr("CS_GNU_LIBC_VERSION")
+    except (AttributeError, OSError, ValueError):
+        return True
+    return False
+
+
+def binary_platform() -> str | None:
+    """The platform tag the release names this binary build by."""
+    import platform as _platform
+
+    system = _platform.system().lower()
+    arch = _ARCHES.get(_platform.machine().lower())
+    if arch is None:
+        return None
+    if system == "linux":
+        return f"linux-{arch}" + ("-musl" if _is_musl() else "")
+    if system == "darwin" and arch == "arm64":
+        return "macos-arm64"
+    if system == "windows" and arch == "x86_64":
+        return "windows-x86_64"
+    return None
+
+
+def binary_url(version: str) -> str:
+    """The release asset this machine's binary is downloaded from."""
+    tag = binary_platform()
+    if tag is None:
+        return RELEASE_PAGE.format(version=version)
+    asset = BINARY_ASSET.format(
+        version=version, platform=tag, exe=".exe" if tag.startswith("windows") else ""
+    )
+    return BINARY_ASSET_URL.format(version=version, asset=asset)
+
+
+def _pip_command(version: str) -> str:
+    pre = " --pre" if _PRE_RE.search(version.split("+", 1)[0]) else ""
+    return (
+        f"pip install{pre} --upgrade llm-rosetta=={version} "
+        f"llm-rosetta-gateway=={version}"
+    )
+
+
+def install_hint(target: str | None, kind: str | None = None) -> dict[str, Any]:
+    """The action that would take this installation to *target*.
+
+    Args:
+        target: The version on offer, or ``None`` when there is none.
+        kind: :func:`install_kind`, when the caller already knows it.
+
+    Returns:
+        ``{"kind": str, "command": str | None, "url": str | None}`` — a
+        pip command, a release asset URL or a ``docker pull`` line.  A
+        source checkout gets no command: its package manager owns it.
+    """
+    kind = kind or install_kind()
+    if not target:
+        return {"kind": kind, "command": None, "url": None}
+    if kind == "pip":
+        return {"kind": kind, "command": _pip_command(target), "url": None}
+    if kind == "binary":
+        return {"kind": kind, "command": None, "url": binary_url(target)}
+    if kind == "container":
+        return {
+            "kind": kind,
+            "command": f"docker pull {DOCKER_IMAGE.format(version=target)}",
+            "url": None,
+        }
+    return {"kind": kind, "command": None, "url": None}
+
+
 def read_changelog(lang: str) -> str:
     """Return the bundled changelog, or ``""`` when the build has none.
 
@@ -171,8 +362,13 @@ def read_changelog(lang: str) -> str:
         return ""
 
 
-async def _fetch_latest(client: Any, name: str) -> str | None:
-    """The latest version PyPI lists for ``name``, or ``None``."""
+async def _fetch_releases(client: Any, name: str) -> dict[str, Any] | None:
+    """Every version PyPI publishes for ``name``, or ``None``.
+
+    ``info.version`` is not enough: PyPI keeps it on the newest *final*
+    release, so a release candidate — and every version currently offered to
+    a candidate — is invisible there.
+    """
     try:
         response = await client.get(PYPI_JSON.format(name=name))
     except Exception:
@@ -180,11 +376,10 @@ async def _fetch_latest(client: Any, name: str) -> str | None:
     if response.status_code != 200:
         return None
     try:
-        info = response.json().get("info") or {}
+        releases = response.json().get("releases")
     except ValueError:
         return None
-    version = info.get("version")
-    return version if isinstance(version, str) and version else None
+    return releases if isinstance(releases, dict) else None
 
 
 def _pick_update(current: dict[str, str], latest: dict[str, str | None]) -> str | None:
@@ -214,12 +409,35 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
         force: Ignore the cache (the panel's own refresh button).
 
     Returns:
-        The payload the admin endpoint serves: what is running, what PyPI
-        lists, and the one update that would apply to both.
+        The payload the admin endpoint serves: what is running, its
+        ``channel``, what PyPI offers that channel, the one update that would
+        apply to both distributions, and the ``install`` action for this
+        installation.  A development build is answered without a request:
+        its releases live on TestPyPI and are not offered.
     """
     now = time.time()
     if not force and _cache["payload"] and now - _cache["at"] < _cache["ttl"]:
         return _cache["payload"]
+
+    current = running_versions()
+    channel = release_channel(current.get("core") or current.get("gateway") or "")
+    kind = install_kind()
+
+    if channel == "dev":
+        payload = {
+            "checked": False,
+            "checked_at": int(now),
+            "channel": channel,
+            "current": current,
+            "latest": {"core": None, "gateway": None},
+            "update": None,
+            "self_update": {"allowed": False, "reason": "development_build"},
+            "install": install_hint(None, kind),
+        }
+        _cache["payload"] = payload
+        _cache["at"] = now
+        _cache["ttl"] = CACHE_SECONDS
+        return payload
 
     from ._vendor.httpclient import AsyncClient
 
@@ -229,19 +447,23 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
         async with AsyncClient(timeout=6, proxy=proxy) as client:
             # One round trip, not two: an index that hangs costs the panel one
             # timeout rather than a queue of them.
-            core_latest, gateway_latest = await asyncio.gather(
-                _fetch_latest(client, CORE_DIST),
-                _fetch_latest(client, GATEWAY_DIST),
+            core_releases, gateway_releases = await asyncio.gather(
+                _fetch_releases(client, CORE_DIST),
+                _fetch_releases(client, GATEWAY_DIST),
             )
+        if core_releases is not None:
+            core_latest = latest_release(core_releases, channel)
+        if gateway_releases is not None:
+            gateway_latest = latest_release(gateway_releases, channel)
     except Exception:
         core_latest = gateway_latest = None
 
-    current = running_versions()
     latest = {"core": core_latest, "gateway": gateway_latest}
     target = _pick_update(current, latest)
     payload = {
         "checked": core_latest is not None or gateway_latest is not None,
         "checked_at": int(now),
+        "channel": channel,
         "current": current,
         "latest": latest,
         "update": (
@@ -253,6 +475,7 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
             else None
         ),
         "self_update": self_update_status(target),
+        "install": install_hint(target, kind),
     }
     # A success is reused for six hours; a failure for five minutes, so an
     # offline gateway costs one timeout per window rather than one per panel

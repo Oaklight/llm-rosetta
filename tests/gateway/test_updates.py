@@ -18,6 +18,7 @@ import pytest
 
 from _admin_app import fake_app
 from llm_rosetta_gateway import updates
+from llm_rosetta_gateway.cli import _update_notice
 
 
 # -- Version order ---------------------------------------------------------
@@ -79,10 +80,14 @@ class _Response:
 
 
 class _FakeClient:
-    """A client that answers from a table and records what was asked."""
+    """A client that answers from a table and records what was asked.
+
+    ``table`` maps a distribution to a version (one release, final or not) or
+    to a ``releases`` mapping when a test needs several versions.
+    """
 
     calls: list[str] = []
-    table: dict[str, str] = {}
+    table: dict[str, Any] = {}
 
     def __init__(self, **_: Any) -> None:
         pass
@@ -95,12 +100,16 @@ class _FakeClient:
 
     async def get(self, url: str) -> _Response:
         _FakeClient.calls.append(url)
-        for name, version in _FakeClient.table.items():
+        for name, entry in _FakeClient.table.items():
             if url == f"https://pypi.org/pypi/{name}/json":
-                return _Response(200, {"info": {"version": version}})
+                if isinstance(entry, dict):
+                    return _Response(200, {"releases": entry})
+                return _Response(
+                    200, {"info": {"version": entry}, "releases": {entry: []}}
+                )
             # A release page exists for every version of a listed name.
             if url.startswith(f"https://pypi.org/pypi/{name}/"):
-                return _Response(200, {"info": {"version": version}})
+                return _Response(200, {"info": {"version": "listed"}})
         return _Response(404, {})
 
 
@@ -499,3 +508,170 @@ def test_the_restart_route_refuses_when_self_update_is_off(
     response = asyncio.run(_click())
     assert response.status_code == 403
     assert restarts == []
+
+
+# -- Channels --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("version", "channel"),
+    [
+        ("0.14.0.dev59", "dev"),
+        ("0.14.0rc2", "prerelease"),
+        ("0.14.0a1", "prerelease"),
+        ("0.14.0b2", "prerelease"),
+        ("0.14.0", "stable"),
+        ("0.14.0.post1", "stable"),
+        ("0.14.0rc2+g1234abc", "prerelease"),
+    ],
+)
+def test_the_channel_follows_the_running_version(version: str, channel: str) -> None:
+    assert updates.release_channel(version) == channel
+
+
+def test_a_stable_build_is_offered_finals_only() -> None:
+    releases = {
+        "0.13.0": [],
+        "0.14.0": [],
+        "0.15.0a1": [],
+        "0.15.0rc1": [],
+        "0.14.0.dev9": [],
+    }
+    assert updates.latest_release(releases, "stable") == "0.14.0"
+    assert sorted(updates.offered_versions(releases, "stable")) == ["0.13.0", "0.14.0"]
+
+
+def test_a_candidate_build_is_offered_candidates_and_finals() -> None:
+    releases = {"0.14.0rc1": [], "0.14.0rc2": [], "0.14.0.dev9": [], "0.14.0": []}
+    assert updates.latest_release(releases, "prerelease") == "0.14.0"
+
+
+def test_a_development_build_makes_no_request(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        updates,
+        "running_versions",
+        lambda: {"core": "0.14.0.dev59", "gateway": "0.14.0.dev59"},
+    )
+    payload = asyncio.run(updates.check())
+    assert payload["channel"] == "dev"
+    assert payload["update"] is None
+    assert fake_index.calls == []
+
+
+def test_a_candidate_offers_a_later_candidate(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_index.table = {
+        "llm-rosetta": {"0.14.0rc1": [], "0.14.0rc2": [], "0.14.0.dev9": []}
+    }
+    monkeypatch.setattr(
+        updates,
+        "running_versions",
+        lambda: {"core": "0.14.0rc1", "gateway": "0.14.0rc1"},
+    )
+    payload = asyncio.run(updates.check())
+    assert payload["channel"] == "prerelease"
+    assert payload["update"]["version"] == "0.14.0rc2"
+
+
+def test_a_stable_build_is_not_offered_a_candidate(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_index.table = {"llm-rosetta": {"0.14.0": [], "0.15.0rc1": []}}
+    monkeypatch.setattr(
+        updates, "running_versions", lambda: {"core": "0.14.0", "gateway": "0.14.0"}
+    )
+    assert asyncio.run(updates.check())["update"] is None
+
+
+# -- The install hint ------------------------------------------------------
+
+
+def test_a_pip_install_gets_the_command() -> None:
+    assert updates.install_hint("0.15.0", "pip")["command"] == (
+        "pip install --upgrade llm-rosetta==0.15.0 llm-rosetta-gateway==0.15.0"
+    )
+    assert updates.install_hint("0.15.0rc1", "pip")["command"].startswith(
+        "pip install --pre --upgrade"
+    )
+
+
+def test_a_binary_install_gets_the_release_asset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(updates, "binary_platform", lambda: "linux-x86_64")
+    hint = updates.install_hint("0.15.0", "binary")
+    assert hint["url"] == (
+        "https://github.com/Oaklight/llm-rosetta/releases/download/v0.15.0/"
+        "llm-rosetta-gateway-0.15.0-linux-x86_64"
+    )
+
+
+def test_a_windows_binary_names_its_exe(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(updates, "binary_platform", lambda: "windows-x86_64")
+    assert updates.binary_url("0.15.0").endswith(
+        "llm-rosetta-gateway-0.15.0-windows-x86_64.exe"
+    )
+
+
+def test_a_container_gets_a_pull_line() -> None:
+    assert updates.install_hint("0.15.0", "container")["command"] == (
+        "docker pull oaklight/llm-rosetta-gateway:0.15.0"
+    )
+
+
+def test_a_source_checkout_gets_no_command() -> None:
+    hint = updates.install_hint("0.15.0", "editable")
+    assert hint["command"] is None and hint["url"] is None
+
+
+def test_the_notice_names_the_version_and_the_action() -> None:
+    line = _update_notice(
+        {
+            "current": {"gateway": "0.14.0"},
+            "update": {"version": "0.15.0"},
+            "install": {"command": "pip install --upgrade x"},
+        }
+    )
+    assert line == (
+        "  update available: 0.15.0 (running 0.14.0) — pip install --upgrade x"
+    )
+
+
+def test_the_notice_is_silent_when_up_to_date() -> None:
+    assert _update_notice({"update": None}) is None
+
+
+# -- The install kind ------------------------------------------------------
+
+
+def test_an_editable_checkout_is_its_own_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(updates, "is_editable", lambda name: True)
+    assert updates.install_kind() == "editable"
+
+
+def test_a_container_is_updated_by_pulling_the_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(updates, "is_editable", lambda name: False)
+    monkeypatch.setattr(updates, "in_container", lambda: True)
+    assert updates.install_kind() == "container"
+
+
+def test_a_build_without_metadata_is_a_binary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(updates, "is_editable", lambda name: False)
+    monkeypatch.setattr(updates, "in_container", lambda: False)
+    monkeypatch.setattr(updates, "metadata_installed", lambda name: False)
+    assert updates.install_kind() == "binary"
+
+
+def test_a_metadata_install_with_pip_is_a_pip_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(updates, "is_editable", lambda name: False)
+    monkeypatch.setattr(updates, "in_container", lambda: False)
+    monkeypatch.setattr(updates, "metadata_installed", lambda name: True)
+    monkeypatch.setattr(updates, "pip_available", lambda: True)
+    assert updates.install_kind() == "pip"

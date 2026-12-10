@@ -317,6 +317,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "observability",
         "ops",
         "shims",
+        "updates",
     ),
     "cli_complete": ("config",),
     "config": (

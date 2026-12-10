@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import asyncio
@@ -1005,6 +1006,60 @@ def _command_parser(name: str, description: str) -> argparse.ArgumentParser:
     return parser
 
 
+def _server_ssl_context(config: Any) -> Any:
+    """The TLS context for a configured certificate pair, or ``None``."""
+    if not (config.tls_cert and config.tls_key):
+        return None
+    import ssl
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(config.tls_cert, config.tls_key)
+    return context
+
+
+def _update_notice(payload: dict[str, Any]) -> str | None:
+    """The one line ``serve`` prints when a newer release exists.
+
+    The action names this installation's own route — a pip command, the
+    release binary's URL, or ``docker pull`` — because the operator runs it,
+    not the gateway: an update can cross a breaking change, so the decision
+    stays with the person who reads the release notes.
+    """
+    target = (payload.get("update") or {}).get("version")
+    if not target:
+        return None
+    current = (payload.get("current") or {}).get("gateway") or "?"
+    hint = payload.get("install") or {}
+    advice = hint.get("command") or hint.get("url") or ""
+    line = f"  update available: {target} (running {current})"
+    if advice:
+        line += f" — {advice}"
+    return line
+
+
+def _start_update_check(proxy: str | None) -> None:
+    """Ask the index once, in the background; never hold up the server.
+
+    The answer is cached for six hours per process and a failure is silent,
+    so an air-gapped host pays one short timeout rather than a delay at
+    startup or a line of noise.  A development build is answered without a
+    request, so the thread prints nothing.
+    """
+
+    def _run() -> None:
+        from .. import updates
+
+        try:
+            payload = asyncio.run(updates.check(proxy))
+        except Exception:  # noqa: BLE001 - a notice must never break serve
+            return
+        line = _update_notice(payload)
+        if line:
+            print(line, flush=True)
+
+    threading.Thread(target=_run, name="update-check", daemon=True).start()
+
+
 def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     """Start the gateway server (the default)"""
     from ..app import create_app
@@ -1090,12 +1145,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     socket_path = args.socket or config.socket
 
     # Build TLS context when cert/key are configured
-    ssl_context = None
-    if config.tls_cert and config.tls_key:
-        import ssl
-
-        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ssl_context.load_cert_chain(config.tls_cert, config.tls_key)
+    ssl_context = _server_ssl_context(config)
 
     logger.info("Config loaded from %s", config_path)
     if socket_path:
@@ -1110,6 +1160,9 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
         logger.info("Verbose logging enabled (DEBUG level)")
     if config.log_bodies:
         logger.info("Request/response body logging enabled")
+
+    if not args.no_banner and getattr(config, "update_check", True):
+        _start_update_check(getattr(config, "proxy", None))
 
     async def _run() -> None:
         app = await create_app(
