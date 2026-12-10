@@ -10,7 +10,15 @@ title: 升级
 
 - **1.0 之前保持同步版本号。** 发布 `v0.15.0` 即同时发布 `llm-rosetta 0.15.0` 与 `llm-rosetta-gateway 0.15.0`；发布流程会拒绝两个 `__version__` 与 tag 不一致的情况。
 - **同 minor 兼容。** 网关声明 `llm-rosetta>=0.14.0.dev0,<0.15`：核心的 patch 版本无需新网关即可被接受；核心升 minor 则需要配套的网关发布。下界的 `.dev0` 是为了让 TestPyPI 上的 dev 配对能够解析；正式的 `0.14.0` 发布时会去掉它（`>=0.14.0,<0.15`），以免已发布的网关从 PyPI 拉到开发版核心。
-- **dev 构建**（`0.14.0.devN`）发布到 TestPyPI。为 dev 构建的 Docker 镜像使用该预发布版本号本身作为标签（`0.14.0.devN-python`）。它们用于验证发布线，不用于生产。
+- **dev 构建**（`0.14.0.devN`）发布到 TestPyPI。请按精确版本同时安装两个包，因为 `gateway` extra 不锁定配对版本：
+
+  ```bash
+  pip install --index-url https://test.pypi.org/simple/ \
+    --extra-index-url https://pypi.org/simple/ \
+    llm-rosetta==0.14.0.devN llm-rosetta-gateway==0.14.0.devN
+  ```
+
+  为 dev 构建的 Docker 镜像使用该预发布版本号作为标签（`0.14.0.devN-dev`；`:dev` 跟随最新）。它们用于验证发布线，不用于生产。
 
 ## 0.14.0：ROOT 布局
 
