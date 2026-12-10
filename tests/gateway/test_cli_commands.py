@@ -314,6 +314,22 @@ class TestInitAddDb:
         assert target.is_file()
         assert "Created config" in capsys.readouterr().out
 
+    def test_init_creates_no_placeholder_providers(self, tmp_path):
+        from llm_rosetta_gateway.config.loader import load_config_raw
+
+        target = tmp_path / "config.jsonc"
+
+        assert cli.main(["init", "--config", str(target)]) == 0
+
+        text = target.read_text(encoding="utf-8")
+        assert '// "providers"' in text
+        assert '"gpt-4o": "chat_completions"' in text
+
+        data = load_config_raw(str(target))
+        assert data["providers"] == {}
+        assert data["models"] == {}
+        assert target.read_text(encoding="utf-8") == text, "loading keeps the comments"
+
     def test_init_refuses_an_existing_config(self, tmp_path):
         target = tmp_path / "config.jsonc"
         cli.main(["init", "--config", str(target)])

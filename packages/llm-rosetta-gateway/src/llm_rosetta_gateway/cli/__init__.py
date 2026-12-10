@@ -124,30 +124,42 @@ def _cmd_init(args: argparse.Namespace) -> None:
         print("Use --edit / -e to modify it, or remove it first.", file=sys.stderr)
         sys.exit(1)
 
-    template = {
-        "providers": {
-            "chat_completions": {
-                "api_key": "${OPENAI_API_KEY}",
-                "base_url": "https://api.openai.com/v1",
-            },
-            "messages": {
-                "api_key": "${ANTHROPIC_API_KEY}",
-                "base_url": "https://api.anthropic.com",
-            },
-            "google_generate": {
-                "api_key": "${GOOGLE_API_KEY}",
-                "base_url": "https://generativelanguage.googleapis.com",
-            },
-        },
-        "models": {
-            "gpt-4o": "chat_completions",
-            "claude-sonnet-4-20250514": "messages",
-            "gemini-2.0-flash": "google_generate",
-        },
-        "server": {"host": "0.0.0.0", "port": 8765},
-    }
+    template = """{
+  // Add provider accounts here; the key is the name a model references.
+  //
+  // "providers": {
+  //   "chat_completions": {
+  //     "api_key": "${OPENAI_API_KEY}",
+  //     "base_url": "https://api.openai.com/v1"
+  //   },
+  //   "messages": {
+  //     "api_key": "${ANTHROPIC_API_KEY}",
+  //     "base_url": "https://api.anthropic.com"
+  //   },
+  //   "google_generate": {
+  //     "api_key": "${GOOGLE_API_KEY}",
+  //     "base_url": "https://generativelanguage.googleapis.com"
+  //   }
+  // },
+  //
+  // Then map model names to a provider:
+  //
+  // "models": {
+  //   "gpt-4o": "chat_completions",
+  //   "claude-sonnet-4-20250514": "messages",
+  //   "gemini-2.0-flash": "google_generate"
+  // },
+  "config_version": 6,
+  "providers": {},
+  "models": {},
+  "server": {"host": "0.0.0.0", "port": 8765}
+}
+"""
 
-    _write_jsonc(config_path, template)
+    os.makedirs(os.path.dirname(config_path) or ".", exist_ok=True)
+    with open(config_path, "w", encoding="utf-8") as handle:
+        handle.write(template)
+    os.chmod(config_path, 0o600)
     print(f"Created config at {config_path}")
     print("Edit it to add your API keys, then run: llm-rosetta-gateway")
 
