@@ -244,13 +244,14 @@ quota:
   local:
     argv: ["{acp_argv0}", "-p", "/usage", "--output-format", "json"]
     env:
-      ANTIGRAVITY_APP_DATA_DIR: "{acp_home}"
+      ANTIGRAVITY_APP_DATA_DIR: "{lane_home}"
     timeout: 60
 ```
 
 网关用通道自己的环境与配置目录运行该命令 —— 与 agent 使用同一个登录、同一个账号。
-`{acp_home}`、`{acp_state_dir}` 和 `{acp_argv0}` 由 provider 条目展开；先应用 `acp.env`，
-再应用 `local.env`，因此声明可以只为这次读取覆盖某个服务方变量。`local.timeout` 默认
+`{lane_home}`、`{lane_state_dir}` 和 `{acp_argv0}` 由 provider 条目展开（`{acp_home}` 与
+`{acp_state_dir}` 仍为别名）；先应用 provider 条目顶层的 `acp_env`，再应用
+`local.env`，因此声明可以只为这次读取覆盖某个服务方变量。`local.timeout` 默认
 30 秒。探针的 `parse_local(body)` 解码 stdout 的 JSON，返回 `(plan, windows)`，可以是
 同步或异步。
 

@@ -33,10 +33,12 @@ pip install llm-rosetta-gateway
 | 标签 | 基础镜像 | 大小 | 用途 |
 |------|---------|------|------|
 | `:<ver>` / `latest` | Alpine + 二进制 | ~21 MB | 默认，最小 |
-| `:<ver>-glibc` | busybox:glibc + 二进制 | ~25 MB | 仅 glibc 环境 |
+| `:<ver>-glibc` | debian:trixie-slim + 二进制 | ~100 MB | 仅 glibc 环境 |
 | `:<ver>-python` | python:alpine + pip | ~80 MB | 需要 pip 扩展 |
 
 任何镜像都不带 Node.js 或智能体 CLI：`llm-rosetta ext install-cli <id>` 把它们装进 `/config/tools`，换镜像时它们仍在（[外部程序](../guide/extensions.md#external-programs)）。
+
+挂载的 `/config` 就是网关的 ROOT —— `config.jsonc`、`extensions/`、`tools/`、`data/`、`state/` 与 `cache/`。见[路径与 ROOT](../gateway/paths.md)。
 
 ```bash
 # 默认（Alpine，推荐）

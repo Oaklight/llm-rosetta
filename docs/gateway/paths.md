@@ -87,7 +87,7 @@ migrated    yes  (/home/ada/.local/share/llm-rosetta/state/migrated.json)
 | `tunnel/profile.json` | `data/tunnel/profile.json` |
 | `tunnel/` 控制套接字 | 不移动；归档到冲突目录，因为套接字无法移动，下一次启动会创建自己的套接字 |
 
-冲突一律归档，绝不覆盖。无法读取的目录树会记录为错误并继续执行；服务器仍然启动。标记阻止第二次运行，移动过程也不会删除无法放置的文件。
+冲突一律归档，绝不覆盖。无法读取的目录树会记录为错误并继续执行；服务器仍然启动。标记阻止第二次完整运行；ROOT 内的两个旧名字仍会在每次启动时检查（见下文），移动过程也不会删除无法放置的文件。
 
 Docker 卷就是 ROOT。pre-ROOT 镜像写出的卷会把 `data/acp` 和 `shims-cache` 直接放在 `/config` 下；第一次启动会把它们移到 `data/lanes` 和 `cache`。这项检查在已经带有标记的卷上也会运行，因此早期 0.14 开发镜像写出的卷不会留下旧名字。
 

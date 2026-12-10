@@ -83,15 +83,18 @@ generateContent 请求照常转换后就到达它。
 `<data_dir>/lanes/<provider>`，并用 `--gemini-dir` 指向它来启动 ACP agent 和管理面板的
 登录。桌面 Linux 上 `agy` 把 token 放在整机共享的 keyring 里；无头主机或容器里没有
 keyring，`agy` 会把文件形式的 token 写在该目录下。把网关的数据目录挂载到卷上，
-重启网关或部署新镜像后都能复用这次登录。在提供方条目里设置 `acp.home` 可以切换到
+重启网关或部署新镜像后都能复用这次登录。在提供方条目里设置 `lane.home` 可以切换到
 另一个已保存的目录：
 
 ```jsonc
 "antigravity": {
   "type": "antigravity--acp",
-  "acp": {"home": "saved/antigravity-work"}
+  "lane": {"home": "saved/antigravity-work"}
 }
 ```
+
+`lane` 是 0.14.0 起的规范配置块；`acp` 是已弃用的别名，仍可继续使用一个 minor。
+同一个提供方条目只能写其中一个，两者同时出现会被拒绝。
 
 认证卡片提供 **Start browser sign-in**：它运行
 `agy acp --login --gemini-dir <home>`，打开 Google 登录页，接收粘贴的授权码，
@@ -101,13 +104,13 @@ keyring，`agy` 会把文件形式的 token 写在该目录下。把网关的数
 
 ## 切换 agent 版本
 
-agent 命令指定的是**安装**，`acp.home` 指定的是**配置**。要运行另一个 `agy`
-版本，把 `acp.argv` 指向它，配置目录保持不变：
+agent 命令指定的是**安装**，`lane.home` 指定的是**配置**。要运行另一个 `agy`
+版本，把 `lane.argv` 指向它，配置目录保持不变：
 
 ```jsonc
 "antigravity": {
   "type": "antigravity--acp",
-  "acp": {
+  "lane": {
     "home": "saved/antigravity-work",
     "argv": ["/opt/agy-1.7/bin/agy", "acp"]
   }
@@ -129,7 +132,7 @@ agent 命令指定的是**安装**，`acp.home` 指定的是**配置**。要运�
 `["<agy>", "acp"]`，或在该配置目录里直接运行 CLI 登录。
 
 如果命令本身已经带 `--gemini-dir`，该目录就是登录写入的配置目录。不要设置
-`acp.home`，或把它设为同一路径：两个不同目录会被拒绝，而不是让 agent 与登录
+`lane.home`，或把它设为同一路径：两个不同目录会被拒绝，而不是让 agent 与登录
 各写一处。
 
 ## 模型
@@ -195,9 +198,9 @@ schema —— 网关就关闭会话，把整段对话重放进一个列出新工
   请求仍然一个请求一个会话，因为猜出来的身份可能把一个对话的记录交给另一个对话。
 - **重启后每个对话各重放一次。** 台账是易失的：它描述的是活着的 agent 会话，
   所以重启后从空开始，每个对话的第一轮都会重新发送完整历史。
-- **进程与会话都有上限。** `acp.processes`（默认 1）决定该提供方运行几个 agent
+- **进程与会话都有上限。** `lane.processes`（默认 1）决定该提供方运行几个 agent
   进程 —— 一个进程一次只处理它的会话中的一轮，所以这项才决定两个对话能否并行；
-  `acp.max_sessions`（默认 32）与 `acp.session_ttl`（秒，默认 1800）约束这些进程
+  `lane.max_sessions`（默认 32）与 `lane.session_ttl`（秒，默认 1800）约束这些进程
   持有多少，空闲会话由周期性清扫交还，而不是等到下一个请求到来。
 - **工作目录仍是主机的。** agent 的内置工具无法运行，但会话的 `cwd` 是真实的。
   除非请求自带 `cwd`，网关会指着系统临时目录下的一个草稿目录
@@ -226,4 +229,4 @@ schema —— 网关就关闭会话，把整段对话重放进一个列出新工
   而不是每个请求一个进程。
 - 子进程继承网关的环境变量。shim 的 `connection.acp_env` 或提供方的 `acp_env`
   可以新增或覆盖指定的变量，同时保留 `PATH` 与登录存储；如果 `agy` 会从环境中读取
-  敏感内容，用 `acp_argv` 包一层来清理环境。
+  敏感内容，用 `lane.argv` 包一层来清理环境。
