@@ -126,18 +126,19 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     template = """{
   // Add provider accounts here; the key is the name a model references.
+  // An api_key may also name an environment variable instead of a literal.
   //
   // "providers": {
   //   "chat_completions": {
-  //     "api_key": "${OPENAI_API_KEY}",
+  //     "api_key": "<OPENAI_API_KEY>",
   //     "base_url": "https://api.openai.com/v1"
   //   },
   //   "messages": {
-  //     "api_key": "${ANTHROPIC_API_KEY}",
+  //     "api_key": "<ANTHROPIC_API_KEY>",
   //     "base_url": "https://api.anthropic.com"
   //   },
   //   "google_generate": {
-  //     "api_key": "${GOOGLE_API_KEY}",
+  //     "api_key": "<GOOGLE_API_KEY>",
   //     "base_url": "https://generativelanguage.googleapis.com"
   //   }
   // },

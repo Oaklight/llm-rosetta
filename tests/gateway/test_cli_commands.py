@@ -324,6 +324,9 @@ class TestInitAddDb:
         text = target.read_text(encoding="utf-8")
         assert '// "providers"' in text
         assert '"gpt-4o": "chat_completions"' in text
+        # A comment is scanned for ${ENV} before it is stripped, so a
+        # placeholder in an example would log "is not set" on every start.
+        assert "${" not in text
 
         data = load_config_raw(str(target))
         assert data["providers"] == {}
