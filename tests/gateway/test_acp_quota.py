@@ -524,6 +524,28 @@ def test_a_placeholder_is_expanded_in_argv_and_env(tmp_path):
     assert _LocalProbe.last["extra"] == provider.acp_state_dir
 
 
+def test_the_canonical_lane_placeholders_expand(tmp_path):
+    script = _script(tmp_path, {})
+    provider = _local_provider(tmp_path, script, EXTRA="{lane_home}")
+    provider.quota_local_argv = (sys.executable, str(script), "{lane_state_dir}")
+
+    reading = asyncio.run(
+        refresh_local(
+            STORE,
+            provider,
+            provider.quota_probe_impl,
+            provider.quota_local_argv,
+            provider.quota_local_env,
+            timeout=5,
+        )
+    )
+
+    assert reading.status == "ok"
+    assert _LocalProbe.last is not None
+    assert _LocalProbe.last["argv1"] == provider.acp_state_dir
+    assert _LocalProbe.last["extra"] == provider.acp_state_dir
+
+
 def test_a_failed_command_is_stored_as_an_error_reading(tmp_path):
     script = _script(tmp_path, {}, exit_code=2)
     provider = _local_provider(tmp_path, script)

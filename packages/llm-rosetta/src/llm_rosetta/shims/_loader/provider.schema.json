@@ -212,7 +212,7 @@
                     "type": "string",
                     "minLength": 1
                   },
-                  "description": "Command and arguments. {acp_home}, {acp_state_dir} and {acp_argv0} are expanded from the provider entry."
+                  "description": "Command and arguments. {lane_home} (alias {acp_home}), {lane_state_dir} (alias {acp_state_dir}) and {acp_argv0} are expanded from the provider entry."
                 },
                 "env": {
                   "type": "object",
