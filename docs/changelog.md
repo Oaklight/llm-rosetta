@@ -8,6 +8,8 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [Unreleased]
 
+## v0.14.0 — 2026-12-10
+
 ### Added
 - **`serve` reports a newer release at startup, and `gateway update` installs it**: the probe behind the admin bubble also prints one line after the banner, naming the upgrade for this installation — a pip command, the release binary's URL, or `docker pull`. `gateway update` runs the pip path behind a confirmation (`--check` only reports, `--yes` skips the question); a binary or container install is pointed at its own download instead. A stable build is offered finals, a release candidate later candidates and finals, and a development build nothing.
 - **One ROOT for every install** ([#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)): one per-user ROOT (`LLM_ROSETTA_HOME`), printed by `gateway paths`.
