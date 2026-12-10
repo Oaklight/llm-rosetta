@@ -117,7 +117,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **密钥的 `allowed_shims` 列**（[#1554](https://github.com/Oaklight/llm-rosetta/pull/1554)）：由 `allowed_models` 和 `rate_limit` 取代。
 
 ### 基础设施
-- **发布产物包含各平台二进制**：发布工作流把 Nuitka 构建挂到 GitHub Release 上，启动行给出的 URL 因此可用。
+- **发布产物包含各平台二进制**：发布工作流把 Linux、macOS 和 Windows 的 Nuitka 构建（共六个资产）挂到 GitHub Release 上，启动行给出的 URL 因此可用。
 - **文档：shim 的所在与迁移方式**（[#1663](https://github.com/Oaklight/llm-rosetta/pull/1663)）：放置规则、成熟度阶梯、晋升标准和来源语法已写明。
 - **文档：契约路径与工具配对修复**（[#1659](https://github.com/Oaklight/llm-rosetta/pull/1659)）：API 参考命名 `llm_rosetta.contracts`，修复已记录。
 - **文档：0.14 接口面**：README 和站点入口页以三级控制、IR 作为载荷模型和零依赖开篇。
