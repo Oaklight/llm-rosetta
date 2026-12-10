@@ -101,7 +101,12 @@ jobs:
             binary_suffix: -musl
             tags_extra: true
           - variant: glibc
-            base_image: busybox:glibc
+            # The Nuitka binary links the build runner's glibc (2.39 on
+            # ubuntu-24.04) and needs zlib; busybox:glibc has neither apk nor
+            # libz, and the binary failed at startup with "libz.so.1: cannot
+            # open shared object file".  Trixie's glibc is 2.41 and its base
+            # carries zlib1g.
+            base_image: debian:trixie-slim
             binary_suffix: ""
             tags_extra: false
     name: docker-${{ matrix.variant }}
