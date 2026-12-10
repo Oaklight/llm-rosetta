@@ -19,9 +19,18 @@ version number, so "which versions go together" has one answer: the same one.
   The `.dev0` lower bound exists so a dev pair on TestPyPI resolves; the final
   `0.14.0` release drops it (`>=0.14.0,<0.15`), so a released gateway cannot
   pull a development core from PyPI.
-- **Dev builds** (`0.14.0.devN`) go to TestPyPI. A Docker image built for one is
-  tagged with that exact pre-release version (`0.14.0.devN-python`). They are
-  for testing the release line, not for production.
+- **Dev builds** (`0.14.0.devN`) go to TestPyPI. Install both packages by exact
+  version, because the `gateway` extra does not pin its pair:
+
+  ```bash
+  pip install --index-url https://test.pypi.org/simple/ \
+    --extra-index-url https://pypi.org/simple/ \
+    llm-rosetta==0.14.0.devN llm-rosetta-gateway==0.14.0.devN
+  ```
+
+  A Docker image built for one is tagged with that pre-release version
+  (`0.14.0.devN-dev`; `:dev` follows the newest). They are for testing the
+  release line, not for production.
 
 ## 0.14.0: the ROOT layout
 
