@@ -54,6 +54,8 @@ llm-rosetta-gateway [OPTIONS] [COMMAND]
 | `--tls-cert` PEM, `--tls-key` PEM | Serve TLS; each requires the other |
 | `--data-dir` DIR | Directory for `gateway.db` and other persistent data (overrides config) |
 
+After the banner, `serve` asks the package index once, in the background, and prints one line when a newer release exists: the version, and the upgrade for this installation — a pip command, the release binary's URL, or `docker pull`. It never installs anything. `server.update_check: false` turns the probe off (see [Configuration](configuration.md#update_check-and-self_update)).
+
 ## Commands
 
 ### `init`
