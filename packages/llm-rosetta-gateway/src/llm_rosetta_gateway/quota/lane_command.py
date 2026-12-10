@@ -33,12 +33,18 @@ _KILL_GRACE = 5.0
 
 
 def _expand_local(value: str, provider_info: Any) -> str:
-    """Expand the profile placeholders a local quota command may carry."""
+    """Expand the profile placeholders a local quota command may carry.
+
+    ``{lane_home}`` and ``{lane_state_dir}`` are the names from 0.14.0; the
+    ``{acp_home}`` / ``{acp_state_dir}`` spellings stay as aliases.
+    """
     home = str(getattr(provider_info, "acp_state_dir", "") or "")
     argv = tuple(getattr(provider_info, "acp_argv", ()) or ())
     executable = str(argv[0]) if argv else ""
     return (
-        value.replace("{acp_home}", home)
+        value.replace("{lane_home}", home)
+        .replace("{lane_state_dir}", home)
+        .replace("{acp_home}", home)
         .replace("{acp_state_dir}", home)
         .replace("{acp_argv0}", executable)
     )

@@ -426,9 +426,9 @@ class QuotaDeclaration:
             whose vendor CLI is the only way to read the account (an agent
             process, a subscription store) declares the command here instead
             of a URL.  The gateway runs it with the lane's profile, and the
-            probe's ``parse_local`` decodes its stdout.  ``{acp_home}``,
-            ``{acp_state_dir}`` and ``{acp_argv0}`` are expanded from the
-            provider entry.
+            probe's ``parse_local`` decodes its stdout.  ``{lane_home}``,
+            ``{lane_state_dir}`` and ``{acp_argv0}`` are expanded from the
+            provider entry; ``{acp_home}`` and ``{acp_state_dir}`` are aliases.
         local_env: Extra environment for :attr:`local_argv`.  The lane's own
             ``acp_env`` is applied first, so a declaration can override a
             vendor default for the probe alone.
