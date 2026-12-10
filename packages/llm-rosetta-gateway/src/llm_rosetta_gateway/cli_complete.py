@@ -17,6 +17,7 @@ from collections.abc import Sequence
 #: The verbs of ``llm-rosetta gateway <verb>``, in help order.
 VERB_NAMES: tuple[str, ...] = (
     "serve",
+    "update",
     "init",
     "add",
     "configure",

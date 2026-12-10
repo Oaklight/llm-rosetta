@@ -776,6 +776,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         _complete_serve,
     ),
     CommandSpec(
+        "update",
+        "Check for a newer release, and install it with pip",
+        "llm_rosetta_gateway.cli:update_main",
+    ),
+    CommandSpec(
         "init",
         "Create a template config.jsonc",
         "llm_rosetta_gateway.cli:init_main",
@@ -1179,6 +1184,68 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     return 0
 
 
+def update_main(argv: Sequence[str] | None = None) -> int:
+    """Check for a newer release, and install it when this is a pip install.
+
+    Only a pip environment is replaced; a binary or a container is told what
+    its own route is instead, and nothing is installed without ``--yes`` or
+    an interactive yes, because an update can cross a breaking change.
+    """
+    parser = _command_parser("update", "Check for a newer release, or install it")
+    parser.add_argument(
+        "--check", action="store_true", help="Only report; install nothing"
+    )
+    parser.add_argument(
+        "--yes", "-y", action="store_true", help="Install without asking"
+    )
+    parser.add_argument("--proxy", default=None, help="Proxy URL for the index request")
+    args = parser.parse_args(None if argv is None else list(argv))
+
+    from .. import updates
+
+    payload = asyncio.run(updates.check(args.proxy))
+    current = payload.get("current") or {}
+    running = current.get("gateway") or "?"
+    channel = payload.get("channel") or "stable"
+    print(f"running   {running} (llm-rosetta {current.get('core') or '?'})")
+    print(f"channel   {channel}")
+    if channel == "dev":
+        print("development build: releases are not offered as updates")
+        return 0
+    latest = payload.get("latest") or {}
+    print(f"latest    {latest.get('gateway') or latest.get('core') or 'unknown'}")
+    target = (payload.get("update") or {}).get("version")
+    if not target:
+        print("up to date")
+        return 0
+    hint = payload.get("install") or {}
+    if hint.get("url"):
+        print(f"download  {hint['url']}")
+    if hint.get("command"):
+        print(f"update    {hint['command']}")
+    if args.check:
+        return 0
+    if hint.get("kind") != "pip":
+        print("this installation is not managed by pip; use the action above")
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("not installing without --yes on a non-interactive stdin")
+            return 0
+        answer = input(f"Install {target} now? [y/N] ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("not installed")
+            return 0
+    result = asyncio.run(updates.install(target, args.proxy))
+    output = (result.get("output") or "").strip()
+    if output:
+        print(output)
+    if not result.get("ok"):
+        return 1
+    print(f"installed {target}; restart the gateway to run it")
+    return 0
+
+
 def init_main(argv: Sequence[str] | None = None) -> int:
     """Create a template config.jsonc"""
     parser = _command_parser("init", "Create a template config.jsonc")
@@ -1340,6 +1407,7 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         return migrate_main
     return {
         "serve": serve_main,
+        "update": update_main,
         "init": init_main,
         "add": add_main,
         "configure": configure_main,
@@ -1361,7 +1429,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, init, add, configure, credential, password, db, usage, paths, migrate"""
+    """The gateway: serve, update, init, add, configure, credential, password, db, usage, paths, migrate"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
