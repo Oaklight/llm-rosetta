@@ -342,6 +342,14 @@ class TestRun:
         assert "acme-tool" in out and "A test extension." in out
         assert "[extension acme_tool]" in out
 
+    def test_help_separates_first_party_commands_from_extensions(self, capsys):
+        assert cli.main(["help"]) == 0
+        out = capsys.readouterr().out
+        commands_part, extensions_part = out.split("\nextensions:", 1)
+        assert "  ext " in commands_part and "  help " in commands_part
+        assert "acme-tool" in extensions_part
+        assert "acme-tool" not in commands_part
+
     def test_an_unknown_command_lists_the_area(self, capsys):
         assert cli.main(["zzz"]) == 2
         assert "acme-tool" in capsys.readouterr().err
