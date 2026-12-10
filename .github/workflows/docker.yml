@@ -23,14 +23,17 @@ permissions:
   contents: read
 
 jobs:
-  # ── Build binaries (only for manual trigger) ──────────
-  # When called from release.yml, binaries are already built by the parent.
+  # ── Build binaries ────────────────────────────────────
+  # Both a manual Docker run and a release reach here: the event that starts
+  # the caller is a workflow_dispatch either way.  Build every platform the
+  # release publishes, not only the Linux ones the images consume — the
+  # release attaches all of them, and the update notice names their URLs.
   binaries:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/nuitka.yml
     with:
       ref: v${{ inputs.tag }}
-      platforms: linux-x86_64,linux-arm64,linux-x86_64-musl,linux-arm64-musl
+      platforms: all
 
   # ── Python-based image (pip install) ──────────────────
   build-python:
