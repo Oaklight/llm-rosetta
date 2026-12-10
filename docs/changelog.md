@@ -63,6 +63,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - 转换损失共用同一个 `ConversionWarning` 接收器（[#990](https://github.com/Oaklight/llm-rosetta/issues/990)）：上下文列表、日志调用和标准库 `warnings` 合而为一，被剥离的图片会报告损失。
 
 ### 修复
+- **`llm-rosetta gateway init` 不再写入占位 provider 和模型**：三个示例条目只作为注释，文件带 `config_version`，首次加载不会重写掉注释。
 - **Python 3.14 和 `-glibc` 镜像可用，原生二进制接受自己的 `-c`**（[#2076](https://github.com/Oaklight/llm-rosetta/pull/2076)）：修复了 libc/libz 和 `Traversable` 导入。
 - **`quota.local` 展开 `{lane_home}` 和 `{lane_state_dir}`**（[#2077](https://github.com/Oaklight/llm-rosetta/pull/2077)）：规范的 lane 占位符传入配额命令；`acp` 拼写保留为别名。
 - **旧容器卷即使有迁移标记也会清理**（[#2073](https://github.com/Oaklight/llm-rosetta/pull/2073)）：`data/acp` 和 `shims-cache` 移至 `data/lanes` 和 `cache`。
