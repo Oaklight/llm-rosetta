@@ -156,11 +156,20 @@ def test_a_base_format_type_is_not_read_as_a_retired_shim(tmp_path: Path) -> Non
 
 
 def test_installs_match_the_shim_catalogue() -> None:
+    from llm_rosetta.retired_names import moved_vendor
+
     for row in RETIRED_NAMES:
         if row.kind != SHIM:
             continue
         vendor = find_standalone(row.replacement)
-        assert (vendor.install if vendor else None) == row.install, row.name
+        if vendor is None:
+            moved = moved_vendor(row.replacement)
+            if moved is None:
+                assert row.install is None, row.name
+            elif row.install is not None:
+                assert row.install == f"contrib:{moved.vendor}", row.name
+            continue
+        assert vendor.install == row.install, row.name
 
 
 def test_every_shim_replacement_is_registered_or_packaged() -> None:

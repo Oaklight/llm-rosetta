@@ -1694,7 +1694,7 @@ class TestDeepSeekReasoningContentBackfill:
         from llm_rosetta.pipeline import ConversionPipeline
 
         out = ConversionPipeline(
-            "messages", "chat_completions", target_shim="xai"
+            "messages", "chat_completions", target_shim="xai--chat_completions"
         ).convert_request(self._source_body())
 
         callers = self._callers(out)

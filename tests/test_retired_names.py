@@ -124,7 +124,7 @@ def test_table_size_by_kind() -> None:
         (kind, sum(1 for row in RETIRED_NAMES if row.kind == kind))
         for kind in retired_names.KINDS
     )
-    assert sizes == dict([(PROVIDER_TYPE, 9), (SHIM, 20), (MODEL_TYPE, 2)])
+    assert sizes == dict([(PROVIDER_TYPE, 9), (SHIM, 26), (MODEL_TYPE, 2)])
 
 
 def test_no_duplicate_rows() -> None:
@@ -729,7 +729,11 @@ def test_a_pipeline_with_a_moved_target_shim_names_the_contrib_repository() -> N
 
 
 def test_an_installed_moved_shim_works_from_the_library(moved_vendors) -> None:
-    ConversionPipeline("chat_completions", "chat_completions", target_shim="xai")
+    # The extension ships the qualified name; the 0.13 bare ``xai`` is in the
+    # retired-name table and is rewritten by ``gateway migrate``.
+    ConversionPipeline(
+        "chat_completions", "chat_completions", target_shim="xai--chat_completions"
+    )
     assert get_converter_for_provider("opencode--messages") is not None
 
 

@@ -40,11 +40,12 @@ Shims that moved out of core
 ----------------------------
 
 :data:`MOVED_VENDORS` is a third table: a vendor whose shims core shipped and
-that now lives in a shim source repository (#1660).  A moved shim keeps its
-name, so nothing here is renamed: a config that names it keeps working once
-the vendor is installed from that repository, which the gateway does by
-itself.  The table is what makes a lookup that finds no such shim say where it
-went instead of "unsupported provider" (:func:`moved_shim_message`), and what
+that now lives in a shim source repository (#1660).  Most moved shims keep
+their names, so a config that names one keeps working once the vendor is
+installed from that repository; the four 0.13 bare model-maker names are the
+exception and have retired-name rows that lead to their qualified names.  The
+table is what makes a lookup that finds no such shim say where it went instead
+of "unsupported provider" (:func:`moved_shim_message`), and what
 ``llm-rosetta gateway migrate`` reads to report a moved name as a note.  Add one
 :class:`MovedVendor` row when a vendor leaves core.
 """
@@ -115,8 +116,8 @@ class RetiredName:
             ``shim`` (a shim name) or ``model_type``.  The same spelling can
             be retired under two kinds with different replacements
             (``google``).
-        install: For a shim that lives in a standalone package, the
-            ``shims.install`` selector that makes the replacement loadable.
+        install: For a shim that lives in an external package, the
+            ``extensions.install`` selector that makes the replacement loadable.
     """
 
     name: str
@@ -152,6 +153,7 @@ RETIRED_NAMES: tuple[RetiredName, ...] = (
     ),
     # -- shim names ---------------------------------------------------------
     RetiredName(name="openai", replacement="openai--chat_completions", kind=SHIM),
+    RetiredName(name="deepseek", replacement="deepseek--chat_completions", kind=SHIM),
     RetiredName(name="google", replacement="google--google_generate", kind=SHIM),
     RetiredName(
         name="google_generate", replacement="google--google_generate", kind=SHIM
@@ -160,6 +162,9 @@ RETIRED_NAMES: tuple[RetiredName, ...] = (
         name="google_interactions",
         replacement="google--google_interactions",
         kind=SHIM,
+    ),
+    RetiredName(
+        name="openai_responses", replacement="openai--open_responses", kind=SHIM
     ),
     RetiredName(name="anthropic", replacement="anthropic--messages", kind=SHIM),
     RetiredName(
@@ -237,6 +242,30 @@ RETIRED_NAMES: tuple[RetiredName, ...] = (
         replacement="asksage--open_responses",
         kind=SHIM,
         install="argonne:asksage",
+    ),
+    RetiredName(
+        name="moonshot",
+        replacement="moonshot--chat_completions",
+        kind=SHIM,
+        install="contrib:moonshot",
+    ),
+    RetiredName(
+        name="qwen",
+        replacement="qwen--chat_completions",
+        kind=SHIM,
+        install="contrib:qwen",
+    ),
+    RetiredName(
+        name="xai",
+        replacement="xai--chat_completions",
+        kind=SHIM,
+        install="contrib:xai",
+    ),
+    RetiredName(
+        name="zhipu",
+        replacement="zhipu--chat_completions",
+        kind=SHIM,
+        install="contrib:zhipu",
     ),
     # -- model types ---------------------------------------------------------
     RetiredName(name="embedding", replacement="embeddings", kind=MODEL_TYPE),
@@ -512,13 +541,15 @@ def _moved(vendor: str, *formats: str, probes: tuple[str, ...] = ()) -> MovedVen
 
 #: The vendors that left core in 0.14 (#1660, the placement rule): OAuth and
 #: subscription lanes, aggregators and free endpoints, and the model makers
-#: that start in contrib before a promotion.  Their shim names are unchanged.
+#: that start in contrib before a promotion.  Their qualified shim names keep
+#: working under the same spelling; the four bare 0.13 model-maker names have
+#: retired-name rows above.
 MOVED_VENDORS: tuple[MovedVendor, ...] = (
     _moved("antigravity", "acp"),
     _moved("groq", "chat_completions"),
     _moved("kilo", "chat_completions"),
     _moved("modelscope", "chat_completions"),
-    _moved("moonshot", ""),
+    _moved("moonshot", "chat_completions"),
     _moved("nvidia", "chat_completions"),
     _moved("openai_chatgpt", "open_responses", probes=("openai_codex",)),
     _moved(
@@ -529,12 +560,12 @@ MOVED_VENDORS: tuple[MovedVendor, ...] = (
         probes=("opencode_go",),
     ),
     _moved("openrouter", "chat_completions", "messages", "open_responses", "rerank"),
-    _moved("qwen", ""),
+    _moved("qwen", "chat_completions"),
     _moved("siliconflow", "chat_completions", "embedding", "rerank"),
     _moved("volcengine", "chat_completions", "open_responses", "embedding"),
-    _moved("xai", ""),
+    _moved("xai", "chat_completions"),
     _moved("zai", "chat_completions", "messages", "embedding", "rerank"),
-    _moved("zhipu", "", "embedding", "rerank"),
+    _moved("zhipu", "chat_completions", "embedding", "rerank"),
 )
 
 
@@ -578,7 +609,7 @@ def moved_shim_message(name: object) -> str | None:
     return (
         f"shim {name!r} is no longer built into llm-rosetta: its vendor "
         f"{row.vendor!r} moved in {row.moved_in} to the extension repository "
-        f"{row.package} ({row.repository}) under the same name. The gateway "
+        f"{row.package} ({row.repository}) under its current name. The gateway "
         "installs it automatically from its 'contrib' source; a library "
         f"user installs it with `llm-rosetta ext install {row.vendor}` "
         "(llm_rosetta loads installed extensions on import; call "
