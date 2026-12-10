@@ -342,6 +342,18 @@ class TestRun:
         assert "acme-tool" in out and "A test extension." in out
         assert "[extension acme_tool]" in out
 
+    def test_area_help_with_a_verb_forwards_help_to_it(self, capsys):
+        assert cli.main(["acme-tool", "help", "run"]) == 0
+        assert "ran --help" in capsys.readouterr().out
+
+    def test_help_with_an_area_and_a_verb_forwards_help_to_it(self, capsys):
+        assert cli.main(["help", "acme-tool", "run"]) == 0
+        assert "ran --help" in capsys.readouterr().out
+
+    def test_area_help_with_an_unknown_verb_names_the_verbs(self, capsys):
+        assert cli.main(["acme-tool", "help", "zzz"]) == 2
+        assert "available commands: run" in capsys.readouterr().err
+
     def test_help_separates_first_party_commands_from_extensions(self, capsys):
         assert cli.main(["help"]) == 0
         out = capsys.readouterr().out

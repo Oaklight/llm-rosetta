@@ -149,6 +149,11 @@ def _build_parser(verbs: Sequence[ExtVerb] = ()) -> argparse.ArgumentParser:
     p = sub.add_parser(
         "search",
         help="Search the official extension index (ext-contrib) for extensions",
+        description=(
+            "List the extensions in the index, newest compatible version first. "
+            "The query matches the id, name, maturity, tags and shims; nothing "
+            "is installed."
+        ),
     )
     p.add_argument(
         "query",

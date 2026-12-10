@@ -196,10 +196,26 @@ def _run_area(area, argv: Sequence[str]) -> int:
     if area.problem is not None:
         print(f"{PROG} {area.area}: {area.problem}", file=sys.stderr)
         return 1
-    if not argv or argv[0] in ("-h", "--help", "help"):
+    tokens = list(argv)
+    if not tokens:
         _print_area_help(area)
-        return 0 if argv else 2
-    verb, rest = argv[0], list(argv[1:])
+        return 2
+    if tokens[0] in ("-h", "--help", "help"):
+        if len(tokens) == 1 or tokens[1] in ("-h", "--help"):
+            _print_area_help(area)
+            return 0
+        verb, rest = tokens[1], list(tokens[2:])
+        if verb not in area.verbs:
+            print(f"{PROG} {area.area}: unknown command {verb!r}", file=sys.stderr)
+            print(f"available commands: {', '.join(area.verbs)}", file=sys.stderr)
+            return 2
+        try:
+            target = resolve_extension_command(area, verb)
+        except CommandError as exc:
+            print(f"{PROG} {area.area}: {exc}", file=sys.stderr)
+            return 1
+        return _guarded(f"{area.area} {verb}", lambda: target([*rest, "--help"]))
+    verb, rest = tokens[0], list(tokens[1:])
     if verb not in area.verbs:
         print(f"{PROG} {area.area}: unknown command {verb!r}", file=sys.stderr)
         print(f"available commands: {', '.join(area.verbs)}", file=sys.stderr)
@@ -233,15 +249,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not rest:
             _print_help()
             return 0
-        if rest[0] == "ext":
-            return _ext(["--help"])
+        target, extra = rest[0], list(rest[1:])
+        if target == "ext":
+            return _ext([*extra, "--help"])
         catalog = command_catalog()
-        if rest[0] not in catalog.commands and rest[0] not in catalog.conflicts:
+        if target not in catalog.commands and target not in catalog.conflicts:
             areas, _ = _areas()
-            if rest[0] in areas:
-                _print_area_help(areas[rest[0]])
+            if target in areas:
+                if extra:
+                    return _run_area(areas[target], [*extra, "--help"])
+                _print_area_help(areas[target])
                 return 0
-        return _run_named(rest[0], ["--help"])
+        return _run_named(target, [*extra, "--help"] if extra else ["--help"])
     if name == "ext":
         return _ext(rest)
     return _run_named(name, rest)
