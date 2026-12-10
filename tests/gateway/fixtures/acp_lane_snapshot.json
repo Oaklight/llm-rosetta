@@ -70,7 +70,7 @@
   "transport_owner": null
  },
  "acp_block_not_a_mapping": {
-  "error": "Provider 'lane': acp must be a mapping of settings, got ['x']"
+  "error": "Provider 'lane': lane must be a mapping of settings, got ['x']"
  },
  "agy_is_hardened_by_name": {
   "acp_argv": [
@@ -294,10 +294,10 @@
   "transport_owner": null
  },
  "gemini_dir_and_home_disagree": {
-  "error": "Provider 'lane': acp.home and the --gemini-dir in the agent command name different directories ('/b' and '/a'); keep one, or make them equal"
+  "error": "Provider 'lane': lane.home (or acp.home) and the --gemini-dir in the agent command name different directories ('/b' and '/a'); keep one, or make them equal"
  },
  "gemini_dir_relative": {
-  "error": "Provider 'lane': the --gemini-dir in the agent command must be an absolute path (or move the profile with acp.home), got 'rel'"
+  "error": "Provider 'lane': the --gemini-dir in the agent command must be an absolute path (or move the profile with lane.home), got 'rel'"
  },
  "gemini_dir_twice": {
   "error": "Provider 'lane': the agent command names --gemini-dir more than once (['/a', '/b']); keep one profile"
@@ -306,7 +306,7 @@
   "error": "Provider 'lane': acp.harden must be true or false, got 'yes'"
  },
  "home_climbs_out": {
-  "error": "Provider 'lane': acp.home must stay under the data directory; use an absolute path to point elsewhere, got '../out'"
+  "error": "Provider 'lane': lane.home must stay under the data directory; use an absolute path to point elsewhere, got '../out'"
  },
  "limit_processes_zero": {
   "error": "Provider 'lane': acp.processes must be >= 1, got 0"

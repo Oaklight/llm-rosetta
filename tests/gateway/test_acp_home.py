@@ -57,13 +57,13 @@ class TestTheHomePath:
 
     @pytest.mark.parametrize("bad", ["", "   ", 7, ["/x"]])
     def test_a_malformed_home_is_refused(self, bad):
-        with pytest.raises(ValueError, match="acp.home must be a non-empty path"):
+        with pytest.raises(ValueError, match="lane.home must be a non-empty path"):
             _acp_state_dir("/data", "claude", {"acp": {"home": bad}})
 
     @pytest.mark.parametrize("bad", ["x", True, ["home"]])
     def test_a_non_mapping_acp_block_is_refused(self, bad):
         """An operator who wrote an ``acp:`` block meant to set a home."""
-        with pytest.raises(ValueError, match="acp must be a mapping"):
+        with pytest.raises(ValueError, match="lane must be a mapping"):
             _acp_state_dir("/data", "claude", {"acp": bad})
 
     @pytest.mark.parametrize("home", ["../outside", "saved/../../outside"])
@@ -82,7 +82,7 @@ class TestTheHomePath:
         target = tmp_path / "not-a-directory"
         target.write_text("x", encoding="utf-8")
 
-        with pytest.raises(ValueError, match="acp.home is not a directory"):
+        with pytest.raises(ValueError, match="lane.home is not a directory"):
             _acp_state_dir("/data", "claude", {"acp": {"home": str(target)}})
 
 
@@ -487,3 +487,54 @@ class TestTheLaneTransport:
 
         assert info.acp_state_dir == "/data/lanes/http-lane"
         assert info.acp_env == {"P": "{acp_home}/x"}
+
+
+class TestTheCanonicalLaneBlock:
+    """``lane`` is the name from 0.14.0 on; ``acp`` stays the alias."""
+
+    def test_a_lane_home_is_read_like_the_acp_alias(self, tmp_path):
+        wanted = str(tmp_path / "profile")
+        assert _acp_state_dir("/data", "claude", {"lane": {"home": wanted}}) == wanted
+
+    def test_both_blocks_are_refused(self):
+        with pytest.raises(ValueError, match="use 'lane' or the deprecated 'acp'"):
+            _acp_state_dir("/data", "claude", {"lane": {}, "acp": {}})
+
+    def test_the_lane_placeholder_expands_in_transport_options(self):
+        from llm_rosetta_gateway.transport.acp.lane import _transport_options
+        from llm_rosetta.contracts.shim import ConnectionConfig, ProviderShim
+
+        shim = ProviderShim(
+            name="placeholder--acp",
+            format="messages",
+            connection=ConnectionConfig(
+                base_url="http://lane.local",
+                transport="acp",
+                transport_options={"dir": "{lane_home}/x", "old": "{acp_home}/y"},
+            ),
+        )
+
+        options = _transport_options({}, shim, "lane", "/data/lanes/one")
+
+        assert options == {
+            "dir": "/data/lanes/one/x",
+            "old": "/data/lanes/one/y",
+        }
+
+    def test_the_lane_placeholder_expands_in_the_environment(self):
+        from llm_rosetta.contracts.shim import ConnectionConfig, ProviderShim
+        from llm_rosetta_gateway.transport.acp.lane import _acp_env
+
+        shim = ProviderShim(
+            name="placeholder--acp",
+            format="messages",
+            connection=ConnectionConfig(
+                base_url="http://lane.local",
+                transport="acp",
+                acp_env={"DIR": "{lane_home}/x", "OLD": "{acp_state_dir}/y"},
+            ),
+        )
+
+        env = _acp_env({}, shim, "lane", "/data/lanes/one")
+
+        assert env == {"DIR": "/data/lanes/one/x", "OLD": "/data/lanes/one/y"}

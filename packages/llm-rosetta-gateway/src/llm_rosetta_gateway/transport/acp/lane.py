@@ -69,6 +69,24 @@ class ResolvedLane:
     limits: dict[str, Any] = field(default_factory=dict)
 
 
+def _lane_settings(cfg: dict[str, Any], provider: str) -> dict[str, Any] | None:
+    """The provider's lane block: ``lane``, or the deprecated ``acp``.
+
+    The directory is ``data/lanes`` and the canonical key is ``lane`` from
+    0.14.0 on; every pre-0.14.0 document spells it ``acp``.  Both names are
+    accepted for one minor, but never together: two blocks that disagree would
+    silently pick one.
+    """
+    lane = cfg.get("lane")
+    acp = cfg.get("acp")
+    if lane is not None and acp is not None:
+        raise ValueError(
+            f"Provider '{provider}': use 'lane' or the deprecated 'acp' block, not both"
+        )
+    block = lane if lane is not None else acp
+    return block
+
+
 def resolve_acp_lane(
     cfg: dict[str, Any],
     provider_key: str,
@@ -107,7 +125,7 @@ def resolve_acp_lane(
     home, env = _lane_environment(
         cfg, shim, provider_key, data_dir, transport, argv, harden
     )
-    block = cfg.get("acp")
+    block = _lane_settings(cfg, provider_key)
     return ResolvedLane(
         transport=transport,
         transport_owner=owner,
@@ -141,12 +159,13 @@ def _acp_state_dir(
     """Return the persistent home for this provider's ACP lane.
 
     The default is one directory per configured provider,
-    ``<data_dir>/lanes/<slug>``, so two entries are two profiles, two vendor
+    ``<ROOT>/data/lanes/<slug>``, so two entries are two profiles, two vendor
     login stores and two processes.  Because it lives under the data
     directory, a deployment that mounts that directory keeps the vendor's
     login across restarts and across image upgrades.
 
-    The ``acp.home`` provider setting names another directory.  An absolute
+    The ``lane.home`` provider setting (``acp.home`` is the deprecated alias)
+    names another directory.  An absolute
     path is used as written; a relative one is resolved under the data
     directory (or the per-user fallback when the gateway has no data
     directory).  A tilde is expanded.  A relative path may not contain ``..``:
@@ -155,36 +174,36 @@ def _acp_state_dir(
     way to point elsewhere.
 
     Raises:
-        ValueError: ``acp`` is present but is not a mapping, ``acp.home`` is
+        ValueError: ``lane`` is present but is not a mapping, ``lane.home`` is
             present but is not a non-empty path, a relative home climbs out
             of the data directory, or the named path is not a directory.
     """
-    raw = (cfg or {}).get("acp")
+    raw = _lane_settings(cfg or {}, provider)
     if raw is None:
         return state_dir_for(data_dir, provider)
     if not isinstance(raw, dict):
         raise ValueError(
-            f"Provider '{provider}': acp must be a mapping of settings, got {raw!r}"
+            f"Provider '{provider}': lane must be a mapping of settings, got {raw!r}"
         )
     home = raw.get("home")
     if home is None:
         return state_dir_for(data_dir, provider)
     if not isinstance(home, str) or not home.strip():
         raise ValueError(
-            f"Provider '{provider}': acp.home must be a non-empty path, got {home!r}"
+            f"Provider '{provider}': lane.home must be a non-empty path, got {home!r}"
         )
     path = os.path.expanduser(home.strip())
     if not os.path.isabs(path):
         if ".." in re.split(r"[\\/]", path):
             raise ValueError(
-                f"Provider '{provider}': acp.home must stay under the data "
+                f"Provider '{provider}': lane.home must stay under the data "
                 f"directory; use an absolute path to point elsewhere, got {home!r}"
             )
         root = os.path.abspath(data_dir) if data_dir else str(fallback_root().parent)
         path = os.path.join(root, path)
     path = os.path.abspath(path)
     if os.path.exists(path) and not os.path.isdir(path):
-        raise ValueError(f"Provider '{provider}': acp.home is not a directory: {path}")
+        raise ValueError(f"Provider '{provider}': lane.home is not a directory: {path}")
     return path
 
 
@@ -193,10 +212,11 @@ def lane_profile_is_managed(provider: str, cfg: dict[str, Any]) -> bool:
 
     A managed home (``<data>/lanes/<slug>``) is the entry's own profile: the
     gateway may move it when the entry is renamed and remove it when the entry
-    is deleted.  An ``acp.home`` or a ``--gemini-dir`` in the agent command is
+    is deleted.  A ``lane.home`` (or the deprecated ``acp.home``) or a
+    ``--gemini-dir`` in the agent command is
     the operator's path; lifecycle actions never touch it.
     """
-    acp = cfg.get("acp")
+    acp = _lane_settings(cfg, provider)
     if isinstance(acp, dict) and acp.get("home") is not None:
         return False
     argv = cfg.get("acp_argv")
@@ -219,7 +239,8 @@ def managed_acp_state_dir(
     """The ACP profile the gateway owns for *provider*, or ``None``.
 
     ``None`` covers both "there is no managed profile" (an explicit
-    ``acp.home`` or ``--gemini-dir``) and "there is no data directory to put
+    ``lane.home`` (or ``acp.home``) or ``--gemini-dir``) and "there is no data
+    directory to put
     one under".
     """
     if not data_dir or not lane_profile_is_managed(provider, cfg):
@@ -302,10 +323,10 @@ def _resolve_acp_argv(
     Three sources, in order: ``acp.argv`` in the provider entry, the older
     top-level ``acp_argv``, then the shim's ``connection.acp_argv``.  The
     command names an *install*, not a profile: pointing it at another version
-    of the vendor CLI leaves ``acp.home`` and the vendor's login store where
+    of the vendor CLI leaves ``lane.home`` and the vendor's login store where
     they are, so an image upgrade or a version switch does not cost a sign-in.
     """
-    block = cfg.get("acp")
+    block = _lane_settings(cfg, provider_key)
     if isinstance(block, dict):
         declared = _argv_value(block.get("argv"), provider_key, "acp.argv")
         if declared is not None:
@@ -321,9 +342,16 @@ def _resolve_acp_argv(
 
 
 def _expand_home(value: Any, home: str) -> Any:
-    """Expand the ``{acp_home}`` placeholder in every string of a JSON value."""
+    """Expand ``{lane_home}`` and its aliases in every string of a value."""
     if isinstance(value, str):
-        return value.replace("{acp_home}", home).replace("{acp_state_dir}", home)
+        for token in (
+            "{lane_home}",
+            "{lane_state_dir}",
+            "{acp_home}",
+            "{acp_state_dir}",
+        ):
+            value = value.replace(token, home)
+        return value
     if isinstance(value, list):
         return [_expand_home(item, home) for item in value]
     if isinstance(value, dict):
@@ -344,7 +372,8 @@ def _transport_options(
     here (an object); the transport named by the lane validates the content.
 
     *home* is the lane's persistent directory.  A string anywhere in the
-    options may name it as ``{acp_home}`` (``{acp_state_dir}`` is kept as an
+    options may name it as ``{lane_home}`` (``{acp_home}`` and
+    ``{acp_state_dir}`` are kept as aliases; ``{lane_state_dir}`` too), an
     alias), so a lane keeps its login in the gateway-owned profile.
 
     Args:
@@ -389,7 +418,7 @@ def _resolve_acp_harden(cfg: dict[str, Any], provider_key: str) -> bool | None:
     Raises:
         ValueError: ``acp.harden`` is present but is not a boolean.
     """
-    block = cfg.get("acp")
+    block = _lane_settings(cfg, provider_key)
     if not isinstance(block, dict):
         return None
     value = block.get("harden")
@@ -491,13 +520,13 @@ def _acp_env(
     values win.
 
     *home* is the lane's persistent directory.  A shim may name it as
-    ``{acp_home}`` (``{acp_state_dir}`` is kept as an alias), which keeps a
+    ``{lane_home}`` (``{acp_home}`` and ``{acp_state_dir}`` are aliases), which keeps a
     vendor's login in the gateway's data directory instead of the process's
     ``HOME``.  With *inject_home*, the gateway publishes it as
     ``LLM_ROSETTA_ACP_HOME`` for a shim that drives the vendor CLI itself.
     That variable is gateway-owned: an ``acp_env`` value is overwritten, so
     the agent and the sign-in driver cannot be split across two profiles.
-    ``acp.home`` is the supported way to move the profile.
+    ``lane.home`` is the supported way to move the profile; ``acp.home`` stays an alias for one minor.
     """
     env = dict(shim.connection.acp_env or {}) if shim is not None else {}
     override = cfg.get("acp_env")
@@ -515,10 +544,7 @@ def _acp_env(
                 )
         env.update(override)
     if home:
-        env = {
-            name: value.replace("{acp_home}", home).replace("{acp_state_dir}", home)
-            for name, value in env.items()
-        }
+        env = {name: _expand_home(value, home) for name, value in env.items()}
         if inject_home:
             env["LLM_ROSETTA_ACP_HOME"] = home
     return env or None
@@ -535,8 +561,8 @@ def _lane_environment(
 ) -> tuple[str, dict[str, str] | None]:
     """Return the persistent home and the environment one lane starts with.
 
-    An ACP lane gets a home under the data directory, its ``acp.home``
-    override and the ``{acp_home}`` expansion.  A lane that speaks HTTP starts
+    A process lane gets a home under the data directory, its ``lane.home``
+    override and the ``{lane_home}`` expansion.  A lane that speaks HTTP starts
     no agent, so it ignores those settings and keeps its ``acp_env`` map as
     written.
 
@@ -545,7 +571,7 @@ def _lane_environment(
     and the environment must name.  The flag is validated here — one
     occurrence, a non-empty absolute path — because a malformed one would
     otherwise let hardening consume the next injected flag as its value.  When
-    ``acp.home`` names a different directory, the two are refused rather than
+    ``lane.home`` (or ``acp.home``) names a different directory, the two are refused rather than
     split silently across the agent and its sign-in.
 
     An unhardened ``agy`` command with no ``--gemini-dir`` is refused: the
@@ -589,14 +615,14 @@ def _lane_environment(
                 raise ValueError(
                     f"Provider '{provider_key}': the --gemini-dir in the agent "
                     f"command must be an absolute path (or move the profile "
-                    f"with acp.home), got {named!r}"
+                    f"with lane.home), got {named!r}"
                 )
             resolved = os.path.abspath(expanded)
-            block = cfg.get("acp")
+            block = _lane_settings(cfg, provider_key)
             explicit = isinstance(block, dict) and block.get("home") is not None
             if explicit and home != resolved:
                 raise ValueError(
-                    f"Provider '{provider_key}': acp.home and the "
+                    f"Provider '{provider_key}': lane.home (or acp.home) and the "
                     f"--gemini-dir in the agent command name different "
                     f"directories ({home!r} and {resolved!r}); keep one, or "
                     f"make them equal"
@@ -623,7 +649,7 @@ def _resolve_acp_limits(cfg: dict[str, Any], provider_key: str) -> dict[str, Any
     Raises:
         ValueError: A value is present but is not a positive number.
     """
-    raw = cfg.get("acp")
+    raw = _lane_settings(cfg, provider_key)
     block: dict[str, Any] = raw if isinstance(raw, dict) else {}
     limits: dict[str, Any] = {}
     processes = block.get("processes")
