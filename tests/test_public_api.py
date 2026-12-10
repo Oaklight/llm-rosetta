@@ -122,6 +122,8 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Provider and shim names
             "ProviderType",
             "retired_names",
+            # The one on-disk layout (#2070)
+            "paths",
             # Shim registry, read side
             "ErrorClassRule",
             "SoftErrorPattern",
@@ -242,7 +244,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 128,
+        "max_count": 129,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
