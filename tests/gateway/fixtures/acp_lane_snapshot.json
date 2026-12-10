@@ -9,7 +9,7 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
   "managed_acp_state_dir": null,
   "managed_auth_state_dir": null,
   "transport": "http",
@@ -24,9 +24,9 @@
   ],
   "acp_argv_custom": false,
   "acp_env": {
-   "A": "<data>/acp/lane/a",
+   "A": "<data>/lanes/lane/a",
    "C": "entry",
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [
    "B",
@@ -39,12 +39,12 @@
    "mode": "text"
   },
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {
-   "dir": "<data>/acp/lane",
+   "dir": "<data>/lanes/lane",
    "extra": 2,
    "keep": 1
   },
@@ -79,7 +79,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -87,8 +87,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -133,7 +133,7 @@
   "acp_processes": 2,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
   "managed_acp_state_dir": null,
   "managed_auth_state_dir": null,
   "transport": "http",
@@ -148,7 +148,7 @@
   ],
   "acp_argv_custom": false,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -156,8 +156,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -170,7 +170,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": false,
@@ -178,8 +178,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -192,7 +192,7 @@
   "acp_argv": null,
   "acp_argv_custom": false,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -200,8 +200,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -232,7 +232,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": false,
@@ -240,8 +240,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -254,7 +254,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": false,
@@ -262,8 +262,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -276,9 +276,9 @@
   "acp_argv": null,
   "acp_argv_custom": false,
   "acp_env": {
-   "A": "<data>/acp/lane/x",
-   "B": "<data>/acp/lane",
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "A": "<data>/lanes/lane/x",
+   "B": "<data>/lanes/lane",
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -286,8 +286,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -318,7 +318,7 @@
   "acp_argv": null,
   "acp_argv_custom": false,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -326,8 +326,8 @@
   "acp_processes": 3,
   "acp_session_meta": {},
   "acp_session_ttl": 60.0,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -359,7 +359,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": false,
@@ -367,8 +367,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},
@@ -381,7 +381,7 @@
   "acp_argv": null,
   "acp_argv_custom": false,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -389,17 +389,17 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {
    "env": {
-    "DIR": "<data>/acp/lane"
+    "DIR": "<data>/lanes/lane"
    },
    "n": [
     1,
-    "<data>/acp/lane"
+    "<data>/lanes/lane"
    ]
   },
   "transport_owner": null
@@ -413,7 +413,7 @@
   ],
   "acp_argv_custom": true,
   "acp_env": {
-   "LLM_ROSETTA_ACP_HOME": "<data>/acp/lane"
+   "LLM_ROSETTA_ACP_HOME": "<data>/lanes/lane"
   },
   "acp_env_unset": [],
   "acp_harden": true,
@@ -421,8 +421,8 @@
   "acp_processes": 1,
   "acp_session_meta": {},
   "acp_session_ttl": null,
-  "acp_state_dir": "<data>/acp/lane",
-  "managed_acp_state_dir": "<data>/acp/lane",
+  "acp_state_dir": "<data>/lanes/lane",
+  "managed_acp_state_dir": "<data>/lanes/lane",
   "managed_auth_state_dir": null,
   "transport": "acp",
   "transport_options": {},

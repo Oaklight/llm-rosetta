@@ -24,6 +24,17 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _isolated_root(tmp_path, monkeypatch):
+    """Keep every gateway test out of the developer's real ROOT (#2070).
+
+    The shim cache, lane profiles and lock directory all resolve under
+    ``LLM_ROSETTA_HOME`` now; a test that leaves it unset would read one
+    test's cache in the next one and write into ``~/.local/share``.
+    """
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+
+
+@pytest.fixture(autouse=True)
 def _no_leaked_extensions_dir():
     """The gateway points core's extensions directory at its data directory.
 

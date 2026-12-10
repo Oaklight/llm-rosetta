@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import uuid
@@ -28,6 +29,18 @@ def _write_stamp(path: Path, stamp: Mapping[str, Any]) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dict(stamp), f, indent=2, sort_keys=True)
     os.replace(tmp, path)
+
+
+def _source_lock(root: Path) -> Path:
+    """The lock file that guards one shim source's cache directory.
+
+    It lives under ``<ROOT>/state/locks`` with every other runtime lock, keyed
+    by the source root's absolute path so two cache roots never share one.
+    """
+    from llm_rosetta.api import paths
+
+    digest = hashlib.sha256(os.path.abspath(root).encode("utf-8")).hexdigest()[:12]
+    return paths.lock(f"shim-source-{digest}.lock")
 
 
 @contextlib.contextmanager

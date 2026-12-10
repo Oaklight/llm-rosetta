@@ -225,7 +225,7 @@ def test_the_builder_names_the_gateway_managed_profile(tmp_path):
         quiet=True,
     )
 
-    assert pinfo.managed_acp_state_dir == str(tmp_path / "acp" / "claude")
+    assert pinfo.managed_acp_state_dir == str(tmp_path / "lanes" / "claude")
     assert pinfo.managed_auth_state_dir is None
 
 

@@ -28,7 +28,7 @@ def _shim(env: dict[str, str]) -> SimpleNamespace:
 
 class TestTheHomePath:
     def test_the_default_is_one_directory_per_provider_under_the_data_dir(self):
-        assert _acp_state_dir("/data", "agy one", {}) == "/data/acp/agy_one"
+        assert _acp_state_dir("/data", "agy one", {}) == "/data/lanes/agy_one"
         assert _acp_state_dir(None, "../x", {}) == state_dir_for(None, "../x")
 
     def test_a_relative_home_resolves_under_the_data_dir(self):
@@ -246,12 +246,12 @@ class TestTheAgentEnvironment:
             }
         )
 
-        env = _acp_env({}, shim, "claude", "/data/acp/claude", inject_home=True)
+        env = _acp_env({}, shim, "claude", "/data/lanes/claude", inject_home=True)
 
         assert env == {
             "ENABLE_TOOL_SEARCH": "false",
-            "CLAUDE_CONFIG_DIR": "/data/acp/claude/claude",
-            "LLM_ROSETTA_ACP_HOME": "/data/acp/claude",
+            "CLAUDE_CONFIG_DIR": "/data/lanes/claude/claude",
+            "LLM_ROSETTA_ACP_HOME": "/data/lanes/claude",
         }
         assert "{acp_home}" not in repr(env)
 
@@ -313,8 +313,8 @@ class TestTheExchangeContext:
     def test_the_exchange_sees_the_effective_agent_environment(self):
         effective = {
             "ENABLE_TOOL_SEARCH": "false",
-            "CLAUDE_CONFIG_DIR": "/data/acp/claude/claude",
-            "LLM_ROSETTA_ACP_HOME": "/data/acp/claude",
+            "CLAUDE_CONFIG_DIR": "/data/lanes/claude/claude",
+            "LLM_ROSETTA_ACP_HOME": "/data/lanes/claude",
         }
 
         ctx = _auth_context("claude", {"acp_env": {"IGNORED": "1"}}, "/auth", effective)
@@ -336,12 +336,12 @@ class TestTheExchangeContext:
             {"acp_env": {"CLAUDE_CONFIG_DIR": "/old"}},
             Exchange(),
             "/data",
-            {"CLAUDE_CONFIG_DIR": "/data/acp/claude/claude"},
+            {"CLAUDE_CONFIG_DIR": "/data/lanes/claude/claude"},
         )
 
         assert account_id is None
         assert context is not None
-        assert seen["acp_env"]["CLAUDE_CONFIG_DIR"] == "/data/acp/claude/claude"
+        assert seen["acp_env"]["CLAUDE_CONFIG_DIR"] == "/data/lanes/claude/claude"
 
     def test_the_exchange_never_receives_the_operators_key(self):
         ctx = _auth_context("claude", {"api_key": "sk-secret"}, "/auth", None)
@@ -485,5 +485,5 @@ class TestTheLaneTransport:
             data_dir="/data",
         )
 
-        assert info.acp_state_dir == "/data/acp/http-lane"
+        assert info.acp_state_dir == "/data/lanes/http-lane"
         assert info.acp_env == {"P": "{acp_home}/x"}

@@ -28,7 +28,7 @@ from llm_rosetta.api import (
     remove_extension,
 )
 
-from .._cache import _file_lock, _read_stamp, _write_stamp
+from .._cache import _file_lock, _read_stamp, _source_lock, _write_stamp
 from .._legs import _is_unreachable
 from .._types import (
     HTTP_TIMEOUT,
@@ -110,7 +110,7 @@ def install_from_manifests(
     for spec in plan.sources:
         root = _source_root(cache_root, spec)
         root.mkdir(parents=True, exist_ok=True)
-        with _file_lock(root.parent / f"{root.name}.lock"):
+        with _file_lock(_source_lock(root)):
             state = _load_manifest(
                 spec,
                 root,

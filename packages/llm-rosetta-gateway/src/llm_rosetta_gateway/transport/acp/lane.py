@@ -141,7 +141,7 @@ def _acp_state_dir(
     """Return the persistent home for this provider's ACP lane.
 
     The default is one directory per configured provider,
-    ``<data_dir>/acp/<slug>``, so two entries are two profiles, two vendor
+    ``<data_dir>/lanes/<slug>``, so two entries are two profiles, two vendor
     login stores and two processes.  Because it lives under the data
     directory, a deployment that mounts that directory keeps the vendor's
     login across restarts and across image upgrades.
@@ -191,7 +191,7 @@ def _acp_state_dir(
 def lane_profile_is_managed(provider: str, cfg: dict[str, Any]) -> bool:
     """Whether this entry's ACP home is derived by the gateway.
 
-    A managed home (``<data>/acp/<slug>``) is the entry's own profile: the
+    A managed home (``<data>/lanes/<slug>``) is the entry's own profile: the
     gateway may move it when the entry is renamed and remove it when the entry
     is deleted.  An ``acp.home`` or a ``--gemini-dir`` in the agent command is
     the operator's path; lifecycle actions never touch it.

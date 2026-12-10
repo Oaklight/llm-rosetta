@@ -25,7 +25,6 @@ import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any
 
 from . import ShimLoadReport, rebuild_shims
@@ -38,7 +37,7 @@ from .manifest_sources.plan import (
     parse_source_entry,
 )
 from .moved import MovedReference, moved_references
-from ._types import DEFAULT_CACHE_DIRNAME, REMOTE_TTL_SECONDS, HttpGet
+from ._types import REMOTE_TTL_SECONDS, HttpGet
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -592,12 +591,16 @@ def _anchor(path: str, config_dir: str | None) -> str:
 
 
 def _cache_root(cache_dir: str | None, config_dir: str | None) -> str:
-    """Resolve the manifest and install cache directory (config-adjacent)."""
+    """Resolve the manifest and install cache directory.
+
+    ``shims.cache_dir`` wins (a relative value is anchored at the config file);
+    otherwise the ROOT's ``cache/`` holds ``manifests/<source>-<hash>``.
+    """
     if cache_dir:
         return _anchor(cache_dir, config_dir)
-    if config_dir:
-        return os.path.join(config_dir, DEFAULT_CACHE_DIRNAME)
-    return str(Path("~/.cache/llm-rosetta/shims").expanduser())
+    from llm_rosetta.api import paths
+
+    return str(paths.cache())
 
 
 def _int_setting(section: Mapping[str, Any], key: str, default: int) -> int:

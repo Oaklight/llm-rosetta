@@ -51,6 +51,12 @@ COMMIT = "a" * 40
 
 
 @pytest.fixture(autouse=True)
+def _isolated_root(tmp_path, monkeypatch):
+    """The shim cache is the ROOT's; keep each test out of the real one (#2070)."""
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+
+
+@pytest.fixture(autouse=True)
 def _restore_registry():
     snapshot = snapshot_registry()
     sources_mod._source_shims.clear()
