@@ -66,6 +66,18 @@ llm-rosetta-gateway [选项] [命令]
 llm-rosetta gateway init
 ```
 
+### `update`
+
+查询包索引，并在 pip 环境里安装新版本：
+
+```bash
+llm-rosetta gateway update --check   # 只报告
+llm-rosetta gateway update           # 询问后安装
+llm-rosetta gateway update --yes     # 不再提问（脚本）
+```
+
+只有 pip 环境会被替换。二进制或容器安装不会被改动：命令改为打印发布资产 URL 或 `docker pull` 行。安装后需要重启网关——运行中的进程仍持有启动时的代码。开发版不提示发布版本，它们只存在于 TestPyPI。
+
 ### `configure`
 
 交互式编辑配置。命令把所有改动保存在内存中，先校验文档并显示 unified diff，确认后一次性写入。它可编辑提供方、模型、服务器设置、管理员密码和日志设置。

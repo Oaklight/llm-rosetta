@@ -9,7 +9,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 ## [未发布]
 
 ### 新增
-- **`serve` 启动时提示新版本**：管理面板气泡背后的探测也会在 banner 之后打印一行，按本安装形态给出升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull` —— 但自己不执行任何安装。稳定版只会看到正式版，候选版会看到后续候选版与正式版，开发版不提示。
+- **`serve` 启动时提示新版本，`gateway update` 负责安装**：管理面板气泡背后的探测也会在 banner 之后打印一行，按本安装形态给出升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull`。`gateway update` 在确认后执行 pip 安装（`--check` 只报告，`--yes` 跳过提问）；二进制或容器形态则给出各自的下载方式。稳定版只会看到正式版，候选版会看到后续候选版与正式版，开发版不提示。
 - **每次安装只有一个 ROOT**（[#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)）：每个用户一个 ROOT（`LLM_ROSETTA_HOME`），由 `gateway paths` 打印。
 - **扩展拥有自己的安装声明**（[#1996](https://github.com/Oaklight/llm-rosetta/pull/1996)）：`extensions.sources`/`extensions.install` 取代 `shims.*`，配置 v6 会自动迁移。
 - **批次编解码与网关支持**（[#1934](https://github.com/Oaklight/llm-rosetta/pull/1934)）：`llm_rosetta.batch` 把 IR 条目打包成四种方言，网关可转发、代理或模拟它们。
