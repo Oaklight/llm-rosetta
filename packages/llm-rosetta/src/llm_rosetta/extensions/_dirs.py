@@ -14,10 +14,11 @@ import os
 import sys
 from pathlib import Path
 
+from .. import paths
 from ._discovery import NAMESPACE
 
 #: The environment variable that names the extensions directory.
-ENV_VAR = "LLM_ROSETTA_EXTENSIONS_DIR"
+ENV_VAR = paths.EXTENSIONS_ENV
 
 _CONFIGURED: list[Path] = []
 
@@ -50,32 +51,6 @@ def _unusable_home(reason: str) -> ExtensionsDirError:
     )
 
 
-def _home() -> Path:
-    home = os.path.expanduser("~")
-    if home == "~" or not os.path.isabs(home):
-        raise _unusable_home("the home directory is unknown")
-    path = Path(home)
-    if path == Path(path.anchor):
-        raise _unusable_home(f"the home directory is the filesystem root ({home!r})")
-    return path
-
-
-def _default_dir() -> Path:
-    if sys.platform.startswith("win"):
-        base = os.environ.get("LOCALAPPDATA")
-        if base and os.path.isabs(base):
-            return Path(base) / "llm-rosetta" / "extensions"
-        return _home() / "AppData" / "Local" / "llm-rosetta" / "extensions"
-    if sys.platform == "darwin":
-        return (
-            _home() / "Library" / "Application Support" / "llm-rosetta" / "extensions"
-        )
-    xdg = os.environ.get("XDG_DATA_HOME")
-    if xdg and os.path.isabs(xdg):
-        return Path(xdg) / "llm-rosetta" / "extensions"
-    return _home() / ".local" / "share" / "llm-rosetta" / "extensions"
-
-
 def extensions_dir() -> Path:
     """Return the directory extensions are installed into.
 
@@ -89,14 +64,14 @@ def extensions_dir() -> Path:
     """
     if _CONFIGURED:
         return _CONFIGURED[0]
-    env = os.environ.get(ENV_VAR)
-    if env:
-        return Path(env).expanduser()
-    return _default_dir()
+    try:
+        return paths.extensions()
+    except paths.HomeError as exc:
+        raise _unusable_home(str(exc)) from None
 
 
 #: The environment variable that names the directory external CLIs install into.
-TOOLS_ENV_VAR = "LLM_ROSETTA_TOOLS_DIR"
+TOOLS_ENV_VAR = paths.TOOLS_ENV
 
 
 def tools_dir() -> Path:

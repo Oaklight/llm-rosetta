@@ -41,6 +41,7 @@ from llm_rosetta import (
     ProviderType,
     __version__,
     get_converter_for_provider,
+    paths,
     retired_names,
 )
 from llm_rosetta.ir.passes.tool_names import ToolNameMap
@@ -245,6 +246,8 @@ __all__ = [
     # Provider and shim names
     "ProviderType",
     "retired_names",
+    # The one on-disk layout (#2070)
+    "paths",
     # Shim registry, read side
     "ErrorClassRule",
     "ResolvedCapabilities",
