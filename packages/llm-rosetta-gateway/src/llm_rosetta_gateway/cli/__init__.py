@@ -796,6 +796,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "llm_rosetta_gateway.observability.usage.cli:main",
     ),
     CommandSpec(
+        "paths",
+        "Show the resolved ROOT and the directories the gateway uses",
+        "llm_rosetta_gateway.cli:paths_main",
+    ),
+    CommandSpec(
         "migrate",
         "Migrate a config and database off the names 0.14.0 retires",
         "llm_rosetta_gateway.config.migrate.migrate_0140:main",
@@ -825,6 +830,77 @@ def register_commands() -> None:
     """
     for spec in _COMMANDS:
         register_command(spec, owner=_OWNER)
+
+
+def _paths_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="llm-rosetta gateway paths",
+        description="Show the ROOT the gateway resolves and what lives under it.",
+    )
+    parser.add_argument("--json", action="store_true", help="print a JSON object")
+    return parser
+
+
+def paths_main(argv: Sequence[str] | None = None) -> int:
+    """Print the resolved ROOT and its directories.
+
+    Exit code 0 even when the layout has not been migrated: ``migrated: no``
+    is a fact for an operator, not a failure.  A ROOT that cannot be resolved
+    (no home directory and no ``LLM_ROSETTA_HOME``) is an error.
+    """
+    from llm_rosetta.api import paths as core_paths
+
+    from ..config.migrate.layout import MARKER_NAME
+
+    args = _paths_parser().parse_args(None if argv is None else list(argv))
+    try:
+        root = core_paths.root()
+    except core_paths.HomeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    marker = core_paths.state() / MARKER_NAME
+    values = {
+        "root": root,
+        "config": core_paths.config_file(),
+        "extensions": core_paths.extensions(),
+        "tools": core_paths.tools(),
+        "data": core_paths.data(),
+        "state": core_paths.state(),
+        "cache": core_paths.cache(),
+        "lanes": core_paths.data() / "lanes",
+        "locks": core_paths.state() / "locks",
+    }
+    environment = {
+        name: os.environ.get(name)
+        for name in (
+            core_paths.HOME_ENV,
+            core_paths.EXTENSIONS_ENV,
+            core_paths.TOOLS_ENV,
+        )
+    }
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "paths": {name: str(path) for name, path in values.items()},
+                    "migrated": marker.is_file(),
+                    "marker": str(marker),
+                    "environment": environment,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    width = max(len(name) for name in values)
+    for name, path in values.items():
+        print(f"{name:<{width}}  {path}")
+    print()
+    print(f"{'migrated':<{width}}  {'yes' if marker.is_file() else 'no'}  ({marker})")
+    for name, value in environment.items():
+        if value:
+            print(f"{name}={value}")
+    return 0
 
 
 def _serve_parser() -> argparse.ArgumentParser:
@@ -930,6 +1006,18 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     if not args.no_banner:
         print_banner()
 
+    # One-shot: move a pre-ROOT installation into the ROOT before anything
+    # reads a path.  A failure is reported once the logger exists and does not
+    # stop the server from starting.
+    layout = None
+    layout_error: Exception | None = None
+    try:
+        from ..config.migrate.layout import migrate_layout
+
+        layout = migrate_layout()
+    except Exception as exc:  # noqa: BLE001 - a broken legacy tree must not stop serve
+        layout_error = exc
+
     config_path = discover_config(args.config)
     if config_path is None:
         # Minimal fallback logging so the error is visible before setup_logging
@@ -965,6 +1053,16 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
         log_bodies=config.log_bodies,
         log_format=config.log_format,
     )
+    if layout_error is not None:
+        logger.warning("Layout migration failed: %s", layout_error)
+    elif layout is not None and layout.migrated:
+        logger.info(
+            "Migrated the pre-ROOT layout into %s (%d item(s))",
+            layout.root,
+            len(layout.actions),
+        )
+        for error in layout.errors:
+            logger.warning("Layout migration: %s", error)
 
     # Report the shim-source outcome now that a handler is attached — the
     # sources are applied before setup_logging (they must be registered before
@@ -1181,6 +1279,7 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         "credential": credential_main,
         "password": password_main,
         "db": db_main,
+        "paths": paths_main,
     }[name]
 
 
@@ -1195,7 +1294,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, init, add, configure, credential, password, db, usage, migrate"""
+    """The gateway: serve, init, add, configure, credential, password, db, usage, paths, migrate"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()

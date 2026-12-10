@@ -43,6 +43,7 @@ EXPECTED = (
     "password",
     "db",
     "usage",
+    "paths",
     "migrate",
 )
 #: What the dispatcher registers: the ``gateway`` area and the ``serve`` shortcut.
@@ -585,6 +586,60 @@ class TestTheGatewayArea:
         assert cli.main(["init", "--config", str(config)]) == 0
 
         assert config.is_file()
+
+
+class TestPathsVerb:
+    """``gateway paths`` reads the one ROOT and reports the migration state."""
+
+    def test_json_names_the_root_and_every_directory(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import json
+
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+        monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
+        monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
+
+        assert cli.paths_main(["--json"]) == 0
+
+        document = json.loads(capsys.readouterr().out)
+        root = tmp_path / "root"
+        assert document["paths"] == {
+            "root": str(root),
+            "config": str(root / "config.jsonc"),
+            "extensions": str(root / "extensions"),
+            "tools": str(root / "tools"),
+            "data": str(root / "data"),
+            "state": str(root / "state"),
+            "cache": str(root / "cache"),
+            "lanes": str(root / "data" / "lanes"),
+            "locks": str(root / "state" / "locks"),
+        }
+        assert document["migrated"] is False
+        assert document["marker"] == str(root / "state" / "migrated.json")
+
+    def test_text_names_the_migrated_state(self, tmp_path, monkeypatch, capsys):
+        root = tmp_path / "root"
+        (root / "state").mkdir(parents=True)
+        (root / "state" / "migrated.json").write_text("{}")
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(root))
+        monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
+        monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
+
+        assert cli.paths_main([]) == 0
+
+        lines = capsys.readouterr().out.splitlines()
+        root_line = next(line for line in lines if line.startswith("root "))
+        assert root_line.split()[-1] == str(root)
+        migrated = next(line for line in lines if line.startswith("migrated "))
+        assert "yes" in migrated
+
+    def test_an_unusable_home_is_an_error(self, monkeypatch, capsys):
+        monkeypatch.delenv("LLM_ROSETTA_HOME", raising=False)
+        monkeypatch.setenv("HOME", "/")
+
+        assert cli.paths_main([]) == 1
+        assert "home directory" in capsys.readouterr().err
 
 
 class TestTheVerbTableAgrees:
