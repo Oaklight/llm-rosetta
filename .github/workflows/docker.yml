@@ -46,6 +46,12 @@ jobs:
           VERSION="${{ inputs.tag }}"
           VERSION="${VERSION#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # A pre-release keeps its version tags but must not move `latest`.
+          if [[ "$VERSION" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+            echo "final=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "final=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Ensure dist/ exists
         run: mkdir -p dist
@@ -83,9 +89,17 @@ jobs:
             PACKAGE_VERSION=${{ steps.meta.outputs.version }}
           tags: |
             oaklight/llm-rosetta-gateway:${{ steps.meta.outputs.version }}-python
-            oaklight/llm-rosetta-gateway:latest-python
           cache-from: type=gha,scope=python
           cache-to: type=gha,mode=max,scope=python
+
+      - name: Move latest-python
+        if: steps.meta.outputs.final == 'true'
+        run: |
+          IMAGE="oaklight/llm-rosetta-gateway"
+          VERSION="${{ steps.meta.outputs.version }}"
+          docker buildx imagetools create \
+            -t "$IMAGE:latest-python" \
+            "$IMAGE:${VERSION}-python"
 
   # ── Binary-based images (Alpine + glibc) ──────────────
   build-binary-images:
@@ -121,6 +135,12 @@ jobs:
           VERSION="${{ inputs.tag }}"
           VERSION="${VERSION#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # A pre-release keeps its version tags but must not move `latest`.
+          if [[ "$VERSION" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+            echo "final=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "final=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Download amd64 binary
         uses: actions/download-artifact@v4
@@ -208,8 +228,14 @@ jobs:
           if [ "${{ matrix.tags_extra }}" = "true" ]; then
             docker buildx imagetools create \
               -t "$IMAGE:${VERSION}" \
-              -t "$IMAGE:latest" \
-              -t "$IMAGE:latest-binary" \
               "$IMAGE:${VERSION}-${VARIANT}-amd64" \
               "$IMAGE:${VERSION}-${VARIANT}-arm64"
+
+            if [ "${{ steps.meta.outputs.final }}" = "true" ]; then
+              docker buildx imagetools create \
+                -t "$IMAGE:latest" \
+                -t "$IMAGE:latest-binary" \
+                "$IMAGE:${VERSION}-${VARIANT}-amd64" \
+                "$IMAGE:${VERSION}-${VARIANT}-arm64"
+            fi
           fi
