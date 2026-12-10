@@ -1055,7 +1055,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     )
     if layout_error is not None:
         logger.warning("Layout migration failed: %s", layout_error)
-    elif layout is not None and layout.migrated:
+    elif layout is not None and (layout.migrated or layout.actions):
         logger.info(
             "Migrated the pre-ROOT layout into %s (%d item(s))",
             layout.root,
