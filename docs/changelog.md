@@ -8,6 +8,8 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [未发布]
 
+## v0.14.0 — 2026-12-10
+
 ### 新增
 - **`serve` 启动时提示新版本，`gateway update` 负责安装**：管理面板气泡背后的探测也会在 banner 之后打印一行，按本安装形态给出升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull`。`gateway update` 在确认后执行 pip 安装（`--check` 只报告，`--yes` 跳过提问）；二进制或容器形态则给出各自的下载方式。稳定版只会看到正式版，候选版会看到后续候选版与正式版，开发版不提示。
 - **每次安装只有一个 ROOT**（[#2071](https://github.com/Oaklight/llm-rosetta/pull/2071)）：每个用户一个 ROOT（`LLM_ROSETTA_HOME`），由 `gateway paths` 打印。
