@@ -106,7 +106,23 @@ def configure_extensions() -> str | None:
         return None
     target = str(paths.extensions())
     configure_extensions_dir(target)
+    _prepend_tools_bin()
     return target
+
+
+def _prepend_tools_bin() -> None:
+    """Put ``<tools>/bin`` first on PATH, once.
+
+    ``ext install-cli`` collects the entry links of every external program
+    (``node``, ``claude``, ...) there, and a vendor shim names its command
+    without a directory.  The container entrypoints already do this; doing it
+    in-process gives a native or binary install the same resolution.
+    """
+    bin_dir = str(paths.tools() / "bin")
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    if bin_dir in parts:
+        return
+    os.environ["PATH"] = os.pathsep.join([bin_dir, *[p for p in parts if p]])
 
 
 DEFAULT_MAX_BODY_SIZE = 50_000_000
