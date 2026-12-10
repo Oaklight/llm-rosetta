@@ -306,6 +306,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "formats",
         "ir",
         "model_vocabulary",
+        "paths",
         "pipeline",
         "profiling",
         "retired_names",
@@ -340,7 +341,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
         "model_vocabulary",
         "shims",
     ),
-    "extensions": ("contracts",),
+    "extensions": ("contracts", "paths"),
     "fidelity": ("retired_names",),
     "formats": (
         "contracts",
@@ -349,6 +350,7 @@ CORE_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "ir": ("conversion_warnings",),
     "model_types": (),
+    "paths": (),
     "model_vocabulary": ("formats",),
     "pipeline": (
         "contracts",

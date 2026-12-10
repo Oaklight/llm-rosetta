@@ -472,10 +472,29 @@ def _lock_path(dest: Path) -> Path:
         return dest / _LOCK_NAME
 
 
+def _require_writable(dest: Path) -> None:
+    """Fail with the directory's own message when *dest* cannot be written.
+
+    The lock lives under ``state/locks`` now, so it no longer doubles as the
+    first write into the directory; an explicit probe keeps the refusal and
+    its message independent of where the lock is kept.
+    """
+    try:
+        fd, probe = tempfile.mkstemp(prefix=".write-", dir=dest)
+    except OSError as exc:
+        raise _not_writable(
+            dest, f"it exists but cannot be written to ({exc.strerror})"
+        ) from None
+    os.close(fd)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(probe)
+
+
 @contextlib.contextmanager
 def _locked(dest: Path) -> Iterator[None]:
     """Hold an exclusive lock on *dest* (an ``O_EXCL`` file with a stale limit)."""
     _create_directory(dest)
+    _require_writable(dest)
     lock = _lock_path(dest)
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:

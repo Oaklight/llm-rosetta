@@ -72,6 +72,27 @@ LAYOUT_DIRS: tuple[str, ...] = (
 )
 
 
+__all__ = [
+    "CONFIG_FILENAME",
+    "EXTENSIONS_ENV",
+    "HOME_ENV",
+    "LAYOUT_DIRS",
+    "TOOLS_ENV",
+    "HomeError",
+    "cache",
+    "config_file",
+    "data",
+    "ensure",
+    "extensions",
+    "lane_home",
+    "lock",
+    "root",
+    "slug_of",
+    "state",
+    "tools",
+]
+
+
 class HomeError(Exception):
     """No usable per-user ROOT can be derived from the environment."""
 
