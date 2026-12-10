@@ -10,6 +10,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
+from llm_rosetta.api import paths
 from llm_rosetta_gateway.transport.defaults import DEFAULT_UPSTREAM_TIMEOUT
 
 from .io import _ENV_VAR_RE
@@ -56,14 +57,14 @@ def _parse_admin_custom_css(value: Any) -> str:
     return value.strip()
 
 
-def resolve_data_dir(configured: str | None, config_path: str | None) -> str | None:
+def resolve_data_dir(configured: str | None, config_path: str | None) -> str:
     """Resolve the gateway's data directory, anchoring relative paths.
 
     ``server.data_dir`` is written by hand, so it may be relative — and a
     relative path means "beside the config file", not "beside the working
     directory the gateway happened to start in".  With nothing configured the
-    default is ``<config dir>/data``, which is what the persistence layer has
-    always used.
+    default is ``<ROOT>/data`` (:func:`llm_rosetta.paths.data`), whichever
+    config file is being served; the ROOT does not follow ``--config``.
 
     Args:
         configured: The value in ``server.data_dir``, or ``None``.
@@ -72,49 +73,38 @@ def resolve_data_dir(configured: str | None, config_path: str | None) -> str | N
             has no anchor to resolve against.
 
     Returns:
-        An absolute path, or ``None`` when there is neither a configured value
-        nor a config path.
+        An absolute path.
     """
     if configured:
         if config_path and not os.path.isabs(configured):
             return os.path.join(os.path.dirname(config_path), configured)
         return configured
-    if config_path:
-        return os.path.join(os.path.dirname(config_path), "data")
-    return None
+    return str(paths.data())
 
 
-def configure_extensions_for(
-    configured: str | None, config_path: str | None
-) -> str | None:
-    """Point core's extensions directory at ``<data dir>/extensions``.
+def configure_extensions() -> str | None:
+    """Point core's extensions directory at ``<ROOT>/extensions``.
 
     This is the one place the gateway chooses where extensions live.  Call it
     once at startup, before the first shim load, so a wheel installed by a
     manifest source and an extension found at start-up are the same directory.
     With ``LLM_ROSETTA_EXTENSIONS_DIR`` set, the operator's directory wins and
-    nothing is changed.  With no data directory to derive (no
-    ``server.data_dir`` and no config file) core's own default applies (the
-    per-user directory) and nothing is changed.
-
-    Args:
-        configured: The value in ``server.data_dir``, or ``None``.
-        config_path: Path of the config document, when the caller has one.
+    nothing is changed.  ``server.data_dir`` no longer moves extensions: the
+    data directory holds databases and lane profiles, extensions are a ROOT
+    sibling.
 
     Returns:
-        The extensions directory that was set, or ``None`` when none was.
+        The extensions directory that was set, or ``None`` when the operator
+        named one.
     """
     from llm_rosetta.api import EXTENSIONS_DIR_ENV, configure_extensions_dir
 
     if os.environ.get(EXTENSIONS_DIR_ENV):
         # The operator named a directory.  The ``llm-rosetta ext`` commands read
         # the same variable, so installing with them and serving from here meet
-        # in one place; the data directory must not move it.
+        # in one place; the ROOT must not move it.
         return None
-    data_dir = resolve_data_dir(configured, config_path)
-    if data_dir is None:
-        return None
-    target = os.path.abspath(os.path.join(data_dir, "extensions"))
+    target = str(paths.extensions())
     configure_extensions_dir(target)
     return target
 

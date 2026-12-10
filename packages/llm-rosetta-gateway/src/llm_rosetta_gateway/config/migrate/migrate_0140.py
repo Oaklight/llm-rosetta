@@ -1829,7 +1829,10 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="gateway.db, or the data directory that holds it (repeatable)",
+        help=(
+            "gateway.db, or the data directory that holds it (repeatable); "
+            "with no argument the command also reads <ROOT>/data/gateway.db"
+        ),
     )
     parser.add_argument(
         "--scan",
@@ -1960,12 +1963,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if not (args.config or args.db or args.scan):
+        from llm_rosetta.api import paths
+
         from .. import discover_config
 
         found = discover_config()
         if found is None:
             parser.error("nothing to do: pass --config, --db or --scan")
         args.config = [found]
+        root_db = paths.data() / "gateway.db"
+        if root_db.is_file():
+            args.db = [str(root_db)]
     report: dict[str, Any] = dict(
         configs=[], databases=[], items=[], notes=[], diffs=[]
     )

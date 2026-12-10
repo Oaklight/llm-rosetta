@@ -1294,3 +1294,42 @@ def test_the_retired_entry_point_note_leaves_json_output_valid(
     path.write_text("{}\n")
     assert mig.main(["--config", str(path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["exit_code"] == 0
+
+
+# --------------------------------------------------------------------------
+# Discovery under the one ROOT (#2070)
+# --------------------------------------------------------------------------
+
+
+def test_no_arguments_migrate_the_root_config(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path))
+    config = tmp_path / "config.jsonc"
+    config.write_text(json.dumps(_config_for(ROWS[0])), encoding="utf-8")
+
+    assert mig.main(["--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [entry["path"] for entry in report["configs"]] == [str(config)]
+    assert [item["action"] for item in report["items"]].count("rewrite") == 1
+
+    assert mig.main(["--write"]) == 0
+    after = config.read_text(encoding="utf-8")
+    assert _load(after)["providers"]["p"]["type"] == ROWS[0].replacement
+    assert config.with_name(config.name + ".bak").is_file()
+
+
+def test_no_arguments_pick_up_the_root_database(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path))
+    (tmp_path / "config.jsonc").write_text(
+        json.dumps({"providers": {}, "models": {}}), encoding="utf-8"
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    _make_db(data / "gateway.db")
+
+    assert mig.main(["--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [Path(entry["path"]).name for entry in report["databases"]] == ["gateway.db"]
+    rewrites = [item for item in report["items"] if item["action"] == "rewrite"]
+    assert rewrites and {item["where"] for item in rewrites} >= {
+        "request_log.source_provider"
+    }

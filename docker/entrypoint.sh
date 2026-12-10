@@ -4,6 +4,12 @@
 CONFIG_DIR=${CONFIG_DIR:-/config}
 mkdir -p "$CONFIG_DIR" 2>/dev/null || true
 
+# One ROOT: the volume holds config.jsonc, extensions, tools, data, state and
+# cache.  A command run with `docker exec` does not pass through this script,
+# so the image also sets LLM_ROSETTA_HOME=/config.
+LLM_ROSETTA_HOME=${LLM_ROSETTA_HOME:-$CONFIG_DIR}
+export LLM_ROSETTA_HOME
+
 # Resolve HOME for the runtime uid.  appuser (uid 1000) has a passwd home; a uid
 # that Compose's `user:` directive selects has no passwd entry, and the image
 # then leaves HOME at "/", which nothing can write.  Keep the passwd home when

@@ -48,7 +48,7 @@ from .core import GatewayConfig
 from .document import ConfigDocument, ConfigDocumentError, ProviderRemoval
 from .io import ConfigIO, JsoncConfigIO, async_config_lock, config_lock, write_config
 from .loader import (
-    PATHS_TO_TRY,
+    search_paths,
     discover_config,
     load_config,
     load_config_raw,
@@ -60,7 +60,7 @@ from .schema import ProviderIdentity, TypedRoute
 __all__ = [
     "BASE_FORMATS",
     "DEFAULT_STRATEGY",
-    "PATHS_TO_TRY",
+    "search_paths",
     "AnchorStage",
     "EligibilityStage",
     "ConfigIO",

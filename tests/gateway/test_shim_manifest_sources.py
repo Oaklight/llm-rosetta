@@ -323,43 +323,43 @@ class TestWheelInstall:
         assert [item.id for item in installed_extensions()] == ["acme"]
         assert report.total_shims == len(list_shims())
 
-    def test_the_gateways_data_directory_is_where_it_installs(
-        self, tmp_path, monkeypatch
-    ):
-        from llm_rosetta_gateway.config.settings import configure_extensions_for
+    def test_the_root_is_where_it_installs(self, tmp_path, monkeypatch):
+        from llm_rosetta_gateway.config.settings import configure_extensions
 
         monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+        configure_extensions_dir(None)
 
-        config = str(tmp_path / "config.jsonc")
-        target = configure_extensions_for(None, config)
+        target = configure_extensions()
         http = FakeHttp()
         http.publish("acme", "0.1.0", ["acme--chat_completions"])
 
         _apply(tmp_path, _url_section("acme"), http)
 
-        assert target == str(tmp_path / "data" / "extensions")
-        assert (tmp_path / "data" / "extensions" / "llm_rosetta_ext" / "acme").is_dir()
-        assert extensions_dir() == tmp_path / "data" / "extensions"
+        assert target == str(tmp_path / "root" / "extensions")
+        assert (tmp_path / "root" / "extensions" / "llm_rosetta_ext" / "acme").is_dir()
+        assert extensions_dir() == tmp_path / "root" / "extensions"
 
-    def test_an_operator_chosen_directory_beats_the_data_directory(
-        self, tmp_path, monkeypatch
-    ):
+    def test_an_operator_chosen_directory_beats_the_root(self, tmp_path, monkeypatch):
         from llm_rosetta.api import EXTENSIONS_DIR_ENV
-        from llm_rosetta_gateway.config.settings import configure_extensions_for
+        from llm_rosetta_gateway.config.settings import configure_extensions
 
         chosen = tmp_path / "chosen"
         monkeypatch.setenv(EXTENSIONS_DIR_ENV, str(chosen))
         configure_extensions_dir(None)
 
-        assert configure_extensions_for(None, str(tmp_path / "config.jsonc")) is None
+        assert configure_extensions() is None
         assert extensions_dir() == chosen
 
-    def test_no_data_directory_leaves_core_its_own_default(self):
-        from llm_rosetta_gateway.config.settings import configure_extensions_for
+    def test_the_data_directory_does_not_move_extensions(self, tmp_path, monkeypatch):
+        from llm_rosetta_gateway.config.settings import configure_extensions
 
-        before = extensions_dir()
-        assert configure_extensions_for(None, None) is None
-        assert extensions_dir() == before
+        monkeypatch.delenv("LLM_ROSETTA_EXTENSIONS_DIR", raising=False)
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+        configure_extensions_dir(None)
+
+        assert configure_extensions() == str(tmp_path / "root" / "extensions")
+        assert extensions_dir() == tmp_path / "root" / "extensions"
         configure_extensions_dir(None)
 
     def test_an_upgrade_replaces_the_installed_extension(self, tmp_path):

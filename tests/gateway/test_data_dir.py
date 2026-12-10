@@ -279,15 +279,16 @@ class TestKeysDbDataDir:
             await keystore.close()
 
     @pytest.mark.asyncio
-    async def test_resolve_data_dir_for_app(self, tmp_path):
+    async def test_resolve_data_dir_for_app(self, tmp_path, monkeypatch):
         """_resolve_data_dir_for_app mirrors _resolve_data_dir behavior."""
         from llm_rosetta_gateway.app import _resolve_data_dir_for_app
         from llm_rosetta_gateway.config import GatewayConfig
 
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         config_path = str(tmp_path / "config.jsonc")
         _write_config(config_path)
 
-        # No data_dir in config → default
+        # No data_dir in config → the ROOT's data directory
         raw = {
             "providers": {"t": {"api_key": "k", "base_url": "http://x"}},
             "models": {"m": "t"},
@@ -295,7 +296,7 @@ class TestKeysDbDataDir:
         }
         config = GatewayConfig(raw)
         result = _resolve_data_dir_for_app(config, config_path)
-        assert result == str(tmp_path / "data")
+        assert result == str(tmp_path / "root" / "data")
 
         # Relative data_dir → resolved against config dir
         raw["server"]["data_dir"] = "my-data"
@@ -370,20 +371,26 @@ class TestTheExchangeRecordDirectory:
             tmp_path / "my-data" / "shim-auth" / "team-a"
         )
 
-    def test_the_default_data_dir_is_used(self, shim, tmp_path):
+    def test_the_default_data_dir_is_used(self, shim, tmp_path, monkeypatch):
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         config_path = str(tmp_path / "gateway.jsonc")
 
         config = self._config(shim, config_path=config_path)
 
         assert config.providers["team-a"].auth_state_dir == str(
-            tmp_path / "data" / "shim-auth" / "team-a"
+            tmp_path / "root" / "data" / "shim-auth" / "team-a"
         )
 
-    def test_without_a_config_path_the_shim_chooses(self, shim):
+    def test_without_a_config_path_the_root_still_names_it(
+        self, shim, tmp_path, monkeypatch
+    ):
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         config = self._config(shim)
 
-        assert config.data_dir is None
-        assert config.providers["team-a"].auth_state_dir is None
+        assert config.data_dir == str(tmp_path / "root" / "data")
+        assert config.providers["team-a"].auth_state_dir == str(
+            tmp_path / "root" / "data" / "shim-auth" / "team-a"
+        )
 
     def test_an_absolute_value_is_left_alone(self, shim, tmp_path):
         config_path = str(tmp_path / "gateway.jsonc")
@@ -392,9 +399,13 @@ class TestTheExchangeRecordDirectory:
 
         assert config.providers["team-a"].auth_state_dir == "/srv/data/shim-auth/team-a"
 
-    def test_the_reader_carries_the_path_it_read_from(self, shim, tmp_path):
+    def test_the_reader_carries_the_path_it_read_from(
+        self, shim, tmp_path, monkeypatch
+    ):
         """The shipped path: the CLI's reader, not a hand-built config."""
         from llm_rosetta_gateway.config import load_gateway_config
+
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
 
         path = tmp_path / "gateway.jsonc"
         path.write_text(
@@ -410,5 +421,5 @@ class TestTheExchangeRecordDirectory:
         config = load_gateway_config(str(path))
 
         assert config.providers["team-a"].auth_state_dir == str(
-            tmp_path / "data" / "shim-auth" / "team-a"
+            tmp_path / "root" / "data" / "shim-auth" / "team-a"
         )

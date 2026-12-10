@@ -27,7 +27,7 @@ from llm_rosetta.api import MODEL_TYPES, get_shim, retired_names
 from .document import ConfigDocument, ConfigDocumentError, ProviderRemoval
 from .groups import parse_provider_groups
 from .io import JsoncConfigIO, config_lock, write_config
-from .loader import PATHS_TO_TRY, discover_config
+from .loader import discover_config, search_paths
 from .providers import build_provider_info, known_provider_types
 from .references import model_provider_names
 from .settings import resolve_data_dir
@@ -117,8 +117,8 @@ def expand_env(value: Any) -> Any:
 
 
 def default_config_path() -> str:
-    """Return the XDG path used when a config is created from scratch."""
-    return PATHS_TO_TRY[1]
+    """Return the ROOT path used when a config is created from scratch."""
+    return search_paths()[0]
 
 
 def _read_text(path: str) -> str | None:
@@ -230,7 +230,7 @@ class ConfigDraft:
         if resolved is None:
             if not create:
                 raise ConfigEditError(
-                    "No config file found. Searched: " + ", ".join(PATHS_TO_TRY)
+                    "No config file found. Searched: " + ", ".join(search_paths())
                 )
             resolved = path or default_config_path()
         resolved = os.path.abspath(os.path.expanduser(resolved))
