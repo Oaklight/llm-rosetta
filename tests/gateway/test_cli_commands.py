@@ -358,8 +358,8 @@ class TestInitAddDb:
         }
         assert "acme-1" in json.dumps(data["models"])
 
-    def test_add_without_a_type_prints_help(self, capsys):
-        assert cli.main(["add"]) == 0
+    def test_add_without_a_type_prints_help_and_is_a_usage_error(self, capsys):
+        assert cli.main(["add"]) == 2
         assert "provider" in capsys.readouterr().out
 
     def test_db_arguments_reach_the_handler(self, monkeypatch):
@@ -404,9 +404,10 @@ class TestInitAddDb:
             None,
         )
 
-    def test_db_without_an_action_prints_help(self, capsys):
-        assert cli.main(["db"]) == 0
-        assert "cleanup-logs" in capsys.readouterr().out
+    def test_db_without_an_action_prints_help_and_is_a_usage_error(self, capsys):
+        assert cli.main(["db"]) == 2
+        out = capsys.readouterr().out
+        assert "cleanup" in out and "export-errors" in out
 
     def test_the_password_command_and_its_old_name(self, monkeypatch):
         seen = []
@@ -712,3 +713,70 @@ class TestEntryPoints:
         for name in COMMANDS:
             assert re.search(rf"^\s+{name}\s", out, flags=re.M), name
         assert "llm-rosetta-gateway" in out
+
+
+class TestCompletion:
+    """``llm-rosetta __complete`` reaches the gateway's verbs through the hook."""
+
+    def test_the_area_completes_every_verb(self, capsys):
+        from llm_rosetta.cli.completions import candidates
+
+        cli.register_commands()
+        found = candidates(["gateway", ""])
+        assert found == [spec.name for spec in cli._VERBS]
+        assert core_cli.main(["__complete", "gateway", ""]) == 0
+        assert capsys.readouterr().out.splitlines() == found
+
+    def test_the_subcommands_of_add_and_db_are_completed(self):
+        from llm_rosetta.cli.completions import candidates
+
+        cli.register_commands()
+        assert candidates(["gateway", "add", ""]) == ["provider", "model"]
+        assert candidates(["gateway", "db", ""]) == [
+            "cleanup",
+            "cleanup-logs",
+            "cleanup-errors",
+            "export-errors",
+        ]
+
+    def test_add_provider_completes_the_known_provider_types(self):
+        from llm_rosetta.cli.completions import candidates
+
+        cli.register_commands()
+        found = candidates(["gateway", "add", "provider", ""])
+        assert found == list(cli._KNOWN_PROVIDERS)
+
+    def test_help_reaches_the_same_verbs(self):
+        from llm_rosetta.cli.completions import candidates
+
+        cli.register_commands()
+        assert candidates(["help", "gateway", ""]) == [spec.name for spec in cli._VERBS]
+
+    def test_the_serve_shortcut_completes_its_options(self):
+        from llm_rosetta.cli.completions import candidates
+
+        cli.register_commands()
+        found = candidates(["serve", "--"])
+        assert "--config" in found and "--no-banner" in found
+
+    def test_the_light_table_matches_the_verb_table(self):
+        from llm_rosetta_gateway import cli_complete
+
+        assert cli_complete.VERB_NAMES == tuple(spec.name for spec in cli._VERBS)
+
+    def test_the_completion_entry_points_name_those_verbs(self):
+        from llm_rosetta_gateway import cli_complete
+
+        text = PYPROJECT.read_text(encoding="utf-8")
+        section = text.split('[project.entry-points."llm_rosetta.completions"]', 1)[1]
+        section = re.split(r"^\[", section, maxsplit=1, flags=re.M)[0]
+        declared = dict(
+            re.findall(r'^([a-z][a-z0-9-]*)\s*=\s*"([^"]+)"', section, flags=re.M)
+        )
+        assert set(declared) == {"gateway", "serve"}
+        assert all(
+            value.startswith("llm_rosetta_gateway.cli_complete:")
+            for value in declared.values()
+        )
+        assert set(declared) == {"gateway", "serve"}
+        assert "serve" in cli_complete.VERB_NAMES

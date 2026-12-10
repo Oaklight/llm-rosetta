@@ -27,6 +27,9 @@ from ..shims import ShimSourceError
 if TYPE_CHECKING:
     from ..shims import ShimLoadReport
 
+from ..cli_complete import ALIASES as _ALIASES
+from ..cli_complete import complete_gateway as _complete_gateway
+from ..cli_complete import complete_serve as _complete_serve
 from .banner import print_banner, print_shim_sources
 from ..config import (
     PATHS_TO_TRY,
@@ -758,6 +761,7 @@ _VERBS: tuple[CommandSpec, ...] = (
         "serve",
         "Start the gateway server (the default)",
         "llm_rosetta_gateway.cli:serve_main",
+        _complete_serve,
     ),
     CommandSpec(
         "init",
@@ -810,12 +814,10 @@ _COMMANDS: tuple[CommandSpec, ...] = (
         "gateway",
         "The gateway: " + ", ".join(spec.name for spec in _VERBS),
         "llm_rosetta_gateway.cli:gateway_main",
+        _complete_gateway,
     ),
     _VERBS[0],
 )
-
-#: ``set-password`` is what 0.13.0 called ``password``.
-_ALIASES = {"set-password": "password"}
 
 
 def register_commands() -> None:
@@ -1050,6 +1052,7 @@ def add_main(argv: Sequence[str] | None = None) -> int:
         _cmd_add_model(args)
     else:
         parser.print_help()
+        return 2
     return 0
 
 
@@ -1149,6 +1152,7 @@ def db_main(argv: Sequence[str] | None = None) -> int:
         _cmd_db_export_errors(args)
     else:
         parser.print_help()
+        return 2
     return 0
 
 

@@ -42,6 +42,12 @@ llm-rosetta-gateway = "llm_rosetta_gateway:main"
 gateway = "llm_rosetta_gateway.cli:gateway_main"
 serve = "llm_rosetta_gateway.cli:serve_main"
 
+[project.entry-points."llm_rosetta.completions"]
+# Read by ``llm-rosetta __complete``; each target must stay light, because it
+# runs in a fresh process on every <TAB>.
+gateway = "llm_rosetta_gateway.cli_complete:complete_gateway"
+serve = "llm_rosetta_gateway.cli_complete:complete_serve"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

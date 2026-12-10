@@ -528,3 +528,64 @@ class TestCheck:
             self._folder(tmp_path, "COMMANDS = {'other': print}\n"), build=False
         )
         assert any("provides.commands lists" in p for p in result.problems)
+
+
+# --------------------------------------------------------------------------- #
+# completion (the extension's opt-in parser)
+# --------------------------------------------------------------------------- #
+
+COMPLETION_PY = (
+    COMMANDS_PY
+    + """
+
+import argparse
+
+
+def build_parser(verb):
+    # The optional hook ``llm-rosetta __complete`` calls once the verb is typed.
+    parser = argparse.ArgumentParser(prog=f"llm-rosetta acme-tool {verb}")
+    parser.add_argument("--fast", action="store_true")
+    sub = parser.add_subparsers(dest="action")
+    sub.add_parser("start")
+    sub.add_parser("stop")
+    return parser
+"""
+)
+
+
+class TestCompletion:
+    def test_the_verbs_come_from_the_manifest_without_importing(self, home):
+        from llm_rosetta.cli.completions import candidates
+
+        _place(home, "acme_tool", _manifest("acme_tool", ALL_VERBS))
+        assert candidates(["acme-tool", ""]) == list(ALL_VERBS)
+        assert "llm_rosetta_ext.acme_tool.commands" not in sys.modules
+
+    def test_an_opted_in_parser_supplies_its_options_and_subcommands(self, home):
+        from llm_rosetta.cli.completions import candidates
+
+        _place(home, "acme_tool", _manifest("acme_tool", ALL_VERBS), COMPLETION_PY)
+        found = candidates(["acme-tool", "run", ""])
+        assert "--fast" in found
+        assert "start" in found and "stop" in found
+        # Once inside a subcommand, only its own words are offered.
+        assert candidates(["acme-tool", "run", "start", ""]) == ["-h", "--help"]
+
+    def test_without_the_hook_only_the_help_flags_are_offered(self, home):
+        from llm_rosetta.cli.completions import candidates
+
+        _place(home, "acme_tool", _manifest("acme_tool", ALL_VERBS))
+        assert candidates(["acme-tool", "run", ""]) == ["-h", "--help"]
+
+    def test_a_broken_hook_suggests_only_the_help_flags(self, home):
+        from llm_rosetta.cli.completions import candidates
+
+        broken = COMMANDS_PY + "\n\ndef build_parser(verb):\n    raise RuntimeError\n"
+        _place(home, "acme_tool", _manifest("acme_tool", ALL_VERBS), broken)
+        assert candidates(["acme-tool", "run", ""]) == ["-h", "--help"]
+
+    def test_an_unknown_verb_suggests_nothing(self, home):
+        from llm_rosetta.cli.completions import candidates
+
+        _place(home, "acme_tool", _manifest("acme_tool", ALL_VERBS), COMPLETION_PY)
+        assert candidates(["acme-tool", "nope", ""]) == []
