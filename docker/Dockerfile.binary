@@ -21,16 +21,17 @@ ARG BINARY=llm-rosetta-gateway
 
 COPY --chmod=755 ${BINARY} /usr/local/bin/llm-rosetta-gateway
 
-RUN addgroup -g 1000 appgroup && \
-    adduser -D -u 1000 -G appgroup appuser
-
-RUN mkdir -p /config && chown appuser:appgroup /config
-ENV LLM_ROSETTA_HOME=/config
+# A numeric user keeps one Dockerfile valid on every base image: Alpine's
+# busybox applets and Debian's adduser do not share flags.  HOME is set
+# explicitly because a numeric uid has no passwd entry.
+RUN mkdir -p /config /home/appuser && \
+    chown 1000:1000 /config /home/appuser
+ENV LLM_ROSETTA_HOME=/config HOME=/home/appuser
 VOLUME /config
 
 COPY --chmod=755 docker/entrypoint-binary.sh /entrypoint.sh
 
-USER appuser
+USER 1000:1000
 EXPOSE 8765
 
 ENTRYPOINT ["/entrypoint.sh"]
