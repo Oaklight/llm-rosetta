@@ -128,6 +128,7 @@ def _do_show(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "path": draft.path,
+                    "document": doc,
                     "providers": provs,
                     "models": models,
                     "references": refs,
