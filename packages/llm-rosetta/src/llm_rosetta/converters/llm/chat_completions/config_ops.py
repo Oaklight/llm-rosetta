@@ -278,6 +278,7 @@ class ChatCompletionsConfigOps(BaseConfigOps):
             cap,
             converter_type="chat_completions",
             max_tokens=kwargs.get("max_tokens"),
+            native_chat_summary=kwargs.get("native_chat_summary"),
         )
 
     @staticmethod

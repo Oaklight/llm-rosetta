@@ -346,13 +346,13 @@ class TestSummaryIncludeThoughtsCrossFormat:
         )
         assert result["reasoning"]["summary"] == "detailed"
 
-    def test_summary_forwarded_to_openai_chat(self):
+    def test_generic_chat_omits_summary_but_keeps_effort(self):
         result = apply_reasoning_config(
-            cast(ReasoningConfig, {"effort": "high", "summary": "detailed"}),
+            {"effort": "high", "summary": "detailed"},
             DEFAULT_REASONING_CAPS["chat_completions"],
             converter_type="chat_completions",
         )
-        assert result["reasoning"]["summary"] == "detailed"
+        assert result == {"reasoning_effort": "high"}
 
     def test_summary_to_anthropic_display_summarized(self):
         result = apply_reasoning_config(
@@ -370,13 +370,21 @@ class TestSummaryIncludeThoughtsCrossFormat:
         )
         assert result["thinking"]["display"] == "omitted"
 
-    def test_include_thoughts_true_to_openai_chat(self):
+    def test_generic_chat_does_not_infer_summary_from_include_thoughts(self):
         result = apply_reasoning_config(
-            cast(ReasoningConfig, {"effort": "high", "include_thoughts": True}),
+            {"include_thoughts": True},
             DEFAULT_REASONING_CAPS["chat_completions"],
             converter_type="chat_completions",
         )
-        assert result["reasoning"]["summary"] == "auto"
+        assert result == {}
+
+    def test_chat_can_map_include_thoughts_to_a_declared_auto_mode(self):
+        result = apply_reasoning_config(
+            {"include_thoughts": True},
+            ReasoningCapability(visibility_modes={"auto": "brief"}),
+            converter_type="chat_completions",
+        )
+        assert result == {"reasoning": {"summary": "brief"}}
 
     def test_include_thoughts_true_to_anthropic(self):
         result = apply_reasoning_config(

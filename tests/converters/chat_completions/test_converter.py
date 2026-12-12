@@ -592,6 +592,18 @@ class TestChatCompletionsConverterFullRoundTrip:
     def setup_method(self):
         self.converter = ChatCompletionsConverter()
 
+    def test_native_summary_round_trip_without_a_shared_context(self):
+        body = {
+            "model": "m",
+            "messages": [{"role": "user", "content": "hello"}],
+            "reasoning": {"summary": "concise"},
+        }
+        ir = self.converter.request_from_provider(body)
+        assert ir["reasoning"]["summary"] == "concise"
+        result, _ = self.converter.request_to_provider(ir)
+        assert result["reasoning"] == body["reasoning"]
+        assert "_chat_request_summary" not in result
+
     def test_request_round_trip(self):
         """Test IRRequest -> OpenAI -> IRRequest round-trip."""
         ir_request = cast(
