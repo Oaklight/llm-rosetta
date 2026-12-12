@@ -52,6 +52,7 @@ Usage::
     python scripts/dev/public_api_diff.py --base-ref v0.13.0
     python scripts/dev/public_api_diff.py --base /tmp/stable
     python scripts/dev/public_api_diff.py --json
+    python scripts/dev/public_api_diff.py --strict  # fail on stale allowlist entries
 """
 
 from __future__ import annotations
@@ -734,7 +735,12 @@ def _classify_findings(
 
 
 def report(
-    findings: list[dict], allowlist: dict[str, str], base_label: str, head_label: str
+    findings: list[dict],
+    allowlist: dict[str, str],
+    base_label: str,
+    head_label: str,
+    *,
+    strict: bool = False,
 ) -> tuple[str, int]:
     breaking, acknowledged, errors, inferred, info = _classify_findings(
         findings, allowlist
@@ -798,7 +804,7 @@ def report(
         f"{len(breaking)} breaking change(s) need attention;"
         f" {len(acknowledged)} acknowledged, {len(info)} informational."
     )
-    return "\n".join(lines), 1 if (breaking or errors or stale) else 0
+    return "\n".join(lines), 1 if (breaking or errors or (stale and strict)) else 0
 
 
 def _make_base(args: argparse.Namespace) -> tuple[Path, str, str | None]:
@@ -832,6 +838,11 @@ def main(argv: list[str] | None = None) -> int:
         "--github-summary",
         action="store_true",
         help="also append the report to $GITHUB_STEP_SUMMARY",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail on stale allowlist entries (release verification)",
     )
     parser.add_argument("--dump", metavar="ROOT", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -891,6 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         load_allowlist(Path(args.allowlist)),
         base_label,
         str(head_root),
+        strict=args.strict,
     )
     if level_errors:
         text += "\n\n" + surface_version_report(
