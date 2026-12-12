@@ -246,8 +246,12 @@ class ChatCompletionsConverter(BaseConverter):
         reasoning = ir_request.get("reasoning")
         if reasoning:
             rc_kwargs: dict[str, Any] = {}
-            if ctx and "reasoning_cap" in ctx.options:
-                rc_kwargs["reasoning_cap"] = ctx.options["reasoning_cap"]
+            cap = ctx.options.get("reasoning_cap")
+            if cap is not None:
+                rc_kwargs["reasoning_cap"] = cap
+            rc_kwargs["native_chat_summary"] = ir_request.get(
+                "provider_extensions", {}
+            ).get("_chat_request_summary")
             # Pass max_tokens so budget_ratio can derive a
             # default budget when the caller didn't provide one.
             mt = result.get("max_tokens") or result.get("max_completion_tokens")
@@ -510,6 +514,12 @@ class ChatCompletionsConverter(BaseConverter):
         reasoning = self.config_ops.p_reasoning_config_to_ir(provider_request)
         if reasoning:
             ir_request["reasoning"] = reasoning
+            if "summary" in reasoning:
+                # Separate read/write calls need not share a context, and the
+                # caller can edit the IR before writing it back.
+                ir_request.setdefault("provider_extensions", {})[
+                    "_chat_request_summary"
+                ] = reasoning["summary"]
 
         # 8. Stream config
         stream = provider_request.get("stream")
