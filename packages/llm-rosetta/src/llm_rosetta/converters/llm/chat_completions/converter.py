@@ -18,7 +18,6 @@ from llm_rosetta.ir.model import (
     is_text_part,
     is_tool_call_part,
 )
-from llm_rosetta.ir.model.reasoning import ReasoningConfig
 from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse, UsageInfo
 from llm_rosetta.ir.model.stream import (
@@ -59,22 +58,6 @@ from .message_ops import ChatCompletionsMessageOps, restore_reasoning_details
 from .tool_ops import ChatCompletionsToolOps
 
 logger = logging.getLogger(__name__)
-
-
-def _without_implicit_summary(reasoning: ReasoningConfig) -> ReasoningConfig:
-    """Keep effort and thinking controls without synthesizing a Chat summary."""
-    if not (reasoning.get("summary") or reasoning.get("include_thoughts")):
-        return reasoning
-    result = reasoning.copy()
-    for key in ("summary", "include_thoughts"):
-        if reasoning.get(key):
-            report_loss(
-                f"Chat Completions target does not declare reasoning visibility; {key} ignored",
-                subject=f"reasoning.{key}",
-            )
-    result.pop("summary", None)
-    result.pop("include_thoughts", None)
-    return result
 
 
 def _chat_finish_reason(
@@ -266,12 +249,9 @@ class ChatCompletionsConverter(BaseConverter):
             cap = ctx.options.get("reasoning_cap")
             if cap is not None:
                 rc_kwargs["reasoning_cap"] = cap
-            # A Chat client can round-trip its own summary. Other formats must
-            # not introduce this extension on a target that never declared it.
-            if not (cap and cap.visibility_modes) and not ctx.metadata.get(
-                "_chat_request_summary"
-            ):
-                reasoning = _without_implicit_summary(reasoning)
+            rc_kwargs["native_chat_summary"] = ir_request.get(
+                "provider_extensions", {}
+            ).get("_chat_request_summary")
             # Pass max_tokens so budget_ratio can derive a
             # default budget when the caller didn't provide one.
             mt = result.get("max_tokens") or result.get("max_completion_tokens")
@@ -535,7 +515,11 @@ class ChatCompletionsConverter(BaseConverter):
         if reasoning:
             ir_request["reasoning"] = reasoning
             if "summary" in reasoning:
-                context.metadata["_chat_request_summary"] = True
+                # Separate read/write calls need not share a context, and the
+                # caller can edit the IR before writing it back.
+                ir_request.setdefault("provider_extensions", {})[
+                    "_chat_request_summary"
+                ] = reasoning["summary"]
 
         # 8. Stream config
         stream = provider_request.get("stream")

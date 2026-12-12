@@ -614,6 +614,35 @@ class TestConversionPipeline:
         )
         assert result["reasoning"] == {"summary": "concise"}
 
+    @pytest.mark.parametrize(
+        "modes, current, dropped",
+        [
+            ({}, {"summary": "auto"}, "reasoning.summary"),
+            (None, {"summary": "detailed"}, "reasoning.summary"),
+            (None, {"include_thoughts": True}, "reasoning.include_thoughts"),
+        ],
+    )
+    def test_native_chat_summary_cannot_bypass_target_visibility(
+        self, modes, current, dropped
+    ):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        shim = _make_shim(reasoning=ReasoningCapability(visibility_modes=modes))
+        pipe = ConversionPipeline(
+            "chat_completions", "chat_completions", target_shim=shim
+        )
+        ir = pipe.read_request(
+            {
+                "model": "m",
+                "messages": [{"role": "user", "content": "hello"}],
+                "reasoning": {"summary": "auto"},
+            }
+        )
+        ir["reasoning"] = current
+        result = pipe.write_request(ir)
+        assert "reasoning" not in result
+        assert [w.subject for w in pipe.warnings] == [dropped]
+
     def test_chat_target_can_declare_its_own_summary_mapping(self):
         from llm_rosetta.pipeline import ConversionPipeline
 
