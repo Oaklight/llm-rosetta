@@ -79,6 +79,11 @@ SECTIONS: list[dict[str, str]] = [
         "file": "sections/09-supporting-services.html",
     },
     {
+        "id": "ext-gateway",
+        "title": "扩展与 gateway 的边界:现状与目标",
+        "file": "sections/10-ext-gateway.html",
+    },
+    {
         "id": "diagram-index",
         "title": "图源索引与维护",
         "file": "sections/10-diagram-index.html",
@@ -133,6 +138,16 @@ DIAGRAMS: dict[str, dict[str, str]] = {
         "class": "now",
         "what": "admin 页面、脚本、/admin/api 分组与后端",
     },
+    "ext_gw_actual": {
+        "tag": "现状 · 2026-12-12",
+        "class": "now",
+        "what": "扩展直读直写 gateway 的 config.jsonc、重实现 shim-auth 与引用解析",
+    },
+    "ext_gw_ideal": {
+        "tag": "目标 · 设计",
+        "class": "target",
+        "what": "扩展只经 llm-rosetta gateway 的机器可读出口读写宿主状态",
+    },
     "calls_actual": {
         "tag": "现状 · 2026-12-02",
         "class": "now",
@@ -148,6 +163,7 @@ DIAGRAMS: dict[str, dict[str, str]] = {
 #: ``left key -> (right key, left heading, right heading)``.
 COMPARES: dict[str, tuple[str, str, str]] = {
     "calls_actual": ("calls_ideal", "现状", "目标 · 草案"),
+    "ext_gw_actual": ("ext_gw_ideal", "现状", "目标 · 设计"),
 }
 
 #: The preserved notes.  Missing file is allowed so the generator still runs

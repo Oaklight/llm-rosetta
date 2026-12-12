@@ -1,0 +1,39 @@
+flowchart TB
+  subgraph EXT["扩展进程(argonne shims: argo · alcf · asksage)"]
+    CMD["commands.py<br/>init · config · login · migrate"]
+    CFG["config.py / migrate.py<br/>手写 JSONC 解析 · 无锁直写 · 无校验"]
+    AUTH["auth.py / _auth_state_dir<br/>重实现 shim-auth/&lt;slug&gt; 与 slug 规则"]
+    REFL["_model_providers 等<br/>重实现 models↔providers 引用解析"]
+    ROOT["_root()<br/>复制 paths.root 的 stdlib fallback"]
+    TU["tunnel.py · model_utils.py · transforms.py<br/>(这部分是扩展本职,不算越界)"]
+  end
+
+  subgraph GW["gateway(另一个进程 / admin 面板)"]
+    IO["config/io.py<br/>JsoncConfigIO · config_lock · 原子写 + .prev"]
+    EDIT["config/edit.py ConfigDraft<br/>校验 + diff + 入锁写"]
+    REF["config/references.py<br/>model_provider_names · entry_lanes · routing.rules"]
+    AUTHD["config/providers.py<br/>managed_auth_state_dir(shim-auth)"]
+    CRED["gateway credential<br/>shim 交互式登录(自己不写盘)"]
+    FILE[("config.jsonc")]
+    LOGIN[("data/shim-auth/&lt;provider&gt;<br/>登录记录")]
+  end
+
+  subgraph CORE["core"]
+    PATHS["llm_rosetta.api.paths<br/>root / data / slug_of / lock"]
+    DISP["dispatcher<br/>llm-rosetta &lt;id&gt; &lt;verb&gt;(ext 自己的命令也走这里)"]
+  end
+
+  CMD --> CFG
+  CMD --> AUTH
+  CMD --> REFL
+  CFG -->|直写 · 无锁 · 与 admin 面板竞争| FILE
+  CFG -. "手写 JSONC,重复 parse" .-> IO
+  AUTH -. 重实现 .-> AUTHD
+  AUTH -->|直写登录记录| LOGIN
+  REFL -. 重实现 .-> REF
+  ROOT -. 复制 .-> PATHS
+  CMD -->|调 gateway credential 也行,但被绕过| CRED
+  CMD --> DISP
+  TU --> DISP
+  classDef dup fill:#f6d5d5,stroke:#c0392b,color:#4a0d0d
+  class CFG,AUTH,REFL,ROOT dup

@@ -1,0 +1,38 @@
+<p>本节记录扩展(<code>llm_rosetta_ext.&lt;id&gt;</code>)与 gateway 之间的边界:现状是扩展直接读写宿主状态,目标是一切宿主状态只经 gateway 的机器可读 CLI 出口变更。左右两页共用同一批节点,可以逐个对照。目标侧的 gateway 机器可读出口已在 <code>feat/ext-gw-config-apply</code> 落地(<code>gateway config show --json</code> / <code>apply --json --dry-run --file</code>),扩展侧正分批迁移。</p>
+
+{{compare:ext_gw_actual}}
+
+<h3>现状:扩展私自承担了 gateway 的职责</h3>
+<table>
+  <thead><tr><th>扩展里的代码</th><th>重复/越界的对象</th><th>后果</th></tr></thead>
+  <tbody>
+    <tr><td><code>argo|asksage|alcf/config.py · migrate.py</code> 自带 JSONC 剥离与直写</td><td><code>config/io.py</code>(<code>JsoncConfigIO</code>、<code>config_lock</code>、原子写 + <code>.prev</code> 备份)、<code>config/parse.py</code></td><td>无锁写、无校验;与 admin 面板或 <code>gateway configure</code> 并发时丢更新;坏文档写进去后 gateway 无法启动</td></tr>
+    <tr><td><code>migrate.py</code> / <code>init.py</code> 手写整个 <code>config.jsonc</code>(providers + models + <code>extensions</code> 段)</td><td><code>gateway init</code> / <code>configure.py</code> / <code>config/edit.py</code>(<code>ConfigDraft</code>)</td><td>gateway 的 schema 演进(新必填字段、extensions 段格式)静默漂移,扩展先于 gateway 自己知道的格式</td></tr>
+    <tr><td><code>argo/config.py::_model_providers</code> 及 alcf 同款</td><td><code>config/references.py</code>(<code>model_provider_names</code>、<code>entry_lanes</code>、<code>routing.rules</code> 引用)</td><td>漏掉 <code>routing.rules</code> 目标和带 <code>upstream_model</code> 的 lane;两份实现必然漂移</td></tr>
+    <tr><td><code>alcf/commands.py::_auth_state_dir</code> 与 slug 正则</td><td><code>config/providers.py::managed_auth_state_dir</code>、core 的 <code>paths.slug_of</code></td><td>登录记录写到 gateway 找不到的位置;slug 规则改一次就断</td></tr>
+    <tr><td>各扩展内 <code>_root()</code> 的 stdlib fallback</td><td>core 的 <code>llm_rosetta.api.paths</code></td><td>同一 ROOT 规则两份实现;0.14.0 之后 core 已有 <code>paths</code>,fallback 是纯冗余</td></tr>
+    <tr><td>alcf <code>login</code> 自行完成 Globus 交互式登录并直写 <code>shim-auth/</code></td><td><code>gateway credential</code>(shim 登录的 gateway 侧入口)</td><td>登录态唯一写者原则被打破;<code>gateway credential</code> 与扩展 <code>login</code> 行为可能分叉</td></tr>
+    <tr><td><code>llm-rosetta argo tunnel</code>、<code>model_utils.py</code>、<code>transforms.py</code></td><td>无——扩展本职</td><td>不越界,保留</td></tr>
+  </tbody>
+</table>
+
+<h3>目标:宿主状态只有 gateway 一个写者,扩展只有一条通道</h3>
+<ul>
+  <li><strong>所有对 gateway 宿主状态的读写都经 <code>llm-rosetta gateway … --json</code> 子进程。</strong>这和扩展自己注册 <code>llm-rosetta &lt;id&gt; &lt;verb&gt;</code> 走同一条 core dispatcher 通道,不新增机制、不加特权 IPC。</li>
+  <li><strong>写只有一条路</strong>:<code>gateway config apply --json</code>。扩展(以及未来的 <code>init</code> / <code>migrate</code> / <code>init</code> 型命令)提交一个补丁(JSON;段级 merge、键级替换、不删未提及的键),gateway 负责:schema + 交叉引用校验 → <code>config_lock</code> → 原子写 + <code>.prev</code> → 返回 diff 或结构化错误(非零退出)。注释丢失是 <code>.prev</code> 已兜底的已知代价,与 <code>gateway configure</code> 一致。</li>
+  <li><strong>读只有一条路</strong>:<code>gateway config show --json</code>(或等价查询子命令)输出解析后的视图,含 models↔providers 引用图(含 <code>routing.rules</code> 与带 <code>upstream_model</code> 的 lane)。扩展不再解析 JSONC、不再重实现引用规则;core 不携带 gateway schema,<code>references.py</code> 留在 gateway。</li>
+  <li><strong>登录态只有 gateway 一个写者</strong>:<code>gateway credential &lt;provider&gt;</code> 是 shim 交互式登录的唯一入口,OAuth 刷新也在 gateway 内完成;扩展的 <code>login</code> 退化为薄包装(解析参数 → 调 gateway → 透传退出码)。claude shim 一侧的 OAuth 收紧与此同源。</li>
+  <li><strong><code>init</code> 不是写文件,是提交一份配置块</strong>:扩展向 gateway 提交它那部分 providers/models/<code>extensions</code> 声明,由 <code>config apply</code> 合并。扩展永远不直接产出整个 <code>config.jsonc</code>。</li>
+  <li><strong>core 只保留宿主无关的部分</strong>:<code>paths</code>(已泄漏给扩展的只能是它)、契约、dispatcher。<code>model_utils.py</code> 作为保留文件名登记在案(模型列表 / 模型 id 解析专用),但不进契约 API——先登记,观察一轮再决定是否硬化成 <code>contracts</code> 成员。</li>
+  <li><strong>扩展的目录。</strong>扩展进程内只允许:shim 树(<code>provider.yaml</code> 等)、<code>commands.py</code>(内容不限,固定文件名)、<code>transport/</code>、<code>model_utils.py</code>、自身资产。任何“读/写 gateway 状态”的代码要么可以删除,要么是对 <code>gateway … --json</code> 的一次调用。</li>
+</ul>
+
+<h3>分阶段落地</h3>
+<ol>
+  <li><s>gateway 增加 <code>gateway config show --json</code> 与 <code>gateway config apply --json</code></s> 已完成(<code>feat/ext-gw-config-apply</code>):补丁为段内 key 级 merge(未提及段不动,值为 <code>null</code> 删该 key),校验整批原子拒绝,失败返回 <code>ok:false</code> 与结构化 <code>errors</code> 及中英提示(<code>LANG</code>),<code>--dry-run</code> 保留,成功经 <code>config_lock</code> 原子写 + <code>.prev</code>。校验复用 <code>ConfigDraft</code>;<code>gateway credential</code> 输出可选 <code>--json</code> 待补。</li>
+  <li>ext-argonne 三个扩展:删 <code>config.py</code>/<code>migrate.py</code> 的手写 JSONC 与直写;<code>init</code>/<code>migrate</code> 改为生成补丁 → 调 <code>apply</code>;<code>login</code> 改调 <code>credential</code>;删 <code>_root()</code> fallback 与手写 slug/<code>shim-auth</code> 解析。</li>
+  <li>core:扩展 authoring 文档登记 <code>model_utils.py</code> 保留名;<code>ext check</code> 增加“扩展不得出现 <code>config.jsonc</code> 字面量直写”的提示(启发式,非硬错)。</li>
+  <li>本页目标图升格为现状后,删掉“现状”列,只余一张图。</li>
+</ol>
+
+<p>已决:校验失败整批拒绝(<code>ok:false</code> + <code>errors</code> + 中英提示,ext 按模板展示并给重试命令);<code>--dry-run</code> 保留。未决:login 薄包装对“gateway 未安装”场景的报错文案。</p>
