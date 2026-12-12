@@ -586,6 +586,48 @@ class TestConversionPipeline:
         assert "messages" in target
         assert target["model"] == "gpt-4"
 
+    def test_responses_summary_is_not_a_generic_chat_request_field(self):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        pipe = ConversionPipeline("open_responses", "chat_completions")
+        result = pipe.convert_request(
+            {
+                "model": "m",
+                "input": "hello",
+                "reasoning": {"effort": "high", "summary": "auto"},
+            }
+        )
+        assert result["reasoning_effort"] == "high"
+        assert "reasoning" not in result
+        assert [w.subject for w in pipe.warnings] == ["reasoning.summary"]
+
+    def test_chat_summary_survives_a_native_round_trip(self):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        pipe = ConversionPipeline("chat_completions", "chat_completions")
+        result = pipe.convert_request(
+            {
+                "model": "m",
+                "messages": [{"role": "user", "content": "hello"}],
+                "reasoning": {"summary": "concise"},
+            }
+        )
+        assert result["reasoning"] == {"summary": "concise"}
+
+    def test_chat_target_can_declare_its_own_summary_mapping(self):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        shim = _make_shim(
+            reasoning=ReasoningCapability(visibility_modes={"auto": "brief"})
+        )
+        pipe = ConversionPipeline(
+            "open_responses", "chat_completions", target_shim=shim
+        )
+        result = pipe.convert_request(
+            {"model": "m", "input": "hello", "reasoning": {"summary": "auto"}}
+        )
+        assert result["reasoning"] == {"summary": "brief"}
+
     def test_unwind_reports_into_the_pipelines_own_sink(self):
         """The pipeline hands its own sink to the transforms it runs (#1492).
 
