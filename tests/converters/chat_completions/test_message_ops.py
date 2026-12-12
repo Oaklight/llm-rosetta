@@ -1445,29 +1445,31 @@ class TestMultimodalToolResultPacking:
         assert roles == ["user", "assistant", "tool", "user"]
 
 
-class TestRefusalFieldAlwaysPresent:
-    """Tests for refusal field always present on assistant messages (#427 follow-up)."""
+class TestRefusalInRequestHistory:
+    """Chat request history carries a refusal only for an explicit refusal part."""
 
     def setup_method(self):
         content_ops = ChatCompletionsContentOps()
         tool_ops = ChatCompletionsToolOps()
         self.ops = ChatCompletionsMessageOps(content_ops, tool_ops)
 
-    def test_normal_response_has_refusal_null(self):
-        """Normal assistant message includes refusal: None."""
+    def test_text_history_omits_refusal(self):
+        """Replaying a normal assistant turn must not add a null refusal."""
         ir_messages = cast(
             list,
             [
+                {"role": "user", "content": [{"type": "text", "text": "Hi"}]},
                 {"role": "assistant", "content": [{"type": "text", "text": "Hello"}]},
+                {"role": "user", "content": [{"type": "text", "text": "Repeat that"}]},
             ],
         )
         result, _ = self.ops.ir_messages_to_p(ir_messages)
-        assistant = [m for m in result if m["role"] == "assistant"][0]
-        assert "refusal" in assistant
-        assert assistant["refusal"] is None
+        assistant = result[1]
+        assert assistant["content"] == "Hello"
+        assert "refusal" not in assistant
 
-    def test_tool_call_response_has_refusal_null(self):
-        """Assistant with tool calls includes refusal: None."""
+    def test_tool_call_history_omits_refusal(self):
+        """A tool call still has null content, but no refusal placeholder."""
         ir_messages = cast(
             list,
             [
@@ -1486,23 +1488,24 @@ class TestRefusalFieldAlwaysPresent:
         )
         result, _ = self.ops.ir_messages_to_p(ir_messages)
         assistant = [m for m in result if m["role"] == "assistant"][0]
-        assert "refusal" in assistant
-        assert assistant["refusal"] is None
+        assert assistant["content"] is None
+        assert "refusal" not in assistant
 
-    def test_refusal_response_has_refusal_text(self):
-        """Assistant with refusal includes the refusal text."""
+    @pytest.mark.parametrize("text", ["I cannot do that", ""])
+    def test_history_preserves_explicit_refusal(self, text):
+        """An explicit refusal part is not the same as an absent one."""
         ir_messages = cast(
             list,
             [
                 {
                     "role": "assistant",
-                    "content": [{"type": "refusal", "refusal": "I cannot do that"}],
+                    "content": [{"type": "refusal", "refusal": text}],
                 },
             ],
         )
         result, _ = self.ops.ir_messages_to_p(ir_messages)
         assistant = [m for m in result if m["role"] == "assistant"][0]
-        assert assistant["refusal"] == "I cannot do that"
+        assert assistant["refusal"] == text
 
 
 class TestRefusalBuildResponseMessage:
