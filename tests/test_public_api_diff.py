@@ -224,11 +224,17 @@ def test_report_fails_when_acknowledged_break_has_no_reason():
 
 def test_report_fails_on_stale_allowlist_entries():
     findings = _findings({}, {})
+    # Without --strict, stale is warn-only (exit 0) so post-release PRs stay green.
     text, status = api.report(
         findings, {"llm_rosetta::Gone::removed": "stale"}, "v1", "HEAD"
     )
-    assert status == 1
+    assert status == 0
     assert "STALE ALLOWLIST ENTRIES" in text
+    # With --strict stale does fail (release verification).
+    _text2, status2 = api.report(
+        findings, {"llm_rosetta::Gone::removed": "stale"}, "v1", "HEAD", strict=True
+    )
+    assert status2 == 1
 
 
 def test_inferred_surface_is_reported():
