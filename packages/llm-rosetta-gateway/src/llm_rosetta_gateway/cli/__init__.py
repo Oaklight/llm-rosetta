@@ -825,6 +825,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "Migrate a config and database off the names 0.14.0 retires",
         "llm_rosetta_gateway.config.migrate.migrate_0140:main",
     ),
+    CommandSpec(
+        "config",
+        "Show or apply a config patch (machine-readable)",
+        "llm_rosetta_gateway.cli.config_cli:main",
+    ),
 )
 
 #: What the dispatcher knows: the ``gateway`` area and the ``serve`` shortcut.
@@ -1415,6 +1420,9 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         "password": password_main,
         "db": db_main,
         "paths": paths_main,
+        "config": __import__(
+            "llm_rosetta_gateway.cli.config_cli", fromlist=["main"]
+        ).main,
     }[name]
 
 
