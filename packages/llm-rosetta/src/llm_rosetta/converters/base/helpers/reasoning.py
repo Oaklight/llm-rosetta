@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from llm_rosetta.conversion_warnings import DOWNGRADED, FAILED, report_drop
+from llm_rosetta.conversion_warnings import DOWNGRADED, FAILED, report_drop, report_loss
 from llm_rosetta.contracts.shim import ReasoningCapability
 from llm_rosetta.ir.model.reasoning import ReasoningConfig
 
@@ -93,6 +93,7 @@ def apply_reasoning_config(
     *,
     converter_type: str | None = None,
     max_tokens: int | None = None,
+    native_chat_summary: str | None = None,
 ) -> dict[str, Any]:
     """Convert IR ``ReasoningConfig`` → provider parameters using *cap*.
 
@@ -134,7 +135,9 @@ def apply_reasoning_config(
 
     # Converter-specific structural pass-through.
     if converter_type == "chat_completions":
-        _apply_chat_completions_extras(ir, result, mode, budget_tokens, cap, max_tokens)
+        _apply_chat_completions_extras(
+            ir, result, mode, budget_tokens, cap, max_tokens, native_chat_summary
+        )
     elif converter_type == "open_responses":
         _apply_open_responses_extras(ir, result, mode, budget_tokens, cap)
     elif converter_type == "messages":
@@ -304,39 +307,34 @@ def _resolve_thinking_type(
     return cap.thinking_modes.get(effective_mode)
 
 
+_SUMMARY_MODES = {"auto": "auto", "concise": "concise", "detailed": "detailed"}
+
+
 def _apply_visibility(
     ir: ReasoningConfig,
     result: dict[str, Any],
-    cap: ReasoningCapability | None,
+    modes: dict[str, str],
     *,
-    target_key: str = "reasoning",
-    target_subkey: str = "summary",
+    report_unmapped: bool = False,
 ) -> None:
-    """Apply visibility mapping from ``cap.visibility_modes`` or converter defaults.
-
-    When ``visibility_modes`` is configured, uses the mapping.
-    Otherwise falls back to the converter's hardcoded default behavior
-    (writing to ``{target_key}.{target_subkey}``).
-    """
+    """Write only a supported summary; never create an empty reasoning object."""
     summary = ir.get("summary")
-    include_thoughts = ir.get("include_thoughts")
-
-    if cap and cap.visibility_modes:
-        if summary and summary in cap.visibility_modes:
-            result.setdefault(target_key, {})[target_subkey] = cap.visibility_modes[
-                summary
-            ]
-        elif include_thoughts is True and "auto" in cap.visibility_modes:
-            result.setdefault(target_key, {})[target_subkey] = cap.visibility_modes[
-                "auto"
-            ]
+    if summary and summary in modes:
+        result.setdefault("reasoning", {})["summary"] = modes[summary]
         return
-
-    # Fallback: converter default behavior (summary pass-through)
-    if summary in ("auto", "concise", "detailed"):
-        result.setdefault(target_key, {})[target_subkey] = summary
-    elif include_thoughts is True:
-        result.setdefault(target_key, {})[target_subkey] = "auto"
+    if summary and report_unmapped:
+        report_loss(
+            "Chat Completions target has no mapping for reasoning.summary; ignored",
+            subject="reasoning.summary",
+        )
+    if ir.get("include_thoughts") is True:
+        if "auto" in modes:
+            result.setdefault("reasoning", {})["summary"] = modes["auto"]
+        elif report_unmapped:
+            report_loss(
+                "Chat Completions target has no mapping for reasoning.include_thoughts; ignored",
+                subject="reasoning.include_thoughts",
+            )
 
 
 # ── Converter-specific pass-through extras ─────────────────────────────────
@@ -349,8 +347,9 @@ def _apply_chat_completions_extras(
     budget_tokens: int | None,
     cap: ReasoningCapability | None = None,
     max_tokens: int | None = None,
+    native_chat_summary: str | None = None,
 ) -> None:
-    """OpenAI Chat extras: thinking object for mode/budget_tokens (DeepSeek ext), summary."""
+    """Chat thinking controls and optional summary extension."""
     if cap:
         thinking_type = _resolve_thinking_type(mode, cap)
         if thinking_type is not None:
@@ -370,7 +369,17 @@ def _apply_chat_completions_extras(
                     thinking["type"] = cap.thinking_modes["auto"]
             result["thinking"] = thinking
 
-    _apply_visibility(ir, result, cap)
+    # A Chat target must opt in, except when echoing the client's unchanged
+    # extension. An explicit mapping (even an empty one) always wins.
+    modes = cap.visibility_modes if cap else None
+    if modes is None:
+        summary = ir.get("summary")
+        modes = (
+            _SUMMARY_MODES
+            if summary in _SUMMARY_MODES and summary == native_chat_summary
+            else {}
+        )
+    _apply_visibility(ir, result, modes, report_unmapped=True)
 
 
 def _apply_open_responses_extras(
@@ -391,7 +400,8 @@ def _apply_open_responses_extras(
             subject="reasoning.budget_tokens",
         )
 
-    _apply_visibility(ir, result, cap)
+    modes = cap.visibility_modes if cap else None
+    _apply_visibility(ir, result, modes if modes is not None else _SUMMARY_MODES)
 
 
 def _apply_anthropic_extras(

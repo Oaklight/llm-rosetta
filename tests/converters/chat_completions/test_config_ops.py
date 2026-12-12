@@ -4,11 +4,12 @@ OpenAI Chat ConfigOps unit tests.
 
 from typing import cast
 
+from llm_rosetta.contracts.shim import ReasoningCapability
 from llm_rosetta.conversion_warnings import WarningSink, recording_to
 from llm_rosetta.converters.llm.chat_completions.config_ops import (
     ChatCompletionsConfigOps,
 )
-from llm_rosetta.ir.model import CacheConfig, GenerationConfig, ReasoningConfig
+from llm_rosetta.ir.model import CacheConfig, GenerationConfig
 
 
 class TestChatCompletionsConfigOps:
@@ -263,13 +264,17 @@ class TestChatCompletionsConfigOps:
         assert result["reasoning_effort"] == "high"
         assert "thinking" not in result
 
-    def test_ir_reasoning_config_with_summary(self):
-        """Test reasoning config with summary → reasoning.summary."""
-        result = ChatCompletionsConfigOps.ir_reasoning_config_to_p(
-            cast(ReasoningConfig, {"effort": "high", "summary": "detailed"})
-        )
-        assert result["reasoning_effort"] == "high"
-        assert result["reasoning"]["summary"] == "detailed"
+    def test_unmapped_visibility_reports_each_loss_once(self):
+        sink = WarningSink()
+        with recording_to(sink):
+            result = ChatCompletionsConfigOps.ir_reasoning_config_to_p(
+                {"effort": "high", "summary": "detailed", "include_thoughts": True}
+            )
+        assert result == {"reasoning_effort": "high"}
+        assert [w.subject for w in sink] == [
+            "reasoning.summary",
+            "reasoning.include_thoughts",
+        ]
 
     def test_p_reasoning_config_summary_to_ir(self):
         """Test inbound: reasoning.summary → IR summary."""
@@ -279,16 +284,20 @@ class TestChatCompletionsConfigOps:
         assert result["effort"] == "high"
         assert result["summary"] == "concise"
 
-    def test_reasoning_summary_round_trip(self):
-        """Test round-trip: summary preserved through IR."""
+    def test_reasoning_summary_round_trip_with_declared_mapping(self):
         original = {
             "reasoning_effort": "high",
             "reasoning": {"summary": "detailed"},
         }
         ir = ChatCompletionsConfigOps.p_reasoning_config_to_ir(original)
         assert ir["summary"] == "detailed"
-        result = ChatCompletionsConfigOps.ir_reasoning_config_to_p(ir)
-        assert result["reasoning"]["summary"] == "detailed"
+        cap = ReasoningCapability(
+            effort_field="reasoning_effort", visibility_modes={"detailed": "detailed"}
+        )
+        result = ChatCompletionsConfigOps.ir_reasoning_config_to_p(
+            ir, reasoning_cap=cap
+        )
+        assert result == original
 
     # ==================== Cache Config ====================
 
