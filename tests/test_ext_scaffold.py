@@ -965,7 +965,9 @@ def test_a_module_that_writes_the_gateway_config_is_reported(tmp_path):
         encoding="utf-8",
     )
     result = check_extension(folder, build=False)
-    assert _has(result.problems, "writer.py", "config.jsonc")
+    # Advisory: the extension still passes, the note says what to move.
+    assert result.problems == []
+    assert _has(result.notes, "writer.py", "config.jsonc")
 
 
 def test_naming_the_config_path_alone_is_not_a_problem(tmp_path):
