@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from llm_rosetta.authoring import ext_scaffold
 from llm_rosetta.authoring.ext_scaffold import (
     ExtensionScaffoldError,
@@ -954,3 +953,24 @@ def test_ext_check_refuses_a_cli_install_that_is_not_pinned(tmp_path, version):
     _declare_cli(folder, version)
     problems = _problems(folder)
     assert any("install.version" in p for p in problems), problems
+
+
+def test_a_module_that_writes_the_gateway_config_is_reported(tmp_path):
+    """An extension must not handle config.jsonc itself; the gateway owns it."""
+    folder = _make(tmp_path, "acme_free")
+    (folder / "writer.py").write_text(
+        "from pathlib import Path\n\n"
+        "def go():\n"
+        "    Path('config.jsonc').write_text('{}')\n",
+        encoding="utf-8",
+    )
+    result = check_extension(folder, build=False)
+    assert _has(result.problems, "writer.py", "config.jsonc")
+
+
+def test_naming_the_config_path_alone_is_not_a_problem(tmp_path):
+    """Passing the path to the gateway is the supported way."""
+    folder = _make(tmp_path, "acme_free")
+    (folder / "helper.py").write_text("CONFIG = 'config.jsonc'\n", encoding="utf-8")
+    result = check_extension(folder, build=False)
+    assert result.problems == []
