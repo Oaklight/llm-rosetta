@@ -119,7 +119,9 @@ class ToolSearchBridge:
         if not enabled:
             return None
         declaration = find_tool_search_declaration(source, body)
-        if declaration is None:
+        # A client-executed search belongs to the caller. Its catalogue may
+        # not even be in this request, so a local search cannot answer it.
+        if declaration is None or declaration.execution == "client":
             return None
         if shim is not None and shim.tools.search_mode == "native":
             return None
