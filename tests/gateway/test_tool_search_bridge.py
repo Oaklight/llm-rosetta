@@ -146,6 +146,18 @@ class TestTheSwitchOff:
 
 
 class TestTheBridge:
+    def test_the_gateway_leaves_a_client_executed_search_to_the_client(self) -> None:
+        w = _World([_chat(calls=[("c1", "tool_search", {"query": "customer"})])])
+        body = _responses_body()
+        body["tools"][0].update(execution="client", parameters={"type": "object"})
+        data = _run(w, body, bridge=True)
+
+        assert len(w.upstream_bodies) == 1
+        (call,) = data["output"]
+        assert call["type"] == "tool_search_call"
+        assert call["execution"] == "client"
+        assert call["call_id"] == "c1"
+
     def test_the_first_step_withholds_the_deferred_tool_and_declares_one_search(
         self,
     ) -> None:
