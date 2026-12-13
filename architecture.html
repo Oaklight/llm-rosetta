@@ -1714,7 +1714,7 @@ jobs / maintenance(异步、管理动作)</pre>
 <ol>
   <li><s>gateway 增加 <code>gateway config show --json</code> 与 <code>gateway config apply --json</code></s> 已完成(<code>feat/ext-gw-config-apply</code>):补丁为段内 key 级 merge(未提及段不动,值为 <code>null</code> 删该 key),校验整批原子拒绝,失败返回 <code>ok:false</code> 与结构化 <code>errors</code> 及中英提示(<code>LANG</code>),<code>--dry-run</code> 保留,成功经 <code>config_lock</code> 原子写 + <code>.prev</code>。校验复用 <code>ConfigDraft</code>;<code>gateway credential</code> 输出可选 <code>--json</code> 待补。</li>
   <li><s>ext-argonne 三个扩展:删 <code>config.py</code>/<code>migrate.py</code> 的手写 JSONC 与直写</s> 已完成(<code>feat/ext-gw-thin-wrapper</code>):<code>init</code>/<code>migrate</code> 生成只含本扩展条目的补丁 → <code>gateway config apply --json</code>(<code>--force</code> 走 <code>--replace</code>);<code>alcf login</code> 委派 <code>gateway credential --json</code>;<code>write</code>/<code>strip_jsonc</code>/<code>render</code> 已从扩展删除,扩展不再解析或写 <code>config.jsonc</code>;<code>shim-auth</code> 路径改用 core 的 <code>paths.slug_of</code>/<code>paths.data()</code>。</li>
-  <li>core:<code>model_utils.py</code> 保留名已登记在 <code>authoring/ext_scaffold.py</code> 的文档里(仅登记,不进契约);<code>ext check</code> 的“扩展不得直写 <code>config.jsonc</code>”启发式提示仍待办。</li>
+  <li><s>core:<code>model_utils.py</code> 保留名登记</s> 已完成(仅登记,不进契约);<s><code>ext check</code> 的“扩展不得自行处理 <code>config.jsonc</code>”提示</s> 已完成:启发式检查扩展自己的 Python——只出现路径(当作 <code>--config</code> 参数)不算,路径旁出现写入或 JSONC 剥离才报一行问题。</li>
   <li>本页目标图升格为现状后,删掉“现状”列,只余一张图。</li>
 </ol>
 
