@@ -17,6 +17,41 @@ from __future__ import annotations
 
 from typing import Any
 
+#: A sentinel for "this key was not there", so a stored ``None`` stays distinct.
+_MISSING = object()
+
+
+def _merge_entries(existing: dict[str, Any], incoming: dict[str, Any]) -> list[str]:
+    """Merge one section key by key; return the keys it wrote or removed."""
+    touched: list[str] = []
+    for key, entry in incoming.items():
+        if entry is None:
+            if existing.pop(key, _MISSING) is not _MISSING:
+                touched.append(key)
+        elif existing.get(key) != entry:
+            existing[key] = entry
+            touched.append(key)
+    return touched
+
+
+def _apply_section(
+    document: dict[str, Any], section: str, value: Any
+) -> list[str] | None:
+    """Apply one top-level patch entry; return what changed, or ``None``."""
+    if value is None:
+        if section not in document:
+            return None
+        del document[section]
+        return ["<deleted section>"]
+    existing = document.get(section)
+    if isinstance(value, dict) and isinstance(existing, dict):
+        touched = _merge_entries(existing, value)
+        return sorted(touched) or None
+    if existing == value:
+        return None
+    document[section] = value
+    return ["<replaced>"]
+
 
 def apply_patch(
     document: dict[str, Any], patch: dict[str, Any]
@@ -31,27 +66,7 @@ def apply_patch(
         raise ValueError("patch must be a JSON object")
     changed: dict[str, list[str]] = {}
     for section, value in patch.items():
-        if value is None:
-            if section in document:
-                del document[section]
-                changed[section] = ["<deleted section>"]
-            continue
-        existing = document.get(section)
-        if isinstance(value, dict) and isinstance(existing, dict):
-            touched: list[str] = []
-            for key, entry in value.items():
-                if entry is None:
-                    if key in existing:
-                        del existing[key]
-                        touched.append(key)
-                else:
-                    if existing.get(key) != entry:
-                        existing[key] = entry
-                        touched.append(key)
-            if touched:
-                changed[section] = sorted(touched)
-        else:
-            if existing != value:
-                document[section] = value
-                changed[section] = ["<replaced>"]
+        touched = _apply_section(document, section, value)
+        if touched:
+            changed[section] = touched
     return changed

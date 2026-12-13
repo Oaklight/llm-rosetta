@@ -1456,7 +1456,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, update, init, add, configure, credential, password, db, usage, paths, migrate"""
+    """The gateway: serve, update, init, add, configure, credential, password, db, usage, paths, migrate, config"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
