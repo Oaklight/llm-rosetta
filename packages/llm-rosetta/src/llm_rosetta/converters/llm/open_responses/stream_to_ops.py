@@ -34,7 +34,7 @@ from ...base.tools import (
 )
 from .stream_context import MessageItemState, OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
-from . import mcp_items
+from . import mcp_items, tool_search_items
 from ._constants import (
     RESPONSES_FAILURE_ERROR,
     RESPONSES_TERMINAL_EVENT_BY_STATUS,
@@ -665,6 +665,14 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         tool_type = event.get("tool_type", "function")
         pm = event.get("provider_metadata") or {}
         item_id = pm.get("responses_item_id") or call_id
+        if (
+            context is not None
+            and tool_type == "function"
+            and tool_name == context.options.get("client_tool_search_name")
+            and not tool_call_group(event)
+        ):
+            tool_type = "tool_search"
+            item_id = tool_search_items.new_call_id()
 
         # A provider-executed call re-emits the provider's own server item
         # type, never a client ``function_call``.  The kind comes from the
@@ -833,8 +841,8 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             if context is not None and call_id
             else "function"
         )
-        if tool_type == "intrinsic":
-            # A server item carries its payload whole (``action`` / ``code``),
+        if tool_type in ("intrinsic", "tool_search"):
+            # These items carry their payload whole (``action``, ``code`` or ``arguments``),
             # not as an arguments delta the way a ``function_call`` does, so
             # the accumulated bytes are kept for the done/completed item and
             # no provider delta event is emitted.
