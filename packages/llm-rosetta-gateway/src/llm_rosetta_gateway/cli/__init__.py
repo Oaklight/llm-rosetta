@@ -596,6 +596,20 @@ def _cmd_credential(args: argparse.Namespace) -> None:
     if getattr(args, "out", None):
         _write_record_file(args.out, text)
         print(f"Credential record written to {args.out} (mode 0600).")
+    elif getattr(args, "json", False):
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "provider": name,
+                    "record": record,
+                    "auth_state_dir": getattr(pinfo, "auth_state_dir", None),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return
     else:
         print(text)
 
@@ -1307,6 +1321,11 @@ def credential_main(argv: Sequence[str] | None = None) -> int:
         "--out",
         default=None,
         help="Write the record to this file (mode 0600) instead of stdout",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print one JSON object on stdout (machine-readable; errors go to stderr)",
     )
     # The sign-in loads the same document the server would, with the same
     # overrides, so these flags exist here too.
