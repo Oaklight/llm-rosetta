@@ -58,6 +58,11 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument(
         "--file", "-f", default=None, help="Patch JSON file (default: stdin)"
     )
+    apply.add_argument(
+        "--replace",
+        action="store_true",
+        help="Treat the patch as the whole document: existing sections are discarded",
+    )
     return parser
 
 
@@ -114,8 +119,47 @@ def _references(document: dict[str, Any], prefix: str | None) -> dict[str, Any]:
     }
 
 
+def _load(path: str | None) -> ConfigDraft | None:
+    """Load a draft, or report the gateway's own complaint and return None."""
+    try:
+        return ConfigDraft.load(path)
+    except (ConfigEditError, ValueError, OSError) as exc:
+        print(
+            f"error: {_t(f'无法读取配置: {exc}', f'cannot read the config: {exc}')}",
+            file=sys.stderr,
+        )
+        return None
+
+
+def _fresh_draft(path: str | None) -> ConfigDraft:
+    """An empty draft for *path*, keeping the file's bytes for the conflict check."""
+    import os
+
+    from ..config.edit import default_config_path
+    from ..config.loader import discover_config
+
+    resolved = discover_config(path) or path or default_config_path()
+    resolved = os.path.abspath(os.path.expanduser(resolved))
+    text: str | None = None
+    try:
+        with open(resolved, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        text = None
+    empty: dict[str, Any] = {"providers": {}, "models": {}, "server": {}}
+    return ConfigDraft(
+        path=resolved,
+        data=dict(empty),
+        original=dict(empty),
+        _initial_text=text,
+        _existed=os.path.isfile(resolved),
+    )
+
+
 def _do_show(args: argparse.Namespace) -> int:
-    draft = ConfigDraft.load(args.config)
+    draft = _load(args.config)
+    if draft is None:
+        return 2
     doc = draft.data
     refs = _references(doc, args.filter)
     if args.json:
@@ -173,11 +217,14 @@ def _do_apply(args: argparse.Namespace) -> int:
         )
         return 2
 
-    try:
-        draft = ConfigDraft.load(args.config)
-    except ConfigEditError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    replace = bool(getattr(args, "replace", False))
+    draft = None if replace else _load(args.config)
+    if replace:
+        # The patch is the whole document, so the file need not be readable:
+        # the operator asked for the new document to win.
+        draft = _fresh_draft(args.config)
+    if draft is None:
+        return 2
 
     changed_keys = apply_patch(draft.data, patch)
 
