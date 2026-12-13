@@ -91,27 +91,28 @@ _INTRINSIC_RESULT_TYPES: dict[str, str] = {
 # ==================== Orphaned Tool Call Fix ====================
 
 
+def _text_input_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "input": {"type": "string", "description": "Free-form text input"}
+        },
+        "required": ["input"],
+    }
+
+
 def _synthesize_passthrough_tool(
     provider_tool: dict[str, Any], tool_type: str
 ) -> ToolDefinition:
     """Build a passthrough IR tool for non-standard provider tool types.
 
-    Synthesizes a minimal JSON Schema so cross-provider degradation
-    produces "a function that accepts one text input" instead of an
-    empty schema.  Appends format-constraint hints to the description.
+    A declaration without a name can still define its arguments (client
+    tool search). Use the text-input approximation only for a named tool
+    that supplied no schema. The original declaration stays in _passthrough.
     """
-    synth_params: dict[str, Any] = {}
-    if provider_tool.get("name"):
-        synth_params = {
-            "type": "object",
-            "properties": {
-                "input": {
-                    "type": "string",
-                    "description": "Free-form text input",
-                }
-            },
-            "required": ["input"],
-        }
+    parameters = provider_tool.get("parameters")
+    if not isinstance(parameters, dict):
+        parameters = _text_input_schema() if provider_tool.get("name") else {}
     desc = provider_tool.get("description", "")
     fmt = provider_tool.get("format")
     if fmt:
@@ -128,10 +129,10 @@ def _synthesize_passthrough_tool(
             "type": "function",
             "name": provider_tool.get("name", tool_type),
             "description": desc,
-            "parameters": synth_params,
+            "parameters": parameters,
             "_passthrough": dict(provider_tool),
             "metadata": {"provider_type": tool_type},
-            "required_parameters": synth_params.get("required", []),
+            "required_parameters": parameters.get("required", []),
         },
     )
 
