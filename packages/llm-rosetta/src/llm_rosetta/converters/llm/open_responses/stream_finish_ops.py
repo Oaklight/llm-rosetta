@@ -11,7 +11,7 @@ from llm_rosetta.ir.model.stream import (
 from llm_rosetta.ir.context import StreamContext
 from .stream_context import MessageItemState, OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
-from . import mcp_items
+from . import mcp_items, tool_search_items
 from ._constants import (
     RESPONSES_FAILURE_ERROR,
     RESPONSES_REASON_TO_INCOMPLETE_REASON,
@@ -330,13 +330,17 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         arguments: str,
         status: str,
     ) -> dict[str, Any]:
-        """Build a streamed ``function_call`` item.
+        """Write a function call, restoring a client search to its native item.
 
         Shared by the three points that emit one — ``output_item.added``,
         ``output_item.done``, and the ``response.completed`` output list —
         so they cannot drift apart.  Re-attaches the tool's namespace when
         it was flattened out of a namespace container on the request leg.
         """
+        if context is not None and context.get_tool_type(call_id) == "tool_search":
+            return tool_search_items.client_search_call(
+                item_id, call_id, arguments, status
+            )
         item: dict[str, Any] = {
             "id": item_id,
             "type": "function_call",
@@ -647,14 +651,14 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         """Close one call at its content block's end.
 
         Only a call whose wire item is complete when its arguments end closes
-        here — a ``function_call`` or a ``custom_tool_call``.  A provider-run
+        here, including a client-executed ``tool_search_call``. A provider-run
         call (``mcp_call``, an intrinsic server item) reports its result after
         the argument block, so its done pair still comes from the finish
         flush, where the result is known.
         """
         if call_id in context._closed_tool_calls:
             return []
-        if context.get_tool_type(call_id) not in ("function", "custom"):
+        if context.get_tool_type(call_id) not in ("function", "custom", "tool_search"):
             return []
         tc_idx = (
             context.tool_call_ids.index(call_id)
@@ -764,15 +768,15 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
                 }
             )
         else:
-            # response.function_call_arguments.done
-            results.append(
-                {
-                    "type": ResponsesEventType.FUNCTION_CALL_ARGS_DONE,
-                    "item_id": item_id,
-                    "output_index": output_index,
-                    "arguments": arguments,
-                }
-            )
+            if tool_type != "tool_search":
+                results.append(
+                    {
+                        "type": ResponsesEventType.FUNCTION_CALL_ARGS_DONE,
+                        "item_id": item_id,
+                        "output_index": output_index,
+                        "arguments": arguments,
+                    }
+                )
 
             # response.output_item.done for the function_call
             results.append(

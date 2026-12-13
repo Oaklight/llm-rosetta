@@ -23,6 +23,7 @@ from ...base import BaseConverter
 from .mcp_decl import read_mcp_groups
 from .mcp_write import write_mcp_groups
 from .tool_items import namespace_groups
+from .tool_search_items import lower_client_tool_search
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from ....ir.primitives import expand_response
 from ....ir.passes.tool_names import STRICT_TOOL_NAME_PATTERN
@@ -382,6 +383,9 @@ class OpenResponsesConverter(
         # `{"role": "assistant", "content": ""}`.
         top_level_tools = list(provider_request.get("tools") or [])
         nested_tools, input_items = harvest_additional_tools(input_items)
+        tools = top_level_tools + nested_tools
+        if context.options.get("lower_client_tool_search"):
+            tools, input_items = lower_client_tool_search(tools, input_items, context)
 
         if isinstance(input_items, list):
             ir_messages = self.message_ops.p_messages_to_ir(
@@ -393,7 +397,7 @@ class OpenResponsesConverter(
 
         # 3. Tools (provider→IR, uncached after #1410)
         # Filter out disabled tools before converting (external_web_access=False)
-        self._read_p_tools(top_level_tools + nested_tools, ir_request)
+        self._read_p_tools(tools, ir_request)
 
         # 4-5. Tool choice + tool config
         self._convert_p_tool_config_to_ir(provider_request, ir_request)

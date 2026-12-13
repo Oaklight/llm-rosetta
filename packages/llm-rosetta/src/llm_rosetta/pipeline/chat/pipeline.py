@@ -502,6 +502,12 @@ class ConversionPipeline(PipelineIntrospection):
         # shim, which the converter cannot see.
         ctx.options["tool_groups"] = self._target_tool_groups
         ctx.options["mcp_support"] = self._target_mcp
+        # A client-run search can travel as a function when the target has
+        # no native spelling. Keep the native items within a wire family.
+        target = self._resolved_target_shim
+        ctx.options["lower_client_tool_search"] = target_format != resolve_format(
+            self._source_provider
+        ) and not (target and target.tools.search_mode == "native")
 
         # Capability enforcement: reasoning (pre-IR)
         enforce_reasoning(
@@ -1191,6 +1197,10 @@ class ConversionPipeline(PipelineIntrospection):
         if ctx.options.get("mcp_listings_to_write"):
             to_ctx.options["mcp_listings_to_write"] = ctx.options[
                 "mcp_listings_to_write"
+            ]
+        if "client_tool_search_name" in ctx.options:
+            to_ctx.options["client_tool_search_name"] = ctx.options[
+                "client_tool_search_name"
             ]
         if "_request_echo" in ctx.metadata:
             to_ctx.metadata["_request_echo"] = ctx.metadata["_request_echo"]
