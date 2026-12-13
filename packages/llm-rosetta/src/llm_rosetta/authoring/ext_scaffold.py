@@ -464,10 +464,12 @@ class ExtCheckResult:
     Attributes:
         problems: One sentence per defect; empty when the folder is sound.
         skipped: One sentence per check that did not run.
+        notes: One sentence per advisory finding; a note never fails the check.
     """
 
     problems: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def _toml_loader() -> Any | None:
@@ -617,8 +619,9 @@ def _check_host_state(folder: Path, result: ExtCheckResult) -> None:
 
     The check is a heuristic over the extension's own Python: a module that
     both names ``config.jsonc`` and writes or strips it is handling the host's
-    document itself, which the gateway alone may do.  A false positive is a
-    one-line finding, so this reports rather than refuses.
+    document itself, which the gateway alone may do.  It is advisory: a note
+    is printed and the extension still passes, because a repository migrating
+    its packages one at a time must not fail on the ones it has not reached.
     """
     for path in sorted(folder.rglob("*.py")):
         relative = path.relative_to(folder)
@@ -629,7 +632,7 @@ def _check_host_state(folder: Path, result: ExtCheckResult) -> None:
         except OSError:
             continue
         if _CONFIG_NAME_RE.search(text) and _CONFIG_WRITE_RE.search(text):
-            result.problems.append(
+            result.notes.append(
                 f"{relative.as_posix()}: handles config.jsonc itself; the gateway "
                 "owns that file — ask it with `llm-rosetta gateway config "
                 "show/apply --json`"
@@ -741,6 +744,8 @@ def run_ext_check(
             print(f"problem {folder.name}: {line}")
         for line in result.skipped:
             print(f"skipped {folder.name}: {line}")
+        for line in result.notes:
+            print(f"note    {folder.name}: {line}")
         if result.problems:
             failed += 1
         else:
