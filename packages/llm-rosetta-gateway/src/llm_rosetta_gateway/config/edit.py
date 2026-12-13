@@ -193,6 +193,22 @@ def _provider_section_name(model_type: str) -> str:
     return "providers" if model_type == "llm" else f"{model_type}_providers"
 
 
+def _declares_typed_face(entry: dict[str, Any]) -> bool:
+    """Whether a provider entry declares a typed (non-LLM) endpoint only.
+
+    ``embeddings_shim`` / ``embeddings_format`` and their siblings are read by
+    the loader's typed pools, not by the chat builder.  An entry that names
+    none of ``shim`` / ``type`` but declares such a face has no chat identity
+    to validate here.
+    """
+    from .typed import _typed_descriptors, declares_typed_endpoint
+
+    return any(
+        declares_typed_endpoint(entry, descriptor)
+        for descriptor in _typed_descriptors()
+    )
+
+
 @dataclass
 class ConfigDraft:
     """A raw gateway config document being edited in memory.
@@ -678,7 +694,15 @@ class ConfigDraft:
                 continue
             if entry.get("enabled", True) is False:
                 continue
-            type_name = str(entry.get("type", name))
+            # ``shim:`` wins over ``type:``, the same precedence
+            # ``config.resolve`` gives a provider entry.
+            declared = entry.get("shim") or entry.get("type")
+            if declared is None and _declares_typed_face(entry):
+                # A typed-only entry (an embeddings lane with no chat identity)
+                # is validated by the loader through its own face key; the chat
+                # builder has nothing to say about it.
+                continue
+            type_name = str(declared or name)
             try:
                 shim = get_shim(type_name)
                 if shim is not None:
