@@ -31,6 +31,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from llm_rosetta.authoring.kinds import PROBLEMS
+from llm_rosetta.authoring.scaffold import _render, leaf_text, vendor_manifest_text
+from llm_rosetta.authoring.tree_contract import run_migrate
 from llm_rosetta.contracts import IR_VERSION, SURFACE_VERSION
 from llm_rosetta.contracts.extension import (
     MANIFEST_FILENAME,
@@ -38,9 +41,6 @@ from llm_rosetta.contracts.extension import (
     ExtensionManifestInvalid,
     parse_extension_manifest,
 )
-from llm_rosetta.authoring.kinds import PROBLEMS
-from llm_rosetta.authoring.scaffold import _render, leaf_text, vendor_manifest_text
-from llm_rosetta.authoring.tree_contract import run_migrate
 from llm_rosetta.extensions import KINDS
 from llm_rosetta.extensions._cli import ExtVerb
 from llm_rosetta.model_vocabulary import FORMATS_BY_TYPE
@@ -602,6 +602,40 @@ def _check_pyproject(
         )
 
 
+#: A module that spells ``config.jsonc`` and also parses or writes it by hand.
+#: Host state belongs to the gateway: an extension asks it through
+#: ``llm-rosetta gateway config show/apply --json``.  Naming the path alone is
+#: fine — that is the ``--config`` argument the gateway takes.
+_CONFIG_NAME_RE = re.compile(r"""["'][^"']*config\.jsonc["']""")
+_CONFIG_WRITE_RE = re.compile(
+    r"""write_text|json\.dump\(|strip_jsonc|open\([^)]*["']w["']"""
+)
+
+
+def _check_host_state(folder: Path, result: ExtCheckResult) -> None:
+    """Report a module that parses or writes the gateway's config file.
+
+    The check is a heuristic over the extension's own Python: a module that
+    both names ``config.jsonc`` and writes or strips it is handling the host's
+    document itself, which the gateway alone may do.  A false positive is a
+    one-line finding, so this reports rather than refuses.
+    """
+    for path in sorted(folder.rglob("*.py")):
+        relative = path.relative_to(folder)
+        if relative.parts and relative.parts[0] in _NOT_SHIPPED_DIRS:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if _CONFIG_NAME_RE.search(text) and _CONFIG_WRITE_RE.search(text):
+            result.problems.append(
+                f"{relative.as_posix()}: handles config.jsonc itself; the gateway "
+                "owns that file — ask it with `llm-rosetta gateway config "
+                "show/apply --json`"
+            )
+
+
 def _check_wheel(folder: Path, build: bool, result: ExtCheckResult) -> None:
     if not build:
         result.skipped.append("wheel contents: build not requested")
@@ -659,6 +693,8 @@ def check_extension(folder: Path, *, build: bool = True) -> ExtCheckResult:
         result.problems.append("missing tests/")
     for kind in KINDS:
         result.problems.extend(PROBLEMS[kind](folder, manifest))
+    _check_host_state(folder, result)
+
     _check_pyproject(folder, manifest, result)
     _check_wheel(folder, build, result)
     return result
