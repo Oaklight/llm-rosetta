@@ -27,6 +27,7 @@ VERB_NAMES: tuple[str, ...] = (
     "usage",
     "paths",
     "migrate",
+    "config",
 )
 
 #: What 0.13.0 called ``password``.
