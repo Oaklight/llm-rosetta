@@ -7,6 +7,12 @@ Two verbs under ``llm-rosetta gateway config``:
 * ``apply`` — merge a JSON patch into the document, validate, acquire the
   config lock and atomically write.  One writer; admin and ``configure``
   share the same lock, so ext and the panel cannot race.
+
+Neither verb migrates a file on the side.  A document a load-time step would
+change is read with the migration write-back deferred, so reading never
+rewrites the operator's file (and never drops its comments); ``show`` says the
+document it printed is ahead of the file, and ``apply`` refuses and points at
+``llm-rosetta gateway migrate``.
 """
 
 from __future__ import annotations
@@ -123,9 +129,14 @@ def _references(document: dict[str, Any], prefix: str | None) -> dict[str, Any]:
 
 
 def _load(path: str | None, *, as_json: bool = False) -> ConfigDraft | None:
-    """Load a draft, or report the gateway's own complaint and return None."""
+    """Load a draft, or report the gateway's own complaint and return None.
+
+    The load-time migration write-back is deferred: these verbs never rewrite
+    a file they were only asked to read or to patch.  A draft whose document a
+    step would change reports it through ``migration_pending``.
+    """
     try:
-        return ConfigDraft.load(path)
+        return ConfigDraft.load(path, defer_migration_write=True)
     except (ConfigEditError, ValueError, OSError) as exc:
         message = _t(f"无法读取配置: {exc}", f"cannot read the config: {exc}")
         if as_json:
@@ -146,6 +157,19 @@ def _load(path: str | None, *, as_json: bool = False) -> ConfigDraft | None:
         else:
             print(f"error: {message}", file=sys.stderr)
         return None
+
+
+def _migration_hint(path: str) -> str:
+    """What to tell an operator whose file a load-time step would rewrite."""
+    return _t(
+        f"{path} 落后于当前配置结构: gateway 的 load-time 迁移会改写该文件（注释不保留）。"
+        "本命令不会写盘。请先运行 `llm-rosetta gateway migrate --check` 查看待处理项，"
+        "启动一次 gateway 让它完成这些迁移，然后重试。",
+        f"{path} is behind the current config structure: the gateway's load-time "
+        "migration would rewrite it (comments are not kept). This command does "
+        "not write. Run `llm-rosetta gateway migrate --check` to see what is "
+        "pending, start the gateway once so it applies those steps, then retry.",
+    )
 
 
 def _fresh_draft(path: str | None) -> ConfigDraft:
@@ -183,6 +207,10 @@ def _do_show(args: argparse.Namespace) -> int:
         return 2
     doc = draft.data
     refs = _references(doc, args.filter)
+    pending = draft.migration_pending
+    if pending:
+        # The document printed is the migrated one; the file is not touched.
+        print(f"note: {_migration_hint(draft.path)}", file=sys.stderr)
     if args.json:
         provs = doc.get("providers") or {}
         models = doc.get("models") or {}
@@ -193,6 +221,7 @@ def _do_show(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "path": draft.path,
+                    "migration_pending": pending,
                     "document": doc,
                     "providers": provs,
                     "models": models,
@@ -208,6 +237,38 @@ def _do_show(args: argparse.Namespace) -> int:
     print(f"providers: {list((doc.get('providers') or {}).keys())}")
     print(f"models: {list((doc.get('models') or {}).keys())}")
     return 0
+
+
+def _refuse_pending_migration(draft: ConfigDraft, *, as_json: bool) -> int | None:
+    """Exit 2 when the file a load-time step would rewrite was asked to change.
+
+    Writing now would carry the migration out as a side effect of an unrelated
+    patch, and the rewrite drops the operator's comments.  Migrating is the
+    operator's decision, not this verb's.
+
+    Returns:
+        The exit code to return, or ``None`` when the draft may be patched.
+    """
+    if not draft.migration_pending:
+        return None
+    message = _migration_hint(draft.path)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "path": draft.path,
+                    "code": "needs-migration",
+                    "errors": [message],
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+    else:
+        print(f"error: {message}", file=sys.stderr)
+    return 2
 
 
 def _do_apply(args: argparse.Namespace) -> int:
@@ -246,6 +307,9 @@ def _do_apply(args: argparse.Namespace) -> int:
         draft = _fresh_draft(args.config)
     if draft is None:
         return 2
+    refusal = _refuse_pending_migration(draft, as_json=args.json)
+    if refusal is not None:
+        return refusal
 
     changed_keys = apply_patch(draft.data, patch)
 
