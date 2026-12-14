@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from llm_rosetta_gateway.cli import config_cli
@@ -96,8 +97,9 @@ def test_a_non_dict_section_value_replaces_the_section():
 
 
 def test_a_patch_that_is_not_an_object_is_refused():
+    not_a_patch: Any = ["providers"]
     with pytest.raises(ValueError):
-        apply_patch({}, ["providers"])
+        apply_patch({}, not_a_patch)
 
 
 # ---------------------------------------------------------------------------
