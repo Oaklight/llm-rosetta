@@ -1,0 +1,753 @@
+{
+  "1": {
+    "batch": {
+      "aliases": {
+        "BatchJobState": "Literal['validating', 'queued', 'running', 'finalizing', 'completed', 'partially_completed', 'cancelled', 'expired', 'failed']",
+        "BatchMode": "Literal['native', 'emulated']"
+      },
+      "classes": {
+        "BatchItem": {
+          "client_ref": "Required[str]",
+          "request": "Required[IRRequest]"
+        },
+        "BatchItemCounts": {
+          "cancelled": "int",
+          "errored": "int",
+          "expired": "int",
+          "processing": "int",
+          "succeeded": "int",
+          "total": "int"
+        },
+        "BatchItemError": {
+          "code": "Required[str]",
+          "message": "Required[str]",
+          "retryable": "NotRequired[bool]"
+        },
+        "BatchJob": {
+          "counts": "NotRequired[BatchItemCounts]",
+          "created_at": "NotRequired[int]",
+          "expires_at": "NotRequired[int | None]",
+          "id": "Required[str]",
+          "mode": "Required[BatchMode]",
+          "results": "NotRequired[list[BatchResultItem]]",
+          "state": "Required[BatchJobState]"
+        },
+        "BatchResultItem": {
+          "client_ref": "Required[str]",
+          "error": "NotRequired[BatchItemError | None]",
+          "response": "NotRequired[IRResponse | None]"
+        }
+      }
+    },
+    "capabilities": {
+      "aliases": {},
+      "classes": {
+        "ResolvedCapabilities": {
+          "items": "frozenset[str]"
+        }
+      }
+    },
+    "configs": {
+      "aliases": {},
+      "classes": {
+        "CacheConfig": {
+          "key": "str",
+          "retention": "Literal['in-memory', '24h']"
+        },
+        "GenerationConfig": {
+          "frequency_penalty": "float",
+          "logit_bias": "dict[str, int]",
+          "logprobs": "bool",
+          "max_tokens": "int",
+          "n": "int",
+          "presence_penalty": "float",
+          "seed": "int",
+          "stop_sequences": "list[str]",
+          "temperature": "float",
+          "top_k": "int",
+          "top_logprobs": "int",
+          "top_p": "float",
+          "truncation": "Literal['auto', 'disabled']"
+        },
+        "ResponseFormatConfig": {
+          "json_schema": "dict[str, Any]",
+          "mime_type": "str",
+          "type": "Literal['text', 'json_object', 'json_schema']"
+        },
+        "StreamConfig": {
+          "enabled": "bool",
+          "include_usage": "bool"
+        }
+      }
+    },
+    "constraints": {
+      "aliases": {
+        "OnOutOfRange": "Literal['clamp', 'drop', 'reject']"
+      },
+      "classes": {
+        "Range": {
+          "max": "float | None",
+          "min": "float | None",
+          "on_out_of_range": "OnOutOfRange"
+        },
+        "RequestConstraints": {
+          "defaults": "Mapping[str, Any]",
+          "ranges": "Mapping[str, Range]"
+        }
+      }
+    },
+    "decision": {
+      "aliases": {
+        "DecisionAnswer": "Union[AssertionAnswer, ChoiceAnswer, ScoreAnswer, RefusalAnswer]",
+        "DecisionInputPart": "Union[TextPart, ImagePart]",
+        "DecisionQuestion": "Union[AssertionQuestion, ChoiceQuestion, ScoreQuestion]",
+        "DecisionQuestionType": "Literal['assertion', 'choice', 'score']",
+        "DecisionState": "Union[str, dict[str, JSONValue | ImagePart], list[DecisionInputPart]]",
+        "Description": "Union[str, dict[str, Any], list[Any]]",
+        "JSONValue": "Union[str, int, float, bool, None, list['JSONValue'], dict[str, 'JSONValue']]"
+      },
+      "classes": {
+        "AssertionAnswer": {
+          "probability": "Required[float]",
+          "type": "Required[Literal['assertion']]",
+          "unknown_probability": "NotRequired[float]"
+        },
+        "AssertionQuestion": {
+          "criteria": "NotRequired[list[DecisionEntry]]",
+          "instructions": "Required[Description]",
+          "type": "Required[Literal['assertion']]"
+        },
+        "ChoiceAnswer": {
+          "choice": "Required[str | bool]",
+          "confidence": "NotRequired[float]",
+          "probabilities": "Required[dict[str, float]]",
+          "type": "Required[Literal['choice']]",
+          "unknown_probability": "NotRequired[float]"
+        },
+        "ChoiceQuestion": {
+          "criteria": "Required[list[DecisionEntry]]",
+          "instructions": "Required[Description]",
+          "type": "Required[Literal['choice']]"
+        },
+        "DecisionEntry": {
+          "description": "NotRequired[Description]",
+          "label": "Required[str | bool]"
+        },
+        "DecisionUsageInfo": {
+          "input_tokens": "int",
+          "output_tokens": "int"
+        },
+        "IRDecisionRequest": {
+          "model": "Required[str]",
+          "provider_extensions": "NotRequired[dict[str, Any]]",
+          "questions": "Required[dict[str, DecisionQuestion]]",
+          "state": "Required[DecisionState]"
+        },
+        "IRDecisionResponse": {
+          "answers": "Required[dict[str, DecisionAnswer]]",
+          "model": "Required[str]",
+          "object": "Required[Literal['decision']]",
+          "usage": "NotRequired[DecisionUsageInfo]"
+        },
+        "RefusalAnswer": {
+          "reason": "NotRequired[str]",
+          "type": "Required[Literal['refusal']]"
+        },
+        "ScoreAnswer": {
+          "confidence": "NotRequired[float]",
+          "probabilities": "Required[dict[str, float]]",
+          "score": "Required[float]",
+          "type": "Required[Literal['score']]",
+          "unknown_probability": "NotRequired[float]"
+        },
+        "ScoreQuestion": {
+          "criteria": "Required[list[DecisionEntry]]",
+          "instructions": "Required[Description]",
+          "type": "Required[Literal['score']]"
+        }
+      }
+    },
+    "embedding": {
+      "aliases": {
+        "EmbeddingEncodingFormat": "Literal['float', 'base64', 'int8', 'uint8', 'binary', 'ubinary']",
+        "EmbeddingTaskType": "Literal['retrieval_query', 'retrieval_document', 'semantic_similarity', 'classification', 'clustering', 'question_answering', 'fact_verification', 'code_retrieval_query', 'code_retrieval_document']"
+      },
+      "classes": {
+        "EmbeddingItem": {
+          "embedding": "Required[list[float] | list[int] | str]",
+          "index": "Required[int]"
+        },
+        "EmbeddingUsageInfo": {
+          "prompt_tokens": "int",
+          "total_tokens": "int"
+        },
+        "IREmbeddingRequest": {
+          "dimensions": "NotRequired[int]",
+          "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
+          "input": "Required[list[str]]",
+          "model": "Required[str]",
+          "provider_extensions": "NotRequired[dict[str, Any]]",
+          "task_type": "NotRequired[EmbeddingTaskType]",
+          "truncation": "NotRequired[bool]",
+          "user": "NotRequired[str]"
+        },
+        "IREmbeddingResponse": {
+          "data": "Required[list[EmbeddingItem]]",
+          "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
+          "id": "NotRequired[str]",
+          "model": "Required[str]",
+          "object": "Required[Literal['list']]",
+          "provider_extensions": "NotRequired[dict[str, Any]]",
+          "usage": "NotRequired[EmbeddingUsageInfo]"
+        }
+      }
+    },
+    "extensions_experimental": {
+      "aliases": {
+        "ExtensionItem": "Union[SystemEvent, BatchMarker, SessionControl, ToolChainNode]"
+      },
+      "classes": {
+        "BatchMarker": {
+          "batch_id": "Required[str]",
+          "batch_type": "Required[Literal['start', 'end', 'partial']]",
+          "completed_items": "NotRequired[int]",
+          "metadata": "NotRequired[dict[str, Any]]",
+          "total_items": "NotRequired[int]",
+          "type": "Required[Literal['batch_marker']]"
+        },
+        "SessionControl": {
+          "control_type": "Required[Literal['cancel_tool', 'modify_tool', 'pause_tool', 'resume_tool']]",
+          "new_input": "NotRequired[dict[str, Any]]",
+          "reason": "NotRequired[str]",
+          "target_id": "Required[str]",
+          "type": "Required[Literal['session_control']]"
+        },
+        "SystemEvent": {
+          "event_data": "NotRequired[dict[str, Any]]",
+          "event_type": "Required[Literal['session_start', 'session_pause', 'session_resume', 'session_timeout', 'session_end', 'error', 'warning']]",
+          "message": "NotRequired[str]",
+          "timestamp": "Required[str]",
+          "type": "Required[Literal['system_event']]"
+        },
+        "ToolChainNode": {
+          "auto_execute": "NotRequired[bool]",
+          "depends_on": "NotRequired[list[str]]",
+          "node_id": "Required[str]",
+          "tool_call": "Required[dict[str, Any]]",
+          "type": "Required[Literal['tool_chain_node']]"
+        }
+      }
+    },
+    "messages": {
+      "aliases": {
+        "Message": "Union[SystemMessage, UserMessage, AssistantMessage, ToolMessage]"
+      },
+      "classes": {
+        "AssistantMessage": {
+          "content": "Required[list[AssistantContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "role": "Required[Literal['assistant']]"
+        },
+        "BaseMessage": {
+          "content": "Required[list[ContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]"
+        },
+        "LegacyMessage": {
+          "content": "Required[list[ContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "role": "Required[Literal['system', 'user', 'assistant', 'tool']]"
+        },
+        "MessageMetadata": {
+          "custom": "dict[str, Any]",
+          "message_id": "str",
+          "streaming": "StreamingMetadata",
+          "timestamp": "str"
+        },
+        "StreamingMetadata": {
+          "chunk_index": "int",
+          "is_final": "bool",
+          "is_streaming": "bool"
+        },
+        "SystemMessage": {
+          "content": "Required[list[SystemContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "role": "Required[Literal['system']]"
+        },
+        "ToolMessage": {
+          "batch_id": "NotRequired[str]",
+          "content": "Required[list[ToolContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "role": "Required[Literal['tool']]"
+        },
+        "UserMessage": {
+          "content": "Required[list[UserContentPart]]",
+          "metadata": "NotRequired[MessageMetadata]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "role": "Required[Literal['user']]"
+        }
+      }
+    },
+    "parts": {
+      "aliases": {
+        "AssistantContentPart": "Union[TextPart, ToolCallPart, ReasoningPart, RefusalPart, CitationPart, ToolResultPart, McpListingPart, ApprovalRequestPart]",
+        "ContentPart": "Union[TextPart, ImagePart, FilePart, ToolCallPart, ToolResultPart, ReasoningPart, RefusalPart, CitationPart, AudioPart, McpListingPart, ApprovalRequestPart, ApprovalResponsePart]",
+        "UserContentPart": "Union[TextPart, ImagePart, FilePart, ApprovalResponsePart]"
+      },
+      "classes": {
+        "ApprovalRequestPart": {
+          "approval_id": "Required[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "raw_arguments": "NotRequired[str]",
+          "reason": "NotRequired[str]",
+          "tool_group": "NotRequired[str]",
+          "tool_input": "Required[dict[str, Any]]",
+          "tool_name": "Required[str]",
+          "type": "Required[Literal['approval_request']]"
+        },
+        "ApprovalResponsePart": {
+          "approval_id": "Required[str]",
+          "approved": "Required[bool]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "reason": "NotRequired[str]",
+          "type": "Required[Literal['approval_response']]"
+        },
+        "AudioData": {
+          "data": "Required[str]",
+          "media_type": "Required[str]"
+        },
+        "AudioPart": {
+          "audio_data": "NotRequired[AudioData]",
+          "detail": "NotRequired[Literal['auto', 'low', 'high']]",
+          "provider_ref": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['audio']]",
+          "url": "NotRequired[str]"
+        },
+        "CitationPart": {
+          "citation_type": "NotRequired[str]",
+          "cited_text": "NotRequired[str]",
+          "end_index": "NotRequired[int]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "start_index": "NotRequired[int]",
+          "text_citation": "NotRequired[TextCitation]",
+          "title": "NotRequired[str]",
+          "type": "Required[Literal['citation']]",
+          "url": "NotRequired[str]",
+          "url_citation": "NotRequired[UrlCitation]"
+        },
+        "FileData": {
+          "data": "Required[str]",
+          "media_type": "Required[str]"
+        },
+        "FilePart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "file_data": "NotRequired[FileData]",
+          "file_name": "NotRequired[str]",
+          "file_type": "NotRequired[str]",
+          "file_url": "NotRequired[str]",
+          "provider_ref": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['file']]"
+        },
+        "ImageData": {
+          "data": "Required[str]",
+          "media_type": "Required[str]"
+        },
+        "ImagePart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "detail": "NotRequired[Literal['auto', 'low', 'high']]",
+          "image_data": "NotRequired[ImageData]",
+          "image_url": "NotRequired[str]",
+          "provider_ref": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['image']]"
+        },
+        "McpListedTool": {
+          "annotations": "NotRequired[dict[str, Any]]",
+          "description": "NotRequired[str]",
+          "input_schema": "dict[str, Any]",
+          "name": "str"
+        },
+        "McpListingPart": {
+          "error": "NotRequired[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "server": "Required[str]",
+          "tools": "Required[list[McpListedTool]]",
+          "type": "Required[Literal['mcp_listing']]"
+        },
+        "ReasoningPart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "reasoning": "NotRequired[str]",
+          "redacted_data": "NotRequired[str]",
+          "signature": "NotRequired[str]",
+          "status": "NotRequired[Literal['in_progress', 'completed', 'incomplete']]",
+          "type": "Required[Literal['reasoning']]"
+        },
+        "RefusalPart": {
+          "refusal": "Required[str]",
+          "type": "Required[Literal['refusal']]"
+        },
+        "TextCitation": {
+          "cited_text": "str"
+        },
+        "TextPart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "text": "Required[str]",
+          "type": "Required[Literal['text']]"
+        },
+        "ToolCallPart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "intrinsic_kind": "NotRequired[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "raw_arguments": "NotRequired[str]",
+          "tool_call_id": "Required[str]",
+          "tool_group": "NotRequired[str]",
+          "tool_input": "Required[dict[str, Any]]",
+          "tool_name": "Required[str]",
+          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+          "type": "Required[Literal['tool_call']]"
+        },
+        "ToolResultPart": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "intrinsic_kind": "NotRequired[str]",
+          "is_error": "NotRequired[bool]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "result": "Required[Any]",
+          "tool_call_id": "Required[str]",
+          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+          "type": "Required[Literal['tool_result']]"
+        },
+        "UrlCitation": {
+          "end_index": "int",
+          "start_index": "int",
+          "title": "str",
+          "url": "str"
+        }
+      }
+    },
+    "passthrough": {
+      "aliases": {},
+      "classes": {
+        "ProviderPassthroughEvent": {
+          "item": "NotRequired[dict[str, Any]]",
+          "payload": "Required[dict[str, Any]]",
+          "position": "NotRequired[int]",
+          "provider": "Required[str]",
+          "type": "Required[Literal['provider_passthrough']]"
+        },
+        "ProviderPassthroughItem": {
+          "payload": "Required[dict[str, Any]]",
+          "position": "NotRequired[int]",
+          "provider": "Required[str]",
+          "type": "Required[Literal['provider_passthrough_item']]"
+        }
+      }
+    },
+    "reasoning": {
+      "aliases": {
+        "IREffort": "Literal['minimal', 'low', 'medium', 'high', 'xhigh', 'max']",
+        "IRMode": "Literal['auto', 'enabled', 'disabled']",
+        "IRVisibility": "Literal['auto', 'concise', 'detailed', 'none']"
+      },
+      "classes": {
+        "ReasoningConfig": {
+          "budget_tokens": "int",
+          "effort": "IREffort",
+          "include_thoughts": "bool",
+          "mode": "IRMode",
+          "summary": "IRVisibility"
+        }
+      }
+    },
+    "request": {
+      "aliases": {
+        "IRInputItem": "Union[Message, ExtensionItem, ProviderPassthroughItem]"
+      },
+      "classes": {
+        "IRRequest": {
+          "cache": "NotRequired[CacheConfig]",
+          "generation": "NotRequired[GenerationConfig]",
+          "messages": "Required[list[IRInputItem]]",
+          "model": "Required[str]",
+          "provider_extensions": "NotRequired[dict[str, Any]]",
+          "reasoning": "NotRequired[ReasoningConfig]",
+          "response_format": "NotRequired[ResponseFormatConfig]",
+          "service_tier": "NotRequired[str]",
+          "stream": "NotRequired[StreamConfig]",
+          "system_instruction": "NotRequired[list[TextPart]]",
+          "tool_choice": "NotRequired[ToolChoice]",
+          "tool_config": "NotRequired[ToolCallConfig]",
+          "tool_groups": "NotRequired[dict[str, ToolGroupDecl]]",
+          "tools": "NotRequired[list[ToolDefinition]]"
+        }
+      }
+    },
+    "rerank": {
+      "aliases": {},
+      "classes": {
+        "IRRerankRequest": {
+          "documents": "Required[list[RerankDocument]]",
+          "max_tokens_per_doc": "NotRequired[int]",
+          "model": "Required[str]",
+          "provider_extensions": "NotRequired[dict[str, Any]]",
+          "query": "Required[str]",
+          "return_documents": "NotRequired[bool]",
+          "top_n": "NotRequired[int]",
+          "truncation": "NotRequired[bool]"
+        },
+        "IRRerankResponse": {
+          "id": "NotRequired[str]",
+          "model": "Required[str]",
+          "object": "Required[Literal['rerank']]",
+          "results": "Required[list[RerankResultItem]]",
+          "usage": "NotRequired[RerankUsageInfo]"
+        },
+        "RerankDocument": {
+          "text": "Required[str]"
+        },
+        "RerankResultItem": {
+          "document": "NotRequired[RerankDocument]",
+          "index": "Required[int]",
+          "relevance_score": "Required[float]"
+        },
+        "RerankUsageInfo": {
+          "cached_tokens": "int",
+          "prompt_tokens": "int",
+          "total_tokens": "int"
+        }
+      }
+    },
+    "response": {
+      "aliases": {},
+      "classes": {
+        "ChoiceInfo": {
+          "finish_reason": "Required[FinishReason]",
+          "index": "Required[int]",
+          "logprobs": "NotRequired[dict[str, Any] | None]",
+          "message": "Required[Message]"
+        },
+        "FinishReason": {
+          "reason": "Required[Literal['stop', 'length', 'tool_calls', 'content_filter', 'refusal', 'error', 'cancelled']]",
+          "stop_sequence": "NotRequired[str]"
+        },
+        "IRResponse": {
+          "choices": "Required[list[ChoiceInfo]]",
+          "created": "Required[int]",
+          "id": "Required[str]",
+          "in_flight": "NotRequired[bool]",
+          "model": "Required[str]",
+          "object": "Required[Literal['response']]",
+          "provider_passthrough_items": "NotRequired[list[ProviderPassthroughItem]]",
+          "service_tier": "NotRequired[str]",
+          "system_fingerprint": "NotRequired[str | None]",
+          "usage": "NotRequired[UsageInfo]"
+        },
+        "UsageInfo": {
+          "cache_creation_tokens": "NotRequired[int]",
+          "cache_read_tokens": "NotRequired[int]",
+          "completion_tokens": "Required[int]",
+          "completion_tokens_details": "NotRequired[dict[str, int]]",
+          "compute_units": "NotRequired[int | None]",
+          "prompt_tokens": "Required[int]",
+          "prompt_tokens_details": "NotRequired[dict[str, int]]",
+          "reasoning_tokens": "NotRequired[int]",
+          "total_tokens": "Required[int]"
+        }
+      }
+    },
+    "secret": {
+      "aliases": {},
+      "classes": {
+        "Secret": {
+          "_value": "str"
+        }
+      }
+    },
+    "stream": {
+      "aliases": {
+        "IRStreamEvent": "Union[StreamStartEvent, StreamEndEvent, ContentBlockStartEvent, ContentBlockEndEvent, TextDeltaEvent, ReasoningDeltaEvent, RefusalDeltaEvent, CitationDeltaEvent, ToolCallStartEvent, ToolCallDeltaEvent, ToolResultEvent, ApprovalRequestEvent, FinishEvent, UsageEvent, ProviderPassthroughEvent]"
+      },
+      "classes": {
+        "ApprovalRequestEvent": {
+          "approval_id": "Required[str]",
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "raw_arguments": "NotRequired[str]",
+          "reason": "NotRequired[str]",
+          "tool_group": "NotRequired[str]",
+          "tool_input": "Required[dict[str, Any]]",
+          "tool_name": "Required[str]",
+          "type": "Required[Literal['approval_request']]"
+        },
+        "CitationDeltaEvent": {
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "citation": "Required[CitationPart]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['citation_delta']]"
+        },
+        "ContentBlockEndEvent": {
+          "block_index": "Required[int]",
+          "choice_index": "NotRequired[int]",
+          "type": "Required[Literal['content_block_end']]"
+        },
+        "ContentBlockStartEvent": {
+          "block_index": "Required[int]",
+          "block_type": "Required[str]",
+          "choice_index": "NotRequired[int]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['content_block_start']]"
+        },
+        "FinishEvent": {
+          "choice_index": "NotRequired[int]",
+          "finish_reason": "Required[FinishReason]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "type": "Required[Literal['finish']]"
+        },
+        "ReasoningDeltaEvent": {
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "encrypted_content": "NotRequired[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "reasoning": "Required[str]",
+          "signature": "NotRequired[str]",
+          "type": "Required[Literal['reasoning_delta']]"
+        },
+        "RefusalDeltaEvent": {
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "refusal": "Required[str]",
+          "type": "Required[Literal['refusal_delta']]"
+        },
+        "StreamEndEvent": {
+          "type": "Required[Literal['stream_end']]"
+        },
+        "StreamStartEvent": {
+          "created": "NotRequired[int]",
+          "model": "Required[str]",
+          "response_id": "Required[str]",
+          "type": "Required[Literal['stream_start']]"
+        },
+        "TextDeltaEvent": {
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "text": "Required[str]",
+          "type": "Required[Literal['text_delta']]"
+        },
+        "ToolCallDeltaEvent": {
+          "arguments_delta": "Required[str]",
+          "block_index": "NotRequired[int]",
+          "choice_index": "NotRequired[int]",
+          "input_wrapped": "NotRequired[bool]",
+          "intrinsic_kind": "NotRequired[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "signature": "NotRequired[str]",
+          "tool_call_id": "Required[str]",
+          "tool_call_index": "NotRequired[int]",
+          "type": "Required[Literal['tool_call_delta']]"
+        },
+        "ToolCallStartEvent": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "choice_index": "NotRequired[int]",
+          "intrinsic_kind": "NotRequired[str]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "tool_call_id": "Required[str]",
+          "tool_call_index": "NotRequired[int]",
+          "tool_group": "NotRequired[str]",
+          "tool_name": "Required[str]",
+          "tool_type": "NotRequired[str]",
+          "type": "Required[Literal['tool_call_start']]"
+        },
+        "ToolResultEvent": {
+          "block_index": "NotRequired[int]",
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "choice_index": "NotRequired[int]",
+          "intrinsic_kind": "NotRequired[str]",
+          "is_error": "NotRequired[bool]",
+          "provider_metadata": "NotRequired[dict[str, Any]]",
+          "result": "Required[Any]",
+          "tool_call_id": "Required[str]",
+          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+          "type": "Required[Literal['tool_result']]"
+        },
+        "UsageEvent": {
+          "type": "Required[Literal['usage']]",
+          "usage": "Required[UsageInfo]"
+        }
+      }
+    },
+    "tools": {
+      "aliases": {},
+      "classes": {
+        "McpApproval": {
+          "always": "list[str]",
+          "default": "Literal['always', 'never']",
+          "never": "list[str]"
+        },
+        "McpAuth": {
+          "credential_id": "Secret",
+          "headers": "dict[str, Secret]",
+          "token": "Secret"
+        },
+        "McpOrigin": {
+          "kind": "Literal['url', 'connector_id', 'tunnel_id']",
+          "value": "str"
+        },
+        "McpServerDecl": {
+          "allowed_tools": "NotRequired[list[str]]",
+          "approval": "NotRequired[McpApproval]",
+          "auth": "NotRequired[McpAuth]",
+          "defer_loading": "NotRequired[bool]",
+          "denied_tools": "NotRequired[list[str]]",
+          "origin": "McpOrigin",
+          "read_only": "NotRequired[bool]",
+          "transport": "NotRequired[dict[str, Any]]"
+        },
+        "ToolCallConfig": {
+          "disable_parallel": "bool",
+          "max_calls": "int"
+        },
+        "ToolChoice": {
+          "allowed_tools": "NotRequired[list[ToolRef]]",
+          "mode": "Literal['none', 'auto', 'any', 'tool']",
+          "tool_group": "NotRequired[str]",
+          "tool_name": "NotRequired[str]",
+          "tool_type": "NotRequired[str]"
+        },
+        "ToolDefinition": {
+          "cache_hint": "NotRequired[dict[str, Any]]",
+          "description": "str",
+          "intrinsic_kind": "NotRequired[str]",
+          "metadata": "NotRequired[dict[str, Any]]",
+          "name": "str",
+          "parameters": "dict[str, Any]",
+          "required_parameters": "NotRequired[list[str]]",
+          "strict": "NotRequired[bool]",
+          "tool_group": "NotRequired[str]",
+          "tool_group_description": "NotRequired[str]",
+          "type": "Literal['function', 'mcp', 'custom', 'intrinsic']"
+        },
+        "ToolGroupDecl": {
+          "description": "str",
+          "mode": "Literal['native', 'expanded', 'skipped']",
+          "resolved": "bool",
+          "source": "McpServerDecl"
+        },
+        "ToolRef": {
+          "name": "str",
+          "tool_group": "NotRequired[str]"
+        },
+        "ToolSpec": {
+          "body": "dict[str, Any]",
+          "dialect": "Literal['json_schema', 'grammar', 'provider_config']"
+        }
+      }
+    }
+  }
+}
