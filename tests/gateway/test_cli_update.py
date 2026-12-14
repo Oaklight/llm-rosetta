@@ -37,8 +37,8 @@ def probe(monkeypatch):
     async def fake_check(proxy=None, *, force=False):
         return seen["payload"]
 
-    async def fake_install(version, proxy=None):
-        seen["installed"] = version
+    async def fake_install(targets, proxy=None):
+        seen["installed"] = targets
         return {"ok": seen["ok"], "output": "Successfully installed", "dists": ["x"]}
 
     monkeypatch.setattr(updates, "check", fake_check)
@@ -62,10 +62,26 @@ def test_check_names_the_upgrade_and_installs_nothing(probe, capsys):
 
 def test_yes_installs_the_offered_release(probe, capsys):
     assert cli.update_main(["--yes"]) == 0
-    assert probe["installed"] == "0.14.0rc2"
+    # A payload without the per-distribution answer means both at the version
+    # on offer.
+    assert probe["installed"] == {"core": "0.14.0rc2", "gateway": "0.14.0rc2"}
     out = capsys.readouterr().out
     assert "Successfully installed" in out
     assert "restart the gateway" in out
+
+
+def test_yes_installs_each_distribution_at_its_own_version(probe, capsys):
+    probe["payload"] = _payload(
+        latest={"core": "0.14.1", "gateway": "0.15.0"},
+        update={"version": "0.15.0"},
+        updates={"core": "0.14.1", "gateway": "0.15.0"},
+    )
+
+    assert cli.update_main(["--yes"]) == 0
+    assert probe["installed"] == {"core": "0.14.1", "gateway": "0.15.0"}
+    out = capsys.readouterr().out
+    assert "latest    gateway 0.15.0" in out
+    assert "core    0.14.1" in out
 
 
 def test_a_failed_install_exits_one(probe, capsys):

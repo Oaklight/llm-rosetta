@@ -54,9 +54,11 @@ async def apply_update(request: Any) -> Response:
 
     The body names the version the panel was offered; a version that is not
     the one on offer is refused, so the endpoint cannot be used to install an
-    arbitrary release.  On success the response is written first and the
-    process image is replaced 0.8 s later; the panel then polls ``/health``
-    until the new version answers.
+    arbitrary release.  What is installed is the probe's own answer per
+    distribution: the two are versioned independently, so a release may move
+    the gateway, the core, or each to its own number.  On success the response
+    is written first and the process image is replaced 0.8 s later; the panel
+    then polls ``/health`` until the new versions answer.
     """
     config = _config(request)
     if config is not None and not getattr(config, "self_update", True):
@@ -91,6 +93,13 @@ async def apply_update(request: Any) -> Response:
                 status_code=409,
             )
         target = offered_version
+        # The probe's per-distribution answer decides what pip is asked for.
+        # A payload without it (an older probe, a stub) means both
+        # distributions at the version on offer.
+        offered_targets = status.get("updates") or {
+            "core": target,
+            "gateway": target,
+        }
         gate = status.get("self_update") or {}
         if not gate.get("allowed"):
             return JSONResponse(
@@ -100,7 +109,7 @@ async def apply_update(request: Any) -> Response:
                 },
                 status_code=409,
             )
-        result = await catalogue().install_update(target, proxy)
+        result = await catalogue().install_update(offered_targets, proxy)
         if not result["ok"]:
             return JSONResponse(
                 {"status": "failed", "output": result["output"]},
@@ -114,6 +123,7 @@ async def apply_update(request: Any) -> Response:
             {
                 "status": "restarting",
                 "version": target,
+                "targets": offered_targets,
                 "dists": result["dists"],
             }
         )

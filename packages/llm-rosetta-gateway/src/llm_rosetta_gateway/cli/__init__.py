@@ -1048,14 +1048,29 @@ def _update_notice(payload: dict[str, Any]) -> str | None:
     release binary's URL, or ``docker pull`` — because the operator runs it,
     not the gateway: an update can cross a breaking change, so the decision
     stays with the person who reads the release notes.
+
+    The two distributions are versioned independently, so the line names the
+    one that moves when only one does, and both when they move to different
+    numbers.  A pair that moves together keeps the plain ``X (running Y)``.
     """
     target = (payload.get("update") or {}).get("version")
     if not target:
         return None
-    current = (payload.get("current") or {}).get("gateway") or "?"
+    current = payload.get("current") or {}
+    updates = payload.get("updates") or {}
     hint = payload.get("install") or {}
     advice = hint.get("command") or hint.get("url") or ""
-    line = f"  update available: {target} (running {current})"
+    parts = []
+    for key in ("gateway", "core"):
+        offered = updates.get(key)
+        if offered:
+            parts.append(f"{key} {offered} (running {current.get(key) or '?'})")
+    if len(parts) == 2 and updates.get("gateway") == updates.get("core"):
+        # The pair moved together: one version, the running gateway beside it.
+        parts = [f"{target} (running {current.get('gateway') or '?'})"]
+    elif not parts:
+        parts = [f"{target} (running {current.get('gateway') or '?'})"]
+    line = "  update available: " + ", ".join(parts)
     if advice:
         line += f" — {advice}"
     return line
@@ -1232,11 +1247,15 @@ def update_main(argv: Sequence[str] | None = None) -> int:
         print("development build: releases are not offered as updates")
         return 0
     latest = payload.get("latest") or {}
-    print(f"latest    {latest.get('gateway') or latest.get('core') or 'unknown'}")
+    print(f"latest    gateway {latest.get('gateway') or 'unknown'}")
+    print(f"          core    {latest.get('core') or 'unknown'}")
     target = (payload.get("update") or {}).get("version")
     if not target:
         print("up to date")
         return 0
+    # Each distribution installs its own version; a payload without the
+    # per-distribution answer means both at the version on offer.
+    targets = payload.get("updates") or {"core": target, "gateway": target}
     hint = payload.get("install") or {}
     if hint.get("url"):
         print(f"download  {hint['url']}")
@@ -1255,7 +1274,7 @@ def update_main(argv: Sequence[str] | None = None) -> int:
         if answer.strip().lower() not in {"y", "yes"}:
             print("not installed")
             return 0
-    result = asyncio.run(updates.install(target, args.proxy))
+    result = asyncio.run(updates.install(targets, args.proxy))
     output = (result.get("output") or "").strip()
     if output:
         print(output)

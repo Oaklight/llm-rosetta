@@ -25,8 +25,9 @@ logger = get_logger()
 def version_info() -> dict[str, str]:
     """The gateway and core versions this process runs.
 
-    They are released together (epic #1127) but can drift by a patch when a
-    gateway-only fix ships; exposing both lets an operator confirm the pair.
+    They were released together at first (epic #1127) and are versioned
+    independently from 0.15.0 on; exposing both lets an operator confirm the
+    pair.
     """
     from llm_rosetta.api import __version__ as core_version
 

@@ -23,7 +23,7 @@ function openSettings() {
   const tn = document.getElementById('settingsTypeNamesSelect');
   if (tn) tn.value = typeNamesMode();
   // Version — the gateway's own, plus the core when they differ (they are
-  // released together but may drift by a patch).
+  // versioned independently from 0.15.0 on).
   const ver = document.getElementById('settingsVersion');
   if (ver) {
     const gw = S.configData?.version;
