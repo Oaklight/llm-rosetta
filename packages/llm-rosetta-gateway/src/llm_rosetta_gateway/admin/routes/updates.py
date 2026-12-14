@@ -94,12 +94,16 @@ async def apply_update(request: Any) -> Response:
             )
         target = offered_version
         # The probe's per-distribution answer decides what pip is asked for.
-        # A payload without it (an older probe, a stub) means both
-        # distributions at the version on offer.
-        offered_targets = status.get("updates") or {
-            "core": target,
-            "gateway": target,
-        }
+        # Only distributions that actually move are named: a ``None`` is "this
+        # one stays put", and the panel waits for the versions in this answer,
+        # so a null key would never match.  A payload without the answer (an
+        # older probe, a stub) means both distributions at the version on
+        # offer.
+        offered_targets = {
+            key: version
+            for key, version in (status.get("updates") or {}).items()
+            if version
+        } or {"core": target, "gateway": target}
         gate = status.get("self_update") or {}
         if not gate.get("allowed"):
             return JSONResponse(
