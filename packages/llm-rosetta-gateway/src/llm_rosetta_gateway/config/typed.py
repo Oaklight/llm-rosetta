@@ -236,6 +236,12 @@ def declares_typed_endpoint(cfg: Any, descriptor: ModelTypeDescriptor) -> bool:
     account for that type, so renaming or deleting it must leave the legacy
     entry alone.
 
+    A face format is a declaration only when the model type actually serves it.
+    Any other value — a typo, a format of another type, a value that is not a
+    string — is not a declaration: the entry stays out of that pool instead of
+    joining it on a name nothing can parse.  The loader reports such an entry
+    through its own parse path, which is where the reason belongs.
+
     Args:
         cfg: A ``providers:`` entry, as written in the config file.
         descriptor: The model type whose endpoint is asked about.
@@ -248,8 +254,11 @@ def declares_typed_endpoint(cfg: Any, descriptor: ModelTypeDescriptor) -> bool:
     keys = _TypedKeys.for_descriptor(descriptor)
     if face_value(cfg, keys.enabled_key, keys.type_name) is False:
         return False
-    if face_value(cfg, keys.format_key, keys.type_name):
-        return True
+    declared_format = face_value(cfg, keys.format_key, keys.type_name)
+    if declared_format:
+        return (
+            isinstance(declared_format, str) and declared_format in descriptor.formats
+        )
     # The provider-wide ``shim`` / ``type`` also declares a typed endpoint
     # when its category matches; a retired or unknown name disables the
     # endpoint instead of raising here (the loader reports it).
