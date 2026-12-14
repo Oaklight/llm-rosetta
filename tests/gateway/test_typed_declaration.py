@@ -11,10 +11,18 @@ from __future__ import annotations
 import pytest
 
 from llm_rosetta_gateway.config.typed import declares_typed_endpoint
-from llm_rosetta_gateway.model_types import get_model_type
+from llm_rosetta_gateway.model_types import ModelTypeDescriptor, get_model_type
 
-EMBEDDINGS = get_model_type("embeddings")
-RERANK = get_model_type("rerank")
+
+def _descriptor(name: str) -> ModelTypeDescriptor:
+    """The registered descriptor for *name*; a missing one fails the import."""
+    descriptor = get_model_type(name)
+    assert descriptor is not None
+    return descriptor
+
+
+EMBEDDINGS = _descriptor("embeddings")
+RERANK = _descriptor("rerank")
 
 
 def test_a_format_the_type_serves_declares_the_endpoint() -> None:
