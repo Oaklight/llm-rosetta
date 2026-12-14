@@ -35,12 +35,12 @@ function dayEnd(date) {
  * The status filter to send, or `''` for none.
  *
  * The route accepts a class (`4xx`) or a three-digit code; anything else is
- * a 400.  The search box is typed a digit at a time, so a partial code is
- * normal input — it selects nothing rather than asking the server to refuse
- * the request and leaving the old rows on screen.
+ * a 400.  The searchable select can hold a typed code, so a partial value
+ * selects nothing rather than asking the server to refuse the request.
  *
- * @param {string} drop    The select's value (`''`, `4xx`, `5xx`, `custom`).
- * @param {string} search  The custom box's text.
+ * @param {string} drop    The select's value (`''`, `4xx`, `5xx`, or a code).
+ * @param {string} search  Unused; kept for the DOM-free tests that pin this
+ *   helper's signature.
  * @returns {string}
  */
 export function dumpStatusValue(drop, search) {

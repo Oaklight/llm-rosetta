@@ -24,6 +24,7 @@
 
 import { esc } from '../core/utils.js';
 import { logoUrl } from '../core/html.js';
+import { addMenuFilter } from '../core/searchable-select.js';
 
 const _instances = new Map();
 
@@ -54,6 +55,7 @@ function _renderPanel(inst) {
       id="${inst.id}-opt-${i}" data-index="${i}" aria-selected="${selected}">
       ${logo}<span class="logo-select-option-label">${esc(item.label)}</span></div>`;
   }).join('');
+  addMenuFilter(inst.panel, '.logo-select-option');
 }
 
 function _setActive(inst, index) {
@@ -74,7 +76,7 @@ function _open(inst) {
   _renderPanel(inst);
   const selectedIndex = Math.max(0, inst.items.findIndex(i => i.value === inst.input.value));
   _setActive(inst, selectedIndex);
-  inst.panel.focus();
+  (inst.panel.querySelector('.menu-filter-input') || inst.panel).focus();
 }
 
 function _close(inst, { focusTrigger = false } = {}) {
@@ -114,6 +116,12 @@ function _typeAhead(inst, ch) {
 }
 
 function _onPanelKeydown(inst, e) {
+  // The search box owns its keystrokes; the panel's type-ahead would swallow
+  // them before the input saw them.
+  if (e.target.closest?.('.menu-filter-input')) {
+    if (e.key === 'Escape') { e.preventDefault(); _close(inst, { focusTrigger: true }); }
+    return;
+  }
   if (e.key === ' ') { e.preventDefault(); _select(inst, inst.active); return; }
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();

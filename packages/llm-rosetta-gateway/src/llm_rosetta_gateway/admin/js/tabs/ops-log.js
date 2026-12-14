@@ -182,9 +182,8 @@ async function populateOpsLogFilters() {
 
 // ===================== View switching =====================
 
-/** The views this panel serves, in rail order.  Requests and Ops are the
- *  paged logs; the other three are the record-level diagnostic tools that
- *  used to sit in the dashboard, where a single bad request was hard to find. */
+/** The views this panel switches between.  Profiling and capture are not
+ *  views: both panes stay on the page and collect by default. */
 const LOG_VIEWS = ['requests', 'ops', 'dumps', 'profiling', 'capture'];
 
 function switchLogView(view, opts = {}) {
@@ -230,14 +229,10 @@ function switchLogView(view, opts = {}) {
     window.invalidateDumpCache?.();
     window.renderDumps?.();
   } else if (view === 'profiling') {
-    // The view is the switch: entering it arms collection, so there is no
-    // Enable button and no "did I leave it on?" state (#1502 §13).
     window.loadProfilingStatus?.();
-    window.ensureProfiling?.();
     window.loadProfilingResults?.();
   } else if (view === 'capture') {
     window.loadCaptureStatus?.();
-    window.ensureCapture?.();
     window.loadCaptureResults?.();
   }
   // The shared starter respects the pause state and the active view.

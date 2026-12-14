@@ -8,7 +8,7 @@
 import { S } from '../core/state.js';
 import { filteredEmptyHtml } from '../core/empty.js';
 import { t } from '../core/i18n.js';
-import { api, esc, showToast } from '../core/utils.js';
+import { api, esc, showToast, withBusyButton } from '../core/utils.js';
 import { ROUTING_PRESETS, matchPreset, presetBlock } from '../core/routing-presets.js';
 import { laneGripHtml, laneSwitchHtml } from '../components/provider-row.js';
 import { providerLogoHtml } from '../components/provider-picker.js';
@@ -17,6 +17,9 @@ import { loadConfig } from './providers.js';
 import { codeBlockHtml } from '../core/code-block.js';
 
 let _data = null;
+// An unsaved preset choice.  Clicking a preset paints it locally; only Save
+// writes to the gateway, so a click never blocks on a config rebuild.
+let _draftBlock = null;
 let _timer = null;
 // The model the panel is showing.  Empty means nothing is picked yet: the
 // list on the left is the selector, and the detail pane says so.
@@ -848,7 +851,7 @@ function _ruleText(rule) {
 function _renderPolicy() {
   const el = document.getElementById('routingPolicy');
   if (!el || !_data) return;
-  const block = _data.routing || {};
+  const block = _draftBlock || _data.routing || {};
   const strategyOptions = ['weighted', 'ordered', 'rotate', 'least_used', 'pace']
     .map((name) => '<option value="' + name + '"' +
       (block.strategy === name ? ' selected' : '') + '>' + name + '</option>')
@@ -978,6 +981,9 @@ export function stopRoutingTimer() {
 }
 
 export async function loadRouting(model) {
+  // The stored block is the baseline again; a draft belongs to the panel
+  // instance the operator was just looking at.
+  _draftBlock = null;
   // The tab can be the first one a deep link opens, before initApp's own
   // config fetch has landed; the list has no options until then.
   if (!_models().length) {
@@ -1036,11 +1042,12 @@ function _renderEmpty() {
   if (count) count.textContent = '';
 }
 
-/** Apply a preset: it writes the same block the editor writes. */
-export async function applyRoutingPreset(id) {
+/** Choose a preset locally; Save is the only write. */
+export function applyRoutingPreset(id) {
   const block = presetBlock(id);
   if (!block) return;
-  await _save(block);
+  _draftBlock = Object.assign({}, (_data && _data.routing) || {}, block);
+  _renderPolicy();
 }
 
 export async function saveRouting() {
@@ -1058,7 +1065,7 @@ export async function saveRouting() {
   block.first_token_ms = firstToken && firstToken.value
     ? Number(firstToken.value)
     : null;
-  await _save(block);
+  await withBusyButton(document.querySelector('.routing-save'), () => _save(block));
 }
 
 async function _save(block) {

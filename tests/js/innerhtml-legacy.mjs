@@ -100,7 +100,6 @@ export const LEGACY = {
   "tabs/dashboard.js::t('filter.allKeys')": 1,
   "tabs/dashboard.js::t('filter.allModels')": 1,
   "tabs/dashboard.js::t('filter.allProviders')": 1,
-  "tabs/dashboard.js::t('filter.custom')": 1,
   "tabs/dashboard.js::t('footer.db')": 1,
   "tabs/dashboard.js::t('footer.dumps')": 1,
   "tabs/dashboard.js::t('footer.err')": 1,

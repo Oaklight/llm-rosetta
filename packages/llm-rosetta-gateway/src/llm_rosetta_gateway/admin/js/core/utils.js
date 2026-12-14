@@ -97,6 +97,44 @@ function _adminHeaders(extra) {
  */
 const PASSWORD_CHANGE_URL = /^\/admin\/api\/config\/password(?:[?#]|$)/;
 
+// One thin bar for every admin request.  It appears after a short delay so a
+// cached, instant read does not flash; concurrent loads keep it up until the
+// last one settles.  This is progress feedback, not decoration — panel loads
+// otherwise look like a button that did nothing.
+let _pendingRequests = 0;
+let _loadingTimer = null;
+function _loading(delta) {
+  _pendingRequests = Math.max(0, _pendingRequests + delta);
+  if (_pendingRequests === 0) {
+    clearTimeout(_loadingTimer);
+    _loadingTimer = null;
+    document.getElementById('adminLoadingBar')?.classList.remove('is-visible');
+  } else if (!_loadingTimer) {
+    _loadingTimer = setTimeout(() => {
+      _loadingTimer = null;
+      if (_pendingRequests > 0) {
+        let bar = document.getElementById('adminLoadingBar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'adminLoadingBar';
+          bar.setAttribute('aria-hidden', 'true');
+          document.body.append(bar);
+        }
+        bar.classList.add('is-visible');
+      }
+    }, 180);
+  }
+}
+
+async function _trackedFetch(url, opts) {
+  _loading(1);
+  try {
+    return await fetch(url, opts);
+  } finally {
+    _loading(-1);
+  }
+}
+
 async function _send(method, url, body) {
   const hasBody = body !== undefined;
   const opts = {
@@ -107,7 +145,7 @@ async function _send(method, url, body) {
   if (hasBody) opts.body = JSON.stringify(body);
   let r;
   try {
-    r = await fetch(url, opts);
+    r = await _trackedFetch(url, opts);
   } catch (e) {
     // Transport failure: say so in the panel, and keep the cause for the console.
     console.warn('admin request failed:', method, url, e);
@@ -126,7 +164,7 @@ async function _send(method, url, body) {
 
 const api = {
   async get(url) {
-    const r = await fetch(url, {headers: _adminHeaders(), cache: 'no-store', credentials: 'include'});
+    const r = await _trackedFetch(url, {headers: _adminHeaders(), cache: 'no-store', credentials: 'include'});
     if (r.status === 401) { window.showLoginOverlay?.(); throw new Error('Unauthorized'); }
     const data = await r.json().catch(() => null);
     if (!r.ok) throw new Error(data?.error || (r.status === 504 ? 'Request timed out — the upstream service may be unreachable' : `HTTP ${r.status}`));
@@ -332,7 +370,7 @@ function inlineConfirm(btn, action) {
 // sits in a `.table-scroll` box whose `overflow-x:auto` clips vertically too —
 // and therefore need positioning by hand (positionMenu) and closing on
 // scroll, not only on an outside click.
-const MENU_SELECTOR = '.more-menu.open, .test-menu.open';
+const MENU_SELECTOR = '.more-menu.open, .test-menu.open, .search-select-menu.open, .date-range-menu.open';
 
 // How many menus are open, so the window-level scroll handler can return
 // without touching the DOM — the usual answer is none.

@@ -8,7 +8,7 @@ import { t } from '../core/i18n.js';
 import { pageCount, clampPage, shouldResync } from '../core/pagination.js';
 import { dumpQuery, dumpStatusValue } from '../core/dump-query.js';
 import { jsArg } from '../core/html.js';
-import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeModal, fmtBytesShort, fmtBytesLong, fmtTokens, copyText } from '../core/utils.js';
+import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeModal, fmtBytesShort, fmtBytesLong, fmtTokens, copyText, openMenu, closeMenus } from '../core/utils.js';
 import { capClass } from '../core/status-ink.js';
 
 // ===================== Metrics =====================
@@ -291,17 +291,15 @@ async function loadProfilingStatus() {
       // The badge is a tag: the theme's `--tag-pos` ink and its 8 % fill
       // paint it.  An inline solid fill with a literal white ink read 3.77:1
       // on emerald's green and could not follow a scheme at all.
+      // No "off" chip: the badge exists only to show how many profiled
+      // requests are still armed.  While profiling is off it stays hidden.
       badge.textContent = s.enabled
         ? t('profiling.remaining').replace('{n}', s.remaining)
-        : t('label.off');
+        : '';
       badge.classList.toggle('tag-ok', !!s.enabled);
-      // The stored text is a placeholder; reveal the badge only once the
-      // server has answered, so a collapsed summary never claims OFF while
-      // profiling is actually on.
-      badge.style.visibility = 'visible';
+      badge.style.visibility = s.enabled ? 'visible' : 'hidden';
     }
-    const cb = document.getElementById('profilingTracing');
-    if (cb && s.enabled) cb.checked = !!s.tracing;
+    if (s.enabled) setProfilingMode(s.tracing ? 'tracing' : 'cprofile');
   } catch (e) { /* ignore */ }
 }
 
@@ -342,17 +340,25 @@ async function loadProfilingResults() {
 /**
  * Arm profiling for the next N requests.
  *
- * The view is the switch: opening Profiling means "collect", so there is no
- * Enable button to press first and no state to leave behind.  A refusal is
- * still reported — the badge would otherwise claim ON.
+ * The pane is always on the page, so entering the observability tab arms
+ * collection once.  A refusal is still reported — the badge would otherwise
+ * claim ON.
  */
 async function ensureProfiling() {
   if (S._profilingEnabled) return;
   const n = parseInt(document.getElementById('profilingCount')?.value || '5', 10);
-  const tracing = !!document.getElementById('profilingTracing')?.checked;
+  const tracing = profilingMode() === 'tracing';
   const res = await api.post('/admin/api/profiling/enable', {
     requests: Math.max(1, Math.min(100, Number.isFinite(n) ? n : 5)), tracing,
   });
+  if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
+  await loadProfilingStatus();
+}
+
+async function applyProfilingCount() {
+  const n = parseInt(document.getElementById('profilingCount')?.value || '5', 10);
+  const tracing = profilingMode() === 'tracing';
+  const res = await api.post('/admin/api/profiling/enable', { requests: Math.max(1, Math.min(100, Number.isFinite(n) ? n : 5)), tracing });
   if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
   await loadProfilingStatus();
 }
@@ -413,14 +419,13 @@ async function loadCaptureStatus() {
     const badge = document.getElementById('captureBadge');
     if (badge) {
       // Same rule as the profiling badge: the tag recipe paints it.
+      // Same rule as the profiling badge: hidden while capture is off.
       badge.textContent = s.enabled
         ? t('capture.remaining').replace('{n}', s.remaining)
-        : t('label.off');
+        : '';
       badge.classList.toggle('tag-ok', !!s.enabled);
-      // Same rule as the profiling badge: no state claim before the fetch.
-      badge.style.visibility = 'visible';
+      badge.style.visibility = s.enabled ? 'visible' : 'hidden';
     }
-    if (btn) btn.textContent = s.enabled ? t('capture.disable') : t('capture.enable');
   } catch (e) { /* ignore */ }
 }
 
@@ -464,6 +469,13 @@ async function ensureCapture() {
   const res = await api.post('/admin/api/capture/enable', {
     requests: Math.max(1, Math.min(100, Number.isFinite(n) ? n : 5)),
   });
+  if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
+  await loadCaptureStatus();
+}
+
+async function applyCaptureCount() {
+  const n = parseInt(document.getElementById('captureCount')?.value || '5', 10);
+  const res = await api.post('/admin/api/capture/enable', { requests: Math.max(1, Math.min(100, Number.isFinite(n) ? n : 5)) });
   if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
   await loadCaptureStatus();
 }
@@ -560,15 +572,18 @@ let _dumpFilterSig = '';
 
 /** Read the toolbar into the shape `dumpQuery` takes. */
 function _dumpFilterValues() {
-  const statusDrop = document.getElementById('dumpStatusFilter').value;
-  const statusSearch = document.getElementById('dumpStatusSearch').value.trim();
-  const modelDrop = document.getElementById('dumpModelFilter').value;
+  // Both selects accept a typed value.  A model typed here is a substring
+  // search, while a value chosen from the facet list stays an exact match.
+  const status = document.getElementById('dumpStatusFilter').value;
+  const modelValue = document.getElementById('dumpModelFilter').value;
+  const facets = S._dumpFacets || {};
+  const exactModel = (facets.models || []).includes(modelValue);
   return {
     phase: document.getElementById('dumpPhaseFilter').value,
-    status: dumpStatusValue(statusDrop, statusSearch),
+    status: dumpStatusValue(status, ''),
     provider: document.getElementById('dumpProviderFilter').value,
-    model: (modelDrop && modelDrop !== 'custom') ? modelDrop : '',
-    modelSearch: document.getElementById('dumpModelSearch').value.trim(),
+    model: exactModel ? modelValue : '',
+    modelSearch: exactModel ? '' : modelValue,
     idQuery: (document.getElementById('dumpIdSearch')?.value || '').trim(),
     timeRange: document.getElementById('dumpTimeRange').value,
     dateFrom: document.getElementById('dumpDateFrom').value,
@@ -603,9 +618,10 @@ function _populateDumpFilters(facets) {
 
   const modelSelect = document.getElementById('dumpModelFilter');
   const prevModel = modelSelect.value;
-  modelSelect.innerHTML = `<option value="">${t('filter.allModels')}</option>` +
-    (facets.models || []).map(m => `<option value="${esc(m)}"${m===prevModel?' selected':''}>${esc(m)}</option>`).join('') +
-    `<option value="custom">${t('filter.custom')}</option>`;
+  const extraModel = prevModel && !(facets.models || []).includes(prevModel)
+    ? `<option value="${esc(prevModel)}" selected>${esc(prevModel)}</option>` : '';
+  modelSelect.innerHTML = `<option value="">${t('filter.allModels')}</option>` + extraModel +
+    (facets.models || []).map(m => `<option value="${esc(m)}"${m===prevModel?' selected':''}>${esc(m)}</option>`).join('');
 }
 
 /** Every dump id the current toolbar keeps, across all pages. */
@@ -1064,12 +1080,8 @@ function jumpToDumpPage() {
 
 function toggleDumpMoreMenu(btn) {
   const menu = document.getElementById('dumpMoreMenu');
-  const show = menu.style.display === 'none';
-  menu.style.display = show ? '' : 'none';
-  if (show) {
-    const close = (e) => { if (!btn.parentElement.contains(e.target)) { menu.style.display = 'none'; document.removeEventListener('click', close); } };
-    setTimeout(() => document.addEventListener('click', close), 0);
-  }
+  if (menu.classList.contains('open')) { closeMenus(); return; }
+  openMenu(menu, btn);
 }
 
 function openClearDumpsConfirm() {
@@ -1101,73 +1113,40 @@ async function confirmClearDumps() {
   loadMetrics();
 }
 
-function onDumpModelFilterChange() {
-  const val = document.getElementById('dumpModelFilter').value;
-  if (val === 'custom') {
-    document.getElementById('dumpModelFilter').style.display = 'none';
-    document.getElementById('dumpModelSearchWrap').style.display = 'inline-flex';
-    document.getElementById('dumpModelSearch').focus();
-  }
-  renderDumps();
-}
-
-function closeDumpModelSearch(silent) {
-  document.getElementById('dumpModelSearch').value = '';
-  document.getElementById('dumpModelFilter').value = '';
-  document.getElementById('dumpModelFilter').style.display = '';
-  document.getElementById('dumpModelSearchWrap').style.display = 'none';
-  if (!silent) renderDumps();
-}
-
-function onDumpStatusFilterChange() {
-  const val = document.getElementById('dumpStatusFilter').value;
-  if (val === 'custom') {
-    document.getElementById('dumpStatusFilter').style.display = 'none';
-    document.getElementById('dumpStatusSearchWrap').style.display = 'inline-flex';
-    document.getElementById('dumpStatusSearch').focus();
-  }
-  renderDumps();
-}
-
-function onDumpStatusSearchInput() {
-  const el = document.getElementById('dumpStatusSearch');
-  el.value = el.value.replace(/\D/g, '');
-  _dumpFilterSoon(false);
-}
-
-function closeDumpStatusSearch(silent) {
-  document.getElementById('dumpStatusSearch').value = '';
-  document.getElementById('dumpStatusFilter').value = '';
-  document.getElementById('dumpStatusFilter').style.display = '';
-  document.getElementById('dumpStatusSearchWrap').style.display = 'none';
-  if (!silent) renderDumps();
-}
-
 function onDumpTimeRangeChange() {
-  const val = document.getElementById('dumpTimeRange').value;
-  if (val === 'custom') {
-    document.getElementById('dumpTimeRange').style.display = 'none';
-    document.getElementById('dumpCustomDateRange').style.display = 'inline-flex';
-  }
+  document.getElementById('dumpDateFrom').value = '';
+  document.getElementById('dumpDateTo').value = '';
+  window.refreshDateRanges?.();
   renderDumps();
+}
+
+/** The profiler mode the segmented control shows. */
+function profilingMode() {
+  const active = document.querySelector('#profilingModeSeg .active');
+  return active?.dataset.mode === 'tracing' ? 'tracing' : 'cprofile';
+}
+
+/** Move the profiler mode switch to *mode* ('cprofile' or 'tracing'). */
+function setProfilingMode(mode) {
+  const seg = document.getElementById('profilingModeSeg');
+  if (!seg) return;
+  seg.querySelectorAll('label').forEach(label => {
+    const active = label.dataset.mode === mode;
+    label.classList.toggle('active', active);
+    label.setAttribute('aria-checked', String(active));
+    label.tabIndex = active ? 0 : -1;
+  });
 }
 
 function closeDumpTimeCustom(silent) {
   document.getElementById('dumpDateFrom').value = '';
   document.getElementById('dumpDateTo').value = '';
-  document.getElementById('dumpTimeRange').value = '';
-  document.getElementById('dumpTimeRange').style.display = '';
-  document.getElementById('dumpCustomDateRange').style.display = 'none';
+  window.refreshDateRanges?.();
   if (!silent) renderDumps();
 }
 
 /** A new id query starts from the first page, or the match stays off-screen. */
 function onDumpIdSearchInput() {
-  _dumpFilterSoon(true);
-}
-
-/** The model substring filter, debounced like the id search. */
-function onDumpModelSearchInput() {
   _dumpFilterSoon(true);
 }
 
@@ -1189,8 +1168,8 @@ function resetDumpFilters() {
   if (ids) ids.value = '';
   document.getElementById('dumpPhaseFilter').value = '';
   document.getElementById('dumpProviderFilter').value = '';
-  closeDumpStatusSearch(true);
-  closeDumpModelSearch(true);
+  document.getElementById('dumpStatusFilter').value = '';
+  document.getElementById('dumpModelFilter').value = '';
   closeDumpTimeCustom(true);
   renderDumps();
 }
@@ -1776,14 +1755,13 @@ Object.assign(window, {
   ensureProfiling, clearProfilingResults, viewFlamegraph,
   downloadFlamegraph, downloadAllFlamegraphs,
   loadCaptureStatus, loadCaptureResults, ensureCapture,
-  clearCaptureResults, viewCapture, downloadCapture, downloadAllCaptures,
+  applyCaptureCount, clearCaptureResults, viewCapture, downloadCapture, downloadAllCaptures,
   loadDumps, renderDumps, invalidateDumpCache, viewDump, downloadDump, downloadAllDumps,
   selectAllFilteredDumps, invertDumpSelection,
-  openDumpPage, closeDumpPage, exitDumpPage, copyDumpPageJson, downloadDumpPage, openDumpPageLog, onDumpIdSearchInput, onDumpModelSearchInput,
+  openDumpPage, closeDumpPage, exitDumpPage, copyDumpPageJson, downloadDumpPage, openDumpPageLog, onDumpIdSearchInput,
   changeDumpPage, jumpToDumpPage, toggleDumpMoreMenu, openClearDumpsConfirm,
   onClearDumpsInput, confirmClearDumps,
-  onDumpModelFilterChange, closeDumpModelSearch,
-  onDumpStatusFilterChange, onDumpStatusSearchInput, closeDumpStatusSearch,
+  setProfilingMode, profilingMode,
   onDumpTimeRangeChange, closeDumpTimeCustom, resetDumpFilters,
   renderPersistence, renderStats, renderProviderBreakdown,
   jumpToRequestLog, backfillDumpLogIds,
