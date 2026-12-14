@@ -4,8 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to test-release (e.g. 0.14.0.dev1)"
+        description: "Gateway version to test-release (e.g. 0.14.0.dev1)"
         required: true
+        type: string
+      core_version:
+        description: "Core version to test-release, when it differs (default: the gateway version)"
+        required: false
+        default: ""
         type: string
       dist_run_id:
         description: "Re-publish the dist artifact of this run id instead of building (skips the Docker image)"
@@ -40,13 +45,18 @@ jobs:
         if: inputs.dist_run_id == ''
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE_VERSION: ${{ inputs.core_version }}
         run: |
+          # The two distributions are versioned independently from 0.15.0 on;
+          # an omitted core version means it carries the gateway's.
+          CORE_VERSION="${INPUT_CORE_VERSION:-$INPUT_VERSION}"
           PKG_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta/src/llm_rosetta/__init__.py)
           GW_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta-gateway/src/llm_rosetta_gateway/__init__.py)
           echo "Package version: $PKG_VER"
-          echo "Requested version: $INPUT_VERSION"
-          [ "$PKG_VER" = "$INPUT_VERSION" ] || \
-            (echo "::error::Version mismatch: llm_rosetta has $PKG_VER but release requested $INPUT_VERSION"; exit 1)
+          echo "Requested core version: $CORE_VERSION"
+          echo "Requested gateway version: $INPUT_VERSION"
+          [ "$PKG_VER" = "$CORE_VERSION" ] || \
+            (echo "::error::Version mismatch: llm_rosetta has $PKG_VER but release requested $CORE_VERSION"; exit 1)
           [ "$GW_VER" = "$INPUT_VERSION" ] || \
             (echo "::error::Version mismatch: llm_rosetta_gateway has $GW_VER but release requested $INPUT_VERSION"; exit 1)
 
@@ -107,10 +117,12 @@ jobs:
         if: inputs.dist_run_id != ''
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE_VERSION: ${{ inputs.core_version }}
         run: |
+          CORE_VERSION="${INPUT_CORE_VERSION:-$INPUT_VERSION}"
           ls -l dist
-          ls dist | grep -q "^llm_rosetta-${INPUT_VERSION}-" || {
-            echo "::error::dist has no llm_rosetta ${INPUT_VERSION}"; exit 1; }
+          ls dist | grep -q "^llm_rosetta-${CORE_VERSION}-" || {
+            echo "::error::dist has no llm_rosetta ${CORE_VERSION}"; exit 1; }
           ls dist | grep -q "^llm_rosetta_gateway-${INPUT_VERSION}-" || {
             echo "::error::dist has no llm_rosetta_gateway ${INPUT_VERSION}"; exit 1; }
 
@@ -139,9 +151,14 @@ jobs:
         id: meta
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE_VERSION: ${{ inputs.core_version }}
         run: |
           VERSION="${INPUT_VERSION#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # The image installs both distributions; the core may carry its own
+          # number.
+          CORE_VERSION="${INPUT_CORE_VERSION:-$VERSION}"
+          echo "core_version=$CORE_VERSION" >> "$GITHUB_OUTPUT"
 
       # Satisfies COPY dist/ in Dockerfile when no local wheel is used
       - name: Ensure dist/ exists
@@ -150,17 +167,19 @@ jobs:
       - name: Wait for Test PyPI availability
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          echo "Waiting for llm-rosetta==$VERSION and llm-rosetta-gateway==$VERSION on Test PyPI (pip-installable)..."
+          CORE_VERSION="${{ steps.meta.outputs.core_version }}"
+          echo "Waiting for llm-rosetta==$CORE_VERSION and llm-rosetta-gateway==$VERSION on Test PyPI (pip-installable)..."
           # The image installs both, so both have to be there.  Checking only
           # the core let a dev run fail later, in the Dockerfile, when the
           # gateway package had not landed yet.
           for i in $(seq 1 30); do
             missing=""
-            for pkg in llm-rosetta llm-rosetta-gateway; do
-              pip install --dry-run --no-deps \
-                  --extra-index-url https://test.pypi.org/simple/ \
-                  "$pkg==$VERSION" >/dev/null 2>&1 || missing="$missing $pkg"
-            done
+            pip install --dry-run --no-deps \
+                --extra-index-url https://test.pypi.org/simple/ \
+                "llm-rosetta==$CORE_VERSION" >/dev/null 2>&1 || missing="$missing llm-rosetta"
+            pip install --dry-run --no-deps \
+                --extra-index-url https://test.pypi.org/simple/ \
+                "llm-rosetta-gateway==$VERSION" >/dev/null 2>&1 || missing="$missing llm-rosetta-gateway"
             if [ -z "$missing" ]; then
               echo "Both packages installable on Test PyPI (attempt $i)"
               exit 0
@@ -185,6 +204,7 @@ jobs:
           push: true
           build-args: |
             PACKAGE_VERSION=${{ steps.meta.outputs.version }}
+            CORE_PACKAGE_VERSION=${{ steps.meta.outputs.core_version }}
             EXTRA_INDEX_URL=https://test.pypi.org/simple/
           tags: |
             oaklight/llm-rosetta-gateway:${{ steps.meta.outputs.version }}-dev

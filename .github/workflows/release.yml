@@ -4,8 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (e.g. 0.7.0)"
+        description: "Gateway version to release (e.g. 0.7.0); the tag is v<version>"
         required: true
+        type: string
+      core_version:
+        description: "Core version to release, when it differs (default: the gateway version)"
+        required: false
+        default: ""
         type: string
 
 jobs:
@@ -37,6 +42,12 @@ jobs:
         run: |
           VERSION="${{ inputs.version }}"
           TAG="v$VERSION"
+          # The two distributions are versioned independently from 0.15.0 on,
+          # so the release takes one number for each.  The tag, the binaries
+          # and the image are the gateway's, so `version` is the gateway's and
+          # an omitted `core_version` means both carry that number.
+          CORE_VERSION="${{ inputs.core_version }}"
+          CORE_VERSION="${CORE_VERSION:-$VERSION}"
           # One regex, four readers: the tag and the working tree, for the
           # core and the gateway.  Two copies of this pattern drift.
           ver_of() { sed -n 's/^__version__ = "\(.*\)"/\1/p'; }
@@ -57,8 +68,8 @@ jobs:
             GW_VER=$(git show "$TAG:$GW_INIT" | ver_of)
             echo "Core version at $TAG: $PKG_VER"
             echo "Gateway version at $TAG: $GW_VER"
-            [ "$PKG_VER" = "$VERSION" ] || \
-              (echo "::error::Version mismatch: $TAG has core $PKG_VER but release requested $VERSION"; exit 1)
+            [ "$PKG_VER" = "$CORE_VERSION" ] || \
+              (echo "::error::Version mismatch: $TAG has core $PKG_VER but release requested $CORE_VERSION"; exit 1)
             [ "$GW_VER" = "$VERSION" ] || \
               (echo "::error::Version mismatch: $TAG has gateway $GW_VER but release requested $VERSION"; exit 1)
           else
@@ -68,8 +79,8 @@ jobs:
             GW_VER=$(ver_of < "$GW_INIT")
             echo "Core version: $PKG_VER"
             echo "Gateway version: $GW_VER"
-            [ "$PKG_VER" = "$VERSION" ] || \
-              (echo "::error::Version mismatch: core __init__.py has $PKG_VER but release requested $VERSION"; exit 1)
+            [ "$PKG_VER" = "$CORE_VERSION" ] || \
+              (echo "::error::Version mismatch: core __init__.py has $PKG_VER but release requested $CORE_VERSION"; exit 1)
             [ "$GW_VER" = "$VERSION" ] || \
               (echo "::error::Version mismatch: gateway __init__.py has $GW_VER but release requested $VERSION"; exit 1)
             git config user.name "github-actions[bot]"
@@ -147,6 +158,8 @@ jobs:
     uses: ./.github/workflows/docker.yml
     with:
       tag: ${{ inputs.version }}
+      # Empty means the core carries the gateway's version.
+      core_version: ${{ inputs.core_version }}
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -182,8 +195,12 @@ jobs:
         run: |
           TAG="v${{ inputs.version }}"
           REPO="${{ github.repository }}"
+          CORE_VERSION="${{ inputs.core_version }}"
+          CORE_VERSION="${CORE_VERSION:-${{ inputs.version }}}"
           PRE=""
-          if [[ "${{ inputs.version }}" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+          # The tag names the gateway; a pre-release core in it is still one.
+          if [[ "${{ inputs.version }}" =~ (a|b|rc|dev)[0-9]+$ ]] || \
+             [[ "$CORE_VERSION" =~ (a|b|rc|dev)[0-9]+$ ]]; then
             PRE="--prerelease"
           fi
           FILES=(dist/*)

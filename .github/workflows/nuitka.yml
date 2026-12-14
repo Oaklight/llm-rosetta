@@ -56,7 +56,10 @@ jobs:
       - name: Resolve version
         id: version
         run: |
-          PKG_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta/src/llm_rosetta/__init__.py)
+          # The binary is the gateway's, and its assets and the image tags
+          # are named by the gateway's version; the core is versioned
+          # independently from 0.15.0 on.
+          PKG_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta-gateway/src/llm_rosetta_gateway/__init__.py)
           SHORT_SHA=$(git rev-parse --short HEAD)
           if git describe --exact-match --tags HEAD >/dev/null 2>&1; then
             VERSION="$PKG_VER"

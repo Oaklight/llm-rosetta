@@ -9,6 +9,9 @@ ARG PYPI_MIRROR
 ARG EXTRA_INDEX_URL
 ARG LOCAL_WHEEL
 ARG PACKAGE_VERSION
+# The core is versioned independently from 0.15.0 on; an empty value means it
+# carries the gateway's version.
+ARG CORE_PACKAGE_VERSION
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -41,8 +44,9 @@ RUN set -e; \
         echo "Installing from local wheel: $LOCAL_WHEEL"; \
         pip install $MIRROR_IDX $EXTRA_IDX --no-cache-dir /tmp/dist/llm_rosetta-*.whl /tmp/dist/llm_rosetta_gateway-*.whl; \
     elif [ -n "$PACKAGE_VERSION" ]; then \
-        echo "Installing llm-rosetta version: $PACKAGE_VERSION"; \
-        pip install $MIRROR_IDX $EXTRA_IDX --no-cache-dir "llm-rosetta==$PACKAGE_VERSION" "llm-rosetta-gateway==$PACKAGE_VERSION"; \
+        CORE_VERSION="${CORE_PACKAGE_VERSION:-$PACKAGE_VERSION}"; \
+        echo "Installing llm-rosetta $CORE_VERSION and llm-rosetta-gateway $PACKAGE_VERSION"; \
+        pip install $MIRROR_IDX $EXTRA_IDX --no-cache-dir "llm-rosetta==$CORE_VERSION" "llm-rosetta-gateway==$PACKAGE_VERSION"; \
     else \
         echo "Installing latest llm-rosetta from PyPI"; \
         pip install $MIRROR_IDX $EXTRA_IDX --no-cache-dir llm-rosetta llm-rosetta-gateway; \

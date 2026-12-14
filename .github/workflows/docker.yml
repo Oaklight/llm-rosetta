@@ -4,8 +4,13 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: 'Version to build (e.g. 0.7.0)'
+        description: 'Gateway version to build (e.g. 0.7.0); the tag, the binaries and the image carry it'
         required: true
+        type: string
+      core_version:
+        description: 'Core version the python image installs, when it differs (default: the gateway version)'
+        required: false
+        default: ''
         type: string
     secrets:
       DOCKERHUB_USERNAME:
@@ -15,8 +20,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version to build (e.g. 0.7.0)'
+        description: 'Gateway version to build (e.g. 0.7.0)'
         required: true
+        type: string
+      core_version:
+        description: 'Core version the python image installs, when it differs (default: the gateway version)'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -49,8 +59,14 @@ jobs:
           VERSION="${{ inputs.tag }}"
           VERSION="${VERSION#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # The python image installs both distributions; the core may carry
+          # its own number.
+          CORE_VERSION="${{ inputs.core_version }}"
+          CORE_VERSION="${CORE_VERSION:-$VERSION}"
+          echo "core_version=$CORE_VERSION" >> "$GITHUB_OUTPUT"
           # A pre-release keeps its version tags but must not move `latest`.
-          if [[ "$VERSION" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+          if [[ "$VERSION" =~ (a|b|rc|dev)[0-9]+$ ]] || \
+             [[ "$CORE_VERSION" =~ (a|b|rc|dev)[0-9]+$ ]]; then
             echo "final=false" >> "$GITHUB_OUTPUT"
           else
             echo "final=true" >> "$GITHUB_OUTPUT"
@@ -62,10 +78,11 @@ jobs:
       - name: Wait for PyPI availability
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          echo "Waiting for llm-rosetta==$VERSION and llm-rosetta-gateway==$VERSION on PyPI (pip-installable)..."
+          CORE_VERSION="${{ steps.meta.outputs.core_version }}"
+          echo "Waiting for llm-rosetta==$CORE_VERSION and llm-rosetta-gateway==$VERSION on PyPI (pip-installable)..."
           for i in $(seq 1 30); do
             if pip install --dry-run --no-deps \
-                "llm-rosetta==$VERSION" "llm-rosetta-gateway==$VERSION" 2>/dev/null; then
+                "llm-rosetta==$CORE_VERSION" "llm-rosetta-gateway==$VERSION" 2>/dev/null; then
               echo "Both packages installable on PyPI (attempt $i)"
               exit 0
             fi
@@ -90,6 +107,7 @@ jobs:
           push: true
           build-args: |
             PACKAGE_VERSION=${{ steps.meta.outputs.version }}
+            CORE_PACKAGE_VERSION=${{ steps.meta.outputs.core_version }}
           tags: |
             oaklight/llm-rosetta-gateway:${{ steps.meta.outputs.version }}-python
           cache-from: type=gha,scope=python
