@@ -35,6 +35,29 @@ function _target() {
   return (_payload && _payload.update) || null;
 }
 
+/**
+ * How a version pair reads in the popover.
+ *
+ * The two distributions are versioned independently, so a row names both
+ * when they differ and shows the one that exists when only one does.
+ */
+function _pair(versions) {
+  const gateway = (versions && versions.gateway) || '';
+  const core = (versions && versions.core) || '';
+  if (!core) return gateway;
+  if (!gateway) return `core ${core}`;
+  if (core === gateway) return gateway;
+  return `gateway ${gateway} · core ${core}`;
+}
+
+/** The versions the release on offer would install, per distribution. */
+function _offered(target) {
+  if (!target) return {};
+  const offered = {gateway: target.gateway || null, core: target.core || null};
+  if (!offered.gateway && !offered.core) offered.gateway = target.version;
+  return offered;
+}
+
 function _docsLang() {
   return S.currentLang === 'zh' ? 'zh-cn' : 'en';
 }
@@ -103,8 +126,8 @@ function _renderPopover() {
     : `<p class="update-note">${esc(t('update.reason.' + (gate.reason || 'refused')))}</p>`;
   const docs = DOCS_CHANGELOG.replace('{lang}', _docsLang());
   body.innerHTML = `
-    <div class="update-row"><span>${esc(t('update.current'))}</span><code>${esc(current.gateway || '')}</code></div>
-    <div class="update-row"><span>${esc(t('update.latest'))}</span><code>${esc(target.version)}</code></div>
+    <div class="update-row"><span>${esc(t('update.current'))}</span><code>${esc(_pair(current))}</code></div>
+    <div class="update-row"><span>${esc(t('update.latest'))}</span><code>${esc(_pair(_offered(target)))}</code></div>
     ${reason}
     <div class="update-actions">
       <a class="btn btn-sm" href="${esc(safeUrl(docs))}" target="_blank" rel="noopener">${esc(t('update.whatsNew'))}</a>
@@ -133,7 +156,10 @@ export async function applyUpdate() {
     return;
   }
   showToast(t('update.restarting'));
-  await _waitForRestart(target.version);
+  // The two distributions may move to different numbers; wait for the pair
+  // the server said it installed, or for the gateway's version on an older
+  // server that names only the release.
+  await _waitForRestart((result && result.targets) || {gateway: target.version});
 }
 
 /** Restart the gateway in place, without installing anything. */
@@ -164,7 +190,11 @@ async function _runningVersion() {
 // `requireDown`: the version does not change on a plain restart, so the old
 // process answering with it proves nothing; wait until the port has been seen
 // down once before a matching answer counts.
+//
+// `version`: a version string (the gateway's) or the pair the server said it
+// installed — `{gateway, core}`, either of which may be absent.
 async function _waitForRestart(version, requireDown = false) {
+  const want = typeof version === 'string' ? {gateway: version} : (version || {});
   const started = Date.now();
   let sawDown = false;
   let mismatches = 0;
@@ -175,13 +205,14 @@ async function _waitForRestart(version, requireDown = false) {
       const response = await fetch('/health', {cache: 'no-store'});
       if (!response.ok) continue;
       const data = await response.json();
-      running = (data.versions && data.versions.gateway) || '';
+      running = data.versions || {};
     } catch {
       // The old process is gone and the new one has not bound the port yet.
       sawDown = true;
       continue;
     }
-    if (running === version && (!requireDown || sawDown)) {
+    const matches = Object.keys(want).every(key => (running[key] || '') === want[key]);
+    if (matches && (!requireDown || sawDown)) {
       // The new build answers; a reload picks up its assets and its version.
       location.reload();
       return;

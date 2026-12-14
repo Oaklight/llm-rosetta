@@ -138,6 +138,64 @@ def test_the_probe_offers_the_newer_release(
     payload = asyncio.run(updates.check())
     assert payload["checked"] is True
     assert payload["update"]["version"] == "0.15.0"
+    assert payload["updates"] == {"core": "0.15.0", "gateway": None}
+
+
+def test_each_distribution_gets_its_own_version(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pair is versioned independently, so a release may name two numbers."""
+    fake_index.table = {"llm-rosetta": "0.14.1", "llm-rosetta-gateway": "0.15.0"}
+    monkeypatch.setattr(
+        updates, "running_versions", lambda: {"core": "0.14.0", "gateway": "0.14.0"}
+    )
+    payload = asyncio.run(updates.check())
+    assert payload["updates"] == {"core": "0.14.1", "gateway": "0.15.0"}
+    # The release on offer is the gateway's: the binaries and the image a
+    # binary or container install takes are the gateway's artifacts.
+    assert payload["update"]["version"] == "0.15.0"
+    assert payload["update"]["core"] == "0.14.1"
+    assert payload["update"]["gateway"] == "0.15.0"
+    assert payload["update"]["url"] == (
+        "https://pypi.org/project/llm-rosetta-gateway/0.15.0/"
+    )
+    assert updates.install_hint(payload["updates"], "pip")["command"] == (
+        "pip install --upgrade llm-rosetta==0.14.1 llm-rosetta-gateway==0.15.0"
+    )
+
+
+def test_a_core_only_update_is_offered_as_the_core_release(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_index.table = {"llm-rosetta": "0.14.1", "llm-rosetta-gateway": "0.14.0"}
+    monkeypatch.setattr(
+        updates, "running_versions", lambda: {"core": "0.14.0", "gateway": "0.14.0"}
+    )
+    payload = asyncio.run(updates.check())
+    assert payload["updates"] == {"core": "0.14.1", "gateway": None}
+    assert payload["update"]["version"] == "0.14.1"
+    assert payload["update"]["url"] == "https://pypi.org/project/llm-rosetta/0.14.1/"
+    # A binary and a container are the gateway's artifacts, so a core-only
+    # update has no action for them.
+    assert updates.install_hint(payload["updates"], "binary")["url"] is None
+    assert updates.install_hint(payload["updates"], "container")["command"] is None
+
+
+def test_each_distribution_is_offered_its_own_channel(
+    fake_index: type[_FakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A candidate gateway may take candidates; its stable core may not."""
+    fake_index.table = {
+        "llm-rosetta": {"0.14.0": [], "0.15.0rc1": []},
+        "llm-rosetta-gateway": {"0.14.0rc1": [], "0.15.0rc1": []},
+    }
+    monkeypatch.setattr(
+        updates, "running_versions", lambda: {"core": "0.14.0", "gateway": "0.14.0rc1"}
+    )
+    payload = asyncio.run(updates.check())
+    assert payload["channels"] == {"core": "stable", "gateway": "prerelease"}
+    assert payload["channel"] == "prerelease"
+    assert payload["updates"] == {"core": None, "gateway": "0.15.0rc1"}
 
 
 def test_a_release_published_only_as_the_gateway_still_counts(
@@ -150,6 +208,7 @@ def test_a_release_published_only_as_the_gateway_still_counts(
     )
     payload = asyncio.run(updates.check())
     assert payload["update"]["version"] == "0.15.0"
+    assert payload["updates"] == {"core": None, "gateway": "0.15.0"}
 
 
 def test_the_probe_reports_no_update_when_running_the_newest(
@@ -238,12 +297,27 @@ def test_only_published_distributions_are_installed(
 ) -> None:
     """Before the split a release has a core package and no gateway one."""
     fake_index.table = {"llm-rosetta": "0.15.0"}
-    assert asyncio.run(updates.published_dists("0.15.0")) == ["llm-rosetta"]
+    assert asyncio.run(updates.published_targets("0.15.0")) == [
+        ("llm-rosetta", "0.15.0")
+    ]
 
     fake_index.table = {"llm-rosetta": "0.15.0", "llm-rosetta-gateway": "0.15.0"}
-    assert asyncio.run(updates.published_dists("0.15.0")) == [
-        "llm-rosetta",
-        "llm-rosetta-gateway",
+    assert asyncio.run(updates.published_targets("0.15.0")) == [
+        ("llm-rosetta", "0.15.0"),
+        ("llm-rosetta-gateway", "0.15.0"),
+    ]
+
+
+def test_published_targets_asks_each_distribution_for_its_own_version(
+    fake_index: type[_FakeClient],
+) -> None:
+    fake_index.table = {"llm-rosetta": "0.14.1", "llm-rosetta-gateway": "0.15.0"}
+    assert asyncio.run(
+        updates.published_targets({"core": "0.14.1", "gateway": "0.15.0"})
+    ) == [("llm-rosetta", "0.14.1"), ("llm-rosetta-gateway", "0.15.0")]
+    # A distribution with no target is not asked about.
+    assert asyncio.run(updates.published_targets({"core": "0.14.1"})) == [
+        ("llm-rosetta", "0.14.1")
     ]
 
 
@@ -262,33 +336,68 @@ class _Proc:
 def test_install_pins_every_published_distribution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _published(version: str, proxy: str | None = None) -> list[str]:
-        return ["llm-rosetta", "llm-rosetta-gateway"]
+    async def _published(
+        targets: updates.Targets, proxy: str | None = None
+    ) -> list[tuple[str, str]]:
+        assert updates._as_targets(targets) == {
+            "core": "0.14.1",
+            "gateway": "0.15.0",
+        }
+        return [("llm-rosetta", "0.14.1"), ("llm-rosetta-gateway", "0.15.0")]
 
     seen: dict[str, tuple[str, ...]] = {}
 
     async def _spawn(*command: str, **_: Any) -> _Proc:
         seen["command"] = command
-        return _Proc(0, b"Successfully installed llm-rosetta-0.15.0")
+        return _Proc(0, b"Successfully installed llm-rosetta-0.14.1")
 
-    monkeypatch.setattr(updates, "published_dists", _published)
+    monkeypatch.setattr(updates, "published_targets", _published)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
-    result = asyncio.run(updates.install("0.15.0"))
+    result = asyncio.run(updates.install({"core": "0.14.1", "gateway": "0.15.0"}))
     assert result["ok"] is True
     command = seen["command"]
     assert command[1:4] == ("-m", "pip", "install")
-    assert "llm-rosetta==0.15.0" in command
+    assert "llm-rosetta==0.14.1" in command
     assert "llm-rosetta-gateway==0.15.0" in command
+    assert result["dists"] == ["llm-rosetta", "llm-rosetta-gateway"]
+    assert result["versions"] == {
+        "llm-rosetta": "0.14.1",
+        "llm-rosetta-gateway": "0.15.0",
+    }
+
+
+def test_install_accepts_one_version_for_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A caller written before the two were versioned apart still works."""
+    seen: dict[str, Any] = {}
+
+    async def _published(
+        targets: updates.Targets, proxy: str | None = None
+    ) -> list[tuple[str, str]]:
+        seen["targets"] = targets
+        return [("llm-rosetta", "0.15.0"), ("llm-rosetta-gateway", "0.15.0")]
+
+    async def _spawn(*command: str, **_: Any) -> _Proc:
+        seen["command"] = command
+        return _Proc(0, b"ok")
+
+    monkeypatch.setattr(updates, "published_targets", _published)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
+    assert asyncio.run(updates.install("0.15.0"))["ok"] is True
+    assert seen["targets"] == "0.15.0"
+    assert "llm-rosetta==0.15.0" in seen["command"]
+    assert "llm-rosetta-gateway==0.15.0" in seen["command"]
 
 
 def test_a_failing_pip_reports_its_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _published(version: str, proxy: str | None = None) -> list[str]:
-        return ["llm-rosetta"]
+    async def _published(
+        targets: updates.Targets, proxy: str | None = None
+    ) -> list[tuple[str, str]]:
+        return [("llm-rosetta", "0.15.0")]
 
     async def _spawn(*_: str, **__: Any) -> _Proc:
         return _Proc(1, b"ERROR: Could not find a version")
 
-    monkeypatch.setattr(updates, "published_dists", _published)
+    monkeypatch.setattr(updates, "published_targets", _published)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
     result = asyncio.run(updates.install("0.15.0"))
     assert result["ok"] is False
@@ -298,10 +407,12 @@ def test_a_failing_pip_reports_its_output(monkeypatch: pytest.MonkeyPatch) -> No
 def test_nothing_to_install_when_no_distribution_has_the_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _published(version: str, proxy: str | None = None) -> list[str]:
+    async def _published(
+        targets: updates.Targets, proxy: str | None = None
+    ) -> list[tuple[str, str]]:
         return []
 
-    monkeypatch.setattr(updates, "published_dists", _published)
+    monkeypatch.setattr(updates, "published_targets", _published)
     result = asyncio.run(updates.install("0.15.0"))
     assert result["ok"] is False
     assert "no 0.15.0 release" in result["output"]
@@ -397,10 +508,10 @@ def test_the_apply_route_installs_only_the_version_on_offer(
             "self_update": {"allowed": True, "reason": None},
         }
 
-    installed: list[str] = []
+    installed: list[Any] = []
 
-    async def _install(version: str, *_: Any, **__: Any) -> dict[str, Any]:
-        installed.append(version)
+    async def _install(targets: Any, *_: Any, **__: Any) -> dict[str, Any]:
+        installed.append(targets)
         return {"ok": True, "output": "", "dists": ["llm-rosetta"]}
 
     restarts: list[int] = []
@@ -421,8 +532,43 @@ def test_the_apply_route_installs_only_the_version_on_offer(
     body = json.loads(response.body)
     assert response.status_code == 200
     assert body["status"] == "restarting"
-    assert installed == ["0.15.0"]
+    # A probe that names no per-distribution answer means both at the version
+    # on offer.
+    assert installed == [{"core": "0.15.0", "gateway": "0.15.0"}]
+    assert body["targets"] == {"core": "0.15.0", "gateway": "0.15.0"}
     assert restarts == [1]
+
+
+def test_the_apply_route_installs_each_distribution_at_its_own_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probe's per-distribution answer is what pip is asked for."""
+    from llm_rosetta_gateway.admin.routes import updates as routes
+
+    async def _check(*_: Any, **__: Any) -> dict[str, Any]:
+        return {
+            "update": {"version": "0.15.0", "core": "0.14.1", "gateway": "0.15.0"},
+            "updates": {"core": "0.14.1", "gateway": "0.15.0"},
+            "self_update": {"allowed": True, "reason": None},
+        }
+
+    installed: list[Any] = []
+
+    async def _install(targets: Any, *_: Any, **__: Any) -> dict[str, Any]:
+        installed.append(targets)
+        return {"ok": True, "output": "", "dists": ["llm-rosetta"]}
+
+    monkeypatch.setattr(updates, "check", _check)
+    monkeypatch.setattr(updates, "install", _install)
+    monkeypatch.setattr(updates, "restart_process", lambda: None)
+
+    response = asyncio.run(
+        routes.apply_update(_request({"version": "0.15.0"}, config=_config()))
+    )
+    body = json.loads(response.body)
+    assert response.status_code == 200
+    assert installed == [{"core": "0.14.1", "gateway": "0.15.0"}]
+    assert body["targets"] == {"core": "0.14.1", "gateway": "0.15.0"}
 
 
 def test_the_apply_route_refuses_a_version_nobody_offered(
@@ -598,6 +744,26 @@ def test_a_pip_install_gets_the_command() -> None:
     )
 
 
+def test_a_pip_install_pins_each_distribution_to_its_own_version() -> None:
+    assert (
+        updates.install_hint({"core": "0.14.1", "gateway": "0.15.0"}, "pip")["command"]
+        == "pip install --upgrade llm-rosetta==0.14.1 llm-rosetta-gateway==0.15.0"
+    )
+    # A distribution with no target is left to pip's own resolution.
+    assert updates.install_hint({"core": "0.14.1"}, "pip")["command"] == (
+        "pip install --upgrade llm-rosetta==0.14.1"
+    )
+    assert updates.install_hint({"gateway": "0.15.0rc1"}, "pip")["command"] == (
+        "pip install --pre --upgrade llm-rosetta-gateway==0.15.0rc1"
+    )
+
+
+def test_nothing_on_offer_gives_no_action() -> None:
+    for empty in (None, {}, {"core": None, "gateway": None}):
+        hint = updates.install_hint(empty, "pip")
+        assert hint["command"] is None and hint["url"] is None
+
+
 def test_a_binary_install_gets_the_release_asset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -642,6 +808,48 @@ def test_the_notice_names_the_version_and_the_action() -> None:
 
 def test_the_notice_is_silent_when_up_to_date() -> None:
     assert _update_notice({"update": None}) is None
+
+
+def test_the_notice_names_the_distribution_that_moves() -> None:
+    line = _update_notice(
+        {
+            "current": {"gateway": "0.14.0", "core": "0.14.0"},
+            "update": {"version": "0.14.1"},
+            "updates": {"core": "0.14.1", "gateway": None},
+            "install": {"command": "pip install --upgrade llm-rosetta==0.14.1"},
+        }
+    )
+    assert line == (
+        "  update available: core 0.14.1 (running 0.14.0) — "
+        "pip install --upgrade llm-rosetta==0.14.1"
+    )
+
+
+def test_the_notice_names_both_when_they_move_apart() -> None:
+    line = _update_notice(
+        {
+            "current": {"gateway": "0.14.0", "core": "0.14.0"},
+            "update": {"version": "0.15.0"},
+            "updates": {"core": "0.14.1", "gateway": "0.15.0"},
+            "install": {},
+        }
+    )
+    assert line == (
+        "  update available: gateway 0.15.0 (running 0.14.0), "
+        "core 0.14.1 (running 0.14.0)"
+    )
+
+
+def test_the_notice_keeps_one_version_when_the_pair_moves_together() -> None:
+    line = _update_notice(
+        {
+            "current": {"gateway": "0.14.0", "core": "0.14.0"},
+            "update": {"version": "0.15.0"},
+            "updates": {"core": "0.15.0", "gateway": "0.15.0"},
+            "install": {},
+        }
+    )
+    assert line == "  update available: 0.15.0 (running 0.14.0)"
 
 
 # -- The install kind ------------------------------------------------------

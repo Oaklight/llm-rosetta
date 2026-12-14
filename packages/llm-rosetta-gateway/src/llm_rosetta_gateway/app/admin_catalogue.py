@@ -503,11 +503,17 @@ class GatewayCatalogue:
 
         return updates.read_changelog(language)
 
-    async def install_update(self, version: str, proxy: str | None) -> dict[str, Any]:
-        """Install *version* with pip; ``{"ok", "output", "dists"}``."""
+    async def install_update(
+        self, targets: dict[str, str] | str, proxy: str | None
+    ) -> dict[str, Any]:
+        """Install *targets* with pip; ``{"ok", "output", "dists", "versions"}``.
+
+        *targets* is one version per distribution key (``core``, ``gateway``)
+        or one version for both.
+        """
         from .. import updates
 
-        return await updates.install(version, proxy)
+        return await updates.install(targets, proxy)
 
     def restart_process(self) -> None:
         """Replace this process image with a fresh interpreter."""

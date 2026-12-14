@@ -29,6 +29,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,12 @@ PYPI_JSON = "https://pypi.org/pypi/{name}/json"
 PYPI_RELEASE_JSON = "https://pypi.org/pypi/{name}/{version}/json"
 CORE_DIST = "llm-rosetta"
 GATEWAY_DIST = "llm-rosetta-gateway"
+
+#: What an update is for: one version per distribution key (``core``,
+#: ``gateway``; ``None`` for a distribution that has none), or a bare version
+#: string meaning both at that version.  A mapping rather than a ``dict`` so
+#: a ``dict[str, str]`` is accepted as-is.
+Targets = Mapping[str, str | None] | str
 
 #: A released binary is a GitHub release asset.  GitHub serves those through
 #: its own CDN, so the notice names this URL and nothing else.
@@ -152,17 +159,18 @@ def pip_available() -> bool:
     return importlib.util.find_spec("pip") is not None
 
 
-def self_update_status(target: str | None) -> dict[str, Any]:
-    """Whether this process may install ``target`` and restart into it.
+def self_update_status(targets: Targets | None) -> dict[str, Any]:
+    """Whether this process may install ``targets`` and restart into them.
 
     Args:
-        target: The version the probe found, or ``None`` when there is none.
+        targets: The versions the probe found, per distribution key or as one
+            version for both; ``None`` or empty when there is none.
 
     Returns:
         ``{"allowed": bool, "reason": str | None}``; ``reason`` is a stable
         word the admin panel translates.
     """
-    if not target:
+    if not targets or not _as_targets(targets):
         return {"allowed": False, "reason": "no_update"}
     for name in (GATEWAY_DIST, CORE_DIST):
         if is_editable(name):
@@ -307,37 +315,65 @@ def binary_url(version: str) -> str:
     return BINARY_ASSET_URL.format(version=version, asset=asset)
 
 
-def _pip_command(version: str) -> str:
-    pre = " --pre" if _PRE_RE.search(version.split("+", 1)[0]) else ""
-    return (
-        f"pip install{pre} --upgrade llm-rosetta=={version} "
-        f"llm-rosetta-gateway=={version}"
+#: The two distributions by their payload key.  They are released
+#: independently from 0.15.0 on, so every answer is per distribution: a
+#: version is never assumed to be the same for both.
+DISTS: dict[str, str] = {"core": CORE_DIST, "gateway": GATEWAY_DIST}
+
+
+def _as_targets(targets: Targets) -> dict[str, str]:
+    """Normalise *targets* to ``{"core": version, "gateway": version}``.
+
+    A bare version string means both distributions at that version, which is
+    what a caller written before the two were versioned apart passes.
+    """
+    if isinstance(targets, str):
+        return {"core": targets, "gateway": targets}
+    return {key: value for key, value in targets.items() if value}
+
+
+def _pip_command(targets: Targets) -> str:
+    pinned = _as_targets(targets)
+    pre = any(_PRE_RE.search(version.split("+", 1)[0]) for version in pinned.values())
+    packages = " ".join(
+        f"{DISTS[key]}=={pinned[key]}" for key in ("core", "gateway") if key in pinned
     )
+    return f"pip install{' --pre' if pre else ''} --upgrade {packages}"
 
 
-def install_hint(target: str | None, kind: str | None = None) -> dict[str, Any]:
-    """The action that would take this installation to *target*.
+def install_hint(targets: Targets | None, kind: str | None = None) -> dict[str, Any]:
+    """The action that would take this installation to *targets*.
 
     Args:
-        target: The version on offer, or ``None`` when there is none.
+        targets: The versions on offer, per distribution key (``core``,
+            ``gateway``), or one version for both; ``None`` or empty when
+            there is nothing on offer.
         kind: :func:`install_kind`, when the caller already knows it.
 
     Returns:
         ``{"kind": str, "command": str | None, "url": str | None}`` — a
         pip command, a release asset URL or a ``docker pull`` line.  A
         source checkout gets no command: its package manager owns it.
+
+        A pip install pins each distribution to its own target.  A binary and
+        a container are the gateway's artifacts, named by the gateway's
+        version, so a core-only update has no action for them.
     """
     kind = kind or install_kind()
-    if not target:
+    pinned = _as_targets(targets) if targets else {}
+    if not pinned:
         return {"kind": kind, "command": None, "url": None}
     if kind == "pip":
-        return {"kind": kind, "command": _pip_command(target), "url": None}
+        return {"kind": kind, "command": _pip_command(pinned), "url": None}
+    gateway = pinned.get("gateway")
+    if not gateway:
+        return {"kind": kind, "command": None, "url": None}
     if kind == "binary":
-        return {"kind": kind, "command": None, "url": binary_url(target)}
+        return {"kind": kind, "command": None, "url": binary_url(gateway)}
     if kind == "container":
         return {
             "kind": kind,
-            "command": f"docker pull {DOCKER_IMAGE.format(version=target)}",
+            "command": f"docker pull {DOCKER_IMAGE.format(version=gateway)}",
             "url": None,
         }
     return {"kind": kind, "command": None, "url": None}
@@ -382,20 +418,35 @@ async def _fetch_releases(client: Any, name: str) -> dict[str, Any] | None:
     return releases if isinstance(releases, dict) else None
 
 
-def _pick_update(current: dict[str, str], latest: dict[str, str | None]) -> str | None:
-    """The highest published version that is newer than what is running.
+def _pick_updates(
+    current: dict[str, str], latest: dict[str, str | None]
+) -> dict[str, str | None]:
+    """Per distribution, the published version that is newer than what runs.
 
-    The two distributions are released together, so either one may carry the
-    answer; the higher of the newer ones wins.
+    The two distributions are versioned independently, so each answers for
+    itself: ``{"core": "0.14.1", "gateway": None}`` is a core-only update, and
+    the pair may carry two different numbers.
+
+    Args:
+        current: The versions this process imported.
+        latest: The newest version each distribution publishes, or ``None``.
+
+    Returns:
+        One entry per key of *latest*: the newer version, or ``None``.
     """
-    candidates = [
-        version
+    return {
+        key: (version if version and is_newer(version, current.get(key, "0")) else None)
         for key, version in latest.items()
-        if version and is_newer(version, current.get(key, "0"))
-    ]
-    if not candidates:
+    }
+
+
+def _update_url(updates: dict[str, str | None]) -> str | None:
+    """The PyPI project page of the release on offer."""
+    key = "gateway" if updates.get("gateway") else "core"
+    version = updates.get(key)
+    if not version:
         return None
-    return max(candidates, key=parse_version)
+    return f"https://pypi.org/project/{DISTS[key]}/{version}/"
 
 
 _cache: dict[str, Any] = {"at": 0.0, "payload": None, "ttl": CACHE_SECONDS}
@@ -409,18 +460,35 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
         force: Ignore the cache (the panel's own refresh button).
 
     Returns:
-        The payload the admin endpoint serves: what is running, its
-        ``channel``, what PyPI offers that channel, the one update that would
-        apply to both distributions, and the ``install`` action for this
-        installation.  A development build is answered without a request:
-        its releases live on TestPyPI and are not offered.
+        The payload the admin endpoint serves: what is running, each
+        distribution's ``channel``, what PyPI offers each channel, the
+        ``updates`` each distribution has (its own version, or ``None``), the
+        ``update`` that names the release on offer, and the ``install`` action
+        for this installation.  ``update`` is the gateway's version when the
+        gateway has one, otherwise the core's: the binaries and the image a
+        binary or container install would take are the gateway's artifacts.
+        A development build is answered without a request: its releases live
+        on TestPyPI and are not offered.
     """
     now = time.time()
     if not force and _cache["payload"] and now - _cache["at"] < _cache["ttl"]:
         return _cache["payload"]
 
     current = running_versions()
-    channel = release_channel(current.get("core") or current.get("gateway") or "")
+    channels = {
+        key: release_channel(current.get(key) or "") for key in ("core", "gateway")
+    }
+    # One channel for the payload, the narrower of the two for what each
+    # distribution may be offered; a development build of either means the
+    # operator is on a line PyPI releases do not belong to, so nothing is
+    # asked and nothing is offered.
+    channel = (
+        "dev"
+        if "dev" in channels.values()
+        else "prerelease"
+        if "prerelease" in channels.values()
+        else "stable"
+    )
     kind = install_kind()
 
     if channel == "dev":
@@ -428,8 +496,10 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
             "checked": False,
             "checked_at": int(now),
             "channel": channel,
+            "channels": channels,
             "current": current,
             "latest": {"core": None, "gateway": None},
+            "updates": {"core": None, "gateway": None},
             "update": None,
             "self_update": {"allowed": False, "reason": "development_build"},
             "install": install_hint(None, kind),
@@ -452,30 +522,35 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
                 _fetch_releases(client, GATEWAY_DIST),
             )
         if core_releases is not None:
-            core_latest = latest_release(core_releases, channel)
+            core_latest = latest_release(core_releases, channels["core"])
         if gateway_releases is not None:
-            gateway_latest = latest_release(gateway_releases, channel)
+            gateway_latest = latest_release(gateway_releases, channels["gateway"])
     except Exception:
         core_latest = gateway_latest = None
 
     latest = {"core": core_latest, "gateway": gateway_latest}
-    target = _pick_update(current, latest)
+    updates = _pick_updates(current, latest)
+    target = updates.get("gateway") or updates.get("core")
     payload = {
         "checked": core_latest is not None or gateway_latest is not None,
         "checked_at": int(now),
         "channel": channel,
+        "channels": channels,
         "current": current,
         "latest": latest,
+        "updates": updates,
         "update": (
             {
                 "version": target,
-                "url": f"https://pypi.org/project/{CORE_DIST}/{target}/",
+                "core": updates.get("core"),
+                "gateway": updates.get("gateway"),
+                "url": _update_url(updates),
             }
             if target
             else None
         ),
-        "self_update": self_update_status(target),
-        "install": install_hint(target, kind),
+        "self_update": self_update_status(updates),
+        "install": install_hint(updates, kind),
     }
     # A success is reused for six hours; a failure for five minutes, so an
     # offline gateway costs one timeout per window rather than one per panel
@@ -486,18 +561,25 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
     return payload
 
 
-async def published_dists(version: str, proxy: str | None = None) -> list[str]:
-    """The distributions that publish ``version`` on PyPI.
+async def published_targets(
+    targets: Targets, proxy: str | None = None
+) -> list[tuple[str, str]]:
+    """The ``(distribution, version)`` pairs PyPI publishes for *targets*.
 
     A release before the two-distribution split has only the core package;
     asking for the gateway one would make pip fail the whole install.
     """
     from ._vendor.httpclient import AsyncClient
 
-    found: list[str] = []
+    pinned = _as_targets(targets)
+    found: list[tuple[str, str]] = []
     try:
         async with AsyncClient(timeout=8, proxy=proxy) as client:
-            for name in (CORE_DIST, GATEWAY_DIST):
+            for key in ("core", "gateway"):
+                version = pinned.get(key)
+                if not version:
+                    continue
+                name = DISTS[key]
                 try:
                     response = await client.get(
                         PYPI_RELEASE_JSON.format(name=name, version=version)
@@ -505,35 +587,40 @@ async def published_dists(version: str, proxy: str | None = None) -> list[str]:
                 except Exception:
                     continue
                 if response.status_code == 200:
-                    found.append(name)
+                    found.append((name, version))
     except Exception:
         return found
     return found
 
 
 async def install(
-    version: str, proxy: str | None = None, timeout: float = INSTALL_TIMEOUT
+    targets: Targets, proxy: str | None = None, timeout: float = INSTALL_TIMEOUT
 ) -> dict[str, Any]:
-    """Install ``version`` with pip, without restarting.
+    """Install *targets* with pip, without restarting.
 
     The caller decides whether to restart: a failed install leaves the old
     code running and the output says why.
 
     Args:
-        version: The release to install, from the update probe.
+        targets: The versions to install, per distribution key, or one version
+            for both.
         proxy: The gateway's proxy URL, when one is configured.
         timeout: Seconds before pip is killed.
 
     Returns:
-        ``{"ok": bool, "output": str, "dists": list[str]}`` — ``output`` is
-        the tail of pip's combined stdout and stderr.
+        ``{"ok": bool, "output": str, "dists": list[str], "versions": dict}`` —
+        ``output`` is the tail of pip's combined stdout and stderr, and
+        ``versions`` is what each installed distribution was pinned to.
     """
-    dists = await published_dists(version, proxy=proxy)
-    if not dists:
+    pairs = await published_targets(targets, proxy=proxy)
+    dists = [name for name, _ in pairs]
+    if not pairs:
+        wanted = ", ".join(sorted(set(_as_targets(targets).values())))
         return {
             "ok": False,
-            "output": f"PyPI publishes no {version} release to install",
+            "output": f"PyPI publishes no {wanted} release to install",
             "dists": [],
+            "versions": {},
         }
     command = [
         sys.executable,
@@ -546,7 +633,7 @@ async def install(
     ]
     if proxy:
         command += ["--proxy", proxy]
-    command += [f"{name}=={version}" for name in dists]
+    command += [f"{name}=={version}" for name, version in pairs]
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -554,7 +641,12 @@ async def install(
             stderr=asyncio.subprocess.STDOUT,
         )
     except OSError as exc:
-        return {"ok": False, "output": f"cannot start pip: {exc}", "dists": dists}
+        return {
+            "ok": False,
+            "output": f"cannot start pip: {exc}",
+            "dists": dists,
+            "versions": dict(pairs),
+        }
     try:
         output, _ = await asyncio.wait_for(process.communicate(), timeout)
     except asyncio.TimeoutError:
@@ -563,9 +655,15 @@ async def install(
             "ok": False,
             "output": f"pip did not finish within {timeout:.0f}s",
             "dists": dists,
+            "versions": dict(pairs),
         }
     text = (output or b"").decode("utf-8", "replace")
-    return {"ok": process.returncode == 0, "output": text[-4000:], "dists": dists}
+    return {
+        "ok": process.returncode == 0,
+        "output": text[-4000:],
+        "dists": dists,
+        "versions": dict(pairs),
+    }
 
 
 def _command_line() -> list[str]:
