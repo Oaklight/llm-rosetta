@@ -62,7 +62,9 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument(
         "--replace",
         action="store_true",
-        help="Treat the patch as the whole document: a section it does not name is discarded",
+        help="Replace the file with the patch merged onto an empty document "
+        "(providers, models and server start empty; any other top-level key "
+        "the patch omits is dropped)",
     )
     return parser
 
