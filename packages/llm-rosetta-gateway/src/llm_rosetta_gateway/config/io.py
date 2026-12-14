@@ -203,6 +203,10 @@ class JsoncConfigIO:
         #: it over explicitly, so a config built from a literal reports nothing —
         #: the same answer as "no load ran".
         self.last_load_registry: Registry | None = None
+        #: Whether the most recent read found a load-time step with work to do.
+        #: A reader that defers the write-back still migrated the document it
+        #: returned, so this says the file on disk is behind the one in memory.
+        self.last_load_changed: bool = False
         self._pending_write: tuple[dict[str, Any], str, bool] | None = None
 
     def load(self, path: str, *, defer_write: bool = False) -> dict[str, Any]:
@@ -215,9 +219,16 @@ class JsoncConfigIO:
         raw = _parse_config(path)
         return self._apply_migrations(raw, path, is_raw=False, defer=defer_write)
 
-    def load_raw(self, path: str) -> dict[str, Any]:
+    def load_raw(self, path: str, *, defer_write: bool = False) -> dict[str, Any]:
+        """Read the raw document, migrate it, and (unless *defer_write*) write it back.
+
+        With *defer_write* a reader that must not touch the file — a command
+        that only shows a document, or one that refuses to write — gets the
+        migrated document in memory and leaves the file as it is; the pending
+        write stays on this reader until :meth:`flush`.
+        """
         raw = _parse_config_raw(path)
-        return self._apply_migrations(raw, path, is_raw=True)
+        return self._apply_migrations(raw, path, is_raw=True, defer=defer_write)
 
     def save(self, path: str, data: dict[str, Any]) -> None:
         write_config(path, data)
@@ -249,6 +260,7 @@ class JsoncConfigIO:
 
         raw, changed, registry = apply(raw, path=path)
         self.last_load_registry = registry
+        self.last_load_changed = changed
         if changed and defer:
             self._pending_write = (raw, path, is_raw)
         elif changed:

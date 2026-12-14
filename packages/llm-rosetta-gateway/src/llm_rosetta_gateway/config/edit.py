@@ -224,9 +224,16 @@ class ConfigDraft:
     original: dict[str, Any]
     _initial_text: str | None = field(default=None, repr=False)
     _existed: bool = field(default=False, repr=False)
+    _migration_pending: bool = field(default=False, repr=False)
 
     @classmethod
-    def load(cls, path: str | None = None, *, create: bool = True) -> ConfigDraft:
+    def load(
+        cls,
+        path: str | None = None,
+        *,
+        create: bool = True,
+        defer_migration_write: bool = False,
+    ) -> ConfigDraft:
         """Read a config into a draft, or start an empty one.
 
         Args:
@@ -234,6 +241,14 @@ class ConfigDraft:
                 order is used.
             create: Start from an empty document when no file exists.  With
                 ``False`` a missing file raises :class:`ConfigEditError`.
+            defer_migration_write: Read the document without writing back the
+                load-time migration.  The draft then holds the migrated
+                document while the file on disk stays as it is, and
+                :attr:`migration_pending` says so.  A caller that must not
+                touch the file (a command that only shows a document) passes
+                ``True``; committing such a draft would write the migration
+                out as a side effect of an unrelated edit, so such a caller
+                refuses instead.
 
         Returns:
             The loaded draft.
@@ -253,8 +268,11 @@ class ConfigDraft:
         if os.path.isdir(resolved):
             raise ConfigEditError(f"{resolved!r} is a directory, not a config file")
 
+        pending = False
         if os.path.isfile(resolved):
-            data = JsoncConfigIO().load_raw(resolved)
+            reader = JsoncConfigIO()
+            data = reader.load_raw(resolved, defer_write=defer_migration_write)
+            pending = defer_migration_write and reader.last_load_changed
             if not isinstance(data, dict):
                 raise ConfigEditError(f"{resolved!r} does not hold a JSON object")
             text = _read_text(resolved)
@@ -278,7 +296,18 @@ class ConfigDraft:
             original=copy.deepcopy(data),
             _initial_text=text,
             _existed=existed,
+            _migration_pending=pending,
         )
+
+    @property
+    def migration_pending(self) -> bool:
+        """Whether the file on disk is behind the document this draft holds.
+
+        ``True`` only for a draft loaded with ``defer_migration_write``: a
+        load-time step had work to do, the draft carries the migrated
+        document, and nothing was written.
+        """
+        return self._migration_pending
 
     @property
     def changed(self) -> bool:
@@ -291,11 +320,16 @@ class ConfigDraft:
         Raises:
             ConfigEditError: The file is gone or no longer holds an object.
         """
-        fresh = type(self).load(self.path, create=False)
+        fresh = type(self).load(
+            self.path,
+            create=False,
+            defer_migration_write=self._migration_pending,
+        )
         self.data = fresh.data
         self.original = fresh.original
         self._initial_text = fresh._initial_text
         self._existed = fresh._existed
+        self._migration_pending = fresh._migration_pending
 
     def _mapping(self, section: str) -> dict[str, Any]:
         value = self.data.get(section)

@@ -207,16 +207,41 @@ def test_show_returns_the_document_and_its_references(tmp_path: Path):
     assert payload["references"]["provider_to_models"] == {"a": ["m"]}
 
 
-def test_reading_a_document_that_needs_migration_brings_it_forward(tmp_path: Path):
-    """A read may write: the gateway migrates an old document on load.
+def test_reading_a_document_that_needs_migration_writes_nothing(tmp_path: Path):
+    """A read never migrates a file on the side.
 
-    ``--dry-run`` therefore leaves the file alone only when the document is
-    already at the current schema; an older one is migrated first, exactly as
-    a serving gateway would do.
+    The document a load-time step would change is served from memory; the
+    file keeps its bytes and its comments, and ``show`` says the document it
+    printed is ahead of the file.
     """
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+
+    path = tmp_path / "config.jsonc"
+    path.write_text(
+        '{\n  // the operator\'s own note\n  "providers": {},\n  "models": {}\n}\n',
+        encoding="utf-8",
+    )
+    before = path.read_bytes()
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        assert config_cli.main(["show", "--config", str(path), "--json"]) == 0
+    payload = json.loads(out.getvalue())
+    assert payload["migration_pending"] is True
+    assert "gateway migrate" in err.getvalue()
+    assert path.read_bytes() == before
+    assert not (tmp_path / "config.jsonc.pre-migration.bak").exists()
+
+
+def test_apply_refuses_a_document_that_needs_migration(tmp_path: Path):
+    """Writing would carry the migration out as a side effect, so it refuses."""
     path = tmp_path / "config.jsonc"
     path.write_text(json.dumps({"providers": {}, "models": {}}), encoding="utf-8")
-    code, payload = _apply(path, {"providers": {"a": PROVIDER}}, "--dry-run")
-    assert code == 0
-    assert payload["dry_run"] is True
-    assert json.loads(path.read_text(encoding="utf-8"))["config_version"] == 6
+    before = path.read_bytes()
+    code, payload = _apply(path, {"providers": {"a": PROVIDER}})
+    assert code == 2
+    assert payload["ok"] is False
+    assert payload["code"] == "needs-migration"
+    assert "gateway migrate" in payload["errors"][0]
+    assert path.read_bytes() == before
+    assert not (tmp_path / "config.jsonc.pre-migration.bak").exists()
