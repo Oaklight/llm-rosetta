@@ -11,9 +11,10 @@ Two verbs under ``llm-rosetta gateway config``:
 
 from __future__ import annotations
 
-import locale
 import argparse
+import copy
 import json
+import locale
 import sys
 from collections.abc import Sequence
 from typing import Any
@@ -61,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument(
         "--replace",
         action="store_true",
-        help="Treat the patch as the whole document: existing sections are discarded",
+        help="Treat the patch as the whole document: a section it does not name is discarded",
     )
     return parser
 
@@ -119,15 +120,29 @@ def _references(document: dict[str, Any], prefix: str | None) -> dict[str, Any]:
     }
 
 
-def _load(path: str | None) -> ConfigDraft | None:
+def _load(path: str | None, *, as_json: bool = False) -> ConfigDraft | None:
     """Load a draft, or report the gateway's own complaint and return None."""
     try:
         return ConfigDraft.load(path)
     except (ConfigEditError, ValueError, OSError) as exc:
-        print(
-            f"error: {_t(f'无法读取配置: {exc}', f'cannot read the config: {exc}')}",
-            file=sys.stderr,
-        )
+        message = _t(f"无法读取配置: {exc}", f"cannot read the config: {exc}")
+        if as_json:
+            # A machine caller gets the same shape as every other refusal.
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "path": path,
+                        "code": "unreadable",
+                        "errors": [message],
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+                file=sys.stderr,
+            )
+        else:
+            print(f"error: {message}", file=sys.stderr)
         return None
 
 
@@ -146,18 +161,22 @@ def _fresh_draft(path: str | None) -> ConfigDraft:
             text = handle.read()
     except OSError:
         text = None
-    empty: dict[str, Any] = {"providers": {}, "models": {}, "server": {}}
+    # Two independent skeletons: ``ConfigDraft.changed`` compares the
+    # document with its original, and a shallow copy would share the section
+    # dicts between them, so every in-place merge would look like no change
+    # and ``commit`` would report success without writing.
+    skeleton: dict[str, Any] = {"providers": {}, "models": {}, "server": {}}
     return ConfigDraft(
         path=resolved,
-        data=dict(empty),
-        original=dict(empty),
+        data=copy.deepcopy(skeleton),
+        original=copy.deepcopy(skeleton),
         _initial_text=text,
         _existed=os.path.isfile(resolved),
     )
 
 
 def _do_show(args: argparse.Namespace) -> int:
-    draft = _load(args.config)
+    draft = _load(args.config, as_json=args.json)
     if draft is None:
         return 2
     doc = draft.data
@@ -218,7 +237,7 @@ def _do_apply(args: argparse.Namespace) -> int:
         return 2
 
     replace = bool(getattr(args, "replace", False))
-    draft = None if replace else _load(args.config)
+    draft = None if replace else _load(args.config, as_json=args.json)
     if replace:
         # The patch is the whole document, so the file need not be readable:
         # the operator asked for the new document to win.
@@ -268,6 +287,9 @@ def _do_apply(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
+    # ``commit()`` resets the draft's original to the written document, so the
+    # diff has to be taken before it.
+    diff = draft.diff()
     try:
         result = draft.commit()
     except ConfigConflict as exc:
@@ -290,7 +312,7 @@ def _do_apply(args: argparse.Namespace) -> int:
         "warnings": list(result.warnings),
         "previous_kept": result.previous_kept,
         "changed_keys": changed_keys,
-        "diff": draft.diff() if result.changed else "",
+        "diff": diff if result.changed else "",
     }
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0

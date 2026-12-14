@@ -1,0 +1,220 @@
+"""``llm-rosetta gateway config show/apply``: the machine-readable channel.
+
+The gateway owns ``config.jsonc``; an extension reaches it through these two
+verbs.  The tests below pin the contract an extension relies on: a patch
+merges key by key, a refused batch leaves the file byte-identical, a dry run
+writes nothing, and ``--replace`` really replaces.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from llm_rosetta_gateway.cli import config_cli
+from llm_rosetta_gateway.config.patch import apply_patch
+
+PROVIDER = {
+    "type": "openai--chat_completions",
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "sk-test",
+}
+
+
+def _config(tmp_path: Path, document: dict) -> Path:
+    """Write a config at the current schema version (no migration write-back)."""
+    path = tmp_path / "config.jsonc"
+    path.write_text(json.dumps({"config_version": 6, **document}), encoding="utf-8")
+    return path
+
+
+def _apply(path: Path, patch: dict, *flags: str) -> tuple[int, dict]:
+    """Run ``config apply`` in process and return ``(exit code, payload)``.
+
+    The patch goes through ``--file`` rather than stdin, which pytest captures.
+    """
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+
+    patch_file = path.parent / "patch.json"
+    patch_file.write_text(json.dumps(patch), encoding="utf-8")
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = config_cli.main(
+            [
+                "apply",
+                "--config",
+                str(path),
+                "--json",
+                "--file",
+                str(patch_file),
+                *flags,
+            ]
+        )
+    text = out.getvalue().strip() or err.getvalue().strip()
+    return code, json.loads(text)
+
+
+# ---------------------------------------------------------------------------
+# apply_patch
+# ---------------------------------------------------------------------------
+
+
+def test_an_unmentioned_section_is_untouched():
+    document = {"providers": {"a": PROVIDER}, "models": {"m": "a"}}
+    changed = apply_patch(document, {"providers": {"b": PROVIDER}})
+    assert set(document["providers"]) == {"a", "b"}
+    assert document["models"] == {"m": "a"}
+    assert changed == {"providers": ["b"]}
+
+
+def test_a_named_entry_is_replaced_whole_not_merged():
+    document = {"providers": {"a": {**PROVIDER, "proxy": "socks5://x"}}}
+    apply_patch(document, {"providers": {"a": {"type": "openai--chat_completions"}}})
+    assert document["providers"]["a"] == {"type": "openai--chat_completions"}
+
+
+def test_null_deletes_one_key_and_a_whole_section():
+    document = {"providers": {"a": PROVIDER, "b": PROVIDER}, "debug": {"verbose": True}}
+    changed = apply_patch(document, {"providers": {"a": None}, "debug": None})
+    assert set(document["providers"]) == {"b"}
+    assert "debug" not in document
+    assert changed == {"providers": ["a"], "debug": ["<deleted section>"]}
+
+
+def test_null_on_an_absent_key_is_a_no_op():
+    document = {"providers": {}}
+    assert apply_patch(document, {"providers": {"ghost": None}}) == {}
+
+
+def test_a_non_dict_section_value_replaces_the_section():
+    document = {"server": {"host": "a"}}
+    changed = apply_patch(document, {"server": {"host": "b"}})
+    assert document["server"] == {"host": "b"}
+    assert changed == {"server": ["host"]}
+
+
+def test_a_patch_that_is_not_an_object_is_refused():
+    with pytest.raises(ValueError):
+        apply_patch({}, ["providers"])
+
+
+# ---------------------------------------------------------------------------
+# config apply
+# ---------------------------------------------------------------------------
+
+
+def test_a_refused_batch_leaves_the_file_byte_identical(tmp_path: Path):
+    path = _config(tmp_path, {"providers": {}, "models": {}})
+    before = path.read_bytes()
+    code, payload = _apply(
+        path,
+        {
+            "providers": {"good": PROVIDER},
+            "models": {"m": {"provider": "nobody"}},
+        },
+    )
+    assert code == 1
+    assert payload["ok"] is False
+    assert payload["errors"]
+    assert path.read_bytes() == before
+
+
+def test_a_dry_run_reports_the_diff_and_writes_nothing(tmp_path: Path):
+    path = _config(tmp_path, {"providers": {}, "models": {}})
+    before = path.read_bytes()
+    code, payload = _apply(path, {"providers": {"a": PROVIDER}}, "--dry-run")
+    assert code == 0
+    assert payload["dry_run"] is True
+    assert payload["diff"]
+    assert path.read_bytes() == before
+
+
+def test_a_written_apply_reports_a_diff(tmp_path: Path):
+    """The diff is taken before commit(), which resets the draft's original."""
+    path = _config(tmp_path, {"providers": {}, "models": {}})
+    code, payload = _apply(path, {"providers": {"a": PROVIDER}})
+    assert code == 0
+    assert payload["changed"] is True
+    assert payload["diff"]
+    assert "a" in json.loads(path.read_text(encoding="utf-8"))["providers"]
+
+
+def test_replace_rewrites_a_section_that_already_exists(tmp_path: Path):
+    """A patch that only rewrites existing sections must still write.
+
+    ``_fresh_draft`` hands the draft two skeletons; sharing the section dicts
+    between ``data`` and ``original`` would make every in-place merge look
+    like no change, and the command would report success without writing.
+    """
+    path = _config(
+        tmp_path, {"providers": {"p1": PROVIDER}, "models": {}, "server": {}}
+    )
+    code, payload = _apply(
+        path,
+        {"providers": {"p1": {**PROVIDER, "base_url": "https://new"}}},
+        "--replace",
+    )
+    assert code == 0
+    assert payload["changed"] is True
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["providers"]["p1"]["base_url"] == "https://new"
+
+
+def test_replace_installs_the_patch_over_an_unreadable_file(tmp_path: Path):
+    path = tmp_path / "config.jsonc"
+    path.write_text("operator's junk", encoding="utf-8")
+    code, payload = _apply(path, {"providers": {"p": PROVIDER}}, "--replace")
+    assert code == 0
+    assert payload["changed"] is True
+    assert "p" in json.loads(path.read_text(encoding="utf-8"))["providers"]
+
+
+def test_an_unreadable_config_is_exit_2_without_replace(tmp_path: Path):
+    path = tmp_path / "config.jsonc"
+    path.write_text("operator's junk", encoding="utf-8")
+    code, payload = _apply(path, {"providers": {"p": PROVIDER}})
+    assert code == 2
+    assert payload["ok"] is False
+    assert payload["code"] == "unreadable"
+
+
+# ---------------------------------------------------------------------------
+# config show
+# ---------------------------------------------------------------------------
+
+
+def test_show_returns_the_document_and_its_references(tmp_path: Path):
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"a": PROVIDER},
+            "models": {"m": {"provider": "a"}},
+            "server": {},
+        },
+    )
+    import io
+    from contextlib import redirect_stdout
+
+    out = io.StringIO()
+    with redirect_stdout(out):
+        assert config_cli.main(["show", "--config", str(path), "--json"]) == 0
+    payload = json.loads(out.getvalue())
+    assert payload["document"]["models"] == {"m": {"provider": "a"}}
+    assert payload["references"]["provider_to_models"] == {"a": ["m"]}
+
+
+def test_reading_a_document_that_needs_migration_brings_it_forward(tmp_path: Path):
+    """A read may write: the gateway migrates an old document on load.
+
+    ``--dry-run`` therefore leaves the file alone only when the document is
+    already at the current schema; an older one is migrated first, exactly as
+    a serving gateway would do.
+    """
+    path = tmp_path / "config.jsonc"
+    path.write_text(json.dumps({"providers": {}, "models": {}}), encoding="utf-8")
+    code, payload = _apply(path, {"providers": {"a": PROVIDER}}, "--dry-run")
+    assert code == 0
+    assert payload["dry_run"] is True
+    assert json.loads(path.read_text(encoding="utf-8"))["config_version"] == 6
