@@ -56,6 +56,36 @@ def test_retired_provider_type_names_its_replacement(tmp_path):
         draft.add_provider("openai", "openai_chat")
 
 
+def test_validation_reads_shim_before_type(tmp_path):
+    """``shim:`` wins over ``type:``, the precedence ``config.resolve`` gives.
+
+    Reading ``type:`` first refuses this entry with "unknown provider type or
+    shim", which is what the loader does not do.
+    """
+    draft = _load(tmp_path)
+    draft.data["providers"]["p"] = {
+        "type": "not-a-provider",
+        "shim": "openai--chat_completions",
+        "base_url": "https://api.openai.com/v1",
+    }
+
+    assert draft.validate().errors == []
+
+
+def test_validation_refuses_a_bogus_shim_over_a_valid_type(tmp_path):
+    """The precedence does not hide an unknown shim behind a valid type."""
+    draft = _load(tmp_path)
+    draft.data["providers"]["p"] = {
+        "type": "openai--chat_completions",
+        "shim": "no_such_shim_xyz",
+        "base_url": "https://api.openai.com/v1",
+    }
+
+    errors = "\n".join(draft.validate().errors)
+
+    assert "no_such_shim_xyz" in errors
+
+
 def test_remove_provider_refuses_a_referenced_provider(tmp_path):
     draft = _load(tmp_path)
     draft.add_provider("openai", "openai--chat_completions")
