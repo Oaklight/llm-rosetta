@@ -571,6 +571,44 @@ def test_the_apply_route_installs_each_distribution_at_its_own_version(
     assert body["targets"] == {"core": "0.14.1", "gateway": "0.15.0"}
 
 
+def test_the_apply_route_names_only_the_distribution_that_moves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``None`` means "stays put"; the panel waits on this answer, so drop it.
+
+    The first cut passed the pair through with ``gateway: None``; the panel
+    then waited for a gateway version that is ``null``, which no ``/health``
+    answer matches, so a successful core-only install ended in a restart
+    timeout.
+    """
+    from llm_rosetta_gateway.admin.routes import updates as routes
+
+    async def _check(*_: Any, **__: Any) -> dict[str, Any]:
+        return {
+            "update": {"version": "0.14.1", "core": "0.14.1", "gateway": None},
+            "updates": {"core": "0.14.1", "gateway": None},
+            "self_update": {"allowed": True, "reason": None},
+        }
+
+    installed: list[Any] = []
+
+    async def _install(targets: Any, *_: Any, **__: Any) -> dict[str, Any]:
+        installed.append(targets)
+        return {"ok": True, "output": "", "dists": ["llm-rosetta"]}
+
+    monkeypatch.setattr(updates, "check", _check)
+    monkeypatch.setattr(updates, "install", _install)
+    monkeypatch.setattr(updates, "restart_process", lambda: None)
+
+    response = asyncio.run(
+        routes.apply_update(_request({"version": "0.14.1"}, config=_config()))
+    )
+    body = json.loads(response.body)
+    assert response.status_code == 200
+    assert installed == [{"core": "0.14.1"}]
+    assert body["targets"] == {"core": "0.14.1"}
+
+
 def test_the_apply_route_refuses_a_version_nobody_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

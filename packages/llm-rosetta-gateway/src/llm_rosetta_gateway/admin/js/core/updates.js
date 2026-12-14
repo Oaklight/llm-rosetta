@@ -192,9 +192,17 @@ async function _runningVersion() {
 // down once before a matching answer counts.
 //
 // `version`: a version string (the gateway's) or the pair the server said it
-// installed — `{gateway, core}`, either of which may be absent.
+// installed — `{gateway, core}`, either of which may be absent.  A key with no
+// value is not waited for: it names the distribution that stays put, and the
+// server may spell that as `null`.
 async function _waitForRestart(version, requireDown = false) {
   const want = typeof version === 'string' ? {gateway: version} : (version || {});
+  const wanted = Object.keys(want).filter(key => want[key]);
+  if (!wanted.length) {
+    // Nothing to match means nothing to wait for; the answer is already in.
+    location.reload();
+    return;
+  }
   const started = Date.now();
   let sawDown = false;
   let mismatches = 0;
@@ -211,7 +219,7 @@ async function _waitForRestart(version, requireDown = false) {
       sawDown = true;
       continue;
     }
-    const matches = Object.keys(want).every(key => (running[key] || '') === want[key]);
+    const matches = wanted.every(key => (running[key] || '') === want[key]);
     if (matches && (!requireDown || sawDown)) {
       // The new build answers; a reload picks up its assets and its version.
       location.reload();
