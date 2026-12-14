@@ -743,3 +743,107 @@ def test_main_fails_when_an_extension_break_has_no_rise(tmp_path, monkeypatch):
         "SURFACE_VERSION = 2\n", encoding="utf-8"
     )
     assert api.main(argv) == 0
+
+
+# ---------------------------------------------------------------------------
+# An IR model break needs an IR_VERSION rise
+# ---------------------------------------------------------------------------
+
+IR_MODULE = "llm_rosetta.ir.model"
+
+
+def _ir_removal():
+    """A removed IR model name, as a fake diff."""
+    return _findings({"OldPart": _export()}, {}, module=IR_MODULE)
+
+
+def test_an_ir_break_without_a_rise_is_an_error():
+    assert api.ir_version_errors(_ir_removal(), 1, 1) == [
+        f"{IR_MODULE}.OldPart: removed"
+    ]
+
+
+def test_a_rise_covers_every_ir_break():
+    findings = _ir_removal() + _findings(
+        {"TextPart": _export("class", _param("text"))},
+        {"TextPart": _export("class")},
+        module=IR_MODULE,
+    )
+    assert api.ir_version_errors(findings, 1, 2) == []
+
+
+def test_a_lowered_ir_level_is_no_rise():
+    assert api.ir_version_errors(_ir_removal(), 2, 1)
+
+
+def test_a_break_outside_the_ir_model_needs_no_ir_rise():
+    findings = _findings({"OldName": _export()}, {}, module="llm_rosetta.pipeline")
+    assert api.ir_version_errors(findings, 1, 1) == []
+
+
+def test_ir_additions_need_no_rise():
+    findings = _findings({}, {"new": _export()}, module=IR_MODULE)
+    assert api.ir_version_errors(findings, 1, 1) == []
+
+
+def _write_ir_version(root: Path, text: str) -> None:
+    model = root / "packages/llm-rosetta/src/llm_rosetta/ir/model"
+    model.mkdir(parents=True, exist_ok=True)
+    (model / "version.py").write_text(text, encoding="utf-8")
+
+
+def test_read_ir_version_of_a_tree_without_the_module_is_zero(tmp_path):
+    _write_contracts(tmp_path, "SURFACE_VERSION = 1\n")
+    assert api.read_ir_version(tmp_path) == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("IR_VERSION = 3\n", 3),
+        ("IR_VERSION: int = 4\n", 4),
+        ("OTHER = 1\n", 0),
+        ("IR_VERSION = True\n", 0),
+    ],
+)
+def test_read_ir_version_reads_the_literal(tmp_path, text, expected):
+    _write_contracts(tmp_path, "SURFACE_VERSION = 1\n")
+    _write_ir_version(tmp_path, text)
+    assert api.read_ir_version(tmp_path) == expected
+
+
+def test_read_ir_version_of_this_checkout_matches_the_constant():
+    from llm_rosetta.contracts import IR_VERSION  # noqa: PLC0415
+
+    assert api.read_ir_version(REPO_ROOT) == IR_VERSION
+
+
+def test_main_fails_when_an_ir_break_has_no_rise(tmp_path, monkeypatch):
+    """End to end through ``main``, with the two dumps faked."""
+    base_surface, head_surface = _surfaces({"OldPart": _export()}, {}, module=IR_MODULE)
+    for root in ("base", "head"):
+        _write_contracts(tmp_path / root, "SURFACE_VERSION = 1\n")
+        _write_ir_version(tmp_path / root, "IR_VERSION = 1\n")
+        _write_tiers(tmp_path / root, EXTENSION=EXTENSION)
+    dumps = {tmp_path / "base": base_surface, tmp_path / "head": head_surface}
+    monkeypatch.setattr(api, "dump_in_subprocess", lambda root: dumps[root])
+    monkeypatch.setattr(api, "check_dump_complete", lambda *args: None)
+    allowlist = tmp_path / "allowlist.json"
+    allowlist.write_text(
+        json.dumps(
+            {"acknowledged": [{"key": f"{IR_MODULE}::OldPart::removed", "reason": "x"}]}
+        ),
+        encoding="utf-8",
+    )
+    argv = [
+        "--base",
+        str(tmp_path / "base"),
+        "--head",
+        str(tmp_path / "head"),
+        "--allowlist",
+        str(allowlist),
+    ]
+    assert api.main(argv) == 1
+
+    _write_ir_version(tmp_path / "head", "IR_VERSION = 2\n")
+    assert api.main(argv) == 0
