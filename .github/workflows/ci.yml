@@ -187,7 +187,7 @@ jobs:
           done
           exit "$status"
 
-  lint-and-test:
+  lint:
     needs: changes
     runs-on: ubuntu-latest
 
@@ -201,11 +201,6 @@ jobs:
           cache: pip
           cache-dependency-path: packages/*/pyproject.toml
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Cache pre-commit environments
         # pre-commit/action rebuilds each hook environment on a cold key; the
         # key is the config, so an unchanged config restores the environments.
@@ -217,12 +212,45 @@ jobs:
             pre-commit-
 
       - name: Install dependencies
+        # The `ty` hook is `language: system`, so it runs the pinned checker
+        # from this environment rather than from a pre-commit-managed venv.
         run: |
           python -m pip install --upgrade pip
           pip install -e "packages/llm-rosetta[all]" -e packages/llm-rosetta-gateway
 
       - name: Run pre-commit checks
         uses: pre-commit/action@v3.0.1
+
+  test:
+    # Supported-interpreter matrix.  The per-group conditions stay on the
+    # steps, so a core-only change skips the gateway steps and a gateway-only
+    # change skips the converter and type suites.
+    needs: changes
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: packages/*/pyproject.toml
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "packages/llm-rosetta[all]" -e packages/llm-rosetta-gateway
 
       - name: Run import boundary tests
         if: needs.changes.outputs.core == 'true'
@@ -336,9 +364,9 @@ jobs:
           python -c "import importlib.metadata as m; reqs = m.requires('llm-rosetta') or []; assert any('typing_extensions' in r and 'python_version' in r for r in reqs), 'typing_extensions marker missing from llm-rosetta metadata'"
 
       - name: Run the type suite
-        # The full converter suite runs on 3.11 in lint-and-test.  On 3.10 the
-        # guard this job exists for is the type suite; the converter suite is
-        # only a syntax/import (collection) check here.
+        # The test matrix runs the full converter suite on every supported
+        # version.  This job additionally guards the 3.10 typing backport
+        # marker, which no matrix leg asserts.
         run: python -m pytest tests/test_types/ -q
 
       - name: Collect the converter suite
