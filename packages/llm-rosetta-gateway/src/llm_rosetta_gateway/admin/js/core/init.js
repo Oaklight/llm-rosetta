@@ -1,6 +1,8 @@
 import { S } from './state.js';
 import { t, setLang, applyI18n } from './i18n.js';
 import { wireSortableHeaders } from './sort.js';
+import { initSearchableFilters } from './searchable-select.js';
+import { initDateRanges } from './date-range.js';
 import { isSegActivationKey, segKeyTargetIndex } from './seg.js';
 import {
   setScheme, setMode, setTheme, api, showToast, closeModal, esc, closeMenus,
@@ -100,6 +102,8 @@ function toggleLogPause() {
 
 // ===================== Init =====================
 function initApp(prefetchedConfig) {
+  initSearchableFilters();
+  initDateRanges();
   // The routing panel lists the config's models, so it waits for the config
   // this call loads: on a deep link the tab's first activation ran before the
   // session existed and its fetch was refused.
@@ -679,6 +683,8 @@ document.querySelectorAll('.modal-overlay').forEach(m => {
 // own (#1535).
 document.addEventListener('click', function(e) {
   if (e.target.closest('.more-menu') || e.target.closest('.test-menu')
+      || e.target.closest('.search-select') || e.target.closest('.date-range')
+      || e.target.closest('.menu-filter-input')
       || e.target.closest('[aria-haspopup="true"]') || e.target.closest('.btn-caret')
       || e.target.closest('.provider-multi-btn') || e.target.closest('#fetchProviderBtn')
       || e.target.closest('#modelProviderBtn') || e.target.closest('#logProviderBtn')
@@ -693,7 +699,9 @@ window.addEventListener('scroll', (e) => {
   // A menu long enough to scroll (a provider roster) scrolls itself; that is
   // not the page moving under the menu, so it must not close it.
   const t = e.target;
-  if (t && t.nodeType === 1 && t.closest && t.closest('.more-menu')) return;
+  if (t && t.nodeType === 1 && t.closest
+      && (t.closest('.more-menu') || t.closest('.search-select-menu')
+          || t.closest('.date-range-menu'))) return;
   closeMenus();
 }, true);
 

@@ -9,6 +9,7 @@
 import { S } from '../core/state.js';
 import { logoUrl } from '../core/html.js';
 import { esc } from '../core/utils.js';
+import { addMenuFilter } from '../core/searchable-select.js';
 import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
 import { _providerLogo } from '../tabs/models.js';
 
@@ -93,6 +94,9 @@ export function syncPickerBtn(btn, name, placeholder, groups = null) {
 /** Open a picker menu at least as wide as the control it belongs to. */
 export function openPickerMenu(menu, btn, openMenu, closeMenus) {
   closeMenus();
+  // Rows are rebuilt on config changes, so the filter is re-added at open
+  // time rather than once at init.
+  addMenuFilter(menu);
   menu.style.minWidth = `${Math.round(btn.getBoundingClientRect().width)}px`;
   openMenu(menu, btn);
 }

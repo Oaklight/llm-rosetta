@@ -18,9 +18,8 @@ async function loadLogs() {
   _syncLogFacetChips();
   const model = document.getElementById('filterModel').value;
   const provider = document.getElementById('filterProvider').value;
-  const statusDrop = document.getElementById('filterStatus').value;
-  const statusSearch = document.getElementById('logStatusSearch').value.trim();
-  const status = (statusDrop === 'custom' || (!statusDrop && statusSearch)) ? statusSearch : statusDrop;
+  // The status filter is a searchable select: a typed code is its value.
+  const status = document.getElementById('filterStatus').value;
   const apiKey = document.getElementById('filterApiKey').value;
   const limit = S.logPageSize || LOG_LIMIT;
   let url = `/admin/api/requests?limit=${limit}&offset=${S.logOffset}`;
@@ -41,11 +40,10 @@ async function loadLogs() {
 // selected end date is included in full.
 function logTimeBounds() {
   const range = document.getElementById('filterTimeRange').value;
-  if (!range) return {};
-  if (range === 'custom') {
+  const from = document.getElementById('logDateFrom').value;
+  const to = document.getElementById('logDateTo').value;
+  if (from || to) {
     const out = {};
-    const from = document.getElementById('logDateFrom').value;
-    const to = document.getElementById('logDateTo').value;
     if (from) out.since = new Date(from + 'T00:00:00').toISOString();
     if (to) {
       const end = new Date(to + 'T00:00:00');
@@ -54,6 +52,7 @@ function logTimeBounds() {
     }
     return out;
   }
+  if (!range) return {};
   const hours = { '1h': 1, '24h': 24, '7d': 24 * 7, '30d': 24 * 30 }[range];
   if (!hours) return {};
   return { since: new Date(Date.now() - hours * 3600 * 1000).toISOString() };
@@ -310,10 +309,15 @@ function _syncLogFacetChips() {
 }
 window._syncLogFacetChips = _syncLogFacetChips;
 
-function onLogTimeRangeChange() {
+function onLogTimeRangeChange(fromDateInput = false) {
   _syncLogFacetChips();
-  const custom = document.getElementById('filterTimeRange').value === 'custom';
-  document.getElementById('logCustomRange').style.display = custom ? 'inline-flex' : 'none';
+  // A preset and a calendar range are alternatives: picking one clears the
+  // other, or a stale date would keep overriding the chips.
+  if (!fromDateInput) {
+    document.getElementById('logDateFrom').value = '';
+    document.getElementById('logDateTo').value = '';
+    window.refreshDateRanges?.();
+  }
   S.logOffset = 0;
   S.expandedLogRows.clear();
   loadLogs();
@@ -330,35 +334,10 @@ async function _doDeleteModel(name) {
   else { showToast(res.error || t('toast.error'), 'error'); }
 }
 
-let _logStatusTimer = 0;
-
 function onLogStatusFilterChange() {
   _syncLogFacetChips();
-  const val = document.getElementById('filterStatus').value;
-  if (val === 'custom') {
-    document.getElementById('filterStatus').style.display = 'none';
-    document.getElementById('logStatusSearchWrap').style.display = 'inline-flex';
-    document.getElementById('logStatusSearch').focus();
-  }
   S.logOffset = 0;
   loadLogs();
-}
-
-function onLogStatusSearchInput() {
-  const el = document.getElementById('logStatusSearch');
-  el.value = el.value.replace(/\D/g, '');
-  clearTimeout(_logStatusTimer);
-  _logStatusTimer = setTimeout(() => { S.logOffset = 0; loadLogs(); }, 250);
-}
-
-function closeLogStatusSearch(silent) {
-  clearTimeout(_logStatusTimer);
-  document.getElementById('logStatusSearch').value = '';
-  document.getElementById('filterStatus').value = '';
-  _syncLogFacetChips();
-  document.getElementById('filterStatus').style.display = '';
-  document.getElementById('logStatusSearchWrap').style.display = 'none';
-  if (!silent) { S.logOffset = 0; loadLogs(); }
 }
 
 function resetLogFilters() {
@@ -368,8 +347,9 @@ function resetLogFilters() {
   document.getElementById('filterTimeRange').value = '';
   document.getElementById('logDateFrom').value = '';
   document.getElementById('logDateTo').value = '';
-  document.getElementById('logCustomRange').style.display = 'none';
-  closeLogStatusSearch(true);
+  window.refreshDateRanges?.();
+  document.getElementById('filterStatus').value = '';
+  _syncLogFacetChips();
   S.logOffset = 0;
   S.expandedLogRows.clear();
   loadLogs();
@@ -383,7 +363,8 @@ function updateFilterOptions() {
   const pSel = document.getElementById('filterProvider');
   // preserve selection
   const mVal = mSel.value, pVal = pSel.value;
-  mSel.innerHTML = `<option value="">${esc(t('filter.allModels'))}</option>` + models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  const extraModel = mVal && !models.includes(mVal) ? `<option value="${esc(mVal)}">${esc(mVal)}</option>` : '';
+  mSel.innerHTML = `<option value="">${esc(t('filter.allModels'))}</option>` + extraModel + models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
   // A native select cannot show the provider logo, so this filter is a menu.
   const menu = document.getElementById('logProviderMenu');
   if (menu) {
@@ -434,7 +415,8 @@ function updateKeyFilterOptions() {
   const kVal = kSel.value;
   const keys = (S.keysData && S.keysData.keys) || [];
   const labels = [...new Set([...keys.map(k => k.label), ...S.logKeyLabels].filter(Boolean))].sort();
-  kSel.innerHTML = `<option value="">${esc(t('filter.allKeys'))}</option>` + labels.map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
+  const extraKey = kVal && !labels.includes(kVal) ? `<option value="${esc(kVal)}">${esc(kVal)}</option>` : '';
+  kSel.innerHTML = `<option value="">${esc(t('filter.allKeys'))}</option>` + extraKey + labels.map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
   kSel.value = kVal;
 }
 
@@ -484,9 +466,9 @@ function jumpToErrorDump(requestLogId) {
 Object.assign(window, {
   loadLogs, renderLogs, toggleLogRow, changePage, jumpToLogPage, jumpToErrorDump,
   resetLogFilters, updateFilterOptions, updateKeyFilterOptions,
-  onLogStatusFilterChange, onLogStatusSearchInput, closeLogStatusSearch,
+  onLogStatusFilterChange,
   onLogTimeRangeChange, onLogPageSizeChange,
   deleteModel,
 });
 
-export { loadLogs, renderLogs, updateFilterOptions, updateKeyFilterOptions, onLogStatusFilterChange, onLogStatusSearchInput, closeLogStatusSearch, onLogTimeRangeChange, onLogPageSizeChange };
+export { loadLogs, renderLogs, updateFilterOptions, updateKeyFilterOptions, onLogStatusFilterChange, onLogTimeRangeChange, onLogPageSizeChange };

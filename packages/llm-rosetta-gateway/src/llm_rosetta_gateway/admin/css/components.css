@@ -893,6 +893,26 @@ code.copyable:hover { background: var(--surface-2); }
   border-radius: 50%; animation: spin 0.6s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Waiting feedback: a button held by withBusyButton gets a small spinner, and
+   a request that takes longer than a moment shows a thin bar at the top. */
+.btn[data-busy="1"] { position:relative; padding-left:26px; }
+.btn[data-busy="1"]::before {
+  content:""; position:absolute; left:8px; top:50%; width:12px; height:12px;
+  margin-top:-6px; border:2px solid var(--hairline); border-top-color:var(--accent);
+  border-radius:50%; pointer-events:none; animation:spin 0.6s linear infinite;
+}
+#adminLoadingBar {
+  position:fixed; top:0; left:0; height:2px; width:100%;
+  background:var(--accent); z-index:500; pointer-events:none;
+  opacity:0; transform:scaleX(0); transform-origin:left;
+  transition:opacity .15s ease, transform .3s ease;
+}
+#adminLoadingBar.is-visible { opacity:1; transform:scaleX(1); }
+@media (prefers-reduced-motion: reduce) {
+  .btn[data-busy="1"]::before, .spinner { animation:none; }
+  #adminLoadingBar { transition:opacity .15s linear; transform:none; }
+}
 .conn-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; font-family: var(--mono); }
 .conn-ok { background: var(--pos); }
 .conn-fail { background: var(--neg); }
@@ -1040,6 +1060,79 @@ canvas { width: 100%; height: 160px; }
    when the viewport has no room below. */
 .more-menu { display: none; position: fixed; min-width: 110px; overflow: hidden; }
 .more-menu.open { display: block; }
+
+/* One searchable filter for model, provider, key and code lists.  The menu
+   uses the same fixed frame as the other popovers, so it cannot be clipped by
+   a scrolling table or covered by the header. */
+.search-select { display:inline-flex; position:relative; min-width:0; }
+.search-select-btn.btn {
+  min-width:var(--filter-width, 140px); max-width:260px;
+  justify-content:space-between; gap:8px;
+}
+.search-select-btn .ss-value {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.menu.search-select-menu {
+  display:none; position:fixed; flex-direction:column;
+  min-width:var(--filter-width, 140px); max-width:calc(100vw - 16px);
+  max-height:min(60vh,360px); padding:6px; box-sizing:border-box; overflow:hidden;
+}
+.search-select-menu .menu-item { overflow:hidden; text-overflow:ellipsis; }
+.menu.search-select-menu.open { display:flex; }
+.search-select-input, .menu-filter-input {
+  flex:initial; width:100%; min-width:0; margin:0 0 6px;
+  font-family:inherit; font-size:var(--fs-xs);
+}
+.search-select-input::placeholder, .menu-filter-input::placeholder {
+  color:var(--text-dim); opacity:.8;
+}
+/* Page toolbar rules target any descendant input; a menu is a descendant but
+   its search box must keep its own size whatever the page's toolbar does. */
+.search-select-menu .search-select-input, .menu-filter-input, .date-range-menu input {
+  flex:0 0 auto !important; width:100%; height:28px;
+}
+.menu-filter-input { padding:5px 8px; border-bottom:1px solid var(--hairline); }
+.search-select-list { overflow-y:auto; min-height:0; }
+.search-select-list .menu-item { border-radius:var(--radius-control); }
+.search-select-list .menu-item.active { background:var(--surface-2); color:var(--text); }
+.search-select-empty { padding:6px 8px; color:var(--text-dim); font-size:var(--fs-xs); }
+[hidden] { display:none !important; }
+#dumpToolbar .search-select-input { flex:initial; min-width:0; max-width:none; }
+
+/* A date range is the one filter that needs two controls.  It stays visible
+   instead of replacing the select: a flex row with min-width:0 on each input
+   wraps at narrow widths rather than clipping the next toolbar item. */
+.range-inline {
+  display:inline-flex; align-items:center; gap:6px; min-width:0;
+  flex-wrap:wrap; padding:2px 0;
+}
+.range-inline input[type="date"] {
+  flex:1 1 130px; min-width:120px; max-width:170px;
+  font-family:inherit; font-size:var(--fs-xs);
+}
+.range-dash { color:var(--text-dim); }
+.range-inline .icon-btn { flex:0 0 auto; }
+
+/* One box for the two calendar dates.  The panel uses the same fixed frame
+   and colours as the searchable filters, so a toolbar reads as one system. */
+.date-range { display:inline-flex; position:relative; min-width:0; }
+.date-range-btn.btn {
+  min-width:0; max-width:220px; padding:0 10px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.menu.date-range-menu {
+  display:none; position:fixed; width:236px; max-width:calc(100vw - 16px);
+  padding:8px; box-sizing:border-box; overflow:hidden;
+}
+.menu.date-range-menu.open { display:block; }
+.date-range-fields {
+  display:grid; grid-template-columns:auto minmax(0, 1fr);
+  gap:6px 8px; align-items:center;
+}
+.date-range-field {
+  display:contents; font-size:var(--fs-xs); color:var(--text-dim);
+}
+.date-range-field input { min-width:0; font-family:inherit; font-size:var(--fs-xs); }
 
 /* Multi-provider cell: one button, and a menu with a row per provider.
    The row carries the actions that only make sense for one provider of the
@@ -1544,6 +1637,10 @@ input.is-host-mismatch { border-color: var(--neg); }
   border-radius:var(--radius); box-shadow:0 8px 24px rgba(0,0,0,.35);
 }
 .logo-select.open .logo-select-panel { display:block; }
+.logo-select-panel .menu-filter-input {
+  position:sticky; top:0; z-index:1; background:var(--surface);
+  border:1px solid var(--hairline); border-radius:var(--radius-control);
+}
 .logo-select-option {
   display:flex; align-items:center; gap:8px; padding:7px 10px;
   border-radius:var(--radius-control); cursor:pointer; font-size:var(--fs-xs); white-space:nowrap;
@@ -2943,12 +3040,12 @@ button.shim-update.unknown { color: var(--tag-warn); }
     grid-column: 1; grid-row: 2;
     display: flex; flex-wrap: wrap;
   }
-  #tab-shims > .section > .toolbar input[type="search"] { flex: 1 1 260px; }
+  #tab-shims > .section > .toolbar > input[type="search"] { flex: 1 1 260px; }
 }
 /* A full-width search box pushes the two filters to the far edge and reads
    as a form header rather than a filter row; it is capped and the switches
    hold the right end. */
-#shimPageToolbar input[type="search"] { flex: 0 1 260px; min-width: 180px; }
+#shimPageToolbar > input[type="search"] { flex: 0 1 260px; min-width: 180px; }
 #shimPageToolbar select { width: 150px; flex: 0 0 auto; }
 /* A bare checkbox sat flush against its label (no gap, block layout) and
    the label kept the body's 16px while every control beside it is 11.5px.
