@@ -35,7 +35,22 @@ absolute_path() {
 		esac
 		;;
 	/*) printf '%s\n' "$1" ;;
-	*) printf '%s/%s\n' "${PWD%/}" "$1" ;;
+	*)
+		# Match os.path.abspath for a relative override: start at the physical
+		# cwd, but fold its components without looking them up on disk.
+		path=$(pwd -P) || return 1
+		rest=$1/
+		while [ -n "$rest" ]; do
+			part=${rest%%/*}
+			rest=${rest#*/}
+			case "$part" in
+			'' | .) ;;
+			..) path=${path%/*} ;;
+			*) path=${path%/}/$part ;;
+			esac
+		done
+		printf '%s\n' "${path:-/}"
+		;;
 	esac
 }
 LLM_ROSETTA_HOME=$(absolute_path "${LLM_ROSETTA_HOME:-$CONFIG_DIR}") || exit 1
