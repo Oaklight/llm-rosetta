@@ -96,6 +96,7 @@ class _DumpsMixin(_StoreState):
         model_search: str | None = None,
         error_phase: str | None = None,
         provider: str | None = None,
+        api_key_label: str | None = None,
         status_min: int | None = None,
         status_max: int | None = None,
         start: str | None = None,
@@ -146,6 +147,11 @@ class _DumpsMixin(_StoreState):
         if provider:
             clauses.append("(provider_name = ? OR target_provider = ?)")
             params.extend([provider, provider])
+        if api_key_label:
+            clauses.append(
+                "request_log_id IN (SELECT id FROM request_log WHERE api_key_label = ?)"
+            )
+            params.append(api_key_label)
         if status_min is not None:
             clauses.append("status_code >= ?")
             params.append(status_min)
@@ -187,6 +193,7 @@ class _DumpsMixin(_StoreState):
         model_search: str | None = None,
         error_phase: str | None = None,
         provider: str | None = None,
+        api_key_label: str | None = None,
         status_min: int | None = None,
         status_max: int | None = None,
         start: str | None = None,
@@ -214,6 +221,7 @@ class _DumpsMixin(_StoreState):
             model_search=model_search,
             error_phase=error_phase,
             provider=provider,
+            api_key_label=api_key_label,
             status_min=status_min,
             status_max=status_max,
             start=start,
@@ -246,6 +254,7 @@ class _DumpsMixin(_StoreState):
         model_search: str | None = None,
         error_phase: str | None = None,
         provider: str | None = None,
+        api_key_label: str | None = None,
         status_min: int | None = None,
         status_max: int | None = None,
         start: str | None = None,
@@ -264,6 +273,7 @@ class _DumpsMixin(_StoreState):
             model_search=model_search,
             error_phase=error_phase,
             provider=provider,
+            api_key_label=api_key_label,
             status_min=status_min,
             status_max=status_max,
             start=start,
@@ -289,6 +299,9 @@ class _DumpsMixin(_StoreState):
         """
         vis_sql, vis_params = self._visible("error_dumps")
         provider_where = _and(vis_sql) if vis_sql else ""
+        dump_vis_sql, dump_vis_params = self._visible("error_dumps", alias="ed.")
+        log_vis_sql, log_vis_params = self._visible("request_log", alias="rl.")
+        api_key_where = _and(dump_vis_sql) + _and(log_vis_sql)
         providers = await self._conn.execute_fetchall(
             "SELECT DISTINCT provider_name FROM error_dumps "
             f"WHERE provider_name IS NOT NULL{provider_where} "
@@ -300,9 +313,17 @@ class _DumpsMixin(_StoreState):
             f"WHERE model IS NOT NULL{provider_where} ORDER BY model",
             list(vis_params),
         )
+        api_keys = await self._conn.execute_fetchall(
+            "SELECT DISTINCT rl.api_key_label FROM error_dumps ed "
+            "JOIN request_log rl ON rl.id = ed.request_log_id "
+            f"WHERE rl.api_key_label IS NOT NULL{api_key_where} "
+            "ORDER BY rl.api_key_label",
+            [*dump_vis_params, *log_vis_params],
+        )
         return {
             "providers": [row[0] for row in providers],
             "models": [row[0] for row in models],
+            "api_keys": [row[0] for row in api_keys],
         }
 
     async def get_error_dump(self, dump_id: str) -> dict[str, Any] | None:

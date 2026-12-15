@@ -17,7 +17,7 @@ const FILTER_IDS = [
   'dumpStatusFilter', 'dumpProviderFilter', 'dumpModelFilter',
   'tokenUsageKeyFilter', 'filterOpsEventType', 'filterOpsSeverity', 'filterOpsSource',
   'shimOriginFilter', 'shimTypeFilter', 'shimTierFilter', 'dumpPhaseFilter',
-  'modelSortKey', 'keySortKey', 'logPageSize',
+  'modelSortKey', 'keySortKey', 'logPageSize', 'dumpApiKeyFilter',
 ];
 
 // Filters over a fixed vocabulary: typing narrows the list, but a made-up
