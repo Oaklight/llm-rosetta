@@ -14,13 +14,13 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
-from llm_rosetta_gateway.app import create_app
+from llm_rosetta_gateway.app import GatewayExtensions, create_app
 from llm_rosetta_gateway.config import GatewayConfig
-from llm_rosetta_gateway.observability import PersistenceManager, RequestLog
-from llm_rosetta_gateway.ops import OpsContext
+from llm_rosetta_gateway.observability import PersistenceManager
 from llm_rosetta_gateway.transport._base import UpstreamResponse
 
 _OK_BODY: dict[str, Any] = {
@@ -37,20 +37,20 @@ def _ok() -> UpstreamResponse:
     return UpstreamResponse(status_code=200, body=_OK_BODY, raw_content=raw)
 
 
-def _server_error(status_code: int = 500) -> UpstreamResponse:
+def _server_error() -> UpstreamResponse:
     raw = b'{"error": {"message": "internal error", "type": "server_error"}}'
-    return UpstreamResponse(status_code=status_code, body=None, raw_content=raw)
+    return UpstreamResponse(status_code=500, body=None, raw_content=raw)
 
 
 class _StubTransport:
-    """Answers from a script, recording the model each attempt asked for."""
+    """Answers from a script, recording each destination host and wire model."""
 
     def __init__(self, *responses: UpstreamResponse) -> None:
         self._responses = list(responses)
-        self.models: list[Any] = []
+        self.attempts: list[tuple[str | None, str]] = []
 
     async def send(self, provider_info: Any, url: str, body: Any, **kw: Any) -> Any:
-        self.models.append(body.get("model"))
+        self.attempts.append((urlsplit(url).hostname, body["model"]))
         return self._responses.pop(0)
 
     async def send_streaming(self, *args: Any, **kw: Any) -> Any:
@@ -119,24 +119,20 @@ def serve(tmp_path):
     async def _serve(
         *responses: UpstreamResponse, fallback: dict[str, str] | None = None
     ):
-        pm = await PersistenceManager.create(str(tmp_path / "gateway.db"))
-        app = await create_app(
-            _config(tmp_path, fallback or {"name": "a", "upstream_model": "eco"})
-        )
-        request_log = RequestLog(persistence=pm)
-        wired: Any = app
-        wired.ops_ctx = OpsContext(request_log=request_log, persistence=pm)
-        wired.request_log = request_log
-        wired.persistence = pm
         transport = _StubTransport(*responses)
-        wired.transport = transport
+        app: Any = await create_app(
+            _config(tmp_path, fallback or {"name": "a", "upstream_model": "eco"}),
+            extensions=GatewayExtensions(transport=transport),
+        )
         listener = await asyncio.start_server(app._handle_connection, "127.0.0.1", 0)
         try:
-            yield Served(listener.sockets[0].getsockname()[1], pm), transport
+            yield (
+                Served(listener.sockets[0].getsockname()[1], app.persistence),
+                transport,
+            )
         finally:
             listener.close()
             await listener.wait_closed()
-            await pm.close()
 
     return _serve
 
@@ -147,7 +143,7 @@ async def test_the_row_names_the_lane_that_succeeded_the_first_time(serve):
         status, _payload = await server.post("/v1/chat/completions", _CHAT)
 
         assert status == 200
-        assert transport.models == ["fast"]
+        assert transport.attempts == [("a.test", "fast")]
         entries, _total = await server.pm.query_log_entries(limit=10)
         (row,) = entries
         assert (row["target_provider_name"], row["upstream_model"]) == ("a", "fast")
@@ -162,7 +158,7 @@ async def test_the_row_follows_the_lane_a_failover_moved_to(serve):
         status, _payload = await server.post("/v1/chat/completions", _CHAT)
 
         assert status == 200
-        assert transport.models == ["fast", "eco"]
+        assert transport.attempts == [("a.test", "fast"), ("a.test", "eco")]
         entries, _total = await server.pm.query_log_entries(limit=10)
         (row,) = entries
         assert (row["target_provider_name"], row["upstream_model"]) == ("a", "eco")
@@ -171,14 +167,14 @@ async def test_the_row_follows_the_lane_a_failover_moved_to(serve):
 
 
 async def test_failover_to_unaliased_provider_clears_previous_lane(serve):
-    async with serve(_server_error(503), _ok(), fallback={"name": "b"}) as (
+    async with serve(_server_error(), _ok(), fallback={"name": "b"}) as (
         server,
         transport,
     ):
         status, _payload = await server.post("/v1/chat/completions", _CHAT)
 
         assert status == 200
-        assert transport.models == ["fast", "m"]
+        assert transport.attempts == [("a.test", "fast"), ("b.test", "m")]
         entries, _total = await server.pm.query_log_entries(limit=10)
         (row,) = entries
         assert (
