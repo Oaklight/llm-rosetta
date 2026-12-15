@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from llm_rosetta.ir.context import StreamContext
+from llm_rosetta import OpenResponsesConverter, StreamContext
 from llm_rosetta.converters.llm.open_responses import OpenAIResponsesConverter
 from llm_rosetta.converters.llm.open_responses.stream_context import (
     OpenResponsesStreamContext,
@@ -3186,7 +3186,85 @@ class TestStreamingRefusal:
             == "Not allowed"
         )
 
-    def test_refusal_progress_is_local_to_its_part(self):
+    @pytest.mark.parametrize(
+        "profile", [OpenResponsesConverter, OpenAIResponsesConverter]
+    )
+    @pytest.mark.parametrize("prefix", ["", "Not", "Not allowed"])
+    def test_public_context_preserves_refusal_on_completed_wire(self, profile, prefix):
+        converter = profile()
+        text = "Not allowed"
+        complete = {"type": "refusal", "refusal": text}
+        item = dict(
+            type="message",
+            role="assistant",
+            id="msg_1",
+            status="completed",
+            content=[complete],
+        )
+        response = dict(
+            id="resp_1",
+            model="test",
+            created_at=1,
+            object="response",
+            status="completed",
+            output=[item],
+        )
+        # Keep all the lifecycle frames and their full snapshots. Only the
+        # amount of refusal text delivered before the done frame varies.
+        chunks = []
+        for chunk in converter.replay_response_stream(response):
+            if chunk["type"] == "response.refusal.delta":
+                if not prefix:
+                    continue
+                chunk = dict(chunk, delta=prefix)
+            chunks.append(chunk)
+        reader = StreamContext()
+        writer = converter.create_stream_context()
+        wire = []
+        for event in converter.iter_stream_from_provider(chunks, context=reader):
+            out = converter.stream_response_to_provider(event, context=writer)
+            wire.extend(out if isinstance(out, list) else [out])
+        assert (
+            "".join(e["delta"] for e in wire if e["type"] == "response.refusal.delta")
+            == text
+        )
+        assert [e["refusal"] for e in wire if e["type"] == "response.refusal.done"] == [
+            text
+        ]
+        (completed,) = [
+            e["response"] for e in wire if e["type"] == "response.completed"
+        ]
+        assert [message["content"] for message in completed["output"]] == [[complete]]
+        assert reader.current_block_index == 0
+        assert reader.model == "test"
+
+    def test_base_contexts_with_shared_metadata_keep_independent_progress(self):
+        shared = {"trace": "same request metadata"}
+        left = StreamContext(metadata=shared)
+        right = StreamContext(metadata=shared)
+        part = dict(item_id="msg_1", output_index=0, content_index=0)
+        prefix = dict(part, type="response.refusal.delta", delta="Not")
+        done = dict(part, type="response.refusal.done", refusal="Not now")
+        read = self.converter.stream_response_from_provider
+        added = dict(
+            part,
+            type="response.content_part.added",
+            part={"type": "refusal", "refusal": ""},
+        )
+        for ctx in (left, right):
+            read(added, context=ctx)
+        read(prefix, context=left)
+        assert read(done, context=right) == [
+            {"type": "refusal_delta", "refusal": "Not now", "block_index": 0}
+        ]
+        assert read(done, context=left) == [
+            {"type": "refusal_delta", "refusal": " now", "block_index": 0}
+        ]
+
+    @pytest.mark.parametrize(
+        "context_factory", [StreamContext, OpenResponsesStreamContext]
+    )
+    def test_refusal_progress_is_local_to_its_part(self, context_factory):
         from llm_rosetta.ir.primitives import fold_response_events
 
         def part_event(kind, index, **fields):
@@ -3204,7 +3282,9 @@ class TestStreamingRefusal:
             part_event("content_part.done", 0, part=dict(part, refusal="Not now")),
             part_event("content_part.done", 1, part=dict(part, refusal="Never")),
         ]
-        events = list(self.converter.iter_stream_from_provider(chunks))
+        events = list(
+            self.converter.iter_stream_from_provider(chunks, context=context_factory())
+        )
         content = fold_response_events(events)["choices"][0]["message"]["content"]
         assert [p["refusal"] for p in content if p["type"] == "refusal"] == [
             "Not now",

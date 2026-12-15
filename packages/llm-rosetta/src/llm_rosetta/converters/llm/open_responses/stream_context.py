@@ -55,6 +55,25 @@ class MessageItemState:
 
 
 @dataclass
+class InboundParts:
+    """The IR block and emitted refusal length for each Responses wire part."""
+
+    blocks: dict[tuple[int, int], int] = field(default_factory=dict)
+    refusal_lengths: dict[tuple[int, int], int] = field(default_factory=dict)
+
+    @classmethod
+    def for_context(cls, context: StreamContext) -> InboundParts:
+        """Keep reader state on the caller's stream, even for the public base type."""
+        # Metadata may be shared across contexts. Keep this private to the
+        # instance, and leave lifecycle updates on the original context.
+        state = vars(context).get("_responses_inbound_parts")
+        if state is None:
+            state = cls()
+            vars(context)["_responses_inbound_parts"] = state
+        return state
+
+
+@dataclass
 class OpenResponsesStreamContext(StreamContext):
     """Stream context with OpenAI Responses API specific state.
 
@@ -137,14 +156,6 @@ class OpenResponsesStreamContext(StreamContext):
     # Inbound-only, like _inbound_reasoning_item_id.
     _inbound_message_item_id: str = ""
     _inbound_message_phase: str = ""
-    # IR block allocated when each inbound (output_index, content_index) opens.
-    _inbound_part_blocks: dict[tuple[int, int], int] = field(
-        default_factory=dict, repr=False
-    )
-    # Number of refusal characters already emitted for each incoming part.
-    _inbound_refusal_lengths: dict[tuple[int, int], int] = field(
-        default_factory=dict, repr=False
-    )
 
     # Whether this turn already wrote a refusal as a content part.  The finish
     # handler synthesises one from ``provider_metadata.refusal_text`` for a
