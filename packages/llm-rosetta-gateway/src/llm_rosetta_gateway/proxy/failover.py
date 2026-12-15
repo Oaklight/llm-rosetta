@@ -1,12 +1,14 @@
 """Failover when the lane serving a request cannot answer.
 
-Two kinds of refusal qualify, and they leave different parts of the route
+Three kinds of refusal qualify, and they leave different parts of the route
 standing:
 
 - A **credential-level** one — an allowance that ran out (a ``429`` the quota
   probe can explain, or a ``402``) — removes the refusing provider. Other
   providers sharing its ring may serve with an untried eligible key. A keyless
   refusal removes only the provider that answered.
+- A **channel-level** one — a project denial — removes the channel that
+  answered, without marking its shared credential as refused.
 - A **content-level** one — a transient upstream status (``5xx``, ``408``,
   ``529``), or a first token that never came — is about the upstream model that
   answered.  Only that lane leaves, the provider's siblings are tried first,
@@ -177,6 +179,10 @@ def failover_candidates(
             )
         else:
             return
+    elif decision.scope is RefusalScope.CHANNEL:
+        target = reselect_after_unusable_provider(
+            selection, exclude=route.provider_name, resolve=config.resolve
+        )
     else:
         # Each credential refusal excludes at least this provider, even when
         # another channel can use the next key. The route bounds the walk.

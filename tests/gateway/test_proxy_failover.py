@@ -1155,6 +1155,32 @@ class TestTheCredentialWalk:
             f"https://{next_provider}.test",
         ]
 
+    @pytest.mark.parametrize("stream", [False, True], ids=["json", "pre-event-sse"])
+    @pytest.mark.parametrize("pinned", [False, True], ids=["unpinned", "hard-pin"])
+    def test_project_denial_leaves_the_shared_key_usable(self, stream, pinned):
+        config = _group_route("placeholder", ("alpha", "beta"))
+        refusal = _forbidden(
+            b'{"error":{"status":"PERMISSION_DENIED","details":['
+            b'{"@type":"type.googleapis.com/google.rpc.ErrorInfo",'
+            b'"reason":"USER_PROJECT_DENIED","metadata":{"consumer":"projects/alpha"}}]}}'
+        )
+        pin = "g/alpha" if pinned else None
+        if stream:
+            transport = _StreamTransport(
+                _ErrorStream(403, refusal.error_text), _EmptyStream()
+            )
+            response, _ = _run_stream(config, transport, pin=pin)
+        else:
+            transport = _Transport(refusal, _ok())
+            response, _ = _run(config, transport, pin=pin)
+        assert response.status_code == (403 if pinned else 200)
+        assert transport.calls == (
+            ["https://alpha.test"]
+            if pinned
+            else ["https://alpha.test", "https://beta.test"]
+        )
+        assert transport.credentials == ["placeholder"] * len(transport.calls)
+
     @pytest.mark.parametrize("stream", [False, True])
     @pytest.mark.parametrize("keyless", [False, True], ids=["ring", "keyless"])
     def test_group_only_tries_a_usable_sibling(self, stream, keyless):

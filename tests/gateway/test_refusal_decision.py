@@ -266,7 +266,7 @@ GOOGLE_CONSUMER_403 = (
 
 @pytest.mark.parametrize(
     "body",
-    [OPENCODE_403, OPENAI_ADMIN_403, GOOGLE_USER_PROJECT_403, GOOGLE_CONSUMER_403],
+    [OPENCODE_403, OPENAI_ADMIN_403, GOOGLE_CONSUMER_403],
 )
 def test_a_measured_403_body_is_the_credentials_state(monkeypatch, body):
     """The built-in fallback covers the spellings already captured."""
@@ -278,6 +278,15 @@ def test_a_measured_403_body_is_the_credentials_state(monkeypatch, body):
     assert decision.scope is RefusalScope.CREDENTIAL
     assert decision.signal.status_code == 403
     assert calls == [("credential", 403, None)]
+
+
+def test_a_project_denial_does_not_demote_the_shared_credential(monkeypatch):
+    calls = _record_ladder(monkeypatch)
+    decision, consulted = _decide(monkeypatch, status=403, body=GOOGLE_USER_PROJECT_403)
+    assert decision.action is RefusalAction.FAILOVER
+    assert decision.scope is RefusalScope.CHANNEL
+    assert not consulted
+    assert not calls
 
 
 def test_every_catalogue_row_carries_the_body_it_was_captured_from():

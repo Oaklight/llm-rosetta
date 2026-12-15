@@ -39,6 +39,7 @@ from ..error_codes.matching import (
     annotate_tool_errors,
     classify_auth_error,
     classify_upstream_error,
+    is_project_denial,
     match_error_class,
     match_soft_error as _check_soft_errors,
     rewrite_session_policy_error,
@@ -573,6 +574,8 @@ class RefusalScope(str, Enum):
     #: One key's state — a ``429``, a ``402``, a spent allowance.  Every lane
     #: of the provider shares the key, so all of them are out for the retry.
     CREDENTIAL = "credential"
+    #: The project served by this channel refused; its key may serve another.
+    CHANNEL = "channel"
     #: One upstream model's failure — a transient status, a first token that
     #: never came.  The provider's other lanes may still serve.
     LANE = "lane"
@@ -655,6 +658,18 @@ async def decide_on_refusal(
             signal=UpstreamRefusal(status_code, f"upstream {status_code}"),
             scope=RefusalScope.LANE,
         )
+    matched = match_error_class(status_code, error_text, error_class_rules)
+    if (
+        matched is not None
+        and matched.error_class == ErrorClass.CREDENTIAL
+        and is_project_denial(error_text)
+    ):
+        # Project IAM is not a quota signal. Do not demote the shared key.
+        return RefusalDecision(
+            RefusalAction.FAILOVER,
+            signal=UpstreamRefusal(status_code, "upstream project denied"),
+            scope=RefusalScope.CHANNEL,
+        )
     refusal, signal = _quota_refusal(provider_info, status_code, error_text)
     if refusal is None and status_code == 429:
         # No probe could classify it, but the status is unambiguous: this lane
@@ -681,7 +696,6 @@ async def decide_on_refusal(
             signal=UpstreamRefusal(status_code, f"upstream {status_code}"),
             scope=RefusalScope.CREDENTIAL,
         )
-    matched = match_error_class(status_code, error_text, error_class_rules)
     if matched is not None and matched.error_class == ErrorClass.CREDENTIAL:
         # The body says the serving account cannot answer, whatever the
         # request was: the same demote-and-reselect walk as 402/429.
