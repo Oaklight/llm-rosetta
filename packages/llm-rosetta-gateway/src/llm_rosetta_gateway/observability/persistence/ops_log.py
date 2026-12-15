@@ -16,22 +16,23 @@ from ._common import (
 from ._state import _StoreState
 
 
+# SQLite stores this SQL literally in sqlite_master; keep its original spacing.
 _OPS_LOG_SCHEMA = """
-CREATE TABLE IF NOT EXISTS ops_log (
-    id          TEXT PRIMARY KEY,
-    timestamp   TEXT NOT NULL,
-    event_type  TEXT NOT NULL,
-    severity    TEXT NOT NULL,
-    message     TEXT NOT NULL,
-    details     TEXT,
-    source      TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_ol_timestamp
-    ON ops_log(timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_ol_event_type
-    ON ops_log(event_type);
-CREATE INDEX IF NOT EXISTS idx_ol_severity_ts
-    ON ops_log(severity, timestamp DESC);
+            CREATE TABLE IF NOT EXISTS ops_log (
+                id          TEXT PRIMARY KEY,
+                timestamp   TEXT NOT NULL,
+                event_type  TEXT NOT NULL,
+                severity    TEXT NOT NULL,
+                message     TEXT NOT NULL,
+                details     TEXT,
+                source      TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_ol_timestamp
+                ON ops_log(timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_ol_event_type
+                ON ops_log(event_type);
+            CREATE INDEX IF NOT EXISTS idx_ol_severity_ts
+                ON ops_log(severity, timestamp DESC);
 """
 _INSERT_OPS_LOG = (
     "INSERT OR IGNORE INTO ops_log "
