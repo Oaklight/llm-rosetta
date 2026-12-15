@@ -9,33 +9,54 @@ mkdir -p "$CONFIG_DIR" 2>/dev/null || true
 # so the image also sets LLM_ROSETTA_HOME=/config.
 # Values from the environment are data, not shell expressions. Expand a
 # leading home shorthand and anchor relative paths before building PATH.
+# Match getpwnam by name (getent also accepts numeric uids). Minimal images
+# without getent use their local account database.
+account_home() {
+	if [ "${1#-}" = "$1" ] && command -v getent >/dev/null 2>&1; then
+		getent passwd "$1"
+	else
+		cat /etc/passwd
+	fi | ACCOUNT="$1" awk -F: '$1 == ENVIRON["ACCOUNT"] { print $6; exit }'
+}
 absolute_path() {
 	case "$1" in
-	'~') printf '%s\n' "$HOME" ;;
-	'~/'*) printf '%s/%s\n' "${HOME%/}" "${1#\~/}" ;;
+	\~) printf '%s\n' "$HOME" ;;
+	\~/*) printf '%s/%s\n' "${HOME%/}" "${1#\~/}" ;;
+	\~*)
+		name=${1%%/*}
+		home=$(account_home "${name#\~}")
+		if [ -z "$home" ]; then
+			printf 'error: could not determine home directory for %s\n' "$name" >&2
+			return 1
+		fi
+		case "$1" in
+		"$name" | "$name/") printf '%s\n' "$home" ;;
+		*) printf '%s/%s\n' "${home%/}" "${1#*/}" ;;
+		esac
+		;;
 	/*) printf '%s\n' "$1" ;;
 	*) printf '%s/%s\n' "${PWD%/}" "$1" ;;
 	esac
 }
-LLM_ROSETTA_HOME=$(absolute_path "${LLM_ROSETTA_HOME:-$CONFIG_DIR}")
+LLM_ROSETTA_HOME=$(absolute_path "${LLM_ROSETTA_HOME:-$CONFIG_DIR}") || exit 1
 export LLM_ROSETTA_HOME
 
 # Create and check the default extensions directory under the resolved root.
 if [ -z "${LLM_ROSETTA_EXTENSIONS_DIR:-}" ]; then
-	LLM_ROSETTA_EXTENSIONS_DIR=$LLM_ROSETTA_HOME/extensions
+	LLM_ROSETTA_EXTENSIONS_DIR=${LLM_ROSETTA_HOME%/}/extensions
 	if ! mkdir -p "$LLM_ROSETTA_EXTENSIONS_DIR" 2>/dev/null || [ ! -w "$LLM_ROSETTA_EXTENSIONS_DIR" ]; then
 		echo "error: cannot use $LLM_ROSETTA_EXTENSIONS_DIR for installed extensions as uid $(id -u); the mounted directory must be writable by that uid (chown it on the host, or set PUID/PGID to its owner), or set LLM_ROSETTA_EXTENSIONS_DIR" >&2
 		exit 1
 	fi
 else
-	LLM_ROSETTA_EXTENSIONS_DIR=$(absolute_path "$LLM_ROSETTA_EXTENSIONS_DIR")
+	LLM_ROSETTA_EXTENSIONS_DIR=$(absolute_path "$LLM_ROSETTA_EXTENSIONS_DIR") || exit 1
 fi
 export LLM_ROSETTA_EXTENSIONS_DIR
 
 # Prepend the tool links so a CLI installed after startup is found on PATH.
-LLM_ROSETTA_TOOLS_DIR=$(absolute_path "${LLM_ROSETTA_TOOLS_DIR:-$LLM_ROSETTA_HOME/tools}")
+LLM_ROSETTA_TOOLS_DIR=$(absolute_path "${LLM_ROSETTA_TOOLS_DIR:-${LLM_ROSETTA_HOME%/}/tools}") || exit 1
 export LLM_ROSETTA_TOOLS_DIR
-PATH=$LLM_ROSETTA_TOOLS_DIR/bin:$PATH
+PATH=${LLM_ROSETTA_TOOLS_DIR%/}/bin:$PATH
 export PATH
 
 if [ "${1#-}" != "$1" ]; then
