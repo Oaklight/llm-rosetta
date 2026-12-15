@@ -372,15 +372,87 @@ class TestTheDeadline:
         assert transport.calls == ["https://a.test"]
         assert "failover" not in profile
 
-    def test_without_failover_or_deadline_nothing_waits(self):
-        """A route with no pre-event decision can deliver headers immediately."""
-        config = _config(budget=None, opt_in=False)
-        transport = _Transport(_StalledStream())
+    def test_reset_without_failover_or_deadline_refuses_the_lane(self):
+        from llm_rosetta_gateway.routing.eligibility import lane_eligibility
 
+        class ResetStream(_StalledStream):
+            async def __anext__(self) -> Any:
+                raise ConnectionResetError("reset before first chunk")
+
+        config = _config(budget=None, opt_in=False)
+        failed = ResetStream()
+        transport = _Transport(failed)
         response, profile = _run_stream(config, transport)
 
-        assert isinstance(response, StreamingResponse)
-        assert "first_token_timeout_ms" not in profile
+        assert response.status_code == 502
+        assert transport.calls == ["https://a.test"]
+        assert failed.closed
+        assert lane_eligibility(config.providers["a"], "a", lane="m").sunk
+        assert "failover" not in profile
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("streaming", [True, False], ids=["sse", "buffered"])
+    async def test_truncated_http_error_body_retries_before_commit(self, streaming):
+        from llm_rosetta_gateway.proxy import handle_non_streaming
+        from llm_rosetta_gateway.routing.eligibility import lane_eligibility
+        from llm_rosetta_gateway.transport.http.transport import HttpTransport
+
+        paths = []
+
+        async def upstream(reader, writer):
+            headers = await reader.readuntil(b"\r\n\r\n")
+            path = headers.split(b" ")[1]
+            paths.append(path)
+            if path.startswith(b"/a/"):
+                reply = b"HTTP/1.1 503 Unavailable\r\nContent-Length: 50\r\n\r\npartial"
+            else:
+                body = b"data: " + json.dumps(_CHUNK).encode() + b"\n\ndata: [DONE]\n\n"
+                reply = (
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                    + body
+                )
+            writer.write(reply)
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+
+        server = await asyncio.start_server(upstream, "127.0.0.1", 0)
+        transport = HttpTransport()
+        async with server:
+            config = _config(budget=1000)
+            for name, provider in config.providers.items():
+                provider.base_url = (
+                    f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/{name}"
+                )
+                provider.stream_required = True
+            selection = config.selection_context("m", "chat_completions")
+            route, provider = config.resolve(selection)
+            handle = handle_streaming if streaming else handle_non_streaming
+            try:
+                response, profile = await handle(
+                    route,
+                    provider,
+                    {**_REQUEST, "stream": streaming},
+                    selection=selection,
+                    config=config,
+                    transport=transport,
+                )
+                assert response.status_code == 200
+                if streaming:
+                    assert isinstance(response, StreamingResponse)
+                    chunks = [chunk async for chunk in response._generator]
+                    assert "hi" in str(chunks)
+                else:
+                    assert not isinstance(response, StreamingResponse)
+                    assert (
+                        json.loads(response.body)["choices"][0]["message"]["content"]
+                        == "hi"
+                    )
+                assert [path.split(b"/")[1] for path in paths] == [b"a", b"b"]
+                assert profile["failover"]["scope"] == "lane"
+                assert lane_eligibility(config.providers["a"], "a", lane="m").sunk
+            finally:
+                await transport.close()
 
 
 class TestThePrefetchedChunk:

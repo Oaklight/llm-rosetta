@@ -416,14 +416,13 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         if rejection is not None:
             return rejection, profile
         try:
-            stream, first_chunk, chunk_iterator = await open_stream(
+            stream, first_chunk, chunk_iterator, error_text = await open_stream(
                 transport.send_streaming(
                     provider_info,
                     upstream_url,
                     target_body,
                     extra_headers=extra_headers,
                 ),
-                prefetch=True,
                 profile=profile,
             )
         except UpstreamConnectionError as exc:
@@ -464,7 +463,6 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
             clear_upstream_rate_limit(provider_info)
             attempt.served()
             break
-        error_text = await stream.read_error()
         status = stream.status_code
         await stream.close()
         stream = None

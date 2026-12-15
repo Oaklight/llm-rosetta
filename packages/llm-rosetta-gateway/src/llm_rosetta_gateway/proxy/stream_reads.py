@@ -46,11 +46,10 @@ def _first_event_deadline(budget_ms: int | None) -> Iterator[None]:
 async def open_stream(
     opening: Awaitable[Any],
     *,
-    prefetch: bool,
     profile: dict[str, Any],
     budget_ms: int | None = None,
-) -> tuple[Any, dict[str, Any] | None, AsyncIterator[dict[str, Any]] | None]:
-    """Open an upstream and optionally read one event under a single deadline."""
+) -> tuple[Any, dict[str, Any] | None, AsyncIterator[dict[str, Any]] | None, str]:
+    """Read the first event or the complete refusal before committing a response."""
     stream = None
     connected_at = None
     start = time.perf_counter()
@@ -58,10 +57,13 @@ async def open_stream(
         with _first_event_deadline(budget_ms):
             stream = await opening
             connected_at = time.perf_counter()
-            if prefetch and not stream.is_error:
-                chunk, iterator = await _first_event(stream)
-                return stream, chunk, iterator
-            return stream, None, None
+            try:
+                if stream.is_error:
+                    return stream, None, None, await stream.read_error()
+                iterator = aiter(stream)
+                return stream, await anext(iterator, None), iterator, ""
+            except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+                raise UpstreamConnectionError(str(exc)) from exc
     except BaseException:
         if stream is not None:
             await close_quietly(stream)
@@ -70,17 +72,6 @@ async def open_stream(
         profile["stream_connect_ms"] = round(
             ((connected_at or time.perf_counter()) - start) * 1000, 2
         )
-
-
-async def _first_event(
-    stream: Any,
-) -> tuple[dict[str, Any] | None, AsyncIterator[dict[str, Any]]]:
-    """Read one event and keep its iterator; normalize transport read failures."""
-    iterator = aiter(stream)
-    try:
-        return await anext(iterator, None), iterator
-    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
-        raise UpstreamConnectionError(str(exc)) from exc
 
 
 async def close_quietly(stream: Any) -> None:

@@ -245,15 +245,6 @@ class FirstTokenDeadline:
         return f"no first token within {self.budget_ms} ms"
 
 
-def _prefetch_first_event(
-    config: Any, selection: SelectionContext, budget_ms: int | None
-) -> bool:
-    """Wait before committing headers only when the first read affects routing."""
-    return budget_ms is not None or selection.model in getattr(
-        config, "model_failover", {}
-    )
-
-
 def _first_token_budget(selection: SelectionContext) -> int | None:
     """The model's first-token deadline in milliseconds, when it sets one.
 
@@ -989,7 +980,6 @@ async def handle_streaming(  # noqa: C901
         selection=selection,
     )
     budget_ms = _first_token_budget(selection)
-    check_first = _prefetch_first_event(config, selection, budget_ms)
     timed_out = False
     first_chunk = None
     chunk_iterator = None
@@ -999,14 +989,13 @@ async def handle_streaming(  # noqa: C901
             return rejection, profile
         t_connect = time.perf_counter()
         try:
-            stream, first_chunk, chunk_iterator = await open_stream(
+            stream, first_chunk, chunk_iterator, stream_error_text = await open_stream(
                 lane_transport.send_streaming(
                     provider_info,
                     upstream_url,
                     target_body,
                     extra_headers=extra_headers,
                 ),
-                prefetch=check_first,
                 profile=profile,
                 budget_ms=budget_ms,
             )
@@ -1047,8 +1036,6 @@ async def handle_streaming(  # noqa: C901
             stream_error_text = None
             break
 
-        # Read and close the error stream before deciding on retry
-        stream_error_text = await stream.read_error()
         stream_error_code = stream.status_code
         await stream.close()
         stream = None
