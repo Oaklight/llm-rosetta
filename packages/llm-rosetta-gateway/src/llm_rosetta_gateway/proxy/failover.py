@@ -20,7 +20,7 @@ the older ``failover_on_quota``).  What a content-level refusal may spend is
 credential-level refusal removes at least the provider that refused, so the
 walk is bounded by the number of providers on the route.
 
-Both handlers use this module the same way: ask :func:`prepare_failover`, and
+Both handlers use this module the same way: ask :func:`failover_candidates`, and
 when it returns a target, run the whole request again against it and record the
 outcome with :func:`record_failover`.  The streaming handler reaches this
 before it has written anything to the client, which is the only point at which
@@ -39,6 +39,7 @@ from ..routing.failover import (
     reselect_after_credential_refusal,
     reselect_after_lane_refusal,
     reselect_after_provider_denial,
+    reselect_after_unusable_provider,
 )
 
 from .lifecycle import current_lifecycle
@@ -125,7 +126,7 @@ def admit_route(
     return target
 
 
-def prepare_failover(
+def failover_candidates(
     config: GatewayConfig | None,
     selection: SelectionContext,
     route: ResolvedRoute,
@@ -133,29 +134,28 @@ def prepare_failover(
     *,
     decision: RefusalDecision,
     budget: FailoverBudget,
-) -> tuple[ResolvedRoute, ProviderInfo, dict[str, Any], FailoverBudget] | None:
+) -> Iterator[tuple[ResolvedRoute, ProviderInfo, dict[str, Any], FailoverBudget]]:
     """Decide whether this request may be tried on another lane or provider.
 
     The model must have opted in — a different lane is a different prompt
     cache and possibly a different model build — and the budget must still
     allow the attempt the refusal earns.
 
-    Returns:
-        ``(route, provider_info, body, budget)`` for the next attempt, with the
-        body carrying the new lane's upstream model name and the budget
-        recording what the attempt spends, or ``None`` when there will not be
-        one.
+    Yields:
+        A route, transport config, rewritten body and budget for a retry.
+        The caller returns after a send. It asks for another candidate only
+        when the previous candidate lost its last eligible key before sending.
     """
     from ..observability.logging import get_logger
     from .errors import RefusalScope
 
     if config is None:
-        return None
+        return
     if selection.model not in getattr(config, "model_failover", {}):
-        return None
+        return
     if decision.scope is RefusalScope.LANE:
         if budget.spent >= _CONTENT_RETRIES:
-            return None
+            return
         if not budget.lane_retried:
             target = reselect_after_lane_refusal(
                 selection, lane=_refused_lane(selection, route), resolve=config.resolve
@@ -169,44 +169,43 @@ def prepare_failover(
                 try_siblings=False,
             )
         else:
-            return None
+            return
     else:
         # Each credential refusal excludes at least this provider, even when
         # another channel can use the next key. The route bounds the walk.
         target = reselect_after_credential_refusal(
             selection, exclude=route.provider_name, resolve=config.resolve
         )
-    target = admit_route(config, selection, target)
-    if target is None:
-        if decision.scope is RefusalScope.CREDENTIAL:
-            # The client receives the upstream's own refusal, whatever status
-            # it was, so this line is the only trace of why the request was
-            # not tried anywhere else: the route had no other usable lane.
-            get_logger().warning(
-                "No other lane for model %s after %s on %s; "
-                "returning the upstream refusal",
-                selection.model,
-                getattr(decision.signal, "reason", None) or "upstream refusal",
-                lane_label(route.provider_name, route.upstream_model),
-            )
-        return None
-    new_route, new_pinfo = target
-    new_pinfo = new_pinfo.without_credentials(
-        selection.refused_credentials.get(new_pinfo.key_ring, frozenset())
-    )
-    reason = getattr(decision.signal, "reason", None) or "upstream refusal"
-    get_logger().warning(
-        "Upstream failover for model %s: %s -> %s (%s)",
-        selection.model,
-        lane_label(route.provider_name, route.upstream_model),
-        lane_label(new_route.provider_name, new_route.upstream_model),
-        reason,
-    )
-    retry_body = dict(body)
-    # The client's model name may have been replaced by the first lane's
-    # upstream alias; the next lane gets its own, or the original name.
-    retry_body["model"] = new_route.upstream_model or selection.model
-    return new_route, new_pinfo, retry_body, budget.after(route, new_route)
+    while (target := admit_route(config, selection, target)) is not None:
+        new_route, new_pinfo = target
+        new_pinfo = new_pinfo.without_credentials(
+            selection.refused_credentials.get(new_pinfo.key_ring, frozenset())
+        )
+        reason = getattr(decision.signal, "reason", None) or "upstream refusal"
+        get_logger().warning(
+            "Upstream failover for model %s: %s -> %s (%s)",
+            selection.model,
+            lane_label(route.provider_name, route.upstream_model),
+            lane_label(new_route.provider_name, new_route.upstream_model),
+            reason,
+        )
+        retry_body = dict(body)
+        # The client's model name may have been replaced by the first lane's
+        # upstream alias; the next lane gets its own, or the original name.
+        retry_body["model"] = new_route.upstream_model or selection.model
+        yield new_route, new_pinfo, retry_body, budget.after(route, new_route)
+        # Only an unsent candidate resumes this iterator. It cannot take another
+        # turn, and its admission cost no send and no retry budget.
+        target = reselect_after_unusable_provider(
+            selection, exclude=new_route.provider_name, resolve=config.resolve
+        )
+    if decision.scope is RefusalScope.CREDENTIAL:
+        get_logger().warning(
+            "No other lane for model %s after %s on %s; returning the upstream refusal",
+            selection.model,
+            getattr(decision.signal, "reason", None) or "upstream refusal",
+            lane_label(route.provider_name, route.upstream_model),
+        )
 
 
 class RoutedModel(Protocol):

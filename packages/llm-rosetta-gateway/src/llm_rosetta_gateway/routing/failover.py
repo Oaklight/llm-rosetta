@@ -89,7 +89,6 @@ def reselect_after_credential_refusal(
         serve — in which case the caller reports the upstream's own refusal
         rather than inventing a different story.
     """
-    excluded = {exclude}
     refused = selection.providers.get(exclude)
     if (
         refused is not None
@@ -100,11 +99,23 @@ def reselect_after_credential_refusal(
             credential
         }
         selection.refused_credentials[ring] = fingerprints
-        if not ring.any_usable(fingerprints):
+    return reselect_after_unusable_provider(selection, exclude=exclude, resolve=resolve)
+
+
+def reselect_after_unusable_provider(
+    selection: SelectionContext, *, exclude: str, resolve: _Resolve
+) -> tuple[ResolvedRoute, ProviderInfo] | None:
+    """Skip this provider and siblings proven unable to use their shared ring."""
+    excluded = {exclude}
+    info = selection.providers.get(exclude)
+    if info is not None and not info.keyless:
+        ring = info.key_ring
+        refused = selection.refused_credentials.get(ring)
+        if refused and not ring.any_usable(refused):
             excluded.update(
                 name
-                for name, info in selection.providers.items()
-                if not info.keyless and info.key_ring is ring
+                for name, sibling in selection.providers.items()
+                if not sibling.keyless and sibling.key_ring is ring
             )
     selection.with_failover_excluded(selection.failover_excluded | excluded)
     return _resolve_or_none(selection, resolve)
