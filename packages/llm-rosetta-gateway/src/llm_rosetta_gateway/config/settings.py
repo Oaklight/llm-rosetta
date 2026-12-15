@@ -99,6 +99,7 @@ def configure_extensions() -> str | None:
     """
     from llm_rosetta.api import EXTENSIONS_DIR_ENV, configure_extensions_dir
 
+    _prepend_tools_bin()
     if os.environ.get(EXTENSIONS_DIR_ENV):
         # The operator named a directory.  The ``llm-rosetta ext`` commands read
         # the same variable, so installing with them and serving from here meet
@@ -106,7 +107,6 @@ def configure_extensions() -> str | None:
         return None
     target = str(paths.extensions())
     configure_extensions_dir(target)
-    _prepend_tools_bin()
     return target
 
 

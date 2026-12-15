@@ -27,6 +27,8 @@ from ._install import (
     remove_extension,
 )
 
+from ._tools import _read_state
+
 #: The links of the shared Node.js; kept in step with ``_tools._NODE_LINKS``.
 _NODE_LINKS = ("node", "npm", "npx")
 
@@ -219,7 +221,15 @@ def plan_removal(
     tools_root = Path(tools) if tools is not None else tools_dir()
     own = tools_root / ext_id
     keep: list[PathEntry] = []
-    if own.is_dir():
+    if own.is_dir() and _read_state(own).get("extensions_dir") != str(target.resolve()):
+        # An id is not proof of ownership: two extension directories can share
+        # one tools override. Older receipts have no owner; keep them too.
+        keep.append(
+            PathEntry(
+                str(own), 0, "installed by another or unknown extensions directory"
+            )
+        )
+    elif own.is_dir():
         delete += [_entry(link) for link in _shared_links(tools_root, ext_id)]
         delete.append(_entry(own))
         node = tools_root / "node"

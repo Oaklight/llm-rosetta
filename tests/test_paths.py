@@ -14,6 +14,7 @@ from llm_rosetta import paths
 from llm_rosetta.extensions import ExtensionInstallError, extensions_dir
 
 VARIABLES = (
+    "LLM_ROSETTA_BINARY_LAYOUT",
     paths.HOME_ENV,
     paths.EXTENSIONS_ENV,
     paths.TOOLS_ENV,
@@ -129,10 +130,13 @@ def test_the_extension_directory_variable_still_wins(monkeypatch, tmp_path):
     assert paths.extensions() == tmp_path / "exts"
 
 
-def test_the_extension_override_does_not_move_tools(monkeypatch, tmp_path):
+@pytest.mark.parametrize("binary", [False, True])
+def test_tools_keep_the_install_layout(monkeypatch, tmp_path, binary):
+    if binary:
+        monkeypatch.setenv("LLM_ROSETTA_BINARY_LAYOUT", "1")
     monkeypatch.setenv(paths.EXTENSIONS_ENV, str(tmp_path / "exts"))
     monkeypatch.setenv(paths.HOME_ENV, str(tmp_path / "root"))
-    assert paths.tools() == tmp_path / "root" / "tools"
+    assert paths.tools() == (tmp_path / "root" if binary else tmp_path) / "tools"
 
 
 def test_the_tools_variable_still_wins(monkeypatch, tmp_path):

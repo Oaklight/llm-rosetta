@@ -77,7 +77,7 @@ def tools_dir() -> Path:
         ExtensionsDirError: No tools override or usable ROOT was found.
     """
     try:
-        return paths.tools()
+        return paths._tools_for(_CONFIGURED[0] if _CONFIGURED else None)
     except paths.HomeError as exc:
         raise ExtensionsDirError(
             f"cannot choose a default tools directory: {exc}. "

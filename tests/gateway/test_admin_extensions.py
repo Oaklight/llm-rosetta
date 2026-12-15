@@ -556,14 +556,17 @@ def _call(handler, app, *args, body=None):
 
 
 @pytest.fixture
-def installed_tool(tmp_path: Path, monkeypatch) -> Path:
+def installed_tool(tmp_path: Path, monkeypatch, ext_dir: Path) -> Path:
     """Stage an installed acme program under ROOT, not beside the extensions."""
     root = tmp_path / "runtime"
     monkeypatch.setenv("LLM_ROSETTA_HOME", str(root))
+    monkeypatch.setenv("LLM_ROSETTA_BINARY_LAYOUT", "1")
     monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
     program = root / "tools" / "acme"
     (program / "release-1.0.0").mkdir(parents=True)
-    (program / "installed.json").write_text("{}")
+    (program / "installed.json").write_text(
+        json.dumps({"extensions_dir": str(ext_dir)})
+    )
     return program
 
 

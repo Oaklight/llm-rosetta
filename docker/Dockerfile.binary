@@ -37,7 +37,8 @@ RUN if command -v apk >/dev/null 2>&1; then \
 # explicitly because a numeric uid has no passwd entry.
 RUN mkdir -p /config /home/appuser && \
     chown 1000:1000 /config /home/appuser
-ENV LLM_ROSETTA_HOME=/config HOME=/home/appuser
+# docker exec bypasses the entrypoint but must use the same tools default.
+ENV LLM_ROSETTA_BINARY_LAYOUT=1 LLM_ROSETTA_HOME=/config HOME=/home/appuser
 VOLUME /config
 
 COPY --chmod=755 docker/entrypoint-binary.sh /entrypoint.sh
