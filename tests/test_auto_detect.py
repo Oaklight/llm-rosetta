@@ -459,6 +459,44 @@ class TestConvert:
         assert "messages" in chat_body
         assert chat_body["messages"][0]["content"] == "Hello"
 
+    @pytest.mark.parametrize("refusal", ["I cannot do that", ""])
+    def test_convert_responses_history_distinguishes_absent_and_explicit_refusal(
+        self, refusal
+    ):
+        request = {
+            "model": "m",
+            "input": [
+                {"role": "user", "content": "Hello"},
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Hi"}],
+                },
+                {"role": "user", "content": "One more question"},
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "refusal", "refusal": refusal}],
+                },
+                {"role": "user", "content": "Try something else"},
+            ],
+        }
+
+        messages = convert(
+            request, "chat_completions", source_provider="open_responses"
+        )["messages"]
+
+        assert [m["role"] for m in messages] == [
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+        ]
+        assert messages[1]["content"] == "Hi"
+        assert "refusal" not in messages[1]
+        assert messages[3]["refusal"] == refusal
+
     def test_convert_with_multimodal_content(self):
         """测试多模态内容的转换"""
         openai_body = {
