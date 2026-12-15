@@ -247,17 +247,23 @@ class TestRemove:
 
 
 class TestSharedToolOwnership:
-    def test_removing_the_owner_keeps_the_tool_for_another_install(self, layout, tmp_path):
+    def test_removing_the_owner_keeps_the_tool_for_another_install(
+        self, layout, tmp_path
+    ):
         dest, tools = layout
         other_dest = tmp_path / "install-b" / "extensions"
         _extension(dest, "acme")
         _extension(other_dest, "acme")
         _program(tools, "acme")
         # The receipt has both owners; either directory may be removed safely.
-        (tools / "acme" / "installed.json").write_text(json.dumps({
-            "extensions_dir": str(dest.resolve()),
-            "extensions_dirs": [str(dest.resolve()), str(other_dest.resolve())],
-        }))
+        (tools / "acme" / "installed.json").write_text(
+            json.dumps(
+                {
+                    "extensions_dir": str(dest.resolve()),
+                    "extensions_dirs": [str(dest.resolve()), str(other_dest.resolve())],
+                }
+            )
+        )
         plan = plan_removal("acme", dest=dest, tools=tools)
         assert str(tools / "acme") not in [e.path for e in plan.delete]
         assert str(tools / "bin" / "acme") not in [e.path for e in plan.delete]

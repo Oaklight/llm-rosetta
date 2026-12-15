@@ -448,10 +448,6 @@ def test_the_image_default_still_gets_the_writable_check(tmp_path):
 
 def test_home_unset_and_relative_match_direct_core(tmp_path, monkeypatch):
     """The shell path expansion matches Python when HOME is unset or relative."""
-    import pwd, sys
-
-    uid = os.getuid()
-    account_home = pwd.getpwuid(uid).pw_dir
     monkeypatch.chdir(tmp_path)
     original_home = os.environ.get("HOME")
     for home in (None, "", "relhome", "~/foo"):
@@ -461,9 +457,14 @@ def test_home_unset_and_relative_match_direct_core(tmp_path, monkeypatch):
         else:
             monkeypatch.setenv("HOME", home)
             os.environ["HOME"] = home
-        env = {"HOME": home, "LLM_ROSETTA_EXTENSIONS_DIR": "~/plugins",
-               "LLM_ROSETTA_HOME": str(tmp_path / "root")}
-        result, _ = _run("entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env)
+        env = {
+            "HOME": home,
+            "LLM_ROSETTA_EXTENSIONS_DIR": "~/plugins",
+            "LLM_ROSETTA_HOME": str(tmp_path / "root"),
+        }
+        result, _ = _run(
+            "entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env
+        )
         try:
             core = str(Path("~/plugins").expanduser())
             if not os.path.isabs(core):
@@ -471,7 +472,10 @@ def test_home_unset_and_relative_match_direct_core(tmp_path, monkeypatch):
         except RuntimeError:
             # A syntactically unusable HOME (e.g. another ~name) is rejected by
             # both core and the entrypoint instead of creating a magic path.
-            assert result.returncode != 0 and "could not determine home directory" in result.stderr
+            assert (
+                result.returncode != 0
+                and "could not determine home directory" in result.stderr
+            )
             continue
         assert result.returncode == 0, result.stderr
         seen = _stub_env(tmp_path)
