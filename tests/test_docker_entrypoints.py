@@ -453,19 +453,30 @@ def test_home_unset_and_relative_match_direct_core(tmp_path, monkeypatch):
     uid = os.getuid()
     account_home = pwd.getpwuid(uid).pw_dir
     monkeypatch.chdir(tmp_path)
-    for home in (None, "relhome"):
-        monkeypatch.setenv("HOME", home) if home is not None else monkeypatch.delenv("HOME", raising=False)
+    original_home = os.environ.get("HOME")
+    for home in (None, "", "relhome", "~/foo"):
+        if home is None:
+            monkeypatch.delenv("HOME", raising=False)
+            os.environ.pop("HOME", None)
+        else:
+            monkeypatch.setenv("HOME", home)
+            os.environ["HOME"] = home
         env = {"HOME": home, "LLM_ROSETTA_EXTENSIONS_DIR": "~/plugins",
                "LLM_ROSETTA_HOME": str(tmp_path / "root")}
         result, _ = _run("entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env)
-        assert result.returncode == 0, result.stderr
-        seen = _stub_env(tmp_path)
         try:
             core = str(Path("~/plugins").expanduser())
             if not os.path.isabs(core):
                 core = os.path.abspath(core)
-            assert seen["EXT"] == core
         except RuntimeError:
-            # No passwd entry: the shell may reject it too; the test image here
-            # has UID 1000's account, so this branch documents the constraint.
-            assert account_home
+            # A syntactically unusable HOME (e.g. another ~name) is rejected by
+            # both core and the entrypoint instead of creating a magic path.
+            assert result.returncode != 0 and "could not determine home directory" in result.stderr
+            continue
+        assert result.returncode == 0, result.stderr
+        seen = _stub_env(tmp_path)
+        assert seen["EXT"] == core
+    if original_home is None:
+        os.environ.pop("HOME", None)
+    else:
+        os.environ["HOME"] = original_home

@@ -18,10 +18,16 @@ account_home() {
 		cat /etc/passwd
 	fi | ACCOUNT="$1" awk -F: '$1 == ENVIRON["ACCOUNT"] { print $6; exit }'
 }
-current_home() {
-	if [ -n "${HOME:-}" ]; then
-		absolute_path "$HOME"
-	elif command -v getent >/dev/null 2>&1; then
+tilde_home() {
+	if [ -n "${HOME+x}" ]; then
+		case "$HOME" in
+		'') printf '/\n'; return 0 ;;
+		~*) return 2 ;;
+		esac
+		printf '%s\n' "$HOME"
+		return 0
+	fi
+	if command -v getent >/dev/null 2>&1; then
 		getent passwd "$(id -u)" | awk -F: '{ print $6; exit }' | awk 'NF { print; found=1 } END { exit !found }'
 	else
 		cat /etc/passwd | UID_NOW="$(id -u)" awk -F: '$3 == ENVIRON["UID_NOW"] { print $6; exit }' | awk 'NF { print; found=1 } END { exit !found }'
@@ -30,14 +36,14 @@ current_home() {
 absolute_path() {
 	case "$1" in
 	\~)
-		home=$(current_home) || { printf 'error: could not determine home directory for current user\n' >&2; return 1; }
+		home=$(tilde_home) || { printf 'error: could not determine home directory for current user\n' >&2; return 1; }
 		case "$home" in
 		/*) printf '%s\n' "${home%/}" ;;
 		*) absolute_path "$home" ;;
 		esac
 		;;
 	\~/*)
-		home=$(current_home) || { printf 'error: could not determine home directory for current user\n' >&2; return 1; }
+		home=$(tilde_home) || { printf 'error: could not determine home directory for current user\n' >&2; return 1; }
 		case "$home" in
 		/*) printf '%s/%s\n' "${home%/}" "${1#\~/}" ;;
 		*) absolute_path "$home/${1#\~/}" ;;
