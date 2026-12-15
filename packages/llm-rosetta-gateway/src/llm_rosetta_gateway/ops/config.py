@@ -12,7 +12,6 @@ audit trail needs.
 
 from __future__ import annotations
 
-import json
 from typing import Any, ClassVar
 
 from llm_rosetta_gateway.observability.ops_log import (
@@ -21,80 +20,12 @@ from llm_rosetta_gateway.observability.ops_log import (
     SOURCE_CONFIG,
 )
 
+from ..config.audit import (
+    change_message,
+    change_details,
+    describe_config_change as describe_config_change,
+)
 from .base import OpsBase, OpsContext
-
-#: Path depth: ``<section>.<name>.<field>``; deeper values stay collapsed.
-_MAX_DEPTH = 3
-
-#: Sections whose children are named entities, not settings.
-_NAMED_SECTIONS = {"providers": "provider", "models": "model", "shims": "shim"}
-
-
-def _same(a: Any, b: Any) -> bool:
-    """Compare without keeping either side: values never reach the audit row."""
-    if type(a) is not type(b):
-        return False
-    try:
-        return json.dumps(a, sort_keys=True, default=str) == json.dumps(
-            b, sort_keys=True, default=str
-        )
-    except (TypeError, ValueError):
-        return a == b
-
-
-def _diff(
-    before: Any, after: Any, prefix: str = "", depth: int = 0
-) -> list[tuple[str, str]]:
-    """Return ``(dotted path, change kind)`` pairs, capped at :data:`_MAX_DEPTH`."""
-    if _same(before, after):
-        return []
-    if (
-        not isinstance(before, dict)
-        or not isinstance(after, dict)
-        or depth >= _MAX_DEPTH
-    ):
-        return [(prefix, "changed")]
-
-    found: list[tuple[str, str]] = []
-    for key in sorted(before.keys() | after.keys()):
-        path = f"{prefix}.{key}" if prefix else str(key)
-        if key not in before:
-            found.append((path, "added"))
-        elif key not in after:
-            found.append((path, "removed"))
-        else:
-            found.extend(_diff(before[key], after[key], path, depth + 1))
-    return found
-
-
-def describe_config_change(before: Any, after: Any) -> tuple[str, str, list[str]]:
-    """Summarize a saved config edit as ``entity``, ``action`` and field paths.
-
-    Args:
-        before: The raw config document before the edit.
-        after: The raw config document after the edit.
-
-    Returns:
-        The entity the edit touched, the action it performed, and the changed
-        field paths.  A no-op returns ``("config", "saved", [])``.
-    """
-    diff = _diff(before, after)
-    if not diff:
-        return "config", "saved", []
-
-    sections = {path.split(".", 1)[0] for path, _ in diff}
-    section = next(iter(sections)) if len(sections) == 1 else "config"
-    entity = _NAMED_SECTIONS.get(section, section)
-
-    kinds = {kind for _, kind in diff}
-    entity_level = all(path.count(".") == 1 for path, _ in diff)
-    if entity_level and kinds == {"added"}:
-        action = "added"
-    elif entity_level and kinds == {"removed"}:
-        action = "removed"
-    else:
-        action = "updated"
-    return entity, action, [path for path, _ in diff]
 
 
 class OpsConfigChange(OpsBase):
@@ -123,12 +54,7 @@ class OpsConfigChange(OpsBase):
         return None
 
     def _message(self, result: Any) -> str:
-        fields = ", ".join(self._changed_fields) or "no field changes"
-        return f"Config {self._entity} {self._action}: {fields}"
+        return change_message(self._entity, self._action, self._changed_fields)
 
     def _details(self, result: Any) -> dict[str, Any]:
-        return {
-            "entity": self._entity,
-            "action": self._action,
-            "changed_fields": list(self._changed_fields),
-        }
+        return change_details(self._entity, self._action, self._changed_fields)

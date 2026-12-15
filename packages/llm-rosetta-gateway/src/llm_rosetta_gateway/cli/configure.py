@@ -19,6 +19,7 @@ from typing import Any
 
 from llm_rosetta.api import get_shim, list_shims
 
+from ._audit import commit_draft
 from ..config.edit import (
     KEEP,
     ConfigConflict,
@@ -627,7 +628,7 @@ def _review(draft: ConfigDraft, *, yes: bool, dry_run: bool) -> int:
         print("Not saved.")
         return 0
     try:
-        result = draft.commit()
+        result = commit_draft(draft)
     except ConfigConflict as exc:
         print(f"error: {exc}", file=sys.stderr)
         if _ask_bool("Reload from disk and discard the draft?", False):

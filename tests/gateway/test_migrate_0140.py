@@ -522,6 +522,32 @@ def test_write_backs_up_then_rewrites_and_is_idempotent(tmp_path) -> None:
     assert sorted(p.name for p in tmp_path.iterdir()) == files
 
 
+def test_only_a_written_config_migration_adds_an_audit_row(tmp_path):
+    path = _write(
+        tmp_path,
+        json.dumps(
+            {
+                "providers": {"p": {"type": "openai_chat", "api_key": "test-private"}},
+                "server": {"data_dir": "audit"},
+            }
+        ),
+    )
+    args = ["--config", str(path)]
+    store = tmp_path / "audit" / "gateway.db"
+    assert mig.main(args) == 0
+    assert mig.main([*args, "--check"]) == 3
+    assert not store.exists()
+    assert mig.main([*args, "--write"]) == 0
+    assert _load(path.read_text())["providers"]["p"]["type"] == "chat_completions"
+    assert mig.main([*args, "--write"]) == 0
+    with sqlite3.connect(store) as db:
+        (row,) = db.execute(
+            "SELECT message, details FROM ops_log WHERE event_type='config_change'"
+        ).fetchall()
+    assert json.loads(row[1])["changed_fields"] == ["providers.p.type"]
+    assert "test-private" not in str(row)
+
+
 def test_write_keeps_a_bom_and_crlf(tmp_path) -> None:
     text = COMMENTED.replace("\n", "\r\n")
     path = tmp_path / "config.jsonc"
