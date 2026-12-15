@@ -87,7 +87,9 @@ class LifecycleContext:
     dump_store: DeferredDumpStore | None = None
     body_failure: BodyFailure | None = None
     _breaker: CircuitBreaker | None = field(default=None, repr=False)
-    _breaker_rejected: bool = field(default=False, repr=False)
+    _reserved_for: str | None = field(default=None, repr=False)
+    _probe: object | None = field(default=None, repr=False)
+    request_path: str = ""
 
     def note_route(
         self,
@@ -132,34 +134,56 @@ class LifecycleContext:
         if usage is not None:
             self.usage = usage
 
-    def check_circuit_breaker(self, request: Any) -> Response | None:
-        """Return a 503 when this route's breaker is open, else ``None``.
+    def reserve_attempt(self, provider: str) -> bool:
+        """Acquire the selected provider's breaker once, before preparing its request."""
+        breaker = self.config.circuit_breaker_registry.get_or_create(provider)
+        allowed, probe = breaker.reserve()
+        if not allowed:
+            return False
+        self._probe = probe
+        self._breaker = breaker
+        self._reserved_for = provider
+        return True
 
-        A rejected request must not be counted as a failure again — that is
-        what keeps a failing upstream's cooldown from growing while the
-        breaker is doing its job — so the lifecycle records an outcome only
-        when the request was allowed through.
-        """
-        if not self.provider_name:
-            return None
-        registry = self.config.circuit_breaker_registry
-        self._breaker = registry.get_or_create(self.provider_name)
-        if self._breaker.allow_request():
-            return None
+    def start_attempt(self, provider: str) -> Response | None:
+        """Use the reservation, or acquire one for a same-provider retry."""
+        if self._reserved_for != provider and not self.reserve_attempt(provider):
+            return self.breaker_rejection(provider)
+        self._reserved_for = None
+        self._probe = None
+        return None
 
-        self._breaker_rejected = True
-        remaining = self._breaker.cooldown_remaining()
+    def finish_attempt(self, status: int) -> None:
+        """Settle exactly one admission; an unsent request has no outcome."""
+        breaker, self._breaker = self._breaker, None
+        if breaker is None:
+            return
+        if self._reserved_for is not None:
+            if self._probe is not None:
+                breaker.release_unused_probe(self._probe)
+                self._probe = None
+            self._reserved_for = None
+        elif status >= 500:
+            breaker.record_failure()
+        else:
+            breaker.record_success()
+
+    def breaker_rejection(self, provider: str, path: str | None = None) -> Response:
+        """Return the original route-format 503 and its cooldown header."""
+        remaining = self.config.circuit_breaker_registry.get_or_create(
+            provider
+        ).cooldown_remaining()
         rctx = request_context_var.get()
         api_format = (
             rctx.api_format
             if rctx and rctx.api_format
-            else detect_api_format(request.path)
+            else detect_api_format(path or self.request_path)
         )
         resp = format_error_response(
             api_format,
             503,
             (
-                f"Provider '{self.provider_name}' is temporarily unavailable "
+                f"Provider '{provider}' is temporarily unavailable "
                 f"(circuit breaker open, cooldown {remaining:.0f}s remaining)"
             ),
             error_type="service_unavailable",
@@ -183,6 +207,28 @@ def current_lifecycle() -> LifecycleContext | None:
 # ---------------------------------------------------------------------------
 # Typed-route helpers
 # ---------------------------------------------------------------------------
+
+
+def start_attempt(provider: str) -> Response | None:
+    """Admit a transport send inside the instrumented request lifecycle."""
+    ctx = current_lifecycle()
+    return ctx.start_attempt(provider) if ctx is not None else None
+
+
+def detach_stream_breaker() -> CircuitBreaker | None:
+    """Hand the active attempt to the stream that outlives this handler."""
+    ctx = current_lifecycle()
+    if ctx is None:
+        return None
+    breaker, ctx._breaker = ctx._breaker, None
+    return breaker
+
+
+def finish_attempt(status: int) -> None:
+    """Record a transport outcome before any other provider can be selected."""
+    ctx = current_lifecycle()
+    if ctx is not None:
+        ctx.finish_attempt(status)
 
 
 def begin_typed(
@@ -212,7 +258,7 @@ def begin_typed(
         provider_name=provider_name,
         upstream_model=upstream_model,
     )
-    return ctx.check_circuit_breaker(request)
+    return ctx.start_attempt(provider_name)
 
 
 async def finish_typed(
@@ -380,6 +426,7 @@ async def instrumented_handler(
         config=config,
         app=app,
         request_id=request_id,
+        request_path=request.path,
         entry_id=uuid.uuid4().hex,
         model_type=model_type,
         body=body,
@@ -420,7 +467,7 @@ async def instrumented_handler(
         _lifecycle_var.reset(token)
         duration_ms = (time.monotonic() - t0) * 1000
         _stop_profiler(profiler, ctx, response, duration_ms)
-        _record_breaker_outcome(ctx)
+        ctx.finish_attempt(ctx.status_code)
         try:
             await record_proxy_request(
                 app,
@@ -482,16 +529,6 @@ async def _handle_unexpected(
     )
     resp.headers["x-request-id"] = ctx.request_id
     return resp
-
-
-def _record_breaker_outcome(ctx: LifecycleContext) -> None:
-    """Record success/failure once per request the breaker let through."""
-    if ctx._breaker is None or ctx._breaker_rejected:
-        return
-    if ctx.status_code >= 500:
-        ctx._breaker.record_failure()
-    else:
-        ctx._breaker.record_success()
 
 
 @dataclass(frozen=True)

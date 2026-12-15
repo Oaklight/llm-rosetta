@@ -1681,3 +1681,120 @@ class TestATransportFailure:
         assert response.status_code == 200
         assert transport.calls == ["https://a.test", "https://b.test"]
         assert profile["failover"]["to"] == "b"
+
+
+def _breaker_config(*providers: str) -> GatewayConfig:
+    return GatewayConfig(
+        {
+            "providers": {
+                name: {
+                    "type": "chat_completions",
+                    "api_key": "test",
+                    "base_url": f"https://{name}.test",
+                }
+                for name in providers
+            },
+            "models": {
+                "m": {"strategy": "affinity_round_robin", "providers": list(providers)}
+            },
+            "server": {
+                "circuit_breaker": {
+                    "enabled": True,
+                    "error_threshold": 1,
+                    "cooldown_seconds": 60,
+                }
+            },
+        }
+    )
+
+
+async def _affinity_request(config, transport, *, stream=False, pin=None):
+    from types import SimpleNamespace
+    from llm_rosetta_gateway._vendor.httpserver import Request
+    from llm_rosetta_gateway.app.routes_llm import handle_chat_completion
+    from llm_rosetta_gateway.middleware.auth import api_key_context_var
+    from llm_rosetta_gateway.keystore import KeyContext
+
+    headers = {"x-conversation-id": "session-1"}
+    if pin:
+        headers["x-rosetta-provider-pin"] = pin
+    app = SimpleNamespace(
+        gateway_config=config,
+        metadata_store=ProviderMetadataStore(),
+        transport=transport,
+    )
+    request = Request(
+        "POST",
+        "/v1/chat/completions",
+        "",
+        headers,
+        json.dumps({**_REQUEST, "stream": stream}).encode(),
+        ("127.0.0.1", 42),
+        cast(Any, app),
+    )
+    token = api_key_context_var.set(
+        KeyContext(label="test", key_hash="client-key", internal=bool(pin))
+    )
+    try:
+        return await handle_chat_completion(request)
+    finally:
+        api_key_context_var.reset(token)
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "sse"])
+async def test_affinity_skips_the_provider_that_failed_on_the_previous_request(stream):
+    config = _breaker_config("a", "b")
+    transport = (
+        _StreamTransport(
+            _ErrorStream(500, "boom"),
+            *[_PartialStream([_first_chunk()], StopAsyncIteration()) for _ in range(2)],
+        )
+        if stream
+        else _Transport(_server_error(), _ok(), _ok())
+    )
+    for _ in range(2):
+        response = await _affinity_request(config, transport, stream=stream)
+        assert response.status_code == 200
+        if stream:
+            assert "[DONE]" in await _drain(response)
+        assert config.circuit_breaker_registry.get_or_create("b").failure_count == 1
+    assert transport.calls == ["https://b.test", "https://a.test", "https://a.test"]
+
+
+async def test_open_retry_candidate_does_not_spend_a_retry():
+    config = _breaker_config("a", "b", "c")
+    config.circuit_breaker_registry.get_or_create("c").record_failure()
+    transport = _Transport(_server_error(), _ok())
+    response = await _affinity_request(config, transport)
+    assert response.status_code == 200
+    assert transport.calls == ["https://b.test", "https://a.test"]
+    assert config.circuit_breaker_registry.get_or_create("c").failure_count == 1
+
+
+@pytest.mark.parametrize("pin", [None, "b"])
+async def test_no_eligible_alternative_keeps_breaker_response(pin):
+    config = _breaker_config("a", "b")
+    config.circuit_breaker_registry.get_or_create("b").record_failure()
+    if not pin:
+        config.circuit_breaker_registry.get_or_create("a").record_failure()
+    transport = _Transport()
+    response = await _affinity_request(config, transport, pin=pin)
+    assert response.status_code == 503
+    assert int(response.headers["Retry-After"]) > 0
+    assert "Provider 'b'" in response.body.decode()
+    assert transport.calls == []
+
+
+async def test_failed_stream_counts_only_against_the_provider_that_started_it():
+    config = _breaker_config("a", "b")
+    transport = _StreamTransport(
+        _ErrorStream(500, "unavailable"),
+        _PartialStream([_first_chunk()], RuntimeError("lost stream")),
+    )
+    response = await _affinity_request(config, transport, stream=True)
+    assert "hi" in await _drain(response)
+    assert transport.calls == ["https://b.test", "https://a.test"]
+    assert [
+        config.circuit_breaker_registry.get_or_create(p).failure_count
+        for p in ("b", "a")
+    ] == [1, 1]

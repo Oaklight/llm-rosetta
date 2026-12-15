@@ -452,3 +452,35 @@ class TestATransportFailureIsCounted:
 
         assert response.status_code == 200
         assert not QUOTA_STATE.rate_limits.upstream_sunk("jina-a", "emb")
+
+
+@pytest.mark.parametrize("already_open", [False, True])
+async def test_typed_retries_account_to_the_provider_that_answered(already_open):
+    from llm_rosetta_gateway.proxy.lifecycle import instrumented_handler
+
+    raw = _openai_raw(failover=True)
+    raw["server"] = {"circuit_breaker": {"enabled": True, "error_threshold": 1}}
+    config = GatewayConfig(raw)
+    first = config.circuit_breaker_registry.get_or_create("jina-a")
+    request = _request()
+    request.path = "/v1/embeddings"
+    request.app.persistence = request.app.ops_ctx = request.app.profiler_state = None
+    failure = UpstreamResponse(status_code=500, body=None, raw_content=b"unavailable")
+    if already_open:
+        first.record_failure()
+    request.app.transport.send = AsyncMock(
+        side_effect=[failure] if already_open else [_rate_limited(), failure]
+    )
+    response = await instrumented_handler(
+        request,
+        config,
+        handle_embeddings,
+        source_format="openai",
+        model_type="embeddings",
+    )
+    assert response.status_code == 500
+    urls = [call.args[1] for call in request.app.transport.send.call_args_list]
+    assert len(urls) == (1 if already_open else 2)
+    assert urls[-1].startswith("https://b.example.test")
+    assert first.failure_count == int(already_open)
+    assert config.circuit_breaker_registry.get_or_create("jina-b").failure_count == 1

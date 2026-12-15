@@ -68,7 +68,7 @@ class CircuitBreaker:
         self._consecutive_failures: int = 0
         self._last_failure_time: float | None = None
         self._opened_at: float | None = None
-        self._half_open_probes: int = 0
+        self._half_open_probes: set[object] = set()
 
     @property
     def state(self) -> CircuitState:
@@ -96,23 +96,30 @@ class CircuitBreaker:
             True if the circuit is CLOSED, or HALF_OPEN with available
             probe slots.  False if the circuit is OPEN (before cooldown).
         """
-        if not self._config.enabled:
-            return True
+        allowed, _ = self.reserve()
+        return allowed
 
+    def reserve(self) -> tuple[bool, object | None]:
+        """Admit one attempt and return its half-open probe token, if any."""
+        if not self._config.enabled:
+            return True, None
         with self._lock:
             self._maybe_transition_to_half_open()
-
             if self._state == CircuitState.CLOSED:
-                return True
+                return True, None
+            if (
+                self._state == CircuitState.HALF_OPEN
+                and len(self._half_open_probes) < self._config.half_open_max_probes
+            ):
+                probe = object()
+                self._half_open_probes.add(probe)
+                return True, probe
+            return False, None
 
-            if self._state == CircuitState.HALF_OPEN:
-                if self._half_open_probes < self._config.half_open_max_probes:
-                    self._half_open_probes += 1
-                    return True
-                return False
-
-            # OPEN
-            return False
+    def release_unused_probe(self, probe: object) -> None:
+        """Cancel this reservation without touching a later probe's slot."""
+        with self._lock:
+            self._half_open_probes.discard(probe)
 
     def record_success(self) -> None:
         """Record a successful upstream response.
@@ -127,7 +134,7 @@ class CircuitBreaker:
             self._consecutive_failures = 0
             if self._state == CircuitState.HALF_OPEN:
                 self._state = CircuitState.CLOSED
-                self._half_open_probes = 0
+                self._half_open_probes.clear()
                 self._opened_at = None
 
     def record_failure(self) -> None:
@@ -148,7 +155,7 @@ class CircuitBreaker:
                 # Probe failed — re-open the circuit
                 self._state = CircuitState.OPEN
                 self._opened_at = time.monotonic()
-                self._half_open_probes = 0
+                self._half_open_probes.clear()
                 return
 
             if self._state == CircuitState.CLOSED:
@@ -199,7 +206,7 @@ class CircuitBreaker:
             return
         if time.monotonic() - self._opened_at >= self._config.cooldown_seconds:
             self._state = CircuitState.HALF_OPEN
-            self._half_open_probes = 0
+            self._half_open_probes.clear()
 
 
 class CircuitBreakerRegistry:

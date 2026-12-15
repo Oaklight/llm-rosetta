@@ -24,6 +24,7 @@ from llm_rosetta.contracts.routing import ResolvedRoute
 from ..config import GatewayConfig
 from .google_versions import google_route_paths
 from ..routing import SelectionContext
+from ..proxy.failover import admit_route
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
 from ..transport import (
     MissingLaneTransport,
@@ -466,7 +467,16 @@ async def _handle_llm(
     result = _resolve_or_error(config, selection, ctx.request_id)
     if isinstance(result, Response):
         return result
-    route, provider_info = result
+    admitted = admit_route(config, selection, result)
+    if admitted is None:
+        preferred = result[0]
+        ctx.note_route(
+            provider_name=preferred.provider_name,
+            target_format=preferred.target_provider,
+            upstream_model=preferred.upstream_model,
+        )
+        return ctx.breaker_rejection(preferred.provider_name)
+    route, provider_info = admitted
 
     # Model alias: replace the model name in the request body with the
     # actual upstream identifier so the converter and upstream provider
@@ -480,11 +490,6 @@ async def _handle_llm(
         provider_name=route.provider_name,
         upstream_model=route.upstream_model,
     )
-
-    # --- Circuit breaker check ---
-    cb_reject = ctx.check_circuit_breaker(request)
-    if cb_reject is not None:
-        return cb_reject
 
     # Determine streaming
     is_stream = force_stream or detect_stream_request(source_provider, body)
