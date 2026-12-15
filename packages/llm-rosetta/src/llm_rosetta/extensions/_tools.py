@@ -224,7 +224,9 @@ def _receipt_owners(state: Mapping[str, object]) -> set[str]:
     }
 
 
-def _record_owner(root: Path, state: Mapping[str, object]) -> tuple[dict[str, object], bool]:
+def _record_owner(
+    root: Path, state: Mapping[str, object]
+) -> tuple[dict[str, object], bool]:
     """Add the current extensions directory to a tool receipt.
 
     Returns the updated mapping and whether it changed, so an ``unchanged``
