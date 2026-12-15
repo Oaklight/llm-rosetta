@@ -93,6 +93,15 @@ function syncLogPauseButton() {
 
 function toggleLogPause() {
   S.logPaused = !S.logPaused;
+  const btn = document.getElementById('logPauseBtn');
+  if (btn) {
+    btn.classList.toggle('is-paused', S.logPaused);
+    btn.setAttribute('aria-pressed', String(S.logPaused));
+    btn.querySelector('.pause-icon')?.toggleAttribute('hidden', S.logPaused);
+    btn.querySelector('.play-icon')?.toggleAttribute('hidden', !S.logPaused);
+    btn.querySelector('.pause-text')?.toggleAttribute('hidden', S.logPaused);
+    btn.querySelector('.play-text')?.toggleAttribute('hidden', !S.logPaused);
+  }
   if (!S.logPaused) {
     if (S._logView === 'ops') loadOpsLog();
     else loadLogs();
