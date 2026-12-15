@@ -1844,6 +1844,39 @@ class TestATransportFailure:
         assert transport.calls == ["https://a.test", "https://b.test"]
         assert profile["failover"]["to"] == "b"
 
+    @pytest.mark.parametrize("opt_in, attempts", [(True, 3), (False, 1)])
+    def test_buffered_failures_stop_at_the_content_budget(self, opt_in, attempts):
+        from llm_rosetta_gateway.quota.state import QUOTA_STATE
+
+        config = _config(providers=("a", "b", "c", "d"), opt_in=opt_in)
+        for pinfo in config.providers.values():
+            pinfo.stream_required = True
+        transport = _StreamTransport(
+            *[
+                _PartialStream([_first_chunk()], ConnectionResetError("lost stream"))
+                for _ in range(4)
+            ]
+        )
+        response, _ = _run(config, transport)
+        assert response.status_code == 502
+        assert transport.calls == [f"https://{p}.test" for p in "abcd"[:attempts]]
+        for p in "abcd"[:attempts]:
+            record = QUOTA_STATE.rate_limits.upstream_record(p, "m")
+            assert record is not None and record.refusals == 1
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    def test_close_failure_does_not_hide_an_http_refusal(self, streaming):
+        class FailedClose(_ErrorStream):
+            async def close(self):
+                raise ConnectionResetError("reset during close")
+
+        config = _stream_required_config()
+        config.model_failover = {}
+        transport = _StreamTransport(FailedClose(503, "offline"))
+        response, _ = (_run_stream if streaming else _run)(config, transport)
+        assert response.status_code == 503
+        assert transport.calls == ["https://a.test"]
+
     def test_json_client_retries_a_stream_only_lane_connect_failure(self):
         transport = _ConnectionTransport(_ok())
         response, profile = _run(_stream_required_config(), transport)
@@ -2032,3 +2065,24 @@ async def test_pre_event_reset_counts_one_attempt_and_respects_pin(pin):
         config.circuit_breaker_registry.get_or_create(p).failure_count
         for p in ("b", "a")
     ] == [1, 0]
+
+
+@pytest.mark.parametrize("pin", [None, "b"])
+async def test_buffered_read_failure_is_a_single_failed_attempt(pin):
+    from llm_rosetta_gateway.quota.state import QUOTA_STATE
+
+    config = _breaker_config("a", "b")
+    config.providers["b"].stream_required = True
+    transport = _StreamTransport(
+        _PartialStream([_first_chunk()], ConnectionResetError("upstream disconnected")),
+        _ok(),
+    )
+    response = await _affinity_request(config, transport, pin=pin)
+    assert response.status_code == (502 if pin else 200)
+    assert transport.calls == (
+        ["https://b.test"] if pin else ["https://b.test", "https://a.test"]
+    )
+    record = QUOTA_STATE.rate_limits.upstream_record("b", "m")
+    assert record is not None and record.refusals == 1
+    assert config.circuit_breaker_registry.get_or_create("b").failure_count == 1
+    assert config.circuit_breaker_registry.get_or_create("a").failure_count == 0

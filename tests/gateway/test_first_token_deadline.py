@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
+import struct
 from typing import Any
 
 import pytest
@@ -392,7 +394,10 @@ class TestTheDeadline:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("streaming", [True, False], ids=["sse", "buffered"])
-    async def test_truncated_http_error_body_retries_before_commit(self, streaming):
+    @pytest.mark.parametrize(
+        "failure", ["error_body", "header_reset", "partial_event", "invalid_gzip"]
+    )
+    async def test_http_failure_at_client_commit_boundary(self, streaming, failure):
         from llm_rosetta_gateway.proxy import handle_non_streaming
         from llm_rosetta_gateway.routing.eligibility import lane_eligibility
         from llm_rosetta_gateway.transport.http.transport import HttpTransport
@@ -403,7 +408,30 @@ class TestTheDeadline:
             headers = await reader.readuntil(b"\r\n\r\n")
             path = headers.split(b" ")[1]
             paths.append(path)
-            if path.startswith(b"/a/"):
+            if path.startswith(b"/a/") and failure == "header_reset":
+                sock = writer.get_extra_info("socket")
+                sock.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                )
+                writer.transport.abort()
+                return
+            if path.startswith(b"/a/") and failure == "partial_event":
+                chunk = (
+                    b"data: "
+                    + json.dumps(_CHUNK).replace('"hi"', '"partial-A"').encode()
+                    + b"\n\n"
+                )
+                reply = (
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                    + f"{len(chunk):x}\r\n".encode()
+                    + chunk
+                    + b"\r\n"
+                )
+                # The upstream disconnects while sending the next HTTP chunk.
+                reply += b"30\r\ndata:"
+            elif path.startswith(b"/a/") and failure == "invalid_gzip":
+                reply = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nbad"
+            elif path.startswith(b"/a/"):
                 reply = b"HTTP/1.1 503 Unavailable\r\nContent-Length: 50\r\n\r\npartial"
             else:
                 body = b"data: " + json.dumps(_CHUNK).encode() + b"\n\ndata: [DONE]\n\n"
@@ -419,7 +447,7 @@ class TestTheDeadline:
         server = await asyncio.start_server(upstream, "127.0.0.1", 0)
         transport = HttpTransport()
         async with server:
-            config = _config(budget=1000)
+            config = _config(budget=None if failure == "partial_event" else 1000)
             for name, provider in config.providers.items():
                 provider.base_url = (
                     f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/{name}"
@@ -440,6 +468,17 @@ class TestTheDeadline:
                 assert response.status_code == 200
                 if streaming:
                     assert isinstance(response, StreamingResponse)
+                    if failure == "partial_event":
+                        chunks = []
+                        with pytest.raises(
+                            (asyncio.IncompleteReadError, ConnectionError)
+                        ):
+                            async for chunk in response._generator:
+                                chunks.append(chunk)
+                        assert "partial-A" in str(chunks)
+                        assert [path.split(b"/")[1] for path in paths] == [b"a"]
+                        assert "failover" not in profile
+                        return
                     chunks = [chunk async for chunk in response._generator]
                     assert "hi" in str(chunks)
                 else:

@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 from llm_rosetta.api import (
@@ -48,7 +49,7 @@ from .errors import (
     decide_on_refusal,
     error_response_for_source,
 )
-from .stream_reads import open_stream, stream_chunks
+from .stream_reads import buffered_chunks, close_quietly, open_stream
 from .lifecycle import finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
@@ -351,6 +352,55 @@ async def _folded_response(
         return error_response_for_source(route.source_provider, 502, str(exc))
 
 
+@dataclass
+class _BufferedResponse:
+    ir_events: list[dict[str, Any]]
+    events: list[dict[str, Any]]
+    envelope: dict[str, Any]
+    usage: dict[str, Any] | None
+
+
+async def _buffer_response(
+    chunks: AsyncIterator[dict[str, Any]],
+    *,
+    pipeline: ConversionPipeline,
+    route: ResolvedRoute,
+    model: str,
+    entry_id: str | None,
+    stream: Any,
+) -> _BufferedResponse | Response:
+    """Keep one attempt's events private until its upstream stream completes."""
+    ir_events: list[dict[str, Any]] = []
+    processor = pipeline.create_stream_processor(on_ir_event=ir_events.append)
+    events: list[dict[str, Any]] = []
+    envelope = _stream_envelope(route)
+    try:
+        async for chunk in chunks:
+            stream_error = await _detect_stream_chunk_error(
+                chunk,
+                soft_error_patterns=route.soft_error_patterns,
+                stream_status=stream.status_code,
+                model=model,
+                dump_ctx=None,
+                entry_id=entry_id,
+            )
+            if stream_error is not None:
+                return error_response_for_source(
+                    route.source_provider, 502, stream_error.message
+                )
+            _gather_echo_fields(chunk, envelope)
+            events.extend(processor.process_chunk(chunk))
+    finally:
+        await close_quietly(stream)
+    try:
+        events.extend(processor.process_chunk(None))
+    except Exception:  # noqa: BLE001 - a flush failure is not a lost reply
+        logger.debug("Stream flush failed during reassembly", exc_info=True)
+
+    usage = getattr(processor, "get_accumulated_usage", lambda: None)()
+    return _BufferedResponse(ir_events, events, envelope, usage)
+
+
 async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kind
     *,
     route: ResolvedRoute,
@@ -425,9 +475,23 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                 ),
                 profile=profile,
             )
+            if not stream.is_error:
+                buffered = await _buffer_response(
+                    buffered_chunks(stream, chunk_iterator, first_chunk),
+                    pipeline=pipeline,
+                    route=route,
+                    model=model,
+                    entry_id=entry_id,
+                    stream=stream,
+                )
+                if isinstance(buffered, Response):
+                    finish_attempt(buffered.status_code)
+                    return buffered, profile
+                break
         except UpstreamConnectionError as exc:
             finish_attempt(502)
             if selection is None:
+                attempt.unreachable()
                 return await _connection_error_response(
                     exc,
                     body=body,
@@ -457,14 +521,8 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                 profile=profile,
                 budget=budget,
             )
-        if not stream.is_error:
-            from ..quota.service import clear_upstream_rate_limit
-
-            clear_upstream_rate_limit(provider_info)
-            attempt.served()
-            break
         status = stream.status_code
-        await stream.close()
+        await close_quietly(stream)
         stream = None
         # The same decision the JSON and SSE paths take, so a 429 here is not
         # a dead end just because the client asked for one body.
@@ -530,40 +588,14 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
             profile,
         )
 
-    store = metadata_store or _default_metadata_store
-    ir_events: list[dict[str, Any]] = []
+    from ..quota.service import clear_upstream_rate_limit
 
-    def _observe(ir_event: dict[str, Any]) -> None:
-        """Cache the metadata every event may carry, and keep the IR stream."""
-        store.cache_from_stream_event(ir_event)
-        ir_events.append(ir_event)
-
-    processor = pipeline.create_stream_processor(on_ir_event=_observe)
-    events: list[dict[str, Any]] = []
-    envelope = _stream_envelope(route)
-    async with stream:
-        async for chunk in stream_chunks(stream, chunk_iterator, first_chunk):
-            stream_error = await _detect_stream_chunk_error(
-                chunk,
-                soft_error_patterns=route.soft_error_patterns,
-                stream_status=getattr(stream, "status_code", 200),
-                model=model,
-                dump_ctx=None,
-                entry_id=entry_id,
-            )
-            if stream_error is not None:
-                return (
-                    error_response_for_source(
-                        route.source_provider, 502, stream_error.message
-                    ),
-                    profile,
-                )
-            _gather_echo_fields(chunk, envelope)
-            events.extend(processor.process_chunk(chunk))
-    try:
-        events.extend(processor.process_chunk(None))
-    except Exception:  # noqa: BLE001 - a flush failure is not a lost reply
-        logger.debug("Stream flush failed during reassembly", exc_info=True)
+    clear_upstream_rate_limit(provider_info)
+    attempt.served()
+    # Publish metadata only from the attempt that produced a complete buffer.
+    store = metadata_store if metadata_store is not None else _default_metadata_store
+    for event in buffered.ir_events:
+        store.cache_from_stream_event(event)
 
     # One reassembly for every source dialect: the IR events the processor
     # produced are folded back into the response they describe, and the
@@ -572,7 +604,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     # disagree with a real one.
     merged = await _folded_response(
         pipeline,
-        ir_events,
+        buffered.ir_events,
         route=route,
         provider_info=provider_info,
         body=body,
@@ -581,19 +613,18 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         persistence=persistence,
         entry_id=entry_id,
         profile=profile,
-        envelope=envelope,
+        envelope=buffered.envelope,
     )
     if isinstance(merged, Response):
         return merged, profile
-    usage = getattr(processor, "get_accumulated_usage", lambda: None)()
-    if usage:
-        profile["usage"] = usage
+    if buffered.usage:
+        profile["usage"] = buffered.usage
     if capture_state is not None:
         capture_state.record(
             CapturedRequest(
                 original_request=body,
                 converted_body=target_body,
-                upstream_response=events,
+                upstream_response=buffered.events,
                 request_id=(
                     extra_headers.get("x-request-id", "") if extra_headers else ""
                 ),

@@ -19,6 +19,15 @@ class FirstEventExpired(Exception):
 
 
 @contextmanager
+def _transport_read() -> Iterator[None]:
+    """Map raw socket failures from a transport read to the routing contract."""
+    try:
+        yield
+    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
+        raise UpstreamConnectionError(str(exc)) from exc
+
+
+@contextmanager
 def _first_event_deadline(budget_ms: int | None) -> Iterator[None]:
     """Cancel the current upstream read without moving auth selection to a child task."""
     if budget_ms is None:
@@ -54,16 +63,13 @@ async def open_stream(
     connected_at = None
     start = time.perf_counter()
     try:
-        with _first_event_deadline(budget_ms):
+        with _first_event_deadline(budget_ms), _transport_read():
             stream = await opening
             connected_at = time.perf_counter()
-            try:
-                if stream.is_error:
-                    return stream, None, None, await stream.read_error()
-                iterator = aiter(stream)
-                return stream, await anext(iterator, None), iterator, ""
-            except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as exc:
-                raise UpstreamConnectionError(str(exc)) from exc
+            if stream.is_error:
+                return stream, None, None, await stream.read_error()
+            iterator = aiter(stream)
+            return stream, await anext(iterator, None), iterator, ""
     except BaseException:
         if stream is not None:
             await close_quietly(stream)
@@ -113,3 +119,18 @@ async def stream_chunks(
     source = chunk_iterator if chunk_iterator is not None else stream
     async for item in source:
         yield item
+
+
+async def buffered_chunks(
+    stream: Any,
+    chunk_iterator: AsyncIterator[dict[str, Any]] | None,
+    first_chunk: dict[str, Any] | None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Classify transport reads while the JSON client has received no output."""
+    chunks = stream_chunks(stream, chunk_iterator, first_chunk)
+    while True:
+        with _transport_read():
+            chunk = await anext(chunks, None)
+        if chunk is None:
+            break
+        yield chunk
