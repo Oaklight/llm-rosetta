@@ -32,7 +32,7 @@ from ..cli_complete import ALIASES as _ALIASES
 from ..cli_complete import complete_gateway as _complete_gateway
 from ..cli_complete import complete_serve as _complete_serve
 from ..config.audit import record_save
-from ._audit import snapshot
+from ._audit import audit_editor_save, snapshot
 from ._tls import ensure_ca_bundle
 from .banner import print_banner, print_shim_sources
 from ..config import (
@@ -85,14 +85,22 @@ def _open_in_editor(config_path: str | None = None) -> None:
                         file=sys.stderr,
                     )
                     sys.exit(1)
-                if os.path.isfile(path):
-                    record_save(path, before, snapshot(path))
+                audit_editor_save(path, before)
                 return
 
     print("Error: no config file found to edit. Searched:", file=sys.stderr)
     for p in paths:
         print(f"  {p}", file=sys.stderr)
     sys.exit(1)
+
+
+def _edit_main(config_path: str | None) -> int:
+    try:
+        _open_in_editor(config_path)
+    except ConfigEditError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1119,8 +1127,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
 
     # --- edit mode ---
     if args.edit:
-        _open_in_editor(args.config)
-        return 0
+        return _edit_main(args.config)
 
     # --- normal server startup ---
     if not args.no_banner:

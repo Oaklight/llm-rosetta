@@ -312,3 +312,48 @@ def test_unwritable_audit_store_never_reports_success(tmp_path: Path, capsys):
         in capsys.readouterr().err
     )
     assert "b" in json.loads(path.read_text())["providers"]
+
+
+def test_port_edit_preserves_legacy_logs_and_schema(tmp_path: Path, monkeypatch):
+    from llm_rosetta_gateway import cli
+
+    data = tmp_path / "audit"
+    data.mkdir()
+    legacy = data / "request_log.jsonl"
+    history = b'{"model":"historical"}\n'
+    legacy.write_bytes(history)
+    with sqlite3.connect(data / "gateway.db") as db:
+        db.execute(
+            "create table schema_version(version integer primary key, applied_at text)"
+        )
+    path = _config(tmp_path, {"server": {"data_dir": "audit", "port": 8000}})
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda *a, **kw: path.write_text(path.read_text().replace("8000", "8001")),
+    )
+    assert cli.serve_main(["--edit", "--config", str(path)]) == 0
+    assert legacy.read_bytes() == history
+    with sqlite3.connect(data / "gateway.db") as db:
+        assert db.execute("select version from schema_version").fetchall() == []
+        assert db.execute("select message from ops_log").fetchall() == [
+            ("Config server updated: server.port",)
+        ]
+
+
+@pytest.mark.parametrize("content", ["{", "[]"])
+def test_editor_rejects_invalid_document_without_audit(
+    tmp_path, monkeypatch, capsys, content
+):
+    from llm_rosetta_gateway import cli
+
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    path = _config(tmp_path, {"server": {"data_dir": "custom"}})
+    monkeypatch.setattr(
+        cli.subprocess, "run", lambda *a, **kw: path.write_text(content)
+    )
+    assert cli.serve_main(["--edit", "--config", str(path)]) == 1
+    assert "valid JSONC object" in capsys.readouterr().err
+    assert path.read_text() == content
+    assert not (tmp_path / "root/data/gateway.db").exists()
+    assert not (tmp_path / "custom/gateway.db").exists()

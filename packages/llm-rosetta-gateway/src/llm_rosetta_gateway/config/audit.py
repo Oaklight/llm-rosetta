@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
@@ -10,10 +9,9 @@ from ..observability.ops_log import (
     EVENT_CONFIG_CHANGE,
     SEVERITY_INFO,
     SOURCE_CONFIG,
-    OpsLog,
     OpsLogEntry,
 )
-from ..observability.persistence import PersistenceManager
+from ..observability.persistence.ops_log import append_offline_entry
 from .edit import ConfigEditError
 from .io import _substitute_env_vars
 from .settings import resolve_data_dir
@@ -112,23 +110,15 @@ def record_save(path: str, before: dict[str, Any], after: dict[str, Any]) -> Non
         _substitute_env_vars(configured) if configured else None, path
     )
 
-    async def append() -> None:
-        store = await PersistenceManager.create(data_dir, backup=False)
-        try:
-            await OpsLog(store).add(
-                OpsLogEntry.create(
-                    event_type=EVENT_CONFIG_CHANGE,
-                    severity=SEVERITY_INFO,
-                    source=SOURCE_CONFIG,
-                    message=change_message(entity, action, fields),
-                    details=change_details(entity, action, fields),
-                )
-            )
-        finally:
-            await store.close()
-
+    entry = OpsLogEntry.create(
+        event_type=EVENT_CONFIG_CHANGE,
+        severity=SEVERITY_INFO,
+        source=SOURCE_CONFIG,
+        message=change_message(entity, action, fields),
+        details=change_details(entity, action, fields),
+    )
     try:
-        asyncio.run(append())
+        append_offline_entry(data_dir, entry.to_dict())
     except Exception as exc:
         raise ConfigEditError(
             "Config was saved, but its audit row could not be written."
