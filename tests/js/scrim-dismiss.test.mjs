@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  openDialog, closeDialog, watchDialogEdits, markDialogPristine, isDialogPristine,
+  bindScrimDismiss, openDialog, closeDialog, watchDialogEdits, markDialogPristine, isDialogPristine,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/dialog.js';
 
 // One rule for every panel: a click on the page behind a drawer closes it only
@@ -188,14 +188,31 @@ test('opening a dialog watches it and starts it clean', () => {
   assert.match(body, /markDialogPristine\(panel\);/);
 });
 
-test('the overlay scrim asks the rule, not the provider module', () => {
-  const init = code('js/core/init.js');
-
-  assert.match(init, /from '\.\/dialog\.js'/);
-  assert.match(init, /rule === 'pristine' && !isDialogPristine\(m\)/);
-  // The old indirect lookup through `window` let a module's absence read as
-  // "pristine", which is how a missing predicate silently disabled the guard.
-  assert.doesNotMatch(init, /window\.providerFormPristine/);
+test('the overlay scrim protects an edited dialog without an opt-in', () => {
+  stubDocument();
+  const panel = fakePanel();
+  panel.focus = () => {};
+  const overlay = Object.assign(fakePanel(), {
+    id: 'keyLabelModal', dataset: {}, contains: node => node === panel,
+  });
+  const closed = [];
+  bindScrimDismiss(overlay, id => { closed.push(id); closeDialog(panel); });
+  const click = target => overlay.listeners.click[0]({ target });
+  openDialog(panel);
+  click(panel);
+  assert.deepEqual(closed, [], 'clicks inside the dialog are not scrim clicks');
+  panel.fire('input');
+  click(overlay);
+  assert.deepEqual(closed, [], 'an outside click must not discard an edit');
+  closeDialog(panel); // explicit cancellation
+  openDialog(panel);
+  click(overlay);
+  assert.deepEqual(closed, ['keyLabelModal'], 'the reopened form starts pristine');
+  overlay.dataset.scrimClose = 'never';
+  openDialog(panel);
+  click(overlay);
+  assert.deepEqual(closed, ['keyLabelModal'], 'explicit-close-only dialogs stay open');
+  closeDialog(panel);
 });
 
 test('the provider drawer delegates instead of snapshotting', () => {
