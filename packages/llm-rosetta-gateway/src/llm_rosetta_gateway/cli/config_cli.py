@@ -25,6 +25,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+from ._audit import commit_draft
 from ..config.edit import ConfigConflict, ConfigDraft, ConfigEditError
 from ..config.patch import apply_patch
 from ..config.references import model_provider_names
@@ -357,7 +358,7 @@ def _do_apply(args: argparse.Namespace) -> int:
     # diff has to be taken before it.
     diff = draft.diff()
     try:
-        result = draft.commit()
+        result = commit_draft(draft)
     except ConfigConflict as exc:
         payload = {
             "ok": False,

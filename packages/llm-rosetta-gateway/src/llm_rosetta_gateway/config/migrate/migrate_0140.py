@@ -1864,6 +1864,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_configs(args: argparse.Namespace, report: dict[str, Any]) -> None:
+    from ..audit import record_save
+    from ..edit import ConfigEditError
+    from ..io import _loads
+
     for name in args.config:
         path = Path(name)
         entry: dict[str, Any] = dict(path=name, changed=False, backup=None)
@@ -1884,7 +1888,8 @@ def _run_configs(args: argparse.Namespace, report: dict[str, Any]) -> None:
             if args.write:
                 try:
                     entry["backup"] = _write_config(path, result, bom)
-                except OSError as exc:
+                    record_save(name, _loads(result.old_text), _loads(result.new_text))
+                except (OSError, ConfigEditError) as exc:
                     entry["error"] = str(exc)
 
 
