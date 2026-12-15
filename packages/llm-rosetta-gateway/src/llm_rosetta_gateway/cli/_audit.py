@@ -9,16 +9,21 @@ from ..config.edit import CommitResult, ConfigDraft, ConfigEditError
 from ..config.io import _parse_config_raw
 
 
-def snapshot(path: str) -> dict[str, Any]:
+def snapshot(path: str) -> dict[str, Any] | None:
     """Read the pre-edit file without migration, substitution or write-back."""
     try:
-        return _parse_config_raw(path)
-    except (FileNotFoundError, ValueError):
-        # A replacement may intentionally repair an unreadable document.
+        document = _parse_config_raw(path)
+        return document if isinstance(document, dict) else None
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        # A replacement may intentionally repair an unreadable document.
+        return None
 
 
-def audit_editor_save(path: str, before: dict[str, Any]) -> None:
+def audit_editor_save(
+    path: str, before: dict[str, Any] | None, data_dir: str | None = None
+) -> None:
     """Require a readable after-document before recording an editor save."""
     try:
         after = _parse_config_raw(path)
@@ -28,7 +33,7 @@ def audit_editor_save(path: str, before: dict[str, Any]) -> None:
         ) from exc
     if not isinstance(after, dict):
         raise ConfigEditError("Edited config must be a valid JSONC object.")
-    record_save(path, before, after)
+    record_save(path, before, after, data_dir=data_dir)
 
 
 def commit_draft(draft: ConfigDraft) -> CommitResult:

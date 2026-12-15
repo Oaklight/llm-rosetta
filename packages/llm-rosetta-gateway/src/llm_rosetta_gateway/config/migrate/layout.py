@@ -138,6 +138,42 @@ def _lock(path: Path) -> Iterator[None]:
         yield
 
 
+@contextlib.contextmanager
+def offline_gateway_data(directory: Path) -> Iterator[Path]:
+    """Hold the first-start layout stable while appending an offline audit row.
+
+    The active database after migration is the newest existing copy, with
+    ties kept in placement order. Append to that copy in place: creating or
+    touching a different copy would change which history wins at startup.
+    """
+    root = paths.root()
+    marker = root / "state" / MARKER_NAME
+    if directory.resolve() != (root / "data").resolve() or _marker_done(marker):
+        yield directory
+        return
+    with _lock(root / "state/locks/layout.lock"):
+        target = directory
+        if not _marker_done(marker):
+            candidates = [
+                directory,
+                *(
+                    legacy / "data"
+                    for legacy in _legacy_config_dirs()
+                    if not directory.resolve().is_relative_to(
+                        (legacy / "data").resolve()
+                    )
+                ),
+            ]
+            databases = [
+                path / "gateway.db"
+                for path in candidates
+                if (path / "gateway.db").is_file()
+            ]
+            if databases:
+                target = max(databases, key=lambda db: db.stat().st_mtime).parent
+        yield target
+
+
 def _label(source: Path) -> str:
     """A collision-free archive label for a source path."""
     text = str(source).strip(os.sep).replace(os.sep, "_").replace(":", "_")

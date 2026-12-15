@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ._audit import commit_draft
+from ..config.audit import ConfigAuditError
 from ..config.edit import ConfigConflict, ConfigDraft, ConfigEditError
 from ..config.patch import apply_patch
 from ..config.references import model_provider_names
@@ -272,6 +273,23 @@ def _refuse_pending_migration(draft: ConfigDraft, *, as_json: bool) -> int | Non
     return 2
 
 
+def _commit_failure(path: str, exc: ConfigEditError, *, as_json: bool) -> int:
+    """Tell callers whether the file was already saved."""
+    if as_json:
+        saved = isinstance(exc, ConfigAuditError)
+        payload = {
+            "ok": False,
+            "path": path,
+            "saved": saved,
+            "code": "audit-failed" if saved else "edit-failed",
+            "error": str(exc),
+        }
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+    else:
+        print(f"error: {exc}", file=sys.stderr)
+    return 1
+
+
 def _do_apply(args: argparse.Namespace) -> int:
     # read patch
     if args.file:
@@ -369,8 +387,7 @@ def _do_apply(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False), file=sys.stderr)
         return 1
     except ConfigEditError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return _commit_failure(draft.path, exc, as_json=args.json)
 
     payload = {
         "ok": True,
