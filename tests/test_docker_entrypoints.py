@@ -90,7 +90,10 @@ def _run(
         fake_id.write_text(f"#!/bin/sh\necho {uid}\n")
         fake_id.chmod(fake_id.stat().st_mode | stat.S_IXUSR)
     merged = {
-        **{k: v for k, v in os.environ.items() if k != "LLM_ROSETTA_EXTENSIONS_DIR"},
+        **os.environ,
+        "LLM_ROSETTA_HOME": None,
+        "LLM_ROSETTA_EXTENSIONS_DIR": None,
+        "LLM_ROSETTA_TOOLS_DIR": None,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "CONFIG_DIR": str(config_dir),
         "HOME": str(tmp_path / "home"),
@@ -296,6 +299,37 @@ def test_the_image_defaults_follow_a_config_volume_that_is_not_slash_config(tmp_
     assert seen["EXT"] == str(tmp_path / "config" / "extensions")
     assert seen["TOOLS"] == str(tmp_path / "config" / "tools")
     assert (tmp_path / "config" / "extensions").is_dir()
+
+
+@pytest.mark.parametrize(
+    "extension_override,tool_override", [(False, False), (True, False), (False, True)]
+)
+def test_binary_directories_follow_root_unless_individually_overridden(
+    tmp_path, extension_override, tool_override
+):
+    root = tmp_path / "root"
+    extensions = tmp_path / "ext" if extension_override else root / "extensions"
+    tools = tmp_path / "tools" if tool_override else root / "tools"
+    result, _ = _run(
+        "entrypoint-binary.sh",
+        ["llm-rosetta", "ext", "list"],
+        tmp_path,
+        env={
+            "LLM_ROSETTA_HOME": str(root),
+            "LLM_ROSETTA_EXTENSIONS_DIR": str(extensions)
+            if extension_override
+            else None,
+            "LLM_ROSETTA_TOOLS_DIR": str(tools) if tool_override else None,
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    seen = _stub_env(tmp_path)
+    assert seen["EXT"] == str(extensions)
+    assert seen["TOOLS"] == str(tools)
+    assert seen["PATHHEAD"] == str(tools / "bin")
+    assert not (tmp_path / "config" / "extensions").exists()
+    if not extension_override:
+        assert extensions.is_dir()
 
 
 def test_the_image_default_still_gets_the_writable_check(tmp_path):

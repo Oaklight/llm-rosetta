@@ -10,25 +10,18 @@ mkdir -p "$CONFIG_DIR" 2>/dev/null || true
 LLM_ROSETTA_HOME=${LLM_ROSETTA_HOME:-$CONFIG_DIR}
 export LLM_ROSETTA_HOME
 
-# Extensions installed in the container, and the moved vendors the gateway
-# installs by itself at start, survive the container only when they live in the
-# config volume.  Unless the operator set the directory, use
-# $CONFIG_DIR/extensions.  A run that replaces this script with `--entrypoint`
-# gets no default.  The directory has to be writable by this uid, as HOME does.
+# Create and check the default extensions directory under the resolved root.
 if [ -z "${LLM_ROSETTA_EXTENSIONS_DIR:-}" ]; then
-	if ! mkdir -p "$CONFIG_DIR/extensions" 2>/dev/null || [ ! -w "$CONFIG_DIR/extensions" ]; then
-		echo "error: cannot use $CONFIG_DIR/extensions for installed extensions as uid $(id -u); the mounted directory must be writable by that uid (chown it on the host, or set PUID/PGID to its owner), or set LLM_ROSETTA_EXTENSIONS_DIR" >&2
+	LLM_ROSETTA_EXTENSIONS_DIR=$LLM_ROSETTA_HOME/extensions
+	if ! mkdir -p "$LLM_ROSETTA_EXTENSIONS_DIR" 2>/dev/null || [ ! -w "$LLM_ROSETTA_EXTENSIONS_DIR" ]; then
+		echo "error: cannot use $LLM_ROSETTA_EXTENSIONS_DIR for installed extensions as uid $(id -u); the mounted directory must be writable by that uid (chown it on the host, or set PUID/PGID to its owner), or set LLM_ROSETTA_EXTENSIONS_DIR" >&2
 		exit 1
 	fi
-	LLM_ROSETTA_EXTENSIONS_DIR=$CONFIG_DIR/extensions
 fi
 export LLM_ROSETTA_EXTENSIONS_DIR
 
-# External CLIs that `llm-rosetta ext install-cli` installs (an extension's
-# agent CLI, at a pinned version) live in the config volume too.  Their entry
-# links are collected in one directory, which goes on PATH here so a CLI
-# installed after the container started is found without a restart.
-LLM_ROSETTA_TOOLS_DIR=${LLM_ROSETTA_TOOLS_DIR:-$CONFIG_DIR/tools}
+# Prepend the tool links so a CLI installed after startup is found on PATH.
+LLM_ROSETTA_TOOLS_DIR=${LLM_ROSETTA_TOOLS_DIR:-$LLM_ROSETTA_HOME/tools}
 export LLM_ROSETTA_TOOLS_DIR
 PATH=$LLM_ROSETTA_TOOLS_DIR/bin:$PATH
 export PATH
