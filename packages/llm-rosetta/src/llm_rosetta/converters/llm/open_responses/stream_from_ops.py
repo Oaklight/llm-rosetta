@@ -26,7 +26,7 @@ from llm_rosetta.ir.context import StreamContext
 from ...base.helpers.opaque import (
     set_opaque_origin,
 )
-from .stream_context import OpenResponsesStreamContext
+from .stream_context import InboundParts, OpenResponsesStreamContext
 from ._mixin_host import OpenResponsesMixinHost
 from . import mcp_items
 from ._constants import (
@@ -64,11 +64,12 @@ def _refusal_delta(
     text: str, key: tuple[int, int], context: StreamContext | None
 ) -> RefusalDeltaEvent:
     event = RefusalDeltaEvent(type="refusal_delta", refusal=text)
-    if isinstance(context, OpenResponsesStreamContext):
-        lengths = context._inbound_refusal_lengths
+    if context is not None:
+        parts = InboundParts.for_context(context)
+        lengths = parts.refusal_lengths
         lengths[key] = lengths.get(key, 0) + len(text)
-        if key in context._inbound_part_blocks:
-            event["block_index"] = context._inbound_part_blocks[key]
+        if key in parts.blocks:
+            event["block_index"] = parts.blocks[key]
     return event
 
 
@@ -241,12 +242,12 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         context: StreamContext | None,
         events: list[IRStreamEvent],
     ) -> None:
-        if not isinstance(context, OpenResponsesStreamContext):
+        if context is None:
             # A stateless reader cannot distinguish an unsent suffix from
             # repeated deltas. Keep its existing delta-only semantics.
             return
         key = _part_key(chunk)
-        sent = context._inbound_refusal_lengths.get(key, 0)
+        sent = InboundParts.for_context(context).refusal_lengths.get(key, 0)
         suffix = chunk.get("refusal", "")[sent:]
         if suffix:
             events.append(_refusal_delta(suffix, key, context))
@@ -535,8 +536,7 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             elif part_type == "refusal":
                 block_type = "refusal"
             block_index = context.next_block_index()
-            if isinstance(context, OpenResponsesStreamContext):
-                context._inbound_part_blocks[_part_key(chunk)] = block_index
+            InboundParts.for_context(context).blocks[_part_key(chunk)] = block_index
             event = ContentBlockStartEvent(
                 type="content_block_start",
                 block_index=block_index,
@@ -565,11 +565,9 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         events: list[IRStreamEvent],
     ) -> None:
         if context is not None:
-            block_index = context.current_block_index
-            if isinstance(context, OpenResponsesStreamContext):
-                block_index = context._inbound_part_blocks.get(
-                    _part_key(chunk), block_index
-                )
+            block_index = InboundParts.for_context(context).blocks.get(
+                _part_key(chunk), context.current_block_index
+            )
             events.append(
                 ContentBlockEndEvent(type="content_block_end", block_index=block_index)
             )
