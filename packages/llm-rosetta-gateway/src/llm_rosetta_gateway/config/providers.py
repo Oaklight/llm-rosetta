@@ -1028,6 +1028,7 @@ def build_provider_info(
     return ProviderInfo(
         name=provider_type,
         config_name=provider_key,
+        credential_scope=credential_key,
         api_key=api_key,
         base_url=cfg["base_url"],
         auth_header_fn=auth_fn,
@@ -1189,6 +1190,7 @@ _CREDENTIAL_FIELDS: tuple[str, ...] = (
     "keyless",
     "credential_token",
     "credential_source",
+    "credential_scope",
     "quota_identity",
     "quota_provider_blocked",
 )
@@ -1242,6 +1244,7 @@ _GROUP_CREDENTIAL_FIELDS: tuple[str, ...] = (
     "keyless",
     "credential_token",
     "credential_source",
+    "credential_scope",
     "quota_identity",
 )
 

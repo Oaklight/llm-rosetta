@@ -574,6 +574,7 @@ def _exchange_pinfo(exchange: _FakeExchange, **kw: Any) -> ProviderInfo:
 
     return ProviderInfo(
         name="vendor",
+        config_name=kw.get("config_name"),
         api_key=TOKEN_PENDING_SENTINEL,
         base_url="https://vendor.example/v1",
         auth_header_fn=openai_auth,
@@ -1248,3 +1249,79 @@ class TestDeadlineRefresh:
                     await asyncio.gather(task, return_exceptions=True)
 
         asyncio.run(run())
+
+
+class TestFixedRefreshClock:
+    """Drive the real loop without sleeping or changing asyncio's own clock."""
+
+    @pytest.mark.parametrize("same_account", [False, True])
+    def test_early_reactive_mint_keeps_interval_without_hint(
+        self, monkeypatch, same_account
+    ):
+        from llm_rosetta_gateway.transport import token_refresh as refresh
+
+        now = 100.0
+        mint_times = []
+
+        class Exchange(_FakeExchange):
+            async def credential(self, ctx):
+                mint_times.append(now)
+                return await super().credential(ctx)
+
+        b = _exchange_pinfo(Exchange(), config_name="b")
+        a = b if same_account else _exchange_pinfo(_FakeExchange(), config_name="a")
+        b.token_refresh_interval = 100
+        waits = []
+
+        async def wait(event, delay):
+            nonlocal now
+            target = now + delay
+            waits.append(target)
+            if len(waits) == 1:
+                now = 125
+                assert await refresh.force_refresh(a)
+                if event.is_set():
+                    return False
+            if now >= 200:
+                raise asyncio.CancelledError
+            now = target
+            return True
+
+        monkeypatch.setattr(
+            refresh, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: now)
+        )
+        monkeypatch.setattr(refresh, "_wait_for_refresh", wait)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(_refresh_loop(b))
+        assert mint_times == ([125, 200] if same_account else [200])
+
+    def test_moving_future_hint_cannot_starve_fixed_interval(self, monkeypatch):
+        from llm_rosetta_gateway.transport import token_refresh as refresh
+
+        now = 100.0
+
+        class Exchange(_FakeExchange):
+            def next_refresh_at(self, ctx):
+                return now + 3600
+
+        exchange = Exchange()
+        pinfo = _exchange_pinfo(exchange)
+        pinfo.token_refresh_interval = 100
+        waits = []
+
+        async def wait(event, delay):
+            nonlocal now
+            waits.append(now + delay)
+            if len(waits) > 2:
+                raise asyncio.CancelledError
+            now += delay
+            return True
+
+        monkeypatch.setattr(
+            refresh, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: now)
+        )
+        monkeypatch.setattr(refresh, "_wait_for_refresh", wait)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(_refresh_loop(pinfo))
+        assert waits == [200, 300, 400]
+        assert exchange.calls == 2

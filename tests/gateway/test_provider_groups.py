@@ -7,6 +7,7 @@ document is additive and survives a load/save round trip.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -167,6 +168,46 @@ class TestCredentialScope:
             assert channel.token_status == owner.token_status
         # The account identity is the command, held once.
         assert len({cfg.provider_account_tokens[name] for name in cfg.providers}) == 1
+
+    @pytest.mark.asyncio
+    async def test_reload_serializes_mints_without_debouncing_the_new_ring(
+        self, monkeypatch
+    ):
+        from llm_rosetta_gateway.transport import token_refresh
+
+        document = _argo_document()
+        group = document["provider_groups"]["argo"]
+        group.pop("api_key")
+        group["token_command"] = ["echo", "unused"]
+        old = GatewayConfig(document).providers["argo/claude"]
+        group["channels"]["claude"]["enabled"] = False
+        providers = GatewayConfig(document).providers
+        new = providers["argo/gpt"]
+        sibling = providers["argo/gemini"].minting_owner()
+        assert old.key_ring is not new.key_ring
+        entered, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def mint(info):
+            calls.append(info.config_name)
+            if info is old:
+                entered.set()
+                await release.wait()
+            return info.config_name
+
+        monkeypatch.setattr(token_refresh, "mint_credential", mint)
+        first = asyncio.create_task(token_refresh.force_refresh(old, debounce=False))
+        await entered.wait()
+        second = asyncio.create_task(token_refresh.force_refresh(new))
+        try:
+            await asyncio.sleep(0)  # Let the new owner reach the old owner's lock.
+            assert calls == [old.config_name]
+        finally:
+            release.set()
+            await asyncio.gather(first, second)
+        assert await token_refresh.force_refresh(sibling)
+        assert calls == [old.config_name, new.config_name]
+        assert new.key_ring.next() == new.config_name
 
     def test_startup_seeds_one_credential_per_group(self):
         from llm_rosetta_gateway.maintenance.startup import DeferredStartup
