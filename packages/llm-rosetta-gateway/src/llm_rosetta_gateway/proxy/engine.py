@@ -48,6 +48,7 @@ from .errors import (
     decide_on_refusal,
     error_response_for_source,
 )
+from .stream_reads import open_stream, stream_chunks
 from .lifecycle import finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
@@ -427,9 +428,49 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         rejection = start_attempt(route.provider_name)
         if rejection is not None:
             return rejection, profile
-        stream = await transport.send_streaming(
-            provider_info, upstream_url, target_body, extra_headers=extra_headers
-        )
+        try:
+            stream, first_chunk, chunk_iterator = await open_stream(
+                transport.send_streaming(
+                    provider_info,
+                    upstream_url,
+                    target_body,
+                    extra_headers=extra_headers,
+                ),
+                prefetch=True,
+                profile=profile,
+            )
+        except UpstreamConnectionError as exc:
+            finish_attempt(502)
+            if selection is None:
+                return await _connection_error_response(
+                    exc,
+                    body=body,
+                    target_body=target_body,
+                    route=route,
+                    provider_info=provider_info,
+                    persistence=persistence,
+                    entry_id=entry_id,
+                    extra_headers=extra_headers,
+                    capture_state=capture_state,
+                ), profile
+            return await _connection_failure(
+                config,
+                selection,
+                route,
+                body,
+                provider_info=provider_info,
+                exc=exc,
+                target_body=target_body,
+                transport=transport,
+                resolver=resolver,
+                metadata_store=metadata_store,
+                extra_headers=extra_headers,
+                persistence=persistence,
+                capture_state=capture_state,
+                entry_id=entry_id,
+                profile=profile,
+                budget=budget,
+            )
         if not stream.is_error:
             from ..quota.service import clear_upstream_rate_limit
 
@@ -516,7 +557,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     events: list[dict[str, Any]] = []
     envelope = _stream_envelope(route)
     async with stream:
-        async for chunk in stream:
+        async for chunk in stream_chunks(stream, chunk_iterator, first_chunk):
             stream_error = await _detect_stream_chunk_error(
                 chunk,
                 soft_error_patterns=route.soft_error_patterns,

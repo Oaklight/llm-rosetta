@@ -1638,6 +1638,20 @@ class TestATransportFailure:
         assert decision.action is RefusalAction.FAILOVER
         assert decision.scope is RefusalScope.LANE
 
+    def test_json_client_retries_a_stream_only_lane_first_read_failure(self):
+        transport = _StreamTransport(_PartialStream([], ConnectionResetError()), _ok())
+        response, profile = _run(_stream_required_config(), transport)
+        assert response.status_code == 200
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        assert profile["failover"]["to"] == "b"
+
+    def test_json_client_retries_a_stream_only_lane_connect_failure(self):
+        transport = _ConnectionTransport(_ok())
+        response, profile = _run(_stream_required_config(), transport)
+        assert response.status_code == 200
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        assert profile["failover"]["to"] == "b"
+
     def test_a_host_that_cannot_be_reached_is_tried_elsewhere(self):
         config = _config()
         transport = _ConnectionTransport(_ok())
@@ -1798,3 +1812,24 @@ async def test_failed_stream_counts_only_against_the_provider_that_started_it():
         config.circuit_breaker_registry.get_or_create(p).failure_count
         for p in ("b", "a")
     ] == [1, 1]
+
+
+@pytest.mark.parametrize("pin", [None, "b"])
+async def test_pre_event_reset_counts_one_attempt_and_respects_pin(pin):
+    config = _breaker_config("a", "b")
+    transport = _StreamTransport(
+        _PartialStream([], ConnectionResetError("first read reset")),
+        _PartialStream([_first_chunk()], StopAsyncIteration()),
+    )
+    response = await _affinity_request(config, transport, stream=True, pin=pin)
+    if pin:
+        assert response.status_code == 502
+        assert transport.calls == ["https://b.test"]
+    else:
+        assert response.status_code == 200
+        assert "hi" in await _drain(response)
+        assert transport.calls == ["https://b.test", "https://a.test"]
+    assert [
+        config.circuit_breaker_registry.get_or_create(p).failure_count
+        for p in ("b", "a")
+    ] == [1, 0]

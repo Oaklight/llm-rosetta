@@ -64,6 +64,7 @@ from .metadata import (
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
+from .stream_reads import FirstEventExpired, open_stream, stream_chunks
 from .engine import serve_mcp_stream
 from .tool_search_bridge import bridge_for
 from .mcp_loop import declares_mcp, state_from_pipeline
@@ -227,59 +228,9 @@ def _flush_and_finalize(
     return tail
 
 
-async def _close_quietly(stream: Any) -> None:
-    """Close an abandoned upstream without letting the close replace the answer.
-
-    A socket that went quiet is the one most likely to refuse a clean close;
-    the 504 or the failover is the answer the client is owed either way.
-
-    Args:
-        stream: The upstream stream to release.
-    """
-    try:
-        await stream.close()
-    except Exception:  # noqa: BLE001 - the deadline's answer outranks the close
-        logger.warning(
-            "Closing the upstream after a deadline miss failed", exc_info=True
-        )
-
-
-async def _first_chunk_within_budget(
-    *,
-    budget_ms: int | None,
-    stream: Any,
-    sent_at: float,
-) -> tuple[dict[str, Any] | None, AsyncIterator[dict[str, Any]], bool]:
-    """Pull the upstream's first chunk, under the model's deadline if any.
-
-    Args:
-        budget_ms: The model's first-token budget, or ``None`` when it sets
-            none.
-        stream: The upstream stream the transport just opened.
-        sent_at: ``time.perf_counter()`` taken before the request was sent; the
-            budget is measured from there.
-
-    Returns:
-        ``(first_chunk, iterator, timed_out)``.  The iterator is the one the
-        chunk was read from, so the caller continues where this stopped; an
-        exhausted stream hands back ``None`` and is not a timeout.
-    """
-    iterator = stream.__aiter__()
-    if budget_ms is None:
-        return None, iterator, False
-    remaining = budget_ms / 1000 - (time.perf_counter() - sent_at)
-    try:
-        chunk = await asyncio.wait_for(iterator.__anext__(), max(0.0, remaining))
-    except asyncio.TimeoutError:
-        return None, iterator, True
-    except StopAsyncIteration:
-        return None, iterator, False
-    return chunk, iterator, False
-
-
 @dataclass(frozen=True, slots=True)
 class FirstTokenDeadline:
-    """A lane that accepted the stream and sent nothing within the budget.
+    """An upstream that supplied no first event before its deadline.
 
     Shaped like the refusal signals the failover path already takes: it only
     has to say, in words a request log can carry, why the request moved.
@@ -292,6 +243,15 @@ class FirstTokenDeadline:
     def reason(self) -> str:
         """The words the profile records for this failure."""
         return f"no first token within {self.budget_ms} ms"
+
+
+def _prefetch_first_event(
+    config: Any, selection: SelectionContext, budget_ms: int | None
+) -> bool:
+    """Wait before committing headers only when the first read affects routing."""
+    return budget_ms is not None or selection.model in getattr(
+        config, "model_failover", {}
+    )
 
 
 def _first_token_budget(selection: SelectionContext) -> int | None:
@@ -309,32 +269,6 @@ def _first_token_budget(selection: SelectionContext) -> int | None:
     routing = getattr(route, "routing", None)
     budget = getattr(routing, "first_token_ms", None)
     return budget if isinstance(budget, int) and budget > 0 else None
-
-
-async def _stream_chunks(
-    stream: Any,
-    chunk_iterator: AsyncIterator[dict[str, Any]] | None,
-    first_chunk: dict[str, Any] | None,
-) -> AsyncIterator[dict[str, Any]]:
-    """Yield the upstream's chunks, starting with the one the deadline pulled.
-
-    The deadline path consumes the first chunk before the response exists;
-    replaying it here keeps one place that sees every upstream event, so error
-    detection, capture and the TTFB reading all still start at chunk one.
-
-    Args:
-        stream: The upstream stream, used when no iterator was handed over.
-        chunk_iterator: The iterator the deadline already advanced, if any.
-        first_chunk: The chunk that iterator produced, if any.
-
-    Yields:
-        The upstream's JSON chunks, in order.
-    """
-    if first_chunk is not None:
-        yield first_chunk
-    source = chunk_iterator if chunk_iterator is not None else stream
-    async for item in source:
-        yield item
 
 
 def _lane_profile(stream: Any) -> dict[str, Any]:
@@ -487,7 +421,7 @@ async def _forward_stream_chunks(
     Yields:
         SSE strings for the client.
     """
-    async for chunk in _stream_chunks(stream, chunk_iterator, first_chunk):
+    async for chunk in stream_chunks(stream, chunk_iterator, first_chunk):
         if progress.chunk_count == 0:
             progress.ttfb_ms = round((time.perf_counter() - t_stream_open) * 1000, 2)
         progress.chunk_count += 1
@@ -1066,23 +1000,34 @@ async def handle_streaming(  # noqa: C901
         model=selection.model,
         selection=selection,
     )
+    budget_ms = _first_token_budget(selection)
+    check_first = _prefetch_first_event(config, selection, budget_ms)
+    timed_out = False
+    first_chunk = None
+    chunk_iterator = None
     for _attempt in range(2):
         rejection = start_attempt(route.provider_name)
         if rejection is not None:
             return rejection, profile
         t_connect = time.perf_counter()
         try:
-            stream = await lane_transport.send_streaming(
-                provider_info,
-                upstream_url,
-                target_body,
-                extra_headers=extra_headers,
+            stream, first_chunk, chunk_iterator = await open_stream(
+                lane_transport.send_streaming(
+                    provider_info,
+                    upstream_url,
+                    target_body,
+                    extra_headers=extra_headers,
+                ),
+                prefetch=check_first,
+                profile=profile,
+                budget_ms=budget_ms,
             )
+        except FirstEventExpired:
+            stream_error_text = None
+            timed_out = True
+            break
         except UpstreamConnectionError as exc:
             finish_attempt(502)
-            profile["stream_connect_ms"] = round(
-                (time.perf_counter() - t_connect) * 1000, 2
-            )
             return await _connection_failure_stream(
                 config,
                 selection,
@@ -1106,10 +1051,6 @@ async def handle_streaming(  # noqa: C901
                 budget=budget,
             )
 
-        profile["stream_connect_ms"] = round(
-            (time.perf_counter() - t_connect) * 1000, 2
-        )
-
         if not stream.is_error:
             from ..quota.service import clear_upstream_rate_limit
 
@@ -1122,6 +1063,7 @@ async def handle_streaming(  # noqa: C901
         stream_error_text = await stream.read_error()
         stream_error_code = stream.status_code
         await stream.close()
+        stream = None
 
         finish_attempt(stream_error_code)
         decision = await decide_on_refusal(
@@ -1195,21 +1137,10 @@ async def handle_streaming(  # noqa: C901
             profile,
         )
 
-    assert stream is not None
-
-    # A lane that returns headers and then goes quiet is as unusable as one
-    # that refused.  The first chunk is pulled here, while nothing has been
-    # written to the client, which is the only point at which another lane
-    # can still answer.
-    budget_ms = _first_token_budget(selection)
-    first_chunk, chunk_iterator, timed_out = await _first_chunk_within_budget(
-        budget_ms=budget_ms, stream=stream, sent_at=t_connect
-    )
     if timed_out:
         assert budget_ms is not None  # only a budget can time out
         finish_attempt(504)
         profile["first_token_timeout_ms"] = budget_ms
-        await _close_quietly(stream)
         logger.warning(
             "First-token deadline of %d ms missed on %s for model %s",
             budget_ms,
@@ -1258,6 +1189,7 @@ async def handle_streaming(  # noqa: C901
             profile,
         )
 
+    assert stream is not None
     # Phase 4: No error — create stream processor and return SSE response
     processor = pipeline.create_stream_processor(
         on_ir_event=store.cache_from_stream_event,

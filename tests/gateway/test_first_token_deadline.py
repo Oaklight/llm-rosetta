@@ -171,6 +171,127 @@ def _run_stream(config: GatewayConfig, transport: _Transport):
 
 
 class TestTheDeadline:
+    def test_budget_cancels_header_wait(self):
+        class SlowHeaders(_Transport):
+            cancelled = False
+
+            async def send_streaming(self, *args: Any, **kwargs: Any) -> Any:
+                try:
+                    await asyncio.sleep(0.3)
+                except asyncio.CancelledError:
+                    self.cancelled = True
+                    raise
+                return await super().send_streaming(*args, **kwargs)
+
+        transport = SlowHeaders(_ChunkStream(_CHUNK))
+        response, _ = _run_stream(_config(providers=("a",), budget=40), transport)
+        assert response.status_code == 504
+        assert transport.cancelled
+
+    def test_each_lane_gets_its_own_header_and_chunk_deadline(self):
+        class SlowFirstHeaders(_Transport):
+            cancelled = False
+
+            async def send_streaming(self, provider_info, url, body, **kw):
+                if provider_info.base_url == "https://a.test":
+                    self.calls.append(provider_info.base_url)
+                    try:
+                        await asyncio.sleep(1)
+                    except asyncio.CancelledError:
+                        self.cancelled = True
+                        raise
+                return await super().send_streaming(provider_info, url, body, **kw)
+
+        transport = SlowFirstHeaders(_ChunkStream(_CHUNK))
+        response, profile = _run_stream(_config(budget=40), transport)
+        assert isinstance(response, StreamingResponse)
+        assert transport.cancelled
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        assert profile["failover"]["reason"] == "no first token within 40 ms"
+
+    @pytest.mark.asyncio
+    async def test_http_header_deadline_releases_the_upstream_socket(self):
+        from llm_rosetta_gateway.transport.http.transport import HttpTransport
+
+        disconnected = asyncio.Event()
+        request_seen = asyncio.Event()
+
+        async def upstream(reader, writer):
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+                request_seen.set()
+                await reader.read()
+                disconnected.set()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        server = await asyncio.start_server(upstream, "127.0.0.1", 0)
+        transport = HttpTransport()
+        async with server:
+            config = _config(providers=("a",), budget=100)
+            config.providers[
+                "a"
+            ].base_url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            selection = config.selection_context("m", "chat_completions")
+            route, provider = config.resolve(selection)
+            try:
+                response, _ = await asyncio.wait_for(
+                    handle_streaming(
+                        route,
+                        provider,
+                        {**_REQUEST, "stream": True},
+                        selection=selection,
+                        config=config,
+                        transport=transport,
+                    ),
+                    timeout=2,
+                )
+                assert response.status_code == 504
+                assert request_seen.is_set()
+                await asyncio.wait_for(disconnected.wait(), timeout=1)
+            finally:
+                await transport.close()
+
+    @pytest.mark.asyncio
+    async def test_incomplete_http_body_is_a_transport_failure(self):
+        from llm_rosetta_gateway.transport import UpstreamConnectionError
+        from llm_rosetta_gateway.transport.http.transport import HttpTransport
+
+        async def upstream(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\npartial")
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+
+        server = await asyncio.start_server(upstream, "127.0.0.1", 0)
+        transport = HttpTransport()
+        async with server:
+            config = _config(providers=("a",))
+            url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            try:
+                stream = await transport.send_streaming(config.providers["a"], url, {})
+                async with stream:
+                    with pytest.raises(UpstreamConnectionError):
+                        await anext(aiter(stream))
+            finally:
+                await transport.close()
+
+    @pytest.mark.parametrize("budget", [None, 50])
+    def test_first_read_reset_closes_and_retries(self, budget):
+        class ResetStream(_StalledStream):
+            async def __anext__(self) -> Any:
+                raise ConnectionResetError("reset before first chunk")
+
+        failed = ResetStream()
+        transport = _Transport(failed, _ChunkStream(_CHUNK))
+        response, profile = _run_stream(_config(budget=budget), transport)
+        assert isinstance(response, StreamingResponse)
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        assert failed.closed
+        assert profile["failover"]["to"] == "b"
+
     def test_a_stalled_lane_answers_504(self):
         """No other lane: the client gets the deadline, not a dead stream."""
         config = _config(providers=("a",))
@@ -251,9 +372,9 @@ class TestTheDeadline:
         assert transport.calls == ["https://a.test"]
         assert "failover" not in profile
 
-    def test_without_a_budget_nothing_waits(self):
-        """A model that sets no deadline keeps the old behaviour."""
-        config = _config(budget=None)
+    def test_without_failover_or_deadline_nothing_waits(self):
+        """A route with no pre-event decision can deliver headers immediately."""
+        config = _config(budget=None, opt_in=False)
         transport = _Transport(_StalledStream())
 
         response, profile = _run_stream(config, transport)
