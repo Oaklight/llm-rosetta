@@ -157,3 +157,38 @@ def test_apply_post_save_error_is_json(isolated, tmp_path):
     assert error["ok"] is False and error["saved"] is True
     assert error["code"] == "audit-failed" and error["path"] == str(isolated)
     assert json.loads(isolated.read_text())["server"]["port"] == 8001
+
+
+def test_wizard_save_failure_cannot_be_cleared_by_quitting(isolated, tmp_path):
+    blocked = tmp_path / "not-a-directory"
+    blocked.touch()
+    isolated.write_text(
+        json.dumps(
+            {"config_version": 6, "server": {"port": 8000, "data_dir": str(blocked)}}
+        )
+    )
+    answers = ["server", "", "8001", "", "", "", "", "", "save", "quit"]
+    run = _run(
+        "gateway",
+        "configure",
+        "--config",
+        isolated,
+        "--force",
+        "--yes",
+        input="\n".join(answers) + "\n",
+    )
+    assert json.loads(isolated.read_text())["server"]["port"] == 8001
+    assert "Config was saved, but its audit row could not be written" in run.stderr
+    assert run.returncode == 1
+
+
+@pytest.mark.parametrize("answers", ["quit\n", "save\nquit\n"])
+def test_wizard_quit_without_edits_is_success(isolated, tmp_path, answers):
+    original = '{"config_version":6,"server":{"port":8000}}'
+    isolated.write_text(original)
+    run = _run(
+        "gateway", "configure", "--config", isolated, "--force", "--yes", input=answers
+    )
+    assert run.returncode == 0, run.stderr
+    assert isolated.read_text() == original
+    assert not (tmp_path / "root/data/gateway.db").exists()
