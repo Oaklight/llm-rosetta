@@ -38,6 +38,8 @@ from ..routing.failover import (
     reselect_after_lane_refusal,
 )
 
+from .lifecycle import current_lifecycle
+
 if TYPE_CHECKING:
     from llm_rosetta.contracts.routing import ResolvedRoute
 
@@ -100,6 +102,27 @@ def lane_label(provider: str, upstream_model: str | None) -> str:
     return f"{provider}/{upstream_model}" if upstream_model else provider
 
 
+def admit_route(
+    config: GatewayConfig,
+    selection: SelectionContext,
+    target: tuple[ResolvedRoute, ProviderInfo] | None,
+) -> tuple[ResolvedRoute, ProviderInfo] | None:
+    """Reserve only a selected candidate, excluding all its lanes if denied."""
+    ctx = current_lifecycle()
+    while ctx is not None and target is not None:
+        provider = target[0].provider_name
+        if ctx.reserve_attempt(provider):
+            break
+        if selection.pinned or selection.model not in getattr(
+            config, "model_failover", {}
+        ):
+            return None
+        target = reselect_after_credential_refusal(
+            selection, exclude=provider, resolve=config.resolve
+        )
+    return target
+
+
 def prepare_failover(
     config: GatewayConfig | None,
     selection: SelectionContext,
@@ -156,6 +179,7 @@ def prepare_failover(
         target = reselect_after_credential_refusal(
             selection, exclude=route.provider_name, resolve=config.resolve
         )
+    target = admit_route(config, selection, target)
     if target is None:
         if decision.scope is RefusalScope.CREDENTIAL:
             # The client receives the upstream's own refusal, whatever status
@@ -254,7 +278,6 @@ def record_failover(
     it; the lifecycle row must name the lane whose response the client
     actually received.
     """
-    from .lifecycle import current_lifecycle
     from ..observability.logging import get_logger
 
     try:

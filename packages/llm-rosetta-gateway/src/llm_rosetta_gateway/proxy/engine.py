@@ -48,6 +48,7 @@ from .errors import (
     decide_on_refusal,
     error_response_for_source,
 )
+from .lifecycle import finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
@@ -423,6 +424,9 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         selection=selection,
     )
     for _attempt in range(2):
+        rejection = start_attempt(route.provider_name)
+        if rejection is not None:
+            return rejection, profile
         stream = await transport.send_streaming(
             provider_info, upstream_url, target_body, extra_headers=extra_headers
         )
@@ -438,6 +442,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         stream = None
         # The same decision the JSON and SSE paths take, so a 429 here is not
         # a dead end just because the client asked for one body.
+        finish_attempt(status)
         decision = await decide_on_refusal(
             provider_info,
             status,
@@ -573,6 +578,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                 status_code=200,
             )
         )
+    finish_attempt(200)
     return JSONResponse(merged), profile
 
 
@@ -964,6 +970,9 @@ async def _non_streaming_step(  # noqa: C901
         selection=selection,
     )
     for _attempt in range(2):
+        rejection = start_attempt(route.provider_name)
+        if rejection is not None:
+            return rejection, profile
         t_upstream = time.perf_counter()
         try:
             resp = await transport.send(
@@ -973,6 +982,7 @@ async def _non_streaming_step(  # noqa: C901
                 extra_headers=extra_headers,
             )
         except UpstreamConnectionError as exc:
+            finish_attempt(502)
             profile["upstream_ms"] = round((time.perf_counter() - t_upstream) * 1000, 2)
             return await _connection_failure(
                 config,
@@ -995,10 +1005,15 @@ async def _non_streaming_step(  # noqa: C901
         profile["upstream_ms"] = round((time.perf_counter() - t_upstream) * 1000, 2)
 
         if not resp.is_error:
+            from ..quota.service import clear_upstream_rate_limit
+
+            clear_upstream_rate_limit(provider_info)
+            attempt.served()
             break
 
         # One decision for a refused attempt: answer the client, retry the
         # same upstream, or hand the request to another provider.
+        finish_attempt(resp.status_code)
         decision = await decide_on_refusal(
             provider_info,
             resp.status_code,
@@ -1043,14 +1058,6 @@ async def _non_streaming_step(  # noqa: C901
         # context window).  Merged before the error branch so a refused turn
         # still records what the lane saw.
         profile.update(resp.meta)
-    if not resp.is_error:
-        # A success clears the lane's 429 count and strike ladder, so one
-        # transient refusal does not accumulate across hours.
-        from ..quota.service import clear_upstream_rate_limit
-
-        clear_upstream_rate_limit(provider_info)
-        attempt.served()
-
     # Check for upstream errors (HTTP 4xx/5xx) or soft-errors (HTTP 200
     # with an error embedded in the body, e.g. Argo auth warnings).
     _err = (
@@ -1163,4 +1170,5 @@ async def _non_streaming_step(  # noqa: C901
 
     if ir_usage:
         profile["usage"] = ir_usage
+    finish_attempt(200)
     return JSONResponse(source_response), profile

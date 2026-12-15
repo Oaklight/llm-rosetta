@@ -62,6 +62,20 @@ class TestCircuitBreakerStates:
         defaults.update(kwargs)
         return CircuitBreaker(CircuitBreakerConfig(**defaults))
 
+    def test_cancelling_a_reservation_only_releases_its_own_probe(self):
+        breaker = self._make_breaker(error_threshold=1, cooldown_seconds=0)
+        breaker.record_failure()
+        allowed, old = breaker.reserve()
+        assert allowed and old is not None
+        breaker.record_failure()
+        allowed, current = breaker.reserve()
+        assert allowed and current is not None
+
+        breaker.release_unused_probe(old)
+        assert not breaker.allow_request()
+        breaker.release_unused_probe(current)
+        assert breaker.allow_request()
+
     def test_initial_state_is_closed(self):
         cb = self._make_breaker()
         assert cb.state == CircuitState.CLOSED

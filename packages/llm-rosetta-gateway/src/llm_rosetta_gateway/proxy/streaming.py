@@ -50,6 +50,8 @@ from .errors import (
     decide_on_refusal,
     error_response_for_source,
 )
+from ..middleware.circuit_breaker import CircuitBreaker
+from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
@@ -516,6 +518,7 @@ async def _forward_stream_chunks(
 
 async def _stream_event_generator(
     *,
+    breaker: CircuitBreaker | None = None,
     source_provider: ProviderType,
     stream: Any,
     processor: Any,
@@ -591,6 +594,11 @@ async def _stream_event_generator(
             yield sse_text
         raise
     finally:
+        if breaker is not None:
+            if progress.stream_error and (progress.stream_error.status or 502) >= 500:
+                breaker.record_failure()
+            else:
+                breaker.record_success()
         await _finish_stream_log(
             stream=stream,
             entry_id=entry_id,
@@ -936,6 +944,14 @@ async def _preflight_tokens_for_stream(
     )
 
 
+def _note_preflight_usage(processor: Any, input_tokens: int | None) -> None:
+    """Attach the preflight token count when the source stream can report it."""
+    if input_tokens is not None:
+        ctx = getattr(processor, "source_context", None)
+        if ctx is not None:
+            ctx.preflight_usage = {"prompt_tokens": input_tokens}
+
+
 async def handle_streaming(  # noqa: C901
     route: ResolvedRoute,
     provider_info: ProviderInfo,
@@ -1051,6 +1067,9 @@ async def handle_streaming(  # noqa: C901
         selection=selection,
     )
     for _attempt in range(2):
+        rejection = start_attempt(route.provider_name)
+        if rejection is not None:
+            return rejection, profile
         t_connect = time.perf_counter()
         try:
             stream = await lane_transport.send_streaming(
@@ -1060,6 +1079,7 @@ async def handle_streaming(  # noqa: C901
                 extra_headers=extra_headers,
             )
         except UpstreamConnectionError as exc:
+            finish_attempt(502)
             profile["stream_connect_ms"] = round(
                 (time.perf_counter() - t_connect) * 1000, 2
             )
@@ -1103,6 +1123,7 @@ async def handle_streaming(  # noqa: C901
         stream_error_code = stream.status_code
         await stream.close()
 
+        finish_attempt(stream_error_code)
         decision = await decide_on_refusal(
             provider_info,
             stream_error_code,
@@ -1186,6 +1207,7 @@ async def handle_streaming(  # noqa: C901
     )
     if timed_out:
         assert budget_ms is not None  # only a budget can time out
+        finish_attempt(504)
         profile["first_token_timeout_ms"] = budget_ms
         await _close_quietly(stream)
         logger.warning(
@@ -1241,10 +1263,7 @@ async def handle_streaming(  # noqa: C901
         on_ir_event=store.cache_from_stream_event,
     )
 
-    if _preflight_input_tokens is not None:
-        ctx = getattr(processor, "source_context", None)
-        if ctx is not None:
-            ctx.preflight_usage = {"prompt_tokens": _preflight_input_tokens}
+    _note_preflight_usage(processor, _preflight_input_tokens)
 
     format_sse = SSE_FORMATTERS[route.source_provider]
 
@@ -1266,6 +1285,7 @@ async def handle_streaming(  # noqa: C901
     return (
         StreamingResponse(
             _stream_event_generator(
+                breaker=detach_stream_breaker(),
                 source_provider=route.source_provider,
                 stream=stream,
                 chunk_iterator=chunk_iterator,

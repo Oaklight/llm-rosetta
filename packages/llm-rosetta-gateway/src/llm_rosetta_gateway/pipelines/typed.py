@@ -25,7 +25,12 @@ from llm_rosetta.api import ProviderType
 
 from ..config import GatewayConfig, TypedRoute
 from ..proxy.attempt import attempt_upstream
-from ..proxy.lifecycle import begin_typed, finish_typed
+from ..proxy.lifecycle import (
+    current_lifecycle,
+    finish_attempt,
+    finish_typed,
+    start_attempt,
+)
 from ..proxy.relay import relay_response
 from ..observability.logging import get_logger
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
@@ -487,6 +492,43 @@ def _upstream_model_name(
     return body.get("model") or model
 
 
+def _admit_route(
+    config: GatewayConfig,
+    handler: TypedHandler,
+    route: TypedRoute,
+    model: str,
+    source_format: str,
+    excluded: frozenset[str],
+    path: str,
+) -> tuple[TypedRoute, frozenset[str], Response | None]:
+    """Skip a breaker-denied provider using the typed pool's normal resolver."""
+    ctx = current_lifecycle()
+    if ctx is None:
+        return route, excluded, None
+    preferred = route
+    rejection = None
+    while not ctx.reserve_attempt(route.provider_name):
+        excluded = excluded | {route.provider_name}
+        target = None
+        if handler.resolve_excluding is not None and model in config.model_failover:
+            try:
+                target = handler.resolve_excluding(config, model, excluded)
+            except ProviderNotReady:
+                pass
+        if target is None:
+            route = preferred
+            rejection = ctx.breaker_rejection(preferred.provider_name, path)
+            break
+        route = target
+    ctx.note_route(
+        source_format=source_format,
+        target_format=route.format,
+        provider_name=route.provider_name,
+        upstream_model=route.upstream_model,
+    )
+    return route, excluded, rejection
+
+
 async def handle_typed_request(
     request: Any, config: GatewayConfig, handler: TypedHandler
 ) -> Response:
@@ -516,12 +558,8 @@ async def handle_typed_request(
     # survives a freshly minted credential is the answer, not another attempt.
     refreshed = False
     while True:
-        rejection = begin_typed(
-            request,
-            source_format=source_format,
-            target_format=route.format,
-            provider_name=route.provider_name,
-            upstream_model=route.upstream_model,
+        route, excluded, rejection = _admit_route(
+            config, handler, route, model, source_format, excluded, request.path
         )
         if rejection is not None:
             return rejection
@@ -572,6 +610,9 @@ async def handle_typed_request(
         usage: dict[str, Any] = {}
 
         try:
+            rejection = start_attempt(route.provider_name)
+            if rejection is not None:
+                return rejection
             resp = await transport.send(
                 route.provider_info,
                 upstream_url,
@@ -657,6 +698,7 @@ async def handle_typed_request(
                 )
             )
         finally:
+            finish_attempt(status_code)
             if not retrying:
                 duration_ms = (time.monotonic() - t0) * 1000
                 if handler.log_conversion:
