@@ -256,6 +256,30 @@ class TestKeysDbDataDir:
             await keystore.close()
 
     @pytest.mark.asyncio
+    async def test_keys_db_relative_api_keys_db_resolved_against_config_dir(
+        self, tmp_path
+    ):
+        from llm_rosetta_gateway.app import _setup_auth
+        from llm_rosetta_gateway.config import GatewayConfig
+
+        config_path = str(tmp_path / "config.jsonc")
+        server = {"api_keys_db": "store/custom.db"}
+        raw = {
+            "providers": {"t": {"api_key": "k", "base_url": "http://x"}},
+            "models": {"m": "t"},
+            "server": server,
+        }
+        _write_config(config_path, server)
+        config = GatewayConfig(raw)
+
+        data_dir = str(tmp_path / "data")
+        _, keystore, _ = await _setup_auth(config, config_path, data_dir=data_dir)
+        try:
+            assert str(keystore._db_path) == str(tmp_path / "store" / "custom.db")
+        finally:
+            await keystore.close()
+
+    @pytest.mark.asyncio
     async def test_keys_db_new_location_preferred(self, tmp_path):
         """keys.db exists in both old and data_dir → uses data_dir."""
         import sqlite3

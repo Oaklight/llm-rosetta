@@ -40,9 +40,9 @@ _CORE_SUMMARIES = {
 }
 
 _GATEWAY_HINT = (
-    "Gateway commands (gateway: serve, init, add, configure, credential, "
-    "password, db, usage, migrate; and the serve shortcut) need the "
-    "llm-rosetta-gateway package: pip install llm-rosetta-gateway"
+    "Gateway commands (gateway: serve, update, init, add, configure, credential, "
+    "password, key, db, usage, paths, migrate, config; and the serve shortcut) "
+    "need the llm-rosetta-gateway package: pip install llm-rosetta-gateway"
 )
 
 

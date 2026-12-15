@@ -82,6 +82,27 @@ def resolve_data_dir(configured: str | None, config_path: str | None) -> str:
     return str(paths.data())
 
 
+def resolve_api_keys_db(configured: str | None, config_path: str | None) -> str | None:
+    """Resolve ``server.api_keys_db``, anchoring a relative path at the config.
+
+    A relative ``api_keys_db`` means "beside the config file", the same rule
+    ``server.data_dir`` follows, so the CLI and the running server open the
+    same database regardless of the working directory.
+
+    Args:
+        configured: The value in ``server.api_keys_db``, or ``None``.
+        config_path: Path of the config document, when the caller has one.
+
+    Returns:
+        The path to open, or ``None`` when the field is unset.
+    """
+    if not configured:
+        return None
+    if config_path and not os.path.isabs(configured):
+        return os.path.join(os.path.dirname(config_path), configured)
+    return configured
+
+
 def configure_extensions() -> str | None:
     """Point core's extensions directory at ``<ROOT>/extensions``.
 
