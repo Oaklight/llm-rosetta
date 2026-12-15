@@ -330,7 +330,7 @@ function openModal(id) {
   if (!overlay || !panel || overlay.classList.contains('open')) return;
   _modalTriggers.set(id, document.activeElement);
   overlay.classList.add('open');
-  openDialog(panel, { onEscape: () => closeModal(id) });
+  openDialog(panel, { onEscape: overlay.dataset.dismiss === 'explicit' ? undefined : () => closeModal(id) });
 }
 
 function closeModal(id) {

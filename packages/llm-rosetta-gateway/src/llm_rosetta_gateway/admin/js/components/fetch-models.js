@@ -68,6 +68,11 @@ function toggleFetchProviderPicker(btn) {
 }
 window.toggleFetchProviderPicker = toggleFetchProviderPicker;
 
+function _clearFetchSelection() {
+  document.getElementById('fetchModelsList').replaceChildren();
+  document.getElementById('fetchAddBtn').disabled = true;
+}
+
 function openFetchModelsModal(presetProvider) {
   // Populate the provider picker: one row per enabled provider, logo first.
   const menu = document.getElementById('fetchProviderMenu');
@@ -90,6 +95,7 @@ function openFetchModelsModal(presetProvider) {
   document.getElementById('fetchProvider').value = '';
   _syncFetchProviderBtn('');
   // Reset state
+  _clearFetchSelection();
   S._fetchedModels = [];
   S._fetchUpstreamMap = {};
   S._fetchProvider = '';
@@ -98,7 +104,6 @@ function openFetchModelsModal(presetProvider) {
   document.getElementById('fetchModelsError').style.display = 'none';
   document.getElementById('fetchPrefix').value = '';
   document.getElementById('fetchModelSearch').value = '';
-  document.getElementById('fetchAddBtn').disabled = true;
   // Build type radios from metadata and reset selectors
   _buildFetchTypeRadios();
   const llmRadio = document.querySelector('input[name="fetchModelType"][value="llm"]');
@@ -143,6 +148,7 @@ async function doFetchModels() {
   // Callers other than the picker set the value directly; keep the trigger
   // showing whatever is about to be fetched.
   _syncFetchProviderBtn(provider);
+  _clearFetchSelection();
   if (!provider) {
     document.getElementById('fetchModelsContent').style.display = 'none';
     return;
