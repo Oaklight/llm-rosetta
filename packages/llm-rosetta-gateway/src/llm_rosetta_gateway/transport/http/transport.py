@@ -21,6 +21,7 @@ from llm_rosetta.contracts.transport import TransportProvider
 from llm_rosetta_gateway._vendor import httpclient
 from llm_rosetta_gateway._vendor.httpclient import (
     HttpClientError,
+    HttpConnectionError,
     HttpTimeoutError,
     Response as HttpResponse,
     StreamingResponse as HttpStreamingResponse,
@@ -69,13 +70,18 @@ class HttpUpstreamStream(UpstreamStream):
         Uses the vendored W3C-compliant SSE parser.  Detects OpenAI's
         ``[DONE]`` marker and stops iteration.
         """
-        async for event in AsyncEventSource(self._resp.aiter_lines()):
-            if event.data == "[DONE]":
-                break
-            try:
-                yield json.loads(event.data)
-            except json.JSONDecodeError:
-                logger.warning("Skipping malformed SSE data: %s", event.data[:200])
+        try:
+            async for event in AsyncEventSource(self._resp.aiter_lines()):
+                if event.data == "[DONE]":
+                    break
+                try:
+                    yield json.loads(event.data)
+                except json.JSONDecodeError:
+                    logger.warning("Skipping malformed SSE data: %s", event.data[:200])
+        except HttpTimeoutError as exc:
+            raise UpstreamTimeoutError(str(exc)) from exc
+        except HttpConnectionError as exc:
+            raise UpstreamConnectionError(str(exc)) from exc
 
     async def close(self) -> None:
         """Close the underlying HTTP streaming response."""
