@@ -61,7 +61,9 @@ logger = get_logger()
 # ---------------------------------------------------------------------------
 
 
-def _open_in_editor(config_path: str | None = None) -> None:
+def _open_in_editor(
+    config_path: str | None = None, data_dir: str | None = None
+) -> None:
     """Open a config file in the user's preferred editor."""
     paths = [config_path] if config_path else search_paths()
 
@@ -85,7 +87,7 @@ def _open_in_editor(config_path: str | None = None) -> None:
                         file=sys.stderr,
                     )
                     sys.exit(1)
-                audit_editor_save(path, before)
+                audit_editor_save(path, before, data_dir)
                 return
 
     print("Error: no config file found to edit. Searched:", file=sys.stderr)
@@ -94,9 +96,9 @@ def _open_in_editor(config_path: str | None = None) -> None:
     sys.exit(1)
 
 
-def _edit_main(config_path: str | None) -> int:
+def _edit_main(config_path: str | None, data_dir: str | None) -> int:
     try:
-        _open_in_editor(config_path)
+        _open_in_editor(config_path, data_dir)
     except ConfigEditError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -179,7 +181,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     with open(config_path, "w", encoding="utf-8") as handle:
         handle.write(template)
     os.chmod(config_path, 0o600)
-    record_save(config_path, {}, snapshot(config_path))
+    audit_editor_save(config_path, {})
     print(f"Created config at {config_path}")
     print("Edit it to add your API keys, then run: llm-rosetta-gateway")
 
@@ -1127,7 +1129,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
 
     # --- edit mode ---
     if args.edit:
-        return _edit_main(args.config)
+        return _edit_main(args.config, args.data_dir)
 
     # --- normal server startup ---
     if not args.no_banner:

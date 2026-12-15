@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ..observability.ops_log import (
@@ -14,6 +15,7 @@ from ..observability.ops_log import (
 from ..observability.persistence.ops_log import append_offline_entry
 from .edit import ConfigEditError
 from .io import _substitute_env_vars
+from .migrate.layout import offline_gateway_data
 from .settings import resolve_data_dir
 
 #: Path depth: ``<section>.<name>.<field>``; deeper values stay collapsed.
@@ -100,26 +102,54 @@ def change_details(entity: str, action: str, fields: list[str]) -> dict[str, Any
     return {"entity": entity, "action": action, "changed_fields": list(fields)}
 
 
-def record_save(path: str, before: dict[str, Any], after: dict[str, Any]) -> None:
-    """Append one value-free row for a completed CLI edit."""
-    entity, action, fields = describe_config_change(before, after)
-    if not fields:
-        return
-    configured = after.get("server", {}).get("data_dir")
-    data_dir = resolve_data_dir(
-        _substitute_env_vars(configured) if configured else None, path
+class ConfigAuditError(ConfigEditError):
+    """The config write succeeded but the audit insert did not."""
+
+
+def _audit_data_dir(path: str, after: dict[str, Any], override: str | None) -> Path:
+    # serve applies CLI overrides *after* expanding the config, then anchors
+    # relative paths at the config, not the process working directory.
+    if override:
+        return Path(resolve_data_dir(override, path))
+    server = after.get("server", {})
+    if not isinstance(server, dict):
+        raise ValueError("server must be an object")
+    configured = server.get("data_dir")
+    if configured is not None and not isinstance(configured, str):
+        raise ValueError("server.data_dir must be a string")
+    return Path(
+        resolve_data_dir(_substitute_env_vars(configured) if configured else None, path)
     )
+
+
+def record_save(
+    path: str,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+    *,
+    data_dir: str | None = None,
+) -> None:
+    """Append one value-free row for a completed CLI edit."""
+    if before is None:
+        entity, action, fields = "config", "repaired", []
+        message = "Config document repaired"
+    else:
+        entity, action, fields = describe_config_change(before, after)
+        if not fields:
+            return
+        message = change_message(entity, action, fields)
 
     entry = OpsLogEntry.create(
         event_type=EVENT_CONFIG_CHANGE,
         severity=SEVERITY_INFO,
         source=SOURCE_CONFIG,
-        message=change_message(entity, action, fields),
+        message=message,
         details=change_details(entity, action, fields),
     )
     try:
-        append_offline_entry(data_dir, entry.to_dict())
+        with offline_gateway_data(_audit_data_dir(path, after, data_dir)) as directory:
+            append_offline_entry(str(directory), entry.to_dict())
     except Exception as exc:
-        raise ConfigEditError(
+        raise ConfigAuditError(
             "Config was saved, but its audit row could not be written."
         ) from exc
