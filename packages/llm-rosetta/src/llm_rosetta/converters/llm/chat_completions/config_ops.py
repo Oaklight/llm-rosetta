@@ -278,7 +278,9 @@ class ChatCompletionsConfigOps(BaseConfigOps):
             cap,
             converter_type="chat_completions",
             max_tokens=kwargs.get("max_tokens"),
-            native_chat_summary=kwargs.get("native_chat_summary"),
+            native_chat_summary=ir_reasoning.get("provider_metadata", {}).get(
+                "_chat_request_summary"
+            ),
         )
 
     @staticmethod
@@ -308,12 +310,13 @@ class ChatCompletionsConfigOps(BaseConfigOps):
             else:
                 result["effort"] = effort
 
-        # reasoning.summary (OpenAI Chat Completions)
+        # Some Chat-compatible endpoints accept a native summary extension.
         reasoning = provider_reasoning.get("reasoning")
         if isinstance(reasoning, dict):
             summary = reasoning.get("summary")
             if isinstance(summary, str):
                 result["summary"] = summary
+                result["provider_metadata"] = {"_chat_request_summary": summary}
 
         # DeepSeek/Volcengine thinking extension
         thinking = provider_reasoning.get("thinking")

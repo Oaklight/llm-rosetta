@@ -284,6 +284,13 @@ class TestChatCompletionsConfigOps:
         assert result["effort"] == "high"
         assert result["summary"] == "concise"
 
+    def test_reasoning_summary_native_round_trip_without_declared_mapping(self):
+        original = {"reasoning": {"summary": "detailed"}}
+        ir = ChatCompletionsConfigOps.p_reasoning_config_to_ir(original)
+        assert ChatCompletionsConfigOps.ir_reasoning_config_to_p(ir) == original
+        ir["summary"] = "auto"
+        assert not ChatCompletionsConfigOps.ir_reasoning_config_to_p(ir)
+
     def test_reasoning_summary_round_trip_with_declared_mapping(self):
         original = {
             "reasoning_effort": "high",

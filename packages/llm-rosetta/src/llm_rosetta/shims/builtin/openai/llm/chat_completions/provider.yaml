@@ -22,8 +22,6 @@ response_id_prefix: "chatcmpl-"
 reasoning:
   effort_field: reasoning_effort
   effort_range: [minimal, max]
-  visibility_modes:
-    auto: auto
-    concise: concise
-    detailed: detailed
+  # Chat accepts reasoning_effort, not the Responses reasoning.summary field.
+  visibility_modes: {}
 

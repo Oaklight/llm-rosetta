@@ -315,24 +315,24 @@ def _apply_visibility(
     result: dict[str, Any],
     modes: dict[str, str],
     *,
-    report_unmapped: bool = False,
+    report_unmapped_for: str | None = None,
 ) -> None:
     """Write only a supported summary; never create an empty reasoning object."""
     summary = ir.get("summary")
     if summary and summary in modes:
         result.setdefault("reasoning", {})["summary"] = modes[summary]
         return
-    if summary and report_unmapped:
+    if summary and report_unmapped_for:
         report_loss(
-            "Chat Completions target has no mapping for reasoning.summary; ignored",
+            f"{report_unmapped_for} target has no mapping for reasoning.summary; ignored",
             subject="reasoning.summary",
         )
     if ir.get("include_thoughts") is True:
         if "auto" in modes:
             result.setdefault("reasoning", {})["summary"] = modes["auto"]
-        elif report_unmapped:
+        elif report_unmapped_for:
             report_loss(
-                "Chat Completions target has no mapping for reasoning.include_thoughts; ignored",
+                f"{report_unmapped_for} target has no mapping for reasoning.include_thoughts; ignored",
                 subject="reasoning.include_thoughts",
             )
 
@@ -379,7 +379,7 @@ def _apply_chat_completions_extras(
             if summary in _SUMMARY_MODES and summary == native_chat_summary
             else {}
         )
-    _apply_visibility(ir, result, modes, report_unmapped=True)
+    _apply_visibility(ir, result, modes, report_unmapped_for="Chat Completions")
 
 
 def _apply_open_responses_extras(
@@ -401,7 +401,12 @@ def _apply_open_responses_extras(
         )
 
     modes = cap.visibility_modes if cap else None
-    _apply_visibility(ir, result, modes if modes is not None else _SUMMARY_MODES)
+    _apply_visibility(
+        ir,
+        result,
+        modes if modes is not None else _SUMMARY_MODES,
+        report_unmapped_for="Responses" if modes is not None else None,
+    )
 
 
 def _apply_anthropic_extras(
