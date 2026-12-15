@@ -97,6 +97,36 @@ test('a view switch keeps the pin', () => {
   assert.doesNotMatch(body, /_pinnedOrder/);
 });
 
+test('successful login reactivates the filtered Providers link without a new history entry', async () => {
+  const auth = readFileSync(join(ADMIN_JS, 'core/auth.js'), 'utf8');
+  const { buildHash, parseHash } = await import(join(ADMIN_JS, 'core/route.js'));
+  const hash = '#providers?q=atl&type=embeddings&status=off';
+  const tab = { dataset: { tab: 'providers' } };
+  const field = { value: 'test', style: {}, removeAttribute() {} };
+  const document = {
+    querySelector: () => tab, getElementById: () => field,
+    body: { classList: { remove() {} } },
+  };
+  let activation;
+  const activateTab = (el, opts) => { activation = { el, opts }; };
+  const run = Function('document', 'activateTab', 'location', 'parseHash', 'buildHash',
+    'fetch', 'localStorage', 'S', '_startInactivityTracking', `
+    ${bodyOf(INIT, 'function reactivateCurrentTab(')}\n}
+    const window = { initApp() {}, reactivateCurrentTab };
+    ${bodyOf(auth, 'async function doLogin(')}\n}
+    return doLogin();`);
+  for (const [input, expected] of [
+    [hash, hash],
+    [hash + '&next=elsewhere', hash], // Only the router's own params survive.
+    ['#unknown?q=atl', undefined], // A fallback tab must not inherit another tab's route.
+  ]) {
+    activation = null;
+    await run(document, activateTab, { hash: input }, parseHash, buildHash,
+      async () => ({ ok: true, json: async () => ({}) }), { setItem() {} }, {}, () => {});
+    assert.deepEqual(activation, { el: tab, opts: { push: false, hash: expected } });
+  }
+});
+
 // Exercise the page handlers with the search control and history writer stubbed.
 test('Providers restores, changes and clears the filters in a shared route', () => {
   const S = { currentTab: 'providers', configData: {} };
