@@ -217,12 +217,30 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         context: StreamContext | None,
         events: list[IRStreamEvent],
     ) -> None:
-        events.append(
-            RefusalDeltaEvent(
-                type="refusal_delta",
-                refusal=chunk.get("delta", ""),
-            )
-        )
+        delta = chunk.get("delta", "")
+        if isinstance(context, OpenResponsesStreamContext):
+            key = (chunk.get("output_index", 0), chunk.get("content_index", 0))
+            lengths = context._inbound_refusal_lengths
+            lengths[key] = lengths.get(key, 0) + len(delta)
+        events.append(RefusalDeltaEvent(type="refusal_delta", refusal=delta))
+
+    def _handle_p_refusal_done_to_ir(
+        self,
+        chunk: dict[str, Any],
+        context: StreamContext | None,
+        events: list[IRStreamEvent],
+    ) -> None:
+        if not isinstance(context, OpenResponsesStreamContext):
+            # A stateless reader cannot distinguish an unsent suffix from
+            # repeated deltas. Keep its existing delta-only semantics.
+            return
+        refusal = chunk.get("refusal", "")
+        key = (chunk.get("output_index", 0), chunk.get("content_index", 0))
+        sent = context._inbound_refusal_lengths.get(key, 0)
+        context._inbound_refusal_lengths[key] = max(sent, len(refusal))
+        refusal = refusal[sent:]
+        if refusal:
+            events.append(RefusalDeltaEvent(type="refusal_delta", refusal=refusal))
 
     def _handle_p_output_item_added_to_ir(
         self,
@@ -812,6 +830,7 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         ResponsesEventType.RESPONSE_INCOMPLETE: "_handle_p_response_completed_to_ir",
         ResponsesEventType.RESPONSE_FAILED: "_handle_p_response_failed_to_ir",
         ResponsesEventType.REFUSAL_DELTA: "_handle_p_refusal_delta_to_ir",
+        ResponsesEventType.REFUSAL_DONE: "_handle_p_refusal_done_to_ir",
     }
 
     _IR_TO_P_DISPATCH: dict[str, str] = {

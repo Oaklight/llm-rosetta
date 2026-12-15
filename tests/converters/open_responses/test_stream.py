@@ -3166,6 +3166,43 @@ class TestStreamingRefusal:
         assert events[0]["type"] == "refusal_delta"
         assert events[0]["refusal"] == "I cannot help"
 
+    @pytest.mark.parametrize("prefix", ["", "Not", "Not allowed"])
+    def test_done_emits_only_missing_refusal(self, prefix):
+        ctx = self.converter.create_stream_context()
+        part = {"output_index": 0, "content_index": 0, "item_id": "msg_1"}
+        chunks = []
+        if prefix:
+            chunks.append(dict(part, type="response.refusal.delta", delta=prefix))
+        chunks.append(dict(part, type="response.refusal.done", refusal="Not allowed"))
+        events = [
+            event
+            for chunk in chunks
+            for event in self.converter.stream_response_from_provider(
+                chunk, context=ctx
+            )
+        ]
+        assert (
+            "".join(e["refusal"] for e in events if e["type"] == "refusal_delta")
+            == "Not allowed"
+        )
+
+    def test_refusal_progress_is_local_to_its_part(self):
+        ctx = self.converter.create_stream_context()
+        chunks = [
+            {"type": "response.refusal.delta", "content_index": 0, "delta": "Not"},
+            {"type": "response.refusal.done", "content_index": 1, "refusal": "Never"},
+            {"type": "response.refusal.done", "content_index": 0, "refusal": "Not now"},
+        ]
+        words = [
+            event["refusal"]
+            for chunk in chunks
+            for event in self.converter.stream_response_from_provider(
+                chunk, context=ctx
+            )
+            if event["type"] == "refusal_delta"
+        ]
+        assert words == ["Not", "Never", " now"]
+
     def test_refusal_delta_empty_string(self):
         """Empty refusal delta still produces an event."""
         event = {"type": "response.refusal.delta", "delta": ""}
