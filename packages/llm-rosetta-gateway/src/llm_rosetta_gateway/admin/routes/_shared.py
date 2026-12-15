@@ -180,6 +180,31 @@ def parse_json_body(request: Any) -> tuple[dict[str, Any], Response | None]:
     return body, None
 
 
+def optional_enabled(request: Any) -> tuple[bool | None, Response | None]:
+    """Read an optional ``{"enabled": bool}`` body on a toggle route.
+
+    An empty body keeps the historical "flip the current value" behaviour for
+    callers that have not changed.  A present body carries the desired state,
+    which is what lets the panel coalesce a burst of flips into one write:
+    ``POST .../toggle`` twice would depend on the server's intermediate state.
+
+    Returns:
+        ``(None, None)`` for no body, ``(desired, None)`` for a valid body,
+        or ``(None, error_response)`` for an invalid one.
+    """
+    body = getattr(request, "body", b"") or b""
+    if not body.strip():
+        return None, None
+    parsed, err = parse_json_body(request)
+    if err:
+        return None, err
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("enabled"), bool):
+        return None, JSONResponse(
+            {"error": "Body must be {'enabled': <bool>}"}, status_code=400
+        )
+    return parsed["enabled"], None
+
+
 def retired_type_error(body: Any) -> Response | None:
     """A 400 answer when the request body names a retired model type.
 

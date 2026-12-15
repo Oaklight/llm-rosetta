@@ -33,6 +33,7 @@ import {
   writeExtensionConfig,
 } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
+import { optimisticToggle } from '../core/optimistic-toggle.js';
 
 let _view = 'installed';
 let _extensions = [];
@@ -284,21 +285,46 @@ export async function checkExtensionUpdates(btn, id) {
   });
 }
 
-export async function toggleExtension(input, id, enabled) {
-  const { url, body } = enableRequest(id, enabled);
-  await withBusyButton(input, async () => {
-    const outcome = writeOutcome(await api.post(url, body));
-    if (!outcome.ok) {
-      if (input && 'checked' in input) input.checked = !enabled;
-      showToast(outcome.error, 'error');
-      return;
-    }
-    const result = outcome.result;
-    showToast(result.reload_error
-      ? t('extMgr.reloadFailed', { reason: result.reload_error })
-      : t(enabled ? 'extMgr.enabledDone' : 'extMgr.disabledDone', { id }),
-    result.reload_error ? 'error' : undefined);
-    await loadExtensionsPage();
+let _extRefresh = null;
+
+/** Repaint one installed card from the chosen state, without a reload. */
+function _paintExtensionCard(input, id, enabled) {
+  if (input && 'checked' in input) input.checked = enabled;
+  const card = input?.closest('.ext-card');
+  if (card) card.classList.toggle('is-disabled', !enabled);
+  const record = _extensions.find((ext) => ext.id === id);
+  if (record) record.disabled = !enabled;
+}
+
+/** Refresh the page after the write settles, never before the click returns. */
+function _refreshExtensionsSoon() {
+  if (_extRefresh) clearTimeout(_extRefresh);
+  _extRefresh = setTimeout(() => {
+    _extRefresh = null;
+    loadExtensionsPage();
+  }, 400);
+}
+
+export function toggleExtension(input, id, enabled) {
+  if (_extRefresh) { clearTimeout(_extRefresh); _extRefresh = null; }
+  const record = _extensions.find((ext) => ext.id === id);
+  optimisticToggle(`extension:${id}`, enabled, {
+    confirmed: record ? record.disabled !== true : !enabled,
+    write: async (desired) => {
+      const { url, body } = enableRequest(id, desired);
+      const outcome = writeOutcome(await api.post(url, body));
+      if (!outcome.ok) throw new Error(outcome.error);
+      if (outcome.result?.reload_error) {
+        throw new Error(t('extMgr.reloadFailed', { reason: outcome.result.reload_error }));
+      }
+      return desired;
+    },
+    apply: (value) => _paintExtensionCard(input, id, value),
+    fail: (error) => showToast(String(error.message || error), 'error'),
+    done: (value) => {
+      showToast(t(value ? 'extMgr.enabledDone' : 'extMgr.disabledDone', { id }));
+      _refreshExtensionsSoon();
+    },
   });
 }
 

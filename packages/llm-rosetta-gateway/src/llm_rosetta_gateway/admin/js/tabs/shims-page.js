@@ -18,6 +18,7 @@ import { toggleCard } from '../core/disclosure.js';
 import { extensionForVendor } from '../core/extension-manage.js';
 import { readSourceCatalog } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
+import { optimisticToggle } from '../core/optimistic-toggle.js';
 
 let _shims = [];
 let _shimMeta = {};
@@ -320,32 +321,56 @@ export function toggleShimVendor(vendor) {
   });
 }
 
-export async function shimToggleEnabled(input, name) {
-  const enabled = input.checked;
-  input.disabled = true;
-  try {
-    await _mustWrite(() => api.post(
-      `/admin/api/config/shims/${encodeURIComponent(name)}/enabled`, { enabled },
-    ));
-    const row = input.closest('.shim-row');
-    if (row) {
-      row.classList.toggle('is-off', !enabled);
-      const add = row.querySelector('.shim-row-add');
-      if (add) {
-        add.disabled = !enabled;
-        add.title = t(enabled ? 'shimPage.addProvider' : 'shimPage.addBlocked');
-      }
-    }
-    const record = _shims.find((shim) => shim.name === name);
-    if (record) record.enabled = enabled;
-    try { S.configData = await api.get('/admin/api/config'); } catch { /* keep the old copy */ }
-    showToast(t(enabled ? 'shimPage.enabledDone' : 'shimPage.disabledDone', { name }));
-  } catch (error) {
-    input.checked = !enabled;
-    showToast(String(error.message || error), 'error');
-  } finally {
-    input.disabled = false;
+/** Paint one format row from the state the operator just chose. */
+function _paintShimRow(input, enabled) {
+  const row = input.closest('.shim-row');
+  input.checked = enabled;
+  if (!row) return;
+  row.classList.toggle('is-off', !enabled);
+  const add = row.querySelector('.shim-row-add');
+  if (add) {
+    add.disabled = !enabled;
+    add.title = t(enabled ? 'shimPage.addProvider' : 'shimPage.addBlocked');
   }
+}
+
+let _configRefresh = null;
+
+/** Pick up the reloaded shim registry without holding the switch. */
+function _refreshConfigSoon() {
+  if (_configRefresh) clearTimeout(_configRefresh);
+  _configRefresh = setTimeout(() => {
+    _configRefresh = null;
+    api.get('/admin/api/config').then((cfg) => { S.configData = cfg; }).catch(() => {});
+  }, 400);
+}
+
+export function shimToggleEnabled(input, name) {
+  if (_configRefresh) { clearTimeout(_configRefresh); _configRefresh = null; }
+  const enabled = input.checked;
+  const record = _shims.find((shim) => shim.name === name);
+  optimisticToggle(`shim:${name}`, enabled, {
+    confirmed: record ? record.enabled !== false : !enabled,
+    write: async (desired) => {
+      const result = await api.post(
+        `/admin/api/config/shims/${encodeURIComponent(name)}/enabled`,
+        { enabled: desired },
+      );
+      if (result && result.ok === false) {
+        throw new Error(result.error || t('toast.error'));
+      }
+      return desired;
+    },
+    apply: (value) => {
+      if (record) record.enabled = value;
+      _paintShimRow(input, value);
+    },
+    fail: (error) => showToast(String(error.message || error), 'error'),
+    done: (value) => {
+      showToast(t(value ? 'shimPage.enabledDone' : 'shimPage.disabledDone', { name }));
+      _refreshConfigSoon();
+    },
+  });
 }
 
 /** Switch every orphan shim of one vendor through `shims.disabled`. */
