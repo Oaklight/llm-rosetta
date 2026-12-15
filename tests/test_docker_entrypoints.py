@@ -380,6 +380,34 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
         assert extensions.is_dir()
 
 
+@pytest.mark.parametrize("intermediate", ["missing", "symlink"])
+def test_binary_entrypoint_finds_tools_at_the_direct_cli_relative_path(
+    tmp_path, monkeypatch, intermediate
+):
+    from llm_rosetta import paths
+
+    monkeypatch.chdir(tmp_path)
+    if intermediate == "symlink":
+        target = tmp_path / "nested" / "target"
+        target.mkdir(parents=True)
+        (tmp_path / intermediate).symlink_to(target, target_is_directory=True)
+    override = f"{intermediate}/../tools"
+    monkeypatch.setenv("LLM_ROSETTA_TOOLS_DIR", override)
+    executable = paths.tools() / "bin" / "rosetta-test-tool"
+    executable.parent.mkdir(parents=True)
+    executable.write_text("#!/bin/sh\nprintf 'found\\n'\n")
+    executable.chmod(0o755)
+
+    result, _ = _run(
+        "entrypoint-binary.sh",
+        [executable.name],
+        tmp_path,
+        env={"LLM_ROSETTA_TOOLS_DIR": override},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "found\n"
+
+
 def test_binary_entrypoint_rejects_an_unknown_named_home(tmp_path, monkeypatch):
     value = "~llm-rosetta-no-such-account/plugins"
     with pytest.raises(RuntimeError):
