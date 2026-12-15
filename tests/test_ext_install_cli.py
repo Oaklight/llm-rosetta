@@ -221,6 +221,7 @@ class TestToolsDirectory:
         self, tools, tmp_path, monkeypatch, fake_npm
     ):
         monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
+        monkeypatch.setenv("LLM_ROSETTA_BINARY_LAYOUT", "1")
         monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
         monkeypatch.setenv("LLM_ROSETTA_EXTENSIONS_DIR", str(tmp_path / "plugins"))
         _install(_npm_program(), fake_npm=fake_npm)

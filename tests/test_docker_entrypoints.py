@@ -323,6 +323,8 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
     home = tmp_path / "home"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(home))
+    # Dockerfile.binary declares this layout for both startup and docker exec.
+    monkeypatch.setenv("LLM_ROSETTA_BINARY_LAYOUT", "1")
     # The direct CLI probes the extensions path. Use the real runner account:
     # its passwd home is traversable and distinct from the synthetic $HOME.
     import pwd

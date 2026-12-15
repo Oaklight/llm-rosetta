@@ -47,7 +47,7 @@ from pathlib import Path
 
 from llm_rosetta.contracts.extension import ExternalProgram
 
-from ._dirs import ExtensionInstallError, tools_dir
+from ._dirs import ExtensionInstallError, extensions_dir, tools_dir
 from ._install import check_external
 from ._node import NODE_BUILDS, NODE_VERSION
 
@@ -206,7 +206,8 @@ def _unpack(archive: Path, dest: Path, url: str) -> None:
 
 def _read_state(root: Path) -> dict[str, object]:
     try:
-        return json.loads((root / _STATE).read_text(encoding="utf-8"))
+        state = json.loads((root / _STATE).read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -532,6 +533,7 @@ def install_cli(
             f"{program.name} {install.version} was installed but its check says "
             f"{status.state}: {status.detail or 'no detail'}"
         )
+    current["extensions_dir"] = str(extensions_dir().resolve())
     _write_state(root, current)
     _prune(root, directory)
     return CliInstallResult(

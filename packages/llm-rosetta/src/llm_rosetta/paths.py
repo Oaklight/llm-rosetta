@@ -165,13 +165,24 @@ def extensions() -> Path:
     return configured if configured is not None else root() / "extensions"
 
 
-def tools() -> Path:
-    """Return the external-program directory.
-
-    ``LLM_ROSETTA_TOOLS_DIR`` wins; otherwise ``<ROOT>/tools``.
-    """
+def _tools_for(extensions_dir: Path | None = None) -> Path:
+    """Resolve tools without probing, moving or merging existing installs."""
     configured = _env_path(TOOLS_ENV)
-    return configured if configured is not None else root() / "tools"
+    if configured is not None:
+        return configured
+    if os.environ.get("LLM_ROSETTA_BINARY_LAYOUT") == "1":
+        return root() / "tools"
+    return (extensions_dir or extensions()).parent / "tools"
+
+
+def tools() -> Path:
+    """Return the tools override, else the layout's tools directory.
+
+    Native installations keep programs beside the extensions directory. The
+    binary container defaults to ROOT/tools independently of an extensions
+    override. Its Dockerfile declares that layout even for ``docker exec``.
+    """
+    return _tools_for()
 
 
 def data() -> Path:

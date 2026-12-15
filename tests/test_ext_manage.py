@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,9 @@ def _program(tools: Path, ext_id: str, *, npm: bool = False) -> Path:
     (root / "bin" / ext_id).symlink_to(binary)
     (tools / "bin").mkdir(exist_ok=True)
     (tools / "bin" / ext_id).symlink_to(root / "bin" / ext_id)
+    (root / "installed.json").write_text(
+        json.dumps({"extensions_dir": str(tools.parent / "extensions")})
+    )
     return root
 
 
@@ -95,7 +99,10 @@ class TestPlan:
         assert str(dest / "acme-0.1.0.dist-info") in paths
         assert str(tools / "bin" / "acme") in paths
         assert str(tools / "acme") in paths
-        assert next(e for e in plan.delete if e.path == str(tools / "acme")).size == 100
+        assert (
+            next(e for e in plan.delete if e.path == str(tools / "acme")).size
+            == 100 + (tools / "acme" / "installed.json").stat().st_size
+        )
 
     def test_nothing_changes_when_only_planned(self, layout):
         dest, tools = layout
