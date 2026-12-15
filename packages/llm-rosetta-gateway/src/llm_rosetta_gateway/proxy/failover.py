@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from ..routing.failover import (
     reselect_after_credential_refusal,
     reselect_after_lane_refusal,
+    reselect_after_provider_denial,
 )
 
 from .lifecycle import current_lifecycle
@@ -117,7 +118,7 @@ def admit_route(
             config, "model_failover", {}
         ):
             return None
-        target = reselect_after_credential_refusal(
+        target = reselect_after_provider_denial(
             selection, exclude=provider, resolve=config.resolve
         )
     return target
