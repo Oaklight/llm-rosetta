@@ -306,11 +306,15 @@ def test_the_image_defaults_follow_a_config_volume_that_is_not_slash_config(tmp_
 @pytest.mark.parametrize(
     "root_setting,extension_override,tool_override",
     [
-        (None, False, False),
-        (None, True, False),
-        (None, False, True),
-        ("~/rosetta", False, False),
-        ("~/$(id)", False, False),
+        (None, None, None),
+        (None, "absolute", None),
+        (None, None, "absolute"),
+        ("~/rosetta", None, None),
+        ("~/$(id)", None, None),
+        (None, "~root/plugins", None),
+        (None, None, "~root"),
+        (None, "~root/", None),
+        ("~root", "~root/plugins", None),
     ],
 )
 def test_binary_entrypoint_and_direct_cli_agree_on_paths(
@@ -321,12 +325,20 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
     monkeypatch.setenv("HOME", str(home))
     root_value = root_setting or str(tmp_path / "root")
     root = Path(root_value).expanduser()
-    extensions = tmp_path / "ext" if extension_override else root / "extensions"
-    tools = tmp_path / "tools" if tool_override else root / "tools"
+    ext_value = (
+        str(tmp_path / "ext")
+        if extension_override == "absolute"
+        else extension_override
+    )
+    tool_value = (
+        str(tmp_path / "tools") if tool_override == "absolute" else tool_override
+    )
+    extensions = Path(ext_value).expanduser() if ext_value else root / "extensions"
+    tools = Path(tool_value).expanduser() if tool_value else root / "tools"
     env = {
         "LLM_ROSETTA_HOME": root_value,
-        "LLM_ROSETTA_EXTENSIONS_DIR": str(extensions) if extension_override else None,
-        "LLM_ROSETTA_TOOLS_DIR": str(tools) if tool_override else None,
+        "LLM_ROSETTA_EXTENSIONS_DIR": ext_value or None,
+        "LLM_ROSETTA_TOOLS_DIR": tool_value or None,
     }
     result, _ = _run(
         "entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env
@@ -356,6 +368,23 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
     assert not (tmp_path / "config" / "extensions").exists()
     if not extension_override:
         assert extensions.is_dir()
+
+
+def test_binary_entrypoint_rejects_an_unknown_named_home(tmp_path, monkeypatch):
+    value = "~llm-rosetta-no-such-account/plugins"
+    with pytest.raises(RuntimeError):
+        Path(value).expanduser()
+    monkeypatch.chdir(tmp_path)
+    result, log = _run(
+        "entrypoint-binary.sh",
+        ["llm-rosetta", "ext", "list"],
+        tmp_path,
+        env={"LLM_ROSETTA_HOME": value},
+    )
+    assert result.returncode != 0
+    assert "could not determine home directory" in result.stderr
+    assert not log
+    assert not (tmp_path / "~llm-rosetta-no-such-account").exists()
 
 
 def test_the_image_default_still_gets_the_writable_check(tmp_path):
