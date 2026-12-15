@@ -582,6 +582,7 @@ function _dumpFilterValues() {
     phase: document.getElementById('dumpPhaseFilter').value,
     status: dumpStatusValue(status, ''),
     provider: document.getElementById('dumpProviderFilter').value,
+    apiKey: document.getElementById('dumpApiKeyFilter').value,
     model: exactModel ? modelValue : '',
     modelSearch: exactModel ? '' : modelValue,
     idQuery: (document.getElementById('dumpIdSearch')?.value || '').trim(),
@@ -622,6 +623,21 @@ function _populateDumpFilters(facets) {
     ? `<option value="${esc(prevModel)}" selected>${esc(prevModel)}</option>` : '';
   modelSelect.innerHTML = `<option value="">${t('filter.allModels')}</option>` + extraModel +
     (facets.models || []).map(m => `<option value="${esc(m)}"${m===prevModel?' selected':''}>${esc(m)}</option>`).join('');
+
+  const keySelect = document.getElementById('dumpApiKeyFilter');
+  if (keySelect) {
+    const prevKey = keySelect.value;
+    const known = new Set([
+      ...(facets.api_keys || []),
+      ...(((S.keysData && S.keysData.keys) || []).map(k => k.label)),
+      ...(S.logKeyLabels || []),
+    ]);
+    const keys = [...known].filter(Boolean).sort();
+    keySelect.innerHTML = `<option value="">${esc(t('filter.allKeys'))}</option>` +
+      keys.map(k =>
+        `<option value="${esc(k)}"${esc(k === prevKey ? ' selected' : '')}>${esc(k)}</option>`).join('');
+  }
+  window._syncDumpFacetChips?.();
 }
 
 /** Every dump id the current toolbar keeps, across all pages. */
@@ -669,7 +685,7 @@ async function renderDumps() {
     const emptyEl = document.getElementById('dumpEmpty');
     const dlBtn = document.getElementById('dumpDownloadAllBtn');
 
-    countEl.textContent = total > 0 ? t('dump.count', {n: total}) : '';
+    if (countEl) countEl.textContent = total > 0 ? t('dump.count', {n: total}) : '';
     emptyEl.style.display = total === 0 ? '' : 'none';
     if (dlBtn) dlBtn.style.display = total > 0 ? '' : 'none';
 
@@ -1163,6 +1179,29 @@ function _dumpFilterSoon(resetPage) {
   }, 250);
 }
 
+function setDumpFacet(selectId, value) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  sel.value = value;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  window._syncDumpFacetChips?.();
+}
+
+/** Mark the dump chip that matches its hidden select. */
+function _syncDumpFacetChips() {
+  for (const [selectId, chipId] of [
+    ['dumpTimeRange', 'dumpTimeChips'],
+    ['dumpStatusFilter', 'dumpStatusChips'],
+  ]) {
+    const sel = document.getElementById(selectId);
+    const chips = document.getElementById(chipId);
+    if (!sel || !chips) continue;
+    chips.querySelectorAll(':scope > div').forEach(c => {
+      c.classList.toggle('active', c.dataset.value === sel.value);
+    });
+  }
+}
+
 function resetDumpFilters() {
   const ids = document.getElementById('dumpIdSearch');
   if (ids) ids.value = '';
@@ -1170,7 +1209,11 @@ function resetDumpFilters() {
   document.getElementById('dumpProviderFilter').value = '';
   document.getElementById('dumpStatusFilter').value = '';
   document.getElementById('dumpModelFilter').value = '';
+  const keySelect = document.getElementById('dumpApiKeyFilter');
+  if (keySelect) keySelect.value = '';
+  document.getElementById('dumpTimeRange').value = '';
   closeDumpTimeCustom(true);
+  window._syncDumpFacetChips?.();
   renderDumps();
 }
 
@@ -1762,7 +1805,7 @@ Object.assign(window, {
   changeDumpPage, jumpToDumpPage, toggleDumpMoreMenu, openClearDumpsConfirm,
   onClearDumpsInput, confirmClearDumps,
   setProfilingMode, profilingMode,
-  onDumpTimeRangeChange, closeDumpTimeCustom, resetDumpFilters,
+  onDumpTimeRangeChange, closeDumpTimeCustom, resetDumpFilters, setDumpFacet, _syncDumpFacetChips,
   renderPersistence, renderStats, renderProviderBreakdown,
   jumpToRequestLog, backfillDumpLogIds,
   selectAllProfiling, updateProfilingBulk, bulkDownloadProfiling,

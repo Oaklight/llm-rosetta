@@ -489,6 +489,7 @@ def _dump_filters(request: Any) -> dict[str, Any]:
         "model_search": (_qp(request, "model_search") or None),
         "error_phase": (_qp(request, "error_phase") or None),
         "provider": (_qp(request, "provider") or None),
+        "api_key_label": (_qp(request, "api_key_label") or None),
         "status_min": status_min,
         "status_max": status_max,
         "start": _normalise_time_bound(start) if start else None,

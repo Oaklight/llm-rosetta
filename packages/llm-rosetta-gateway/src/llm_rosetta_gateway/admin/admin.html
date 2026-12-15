@@ -684,56 +684,84 @@
     </div>
     <div class="log-view-pane" id="logView-dumps" style="display:none">
   <div class="section" id="errorDumpSection">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-          <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
-            <span style="font-size:12px;color:var(--text-dim)" id="dumpCount"></span>
-            <button class="btn btn-sm" onclick="downloadAllDumps()" id="dumpDownloadAllBtn" style="display:none" data-i18n="btn.downloadAll">Download All</button>
-            <button class="btn btn-sm" onclick="backfillDumpLogIds()" title="Link unmatched error dumps to their request log entries by timestamp and provider" data-i18n-title="btn.matchLogsTitle" data-i18n="btn.matchLogs">Match Logs</button>
-            <div style="display:inline-block;position:relative">
-              <button class="btn btn-sm" aria-haspopup="true" aria-expanded="false" onclick="toggleDumpMoreMenu(this)">⋯</button>
-              <div id="dumpMoreMenu" class="menu more-menu is-dense">
-                <div class="menu-item" role="button" tabindex="0" onclick="closeMenus();openExportDumpsModal()" data-i18n="btn.export">Export...</div>
-                <div class="menu-item is-danger" role="button" tabindex="0" onclick="closeMenus();openClearDumpsConfirm()" data-i18n="btn.clearAll">Clear All</div>
-              </div>
-            </div>
+        <div class="toolbar is-stacked" id="dumpToolbar">
+          <div class="mt-row">
+            <span class="facet-label" data-i18n="dump.metaDumpId">Dump id</span>
+            <input type="search" id="dumpIdSearch" class="dump-id-search" data-i18n-placeholder="filter.searchDumpId" placeholder="Dump id…" oninput="onDumpIdSearchInput()">
           </div>
-        </div>
-        <div class="toolbar" id="dumpToolbar">
-          <input type="search" id="dumpIdSearch" class="dump-id-search" data-i18n-placeholder="filter.searchDumpId" placeholder="Dump id…" oninput="onDumpIdSearchInput()">
-          <select id="dumpPhaseFilter" onchange="renderDumps()">
-            <option value="" data-i18n="filter.allPhases">All Phases</option>
-            <option value="conversion" data-i18n="phase.conversion">conversion</option>
-            <option value="upstream" data-i18n="phase.upstream">upstream</option>
-            <option value="response" data-i18n="phase.response">response</option>
-            <option value="stream" data-i18n="phase.stream">stream</option>
-          </select>
-          <select id="dumpStatusFilter" onchange="renderDumps()">
-            <option value="" data-i18n="filter.allStatus">All Status</option>
-            <option value="4xx">4xx</option>
-            <option value="5xx">5xx</option>
-          </select>
-          <select id="dumpProviderFilter" onchange="renderDumps()">
-            <option value="" data-i18n="filter.allProviders">All Providers</option>
-          </select>
-          <select id="dumpModelFilter" onchange="renderDumps()">
-            <option value="" data-i18n="filter.allModels">All Models</option>
-          </select>
-          <select id="dumpTimeRange" onchange="onDumpTimeRangeChange()">
-            <option value="" data-i18n="filter.allTime">All Time</option>
-            <option value="1h" data-i18n="filter.last1h">Last 1h</option>
-            <option value="24h" data-i18n="filter.last24h">Last 24h</option>
-            <option value="7d" data-i18n="filter.last7d">Last 7d</option>
-            <option value="30d" data-i18n="filter.last30d">Last 30d</option>
-          </select>
-          <span class="range-inline" id="dumpCustomDateRange" data-date-range data-from="dumpDateFrom" data-to="dumpDateTo">
-            <input type="date" id="dumpDateFrom" aria-label="From" data-i18n-aria-label="col.from" onchange="renderDumps()">
-            <span class="range-dash" aria-hidden="true">—</span>
-            <input type="date" id="dumpDateTo" aria-label="To" data-i18n-aria-label="col.to" onchange="renderDumps()">
-            <button class="icon-btn" onclick="closeDumpTimeCustom()" data-i18n-aria-label="btn.reset" aria-label="Reset">✕</button>
-          </span>
-          <button class="btn btn-sm" id="dumpSelectFilteredBtn" onclick="selectAllFilteredDumps()" data-i18n="btn.selectFiltered">Select all</button>
-          <button class="btn btn-sm" id="dumpInvertBtn" onclick="invertDumpSelection()" data-i18n="btn.invertSelection">Invert</button>
-          <button class="btn-reset" id="dumpResetBtn" onclick="resetDumpFilters()" style="display:none" data-i18n="btn.resetFilters">✕ Reset</button>
+          <div class="mt-row">
+            <span class="facet-label" data-i18n="col.time">Time</span>
+            <div class="facet-chips" id="dumpTimeChips">
+              <div data-value="" data-i18n="filter.allTime" onclick="setDumpFacet('dumpTimeRange', '')">All Time</div>
+              <div data-value="1h" data-i18n="filter.last1h" onclick="setDumpFacet('dumpTimeRange', '1h')">Last 1h</div>
+              <div data-value="24h" data-i18n="filter.last24h" onclick="setDumpFacet('dumpTimeRange', '24h')">Last 24h</div>
+              <div data-value="7d" data-i18n="filter.last7d" onclick="setDumpFacet('dumpTimeRange', '7d')">Last 7d</div>
+              <div data-value="30d" data-i18n="filter.last30d" onclick="setDumpFacet('dumpTimeRange', '30d')">Last 30d</div>
+            </div>
+            <select id="dumpTimeRange" class="sr-select" onchange="onDumpTimeRangeChange()">
+              <option value="" data-i18n="filter.allTime">All Time</option>
+              <option value="1h" data-i18n="filter.last1h">Last 1h</option>
+              <option value="24h" data-i18n="filter.last24h">Last 24h</option>
+              <option value="7d" data-i18n="filter.last7d">Last 7d</option>
+              <option value="30d" data-i18n="filter.last30d">Last 30d</option>
+            </select>
+            <span class="range-inline" id="dumpCustomDateRange" data-date-range data-from="dumpDateFrom" data-to="dumpDateTo">
+              <input type="date" id="dumpDateFrom" aria-label="From" data-i18n-aria-label="col.from" onchange="renderDumps()">
+              <span class="range-dash" aria-hidden="true">—</span>
+              <input type="date" id="dumpDateTo" aria-label="To" data-i18n-aria-label="col.to" onchange="renderDumps()">
+            </span>
+          </div>
+          <div class="mt-row">
+            <span class="facet-label" data-i18n="col.status">Status</span>
+            <div class="facet-chips" id="dumpStatusChips">
+              <div data-value="" data-i18n="filter.allStatus" onclick="setDumpFacet('dumpStatusFilter', '')">All Status</div>
+              <div data-value="4xx" onclick="setDumpFacet('dumpStatusFilter', '4xx')">4xx</div>
+              <div data-value="5xx" onclick="setDumpFacet('dumpStatusFilter', '5xx')">5xx</div>
+            </div>
+            <select id="dumpStatusFilter" onchange="renderDumps()">
+              <option value="" data-i18n="filter.allStatus">All Status</option>
+              <option value="4xx">4xx</option>
+              <option value="5xx">5xx</option>
+            </select>
+            <span class="facet-label" data-i18n="col.phase">Phase</span>
+            <select id="dumpPhaseFilter" onchange="renderDumps()">
+              <option value="" data-i18n="filter.allPhases">All Phases</option>
+              <option value="conversion" data-i18n="phase.conversion">conversion</option>
+              <option value="upstream" data-i18n="phase.upstream">upstream</option>
+              <option value="response" data-i18n="phase.response">response</option>
+              <option value="stream" data-i18n="phase.stream">stream</option>
+            </select>
+          </div>
+          <div class="mt-row">
+            <span class="facet-label" data-i18n="col.provider">Provider</span>
+            <select id="dumpProviderFilter" onchange="renderDumps()">
+              <option value="" data-i18n="filter.allProviders">All Providers</option>
+            </select>
+            <span class="facet-label" data-i18n="col.model">Model</span>
+            <select id="dumpModelFilter" onchange="renderDumps()">
+              <option value="" data-i18n="filter.allModels">All Models</option>
+            </select>
+            <span class="facet-label" data-i18n="col.apiKey">API Key</span>
+            <select id="dumpApiKeyFilter" onchange="renderDumps()">
+              <option value="" data-i18n="filter.allKeys">All Keys</option>
+            </select>
+          </div>
+          <div class="mt-row">
+            <button class="btn btn-sm" id="dumpSelectFilteredBtn" onclick="selectAllFilteredDumps()" data-i18n="btn.selectFiltered">Select all</button>
+            <button class="btn btn-sm" id="dumpInvertBtn" onclick="invertDumpSelection()" data-i18n="btn.invertSelection">Invert</button>
+            <button class="btn-reset" id="dumpResetBtn" onclick="resetDumpFilters()" style="display:none" data-i18n="btn.resetFilters">✕ Reset</button>
+            <button class="btn btn-sm" onclick="downloadAllDumps()" id="dumpDownloadAllBtn" style="display:none" data-i18n="btn.downloadAll">Download All</button>
+            <span style="margin-left:auto;display:inline-flex;align-items:center;gap:8px">
+              <button class="btn btn-sm" onclick="backfillDumpLogIds()" title="Link unmatched error dumps to their request log entries by timestamp and provider" data-i18n-title="btn.matchLogsTitle" data-i18n="btn.matchLogs">Match Logs</button>
+              <span style="display:inline-block;position:relative">
+                <button class="btn btn-sm" aria-haspopup="true" aria-expanded="false" onclick="toggleDumpMoreMenu(this)">⋯</button>
+                <div id="dumpMoreMenu" class="menu more-menu is-dense">
+                  <div class="menu-item" role="button" tabindex="0" onclick="closeMenus();openExportDumpsModal()" data-i18n="btn.export">Export...</div>
+                  <div class="menu-item is-danger" role="button" tabindex="0" onclick="closeMenus();openClearDumpsConfirm()" data-i18n="btn.clearAll">Clear All</div>
+                </div>
+              </span>
+            </span>
+          </div>
         </div>
         <div class="bulk-bar" id="dumpBulkBar">
           <span class="bulk-count" id="dumpBulkCount">0</span> <span data-i18n="label.selected">selected</span>

@@ -53,11 +53,13 @@ test('each filter reaches its own parameter', () => {
     phase: 'upstream',
     status: '4xx',
     provider: 'argo',
+    apiKey: 'prod-key',
     idQuery: 'abc123',
   });
   assert.equal(params.get('error_phase'), 'upstream');
   assert.equal(params.get('status'), '4xx');
   assert.equal(params.get('provider'), 'argo');
+  assert.equal(params.get('api_key_label'), 'prod-key');
   assert.equal(params.get('q'), 'abc123');
 });
 

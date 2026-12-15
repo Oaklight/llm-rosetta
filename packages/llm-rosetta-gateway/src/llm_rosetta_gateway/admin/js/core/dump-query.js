@@ -79,6 +79,7 @@ export function dumpQuery(filters, page = {}, now = Date.now()) {
   if (filters.phase) p.set('error_phase', filters.phase);
   if (filters.status) p.set('status', filters.status);
   if (filters.provider) p.set('provider', filters.provider);
+  if (filters.apiKey) p.set('api_key_label', filters.apiKey);
   if (filters.model) p.set('model', filters.model);
   if (filters.modelSearch) p.set('model_search', filters.modelSearch);
   if (filters.idQuery) p.set('q', filters.idQuery);
