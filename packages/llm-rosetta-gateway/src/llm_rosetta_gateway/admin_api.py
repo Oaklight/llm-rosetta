@@ -250,6 +250,10 @@ class AdminRegistries(Protocol):
         """Re-mint the credential of *pinfo*; ``False`` when it cannot be."""
         ...
 
+    async def reseed_credential(self, pinfo: Any) -> str | None:
+        """Reseed after an admin credential mutation and wake its refresher."""
+        ...
+
     def token_pending_sentinel(self) -> str:
         """The key a credential-minting provider holds until its first mint."""
         ...

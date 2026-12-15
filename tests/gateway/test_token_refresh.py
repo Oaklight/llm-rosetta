@@ -862,3 +862,389 @@ class TestRefresherSchedulingAcrossForms:
             assert pinfo.key_ring.next() == "rotated"
 
         asyncio.run(_run())
+
+
+class TestDeadlineRefresh:
+    """An exchange may schedule renewal from its own local credential state."""
+
+    def setup_method(self):
+        from llm_rosetta_gateway.transport.token_refresh import reset_reactive_state
+
+        reset_reactive_state()
+
+    def test_short_deadline_is_not_skipped_after_recent_refresh(self):
+        import time
+        from llm_rosetta_gateway.transport.token_refresh import force_refresh
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() + 0.08
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                result = await super().credential(ctx)
+                if self.calls >= 2:
+                    self.deadline = time.time() + 3600
+                return result
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            assert await force_refresh(pinfo, debounce=False)
+            task = asyncio.create_task(_refresh_loop(pinfo))
+            try:
+                await asyncio.sleep(0.2)
+                assert exchange.calls == 2
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_reactive_refresh_wakes_and_recomputes_deadline(self):
+        import time
+        from llm_rosetta_gateway.transport.token_refresh import force_refresh
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() + 3600
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                result = await super().credential(ctx)
+                self.deadline = time.time() + (0.08 if self.calls == 1 else 3600)
+                return result
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            task = asyncio.create_task(_refresh_loop(pinfo))
+            try:
+                await asyncio.sleep(0.01)
+                assert await force_refresh(pinfo, debounce=False)
+                await asyncio.sleep(0.2)
+                assert exchange.calls == 2
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_scheduled_and_reactive_mints_do_not_overlap(self):
+        import time
+        from llm_rosetta_gateway.transport.token_refresh import force_refresh
+
+        class Exchange(_FakeExchange):
+            deadline = time.time()
+            entered: asyncio.Event
+            release: asyncio.Event
+            active = 0
+            max_active = 0
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+                self.entered.set()
+                await self.release.wait()
+                self.deadline = time.time() + 3600
+                self.active -= 1
+                return await super().credential(ctx)
+
+        async def run():
+            exchange = Exchange()
+            exchange.entered, exchange.release = asyncio.Event(), asyncio.Event()
+            pinfo = _exchange_pinfo(exchange)
+            task = asyncio.create_task(_refresh_loop(pinfo))
+            try:
+                await asyncio.wait_for(exchange.entered.wait(), 0.5)
+                reactive = asyncio.create_task(force_refresh(pinfo, debounce=False))
+                await asyncio.sleep(0.02)
+                assert exchange.max_active == 1
+                exchange.release.set()
+                assert await reactive
+                assert exchange.max_active == 1
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_far_deadline_is_bounded_by_interval(self):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() + 3600
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            setattr(pinfo, "token_refresh_interval", 0.05)
+            task = asyncio.create_task(_refresh_loop(pinfo))
+            try:
+                await asyncio.sleep(0.12)
+                assert exchange.calls >= 1
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_overdue_deadline_retries_with_a_bound(self, fails):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() - 1
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.calls += 1
+                if fails:
+                    raise RuntimeError("temporary failure")
+                return self.token
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            setattr(pinfo, "token_refresh_interval", 0.08)
+            task = asyncio.create_task(_refresh_loop(pinfo))
+            try:
+                await asyncio.sleep(0.04)
+                assert exchange.calls == 1
+                await asyncio.sleep(0.09)
+                assert exchange.calls == 2
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_failed_reseed_invalidates_reactive_debounce(self):
+        from llm_rosetta_gateway.transport.token_refresh import (
+            force_refresh,
+            reseed_credential,
+        )
+
+        async def run():
+            exchange = _FakeExchange()
+            pinfo = _exchange_pinfo(exchange)
+            assert await force_refresh(pinfo, debounce=False)
+            exchange.interactive = True
+            assert await reseed_credential(pinfo) is not None
+            exchange.interactive = False
+            assert await force_refresh(pinfo)
+            assert exchange.calls == 3
+            assert pinfo.key_ring.next() == "minted"
+
+        asyncio.run(run())
+
+    def test_duplicate_loops_do_not_mint_same_overdue_deadline(self):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() - 1
+
+            def __init__(self):
+                super().__init__()
+                self.entered = asyncio.Event()
+                self.release = asyncio.Event()
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.calls += 1
+                self.entered.set()
+                await self.release.wait()
+                return self.token
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            tasks = [asyncio.create_task(_refresh_loop(pinfo)) for _ in range(2)]
+            try:
+                await asyncio.wait_for(exchange.entered.wait(), 0.5)
+                await asyncio.sleep(0.02)
+                exchange.release.set()
+                await asyncio.sleep(0.05)
+                assert exchange.calls == 1
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_successful_admin_reseed_does_not_debounce_first_401(self):
+        from llm_rosetta_gateway.transport.token_refresh import (
+            force_refresh,
+            reseed_credential,
+        )
+
+        async def run():
+            exchange = _FakeExchange()
+            pinfo = _exchange_pinfo(exchange)
+            assert await reseed_credential(pinfo) is None
+            assert await force_refresh(pinfo)
+            assert exchange.calls == 2
+
+        asyncio.run(run())
+
+    def test_unreadable_deadline_descriptor_uses_interval(self):
+        from llm_rosetta_gateway.transport.token_refresh import _next_refresh_at
+
+        class Exchange(_FakeExchange):
+            @property
+            def next_refresh_at(self):
+                raise RuntimeError("unreadable")
+
+        assert _next_refresh_at(_exchange_pinfo(Exchange())) is None
+
+    def test_failure_retries_soon_even_if_exchange_moves_deadline(self):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() - 1
+
+            def __init__(self):
+                super().__init__()
+                self.first = asyncio.Event()
+                self.second = asyncio.Event()
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.calls += 1
+                if self.calls == 1:
+                    self.deadline = time.time() + 3600
+                    self.first.set()
+                    raise RuntimeError("temporary failure")
+                self.second.set()
+                return self.token
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            pinfo.token_refresh_interval = 10
+            with patch(
+                "llm_rosetta_gateway.transport.token_refresh._RETRY_DELAY", 0.05
+            ):
+                task = asyncio.create_task(_refresh_loop(pinfo))
+                try:
+                    await asyncio.wait_for(exchange.first.wait(), 1)
+                    await asyncio.wait_for(exchange.second.wait(), 0.5)
+                    assert exchange.calls == 2
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_no_hint_failure_keeps_configured_interval(self):
+        class Exchange(_FakeExchange):
+            async def credential(self, ctx):
+                self.calls += 1
+                raise RuntimeError("temporary failure")
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            setattr(pinfo, "token_refresh_interval", 0.2)
+            with patch(
+                "llm_rosetta_gateway.transport.token_refresh._RETRY_DELAY", 0.01
+            ):
+                task = asyncio.create_task(_refresh_loop(pinfo))
+                try:
+                    await asyncio.sleep(0.25)
+                    assert exchange.calls == 1
+                    await asyncio.sleep(0.2)
+                    assert exchange.calls == 2
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_duplicate_loops_share_failure_backoff(self):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() - 1
+
+            def __init__(self):
+                super().__init__()
+                self.entered = asyncio.Event()
+                self.release = asyncio.Event()
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.calls += 1
+                self.entered.set()
+                await self.release.wait()
+                raise RuntimeError("temporary failure")
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            tasks = [asyncio.create_task(_refresh_loop(pinfo)) for _ in range(2)]
+            try:
+                await asyncio.wait_for(exchange.entered.wait(), 1)
+                await asyncio.sleep(0.02)
+                exchange.release.set()
+                await asyncio.sleep(0.05)
+                assert exchange.calls == 1
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+        asyncio.run(run())
+
+    def test_failure_moving_deadline_earlier_does_not_delay_it(self):
+        import time
+
+        class Exchange(_FakeExchange):
+            deadline = time.time() - 1
+
+            def __init__(self):
+                super().__init__()
+                self.second = asyncio.Event()
+
+            def next_refresh_at(self, ctx):
+                return self.deadline
+
+            async def credential(self, ctx):
+                self.calls += 1
+                if self.calls == 1:
+                    self.deadline = time.time() + 0.05
+                    raise RuntimeError("temporary failure")
+                self.deadline = time.time() + 3600
+                self.second.set()
+                return self.token
+
+        async def run():
+            exchange = Exchange()
+            pinfo = _exchange_pinfo(exchange)
+            with patch("llm_rosetta_gateway.transport.token_refresh._RETRY_DELAY", 2):
+                task = asyncio.create_task(_refresh_loop(pinfo))
+                try:
+                    await asyncio.wait_for(exchange.second.wait(), 0.5)
+                    assert exchange.calls == 2
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(run())

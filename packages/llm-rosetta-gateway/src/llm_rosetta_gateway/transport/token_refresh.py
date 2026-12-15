@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import subprocess
 import time
@@ -86,6 +87,10 @@ def public_token_status(status: dict[str, Any] | None) -> dict[str, Any]:
 # dicts are shared across all request handlers and the background loop.
 _reactive_locks: dict[str, asyncio.Lock] = {}
 _reactive_timestamps: dict[str, float] = {}  # time.monotonic()
+_refresh_wakers: dict[str, set[asyncio.Event]] = {}
+_refresh_generations: dict[str, int] = {}
+_overdue_retries: dict[str, tuple[float | None, float]] = {}
+_RETRY_DELAY = 30.0
 _REACTIVE_DEBOUNCE = 5.0  # seconds
 
 # If a refresh (reactive or scheduled) happened within this fraction of
@@ -148,6 +153,8 @@ async def force_refresh(pinfo: ProviderInfo, *, debounce: bool = True) -> bool:
                 consecutive_failures=0,
                 last_error=None,
             )
+            _record_overdue_retry(pinfo)
+            _wake_refreshers(pinfo.name)
             logger.info("Reactive credential refresh for '%s' succeeded", pinfo.name)
             return True
         except Exception as exc:
@@ -177,6 +184,9 @@ def reset_reactive_state() -> None:
     _reactive_locks.clear()
     _reactive_timestamps.clear()
     _active_refreshers.clear()
+    _refresh_wakers.clear()
+    _refresh_generations.clear()
+    _overdue_retries.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -341,73 +351,221 @@ async def start_token_refreshers(
     return tasks
 
 
+def _wake_refreshers(name: str) -> None:
+    """Tell every loop for a credential owner to reread its local state."""
+    _refresh_generations[name] = _refresh_generations.get(name, 0) + 1
+    for event in _refresh_wakers.get(name, ()):
+        event.set()
+
+
+def _next_refresh_at(pinfo: ProviderInfo) -> float | None:
+    """Read the optional local deadline, ignoring invalid exchange hints."""
+    try:
+        hint = getattr(pinfo.auth_exchange, "next_refresh_at", None)
+        if not callable(hint):
+            return None
+        value = hint(pinfo.auth_context or AuthContext(provider=pinfo.name))
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        deadline = float(value)
+        return deadline if math.isfinite(deadline) else None
+    except Exception:
+        logger.warning("Could not read refresh deadline for '%s'", pinfo.name)
+        return None
+
+
+def _record_overdue_retry(pinfo: ProviderInfo) -> None:
+    deadline = _next_refresh_at(pinfo)
+    if deadline is not None and deadline <= time.time():
+        interval = max(0.0, pinfo.token_refresh_interval)
+        _overdue_retries[pinfo.name] = (
+            deadline,
+            time.monotonic() + min(_RETRY_DELAY, interval),
+        )
+    else:
+        _overdue_retries.pop(pinfo.name, None)
+
+
+async def reseed_credential(pinfo: ProviderInfo) -> str | None:
+    """Reseed after an admin mutation, serialized with every other mint."""
+    async with _get_lock(pinfo.name):
+        try:
+            token = await mint_credential(pinfo)
+        except Exception as exc:
+            from .provider_info import TOKEN_PENDING_SENTINEL
+
+            pinfo.key_ring.refresh(TOKEN_PENDING_SENTINEL)
+            _reactive_timestamps.pop(pinfo.name, None)
+            _wake_refreshers(pinfo.name)
+            return str(exc)
+        pinfo.key_ring.refresh(token)
+        _reactive_timestamps.pop(pinfo.name, None)
+        _record_overdue_retry(pinfo)
+        _wake_refreshers(pinfo.name)
+        return None
+
+
+async def _scheduled_mint(pinfo: ProviderInfo, consecutive_failures: int) -> int:
+    """Mint under the caller's lock and return the consecutive failure count."""
+    try:
+        token = await mint_credential(pinfo)
+        old_count = pinfo.key_ring.refresh(token)
+        if old_count is not None:
+            logger.warning(
+                "credential source for '%s': key count changed %d -> %d, "
+                "affinity mappings may shift",
+                pinfo.name,
+                old_count,
+                len(pinfo.key_ring),
+            )
+        now_iso = datetime.now(timezone.utc).isoformat()
+        _reactive_timestamps[pinfo.name] = time.monotonic()
+        _record_overdue_retry(pinfo)
+        _wake_refreshers(pinfo.name)
+        pinfo.token_status = {
+            "enabled": True,
+            "last_refresh": now_iso,
+            "consecutive_failures": 0,
+            "last_error": None,
+        }
+        logger.info("Refreshed credential for provider '%s'", pinfo.name)
+        return 0
+    except Exception as exc:
+        interactive = isinstance(exc, InteractiveSetupRequired)
+        consecutive_failures += 1
+        # Waiting for a human is not a failure that escalates: the loop
+        # keeps its interval, the status says what is needed, and the
+        # operator sees it in the panel rather than an ERROR per cycle.
+        escalated = (
+            not interactive and consecutive_failures >= FAILURE_ESCALATION_THRESHOLD
+        )
+        level = logging.ERROR if escalated else logging.WARNING
+        logger.log(
+            level,
+            "credential source for '%s' failed (attempt %d): %s",
+            pinfo.name,
+            consecutive_failures,
+            exc,
+        )
+        deadline = _next_refresh_at(pinfo)
+        if deadline is not None:
+            _overdue_retries[pinfo.name] = (
+                deadline,
+                time.monotonic() + min(_RETRY_DELAY, pinfo.token_refresh_interval),
+            )
+            _wake_refreshers(pinfo.name)
+        prev = pinfo.token_status or {}
+        pinfo.token_status = {
+            "enabled": True,
+            "last_refresh": prev.get("last_refresh"),
+            "consecutive_failures": consecutive_failures,
+            "last_error": clip_error_text(str(exc)),
+            # Same rule as force_refresh: an unrelated failure (a
+            # timeout, a 502) does not cancel a sign-in that is still
+            # needed, and the panel's "sign-in needed" line is the only
+            # place this key renders.  A successful cycle clears it by
+            # not writing the key.
+            "interactive_setup_required": (
+                interactive or prev.get("interactive_setup_required", False)
+            ),
+        }
+
+        return consecutive_failures
+
+
+def _retry_delay(delay: float, deadline: float | None, retry_until: float) -> float:
+    """Apply retry backoff without postponing a future deadline."""
+    now = time.monotonic()
+    if retry_until <= now:
+        return delay
+    retry_delay = retry_until - now
+    if deadline is not None and deadline > time.time():
+        return min(delay, retry_delay)
+    return retry_delay
+
+
+async def _wait_for_refresh(event: asyncio.Event, delay: float) -> bool:
+    """Wait for a deadline or a wake, without wait_for's cancellation race."""
+    timer_fired = False
+
+    def wake_on_timeout() -> None:
+        nonlocal timer_fired
+        timer_fired = True
+        event.set()
+
+    timer = asyncio.get_running_loop().call_later(max(0.0, delay), wake_on_timeout)
+    try:
+        await event.wait()
+    finally:
+        timer.cancel()
+    event.clear()
+    return timer_fired
+
+
+def _refresh_superseded(
+    pinfo: ProviderInfo,
+    event: asyncio.Event,
+    generation: int,
+    deadline: float | None,
+    interval: float,
+) -> bool:
+    """Whether another mint superseded the scheduled attempt."""
+    if event.is_set() or _refresh_generations.get(pinfo.name, 0) != generation:
+        return True
+    if deadline is not None:
+        return _next_refresh_at(pinfo) != deadline
+    last = _reactive_timestamps.get(pinfo.name, 0.0)
+    return bool(last and time.monotonic() - last < interval * _SCHEDULED_SKIP_FRACTION)
+
+
 async def _refresh_loop(pinfo: ProviderInfo) -> None:
     if not pinfo.mints_credential:
         return
     consecutive_failures = 0
-    while True:
-        await asyncio.sleep(pinfo.token_refresh_interval)
-
-        # Skip if a refresh (reactive or scheduled) happened recently
-        last = _reactive_timestamps.get(pinfo.name, 0.0)
-        skip_threshold = pinfo.token_refresh_interval * _SCHEDULED_SKIP_FRACTION
-        if last and (time.monotonic() - last) < skip_threshold:
-            logger.debug(
-                "Skipping scheduled refresh for '%s' — reactive refresh was recent",
-                pinfo.name,
+    event = asyncio.Event()
+    _refresh_wakers.setdefault(pinfo.name, set()).add(event)
+    retry_until = 0.0
+    retry_deadline: float | None = None
+    try:
+        while True:
+            event.clear()
+            generation = _refresh_generations.get(pinfo.name, 0)
+            deadline = _next_refresh_at(pinfo)
+            if deadline != retry_deadline:
+                retry_until = 0.0
+            interval = max(0.0, pinfo.token_refresh_interval)
+            delay = (
+                interval
+                if deadline is None
+                else min(interval, max(0.0, deadline - time.time()))
             )
-            continue
+            shared_retry = _overdue_retries.get(pinfo.name)
+            if shared_retry is not None and shared_retry[0] == deadline:
+                retry_until = max(retry_until, shared_retry[1])
+            delay = _retry_delay(delay, deadline, retry_until)
 
-        try:
-            token = await mint_credential(pinfo)
-            old_count = pinfo.key_ring.refresh(token)
-            if old_count is not None:
-                logger.warning(
-                    "credential source for '%s': key count changed %d -> %d, "
-                    "affinity mappings may shift",
-                    pinfo.name,
-                    old_count,
-                    len(pinfo.key_ring),
+            if not await _wait_for_refresh(event, delay):
+                continue
+
+            async with _get_lock(pinfo.name):
+                if _refresh_superseded(pinfo, event, generation, deadline, interval):
+                    continue
+                consecutive_failures = await _scheduled_mint(
+                    pinfo, consecutive_failures
                 )
-            consecutive_failures = 0
-            now_iso = datetime.now(timezone.utc).isoformat()
-            _reactive_timestamps[pinfo.name] = time.monotonic()
-            pinfo.token_status = {
-                "enabled": True,
-                "last_refresh": now_iso,
-                "consecutive_failures": 0,
-                "last_error": None,
-            }
-            logger.info("Refreshed credential for provider '%s'", pinfo.name)
-        except Exception as exc:
-            interactive = isinstance(exc, InteractiveSetupRequired)
-            consecutive_failures += 1
-            # Waiting for a human is not a failure that escalates: the loop
-            # keeps its interval, the status says what is needed, and the
-            # operator sees it in the panel rather than an ERROR per cycle.
-            escalated = (
-                not interactive and consecutive_failures >= FAILURE_ESCALATION_THRESHOLD
-            )
-            level = logging.ERROR if escalated else logging.WARNING
-            logger.log(
-                level,
-                "credential source for '%s' failed (attempt %d): %s",
-                pinfo.name,
-                consecutive_failures,
-                exc,
-            )
-            prev = pinfo.token_status or {}
-            pinfo.token_status = {
-                "enabled": True,
-                "last_refresh": prev.get("last_refresh"),
-                "consecutive_failures": consecutive_failures,
-                "last_error": clip_error_text(str(exc)),
-                # Same rule as force_refresh: an unrelated failure (a
-                # timeout, a 502) does not cancel a sign-in that is still
-                # needed, and the panel's "sign-in needed" line is the only
-                # place this key renders.  A successful cycle clears it by
-                # not writing the key.
-                "interactive_setup_required": (
-                    interactive or prev.get("interactive_setup_required", False)
-                ),
-            }
+
+            retry_deadline = _next_refresh_at(pinfo)
+            # A failed mint or stale overdue hint must not spin.  Legacy
+            # interval-only sources keep their original cadence.
+            if retry_deadline is not None and (
+                consecutive_failures or retry_deadline <= time.time()
+            ):
+                retry_until = time.monotonic() + min(_RETRY_DELAY, interval)
+            else:
+                retry_until = 0.0
+    finally:
+        waiters = _refresh_wakers.get(pinfo.name)
+        if waiters is not None:
+            waiters.discard(event)
+            if not waiters:
+                _refresh_wakers.pop(pinfo.name, None)

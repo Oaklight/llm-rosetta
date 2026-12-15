@@ -131,6 +131,15 @@ class AuthExchange(Protocol):
     :func:`credential_for` rather than the member, so the fallback is one
     rule.
 
+    An exchange may optionally implement synchronous ``next_refresh_at(ctx)``.
+    It reads local state only and returns the desired refresh time as finite
+    Unix epoch seconds, or ``None`` when no deadline is known.  The gateway
+    refreshes at the earlier of the deadline and the configured interval.  It
+    uses the configured interval when the method is absent, returns
+    no deadline, fails, or returns an invalid value.  It retries failures or
+    an unchanged overdue deadline with a bounded delay.  This method is not a
+    protocol member, so existing exchanges remain compatible.
+
     An exchange may also declare ``vendor_managed = True``.  That says the
     vendor's own CLI owns the credential (a subscription sign-in kept in the
     CLI's store, for example), so the gateway must not mint one: the exchange
