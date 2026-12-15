@@ -7,9 +7,9 @@ and that is this module.
 
 Two kinds of refusal reach here, and they exclude different things:
 
-- A **credential-level** refusal — a ``429``, a ``402``, a spent allowance — is
-  one key's state.  Every channel that shares the refused credential
-  owner is excluded for the rest of the request
+- A **credential-level** refusal — a ``429``, a ``402``, a spent allowance — removes
+  the refusing provider. Its keyed siblings leave only when no
+  untried, usable credential remains in their shared ring
   (:func:`reselect_after_credential_refusal`).
 - A **content-level** refusal — a transient upstream status, a first token
   that never came — is about the upstream model that answered, not the key.
@@ -71,7 +71,7 @@ def reselect_after_credential_refusal(
     exclude: str,
     resolve: _Resolve,
 ) -> tuple[ResolvedRoute, ProviderInfo] | None:
-    """Run selection again without the channels of the refused credential owner.
+    """Exclude the provider, and exclude keyed siblings only if their ring is spent.
 
     The provider that refused is excluded for the rest of the request, and the
     previous choice is voided with it, so a stage that finds nothing cannot
@@ -91,13 +91,21 @@ def reselect_after_credential_refusal(
     """
     excluded = {exclude}
     refused = selection.providers.get(exclude)
-    if refused is not None:
-        owner = refused.minting_owner()
-        excluded.update(
-            name
-            for name, info in selection.providers.items()
-            if info.minting_owner() is owner
-        )
+    if (
+        refused is not None
+        and (credential := refused.active_credential_id()) is not None
+    ):
+        ring = refused.key_ring
+        fingerprints = selection.refused_credentials.get(ring, frozenset()) | {
+            credential
+        }
+        selection.refused_credentials[ring] = fingerprints
+        if not ring.any_usable(fingerprints):
+            excluded.update(
+                name
+                for name, info in selection.providers.items()
+                if not info.keyless and info.key_ring is ring
+            )
     selection.with_failover_excluded(selection.failover_excluded | excluded)
     return _resolve_or_none(selection, resolve)
 

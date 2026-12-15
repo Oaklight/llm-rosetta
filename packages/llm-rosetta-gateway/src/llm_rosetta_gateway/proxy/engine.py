@@ -53,7 +53,7 @@ from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
     prepare_failover,
-    record_failover,
+    failover_attempt,
 )
 from .fidelity import (
     _fidelity_check_and_dump,
@@ -235,7 +235,6 @@ async def _failover_response(
     if prepared is None:
         return None
     new_route, new_pinfo, retry_body, next_budget = prepared
-    sub_profile: dict[str, Any] = {}
     try:
         new_transport = (
             resolver.for_provider(new_pinfo) if resolver is not None else transport
@@ -247,7 +246,7 @@ async def _failover_response(
             lane_missing_message(exc.provider_name, exc.transport_key),
         )
         return response, profile
-    try:
+    with failover_attempt(profile, route, new_route, decision) as details:
         response, sub_profile = await handle_non_streaming(
             new_route,
             new_pinfo,
@@ -263,18 +262,9 @@ async def _failover_response(
             config=config,
             _failover_budget=next_budget,
         )
-    finally:
-        # Recorded even when the second attempt raises: a failure produced by
-        # the provider that actually ran must not be attributed to the one
-        # that refused.
-        record_failover(
-            profile,
-            route=route,
-            new_route=new_route,
-            decision=decision,
-            sub_profile=sub_profile,
-        )
-    return response, profile
+        details.update(sub_profile)
+        return response, profile
+    return None
 
 
 async def close_resources(
