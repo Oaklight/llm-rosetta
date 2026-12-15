@@ -23,6 +23,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from .credential_schemes import auth_headers
+from .token_refresh import RefreshState
 from .lane_allowance import UNBOUND, LaneAllowanceSink
 
 # Type alias for auth-header builder callables
@@ -70,6 +71,7 @@ class KeyRing:
         usable: Callable[[str], bool] | None = None,
     ) -> None:
         self._keys = [k.strip() for k in keys_csv.split(",") if k.strip()]
+        self.refresh_state = RefreshState()
         self._idx = 0
         self._usable = usable
 
@@ -238,6 +240,7 @@ class ProviderInfo:
         name: str,
         *,
         config_name: str | None = None,
+        credential_scope: str | None = None,
         api_key: str,
         base_url: str,
         auth_header_fn: AuthHeaderFn,
@@ -294,6 +297,7 @@ class ProviderInfo:
         # one configured provider — the continuous-429 counters, say — keys on
         # this: two entries may serve the same format and must not share it.
         self.config_name = config_name or name
+        self.credential_scope = credential_scope or self.config_name
         self.base_url = normalize_base_url(base_url.rstrip("/"), url_template)
         self.key_ring = KeyRing(api_key)
         self._auth_header_fn = auth_header_fn

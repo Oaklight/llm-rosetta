@@ -320,15 +320,14 @@ class DeferredStartup:
 
     async def _seed_one_provider(self, name: str) -> None:
         """Fetch the initial credential for a single provider."""
-        from ..transport.token_refresh import clip_error_text, mint_credential
+        from ..transport.token_refresh import clip_error_text, seed_credential
         from llm_rosetta.contracts.auth import InteractiveSetupRequired
 
         pinfo = self._config.providers[name]
         assert pinfo.mints_credential
 
         try:
-            token = await mint_credential(pinfo)
-            pinfo.key_ring.refresh(token)
+            await seed_credential(pinfo)
             pinfo.token_status = {
                 "enabled": True,
                 "last_refresh": datetime.now(timezone.utc).isoformat(),
