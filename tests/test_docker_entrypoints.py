@@ -444,3 +444,28 @@ def test_the_image_default_still_gets_the_writable_check(tmp_path):
 
     assert result.returncode != 0
     assert "cannot use" in result.stderr
+
+
+def test_home_unset_and_relative_match_direct_core(tmp_path, monkeypatch):
+    """The shell path expansion matches Python when HOME is unset or relative."""
+    import pwd, sys
+
+    uid = os.getuid()
+    account_home = pwd.getpwuid(uid).pw_dir
+    monkeypatch.chdir(tmp_path)
+    for home in (None, "relhome"):
+        monkeypatch.setenv("HOME", home) if home is not None else monkeypatch.delenv("HOME", raising=False)
+        env = {"HOME": home, "LLM_ROSETTA_EXTENSIONS_DIR": "~/plugins",
+               "LLM_ROSETTA_HOME": str(tmp_path / "root")}
+        result, _ = _run("entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env)
+        assert result.returncode == 0, result.stderr
+        seen = _stub_env(tmp_path)
+        try:
+            core = str(Path("~/plugins").expanduser())
+            if not os.path.isabs(core):
+                core = os.path.abspath(core)
+            assert seen["EXT"] == core
+        except RuntimeError:
+            # No passwd entry: the shell may reject it too; the test image here
+            # has UID 1000's account, so this branch documents the constraint.
+            assert account_home
