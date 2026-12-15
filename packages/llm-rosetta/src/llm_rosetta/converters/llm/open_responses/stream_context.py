@@ -137,6 +137,10 @@ class OpenResponsesStreamContext(StreamContext):
     # Inbound-only, like _inbound_reasoning_item_id.
     _inbound_message_item_id: str = ""
     _inbound_message_phase: str = ""
+    # IR block allocated when each inbound (output_index, content_index) opens.
+    _inbound_part_blocks: dict[tuple[int, int], int] = field(
+        default_factory=dict, repr=False
+    )
     # Number of refusal characters already emitted for each incoming part.
     _inbound_refusal_lengths: dict[tuple[int, int], int] = field(
         default_factory=dict, repr=False
