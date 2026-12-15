@@ -103,8 +103,8 @@ class LifecycleContext:
     ) -> None:
         """Record routing facts the handler has resolved.
 
-        Only the arguments that are not ``None`` are applied, so a caller can
-        fill in the model first and the target provider later.
+        Recording a provider replaces its lane, including a missing upstream
+        alias. Updates to other facts leave the lane unchanged.
         """
         if source_format is not None:
             self.source_format = source_format
@@ -112,7 +112,7 @@ class LifecycleContext:
             self.target_format = target_format
         if provider_name is not None:
             self.provider_name = provider_name
-        if upstream_model is not None:
+        if provider_name is not None or upstream_model is not None:
             self.upstream_model = upstream_model
         if model is not None:
             self.model = model
