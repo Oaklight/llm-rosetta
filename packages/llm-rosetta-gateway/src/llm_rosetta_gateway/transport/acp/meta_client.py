@@ -24,6 +24,7 @@ session the agent no longer recognizes.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import Any, cast
 
 from ..._vendor.acp import (
@@ -98,6 +99,18 @@ class AcpMetaClient(ACPClient):
         await super().start()
         if self._transport is not None:
             self._transport = cast(Any, _PromptTrackingTransport(self._transport, self))
+
+    async def abort_start(self) -> None:
+        """Reap a child that never completed its handshake and cannot be pooled."""
+        process = self._process
+        if process is not None:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+            await process.wait()
+        # The process is already reaped; stop still closes the pipes and reader.
+        with suppress(ProcessLookupError):
+            await self.stop()
 
     def _resolve_pending_future(self, msg: dict[str, Any]) -> None:
         """File a prompt response's usage under the session that asked."""

@@ -94,6 +94,8 @@ FAKE_AGENT = textwrap.dedent(
 
         if method == "initialize":
             note("initialize", params=msg.get("params"))
+            if MODE == "mute-initialize":
+                continue
             send({"jsonrpc": "2.0", "id": req_id, "result": {
                 "protocolVersion": 1,
                 "agentInfo": {"name": "fake-acp", "version": "0.1"},
@@ -1216,6 +1218,35 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+async def test_cancelled_cold_handshake_reaps_the_unpooled_child(monkeypatch, tmp_path):
+    transport = AcpTransport(timeout=10)
+    provider = _provider(monkeypatch, tmp_path, "mute-initialize")
+    task = asyncio.create_task(
+        transport.send_streaming(provider, "", _turn("[User]\none"))
+    )
+    pid = None
+    try:
+
+        async def child_initialized():
+            while not any(e["kind"] == "initialize" for e in _log(tmp_path)):
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(child_initialized(), timeout=3)
+        pid = next(e["pid"] for e in _log(tmp_path) if e["kind"] == "start")
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await transport.close()
+        assert not _alive(pid)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await transport.close()
+        if pid is not None and _alive(pid):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 class TestASessionThatNeverOpens:

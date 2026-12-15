@@ -432,6 +432,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     profile: dict[str, Any],
     selection: SelectionContext | None = None,
     config: Any | None = None,
+    _first_event_ms: int | None = None,
     _failover_budget: FailoverBudget | None = None,
 ) -> tuple[Response, dict[str, Any]]:
     """Serve a non-streaming client from an upstream that only streams.
@@ -487,6 +488,8 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                     extra_headers=extra_headers,
                 ),
                 profile=profile,
+                budget_ms=_first_event_ms,
+                target_body=target_body,
             )
             if not stream.is_error:
                 buffered = await _buffer_response(
@@ -875,6 +878,8 @@ async def serve_mcp_stream(
     route: ResolvedRoute,
     provider_info: ProviderInfo,
     body: dict[str, Any],
+    *,
+    first_event_ms: int | None = None,
     **options: Any,
 ) -> tuple[Response | StreamingResponse, dict[str, Any]]:
     """Serve a streaming client from the MCP loop: buffer the steps, replay the answer.
@@ -896,7 +901,10 @@ async def serve_mcp_stream(
     non_streaming = json.loads(json.dumps(body))
     non_streaming["stream"] = False
     first, state, earlier, spent = await _start_mcp(
-        route, provider_info, non_streaming, options
+        route,
+        provider_info,
+        non_streaming,
+        {**options, "_first_event_ms": first_event_ms},
     )
     response, profile = first
     if response.status_code != 200:
@@ -959,6 +967,7 @@ async def _non_streaming_step(  # noqa: C901
     config: Any | None = None,
     _failover_budget: FailoverBudget | None = None,
     _mcp_state: list[McpRequestState] | None = None,
+    _first_event_ms: int | None = None,
     tool_search_bridge: Any = None,
 ) -> tuple[Response, dict[str, Any]]:
     """One non-streaming step: convert -> forward -> convert back -> respond.
@@ -1025,6 +1034,7 @@ async def _non_streaming_step(  # noqa: C901
             selection=selection,
             config=config,
             _failover_budget=_failover_budget,
+            _first_event_ms=_first_event_ms,
         )
 
     # Phase 3: Forward to upstream via transport

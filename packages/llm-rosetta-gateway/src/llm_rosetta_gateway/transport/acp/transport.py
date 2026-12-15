@@ -777,6 +777,12 @@ class AcpTransport:
                     ),
                 )
             )
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(client.abort_start())
+            self._retiring.add(cleanup)
+            cleanup.add_done_callback(self._retiring.discard)
+            await asyncio.shield(cleanup)
+            raise
         except (OSError, JSONRPCException) as exc:
             await client.stop()
             raise AcpTurnError(
