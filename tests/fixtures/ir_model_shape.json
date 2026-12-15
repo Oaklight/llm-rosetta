@@ -637,6 +637,7 @@
             "effort": "IREffort",
             "include_thoughts": "bool",
             "mode": "IRMode",
+            "provider_metadata": "dict[str, Any]",
             "summary": "IRVisibility"
           },
           "header": "TypedDict, total=False"

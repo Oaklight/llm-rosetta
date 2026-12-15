@@ -7,7 +7,7 @@ free strings defined in each provider's shim config.
 Reference: https://llm-rosetta.readthedocs.io/en/latest/api/ir-types/
 """
 
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 # ── IR reasoning vocabulary ────────────────────────────────────────────────
 
@@ -61,6 +61,7 @@ class ReasoningConfig(TypedDict, total=False):
     budget_tokens: int
     summary: IRVisibility
     include_thoughts: bool  # Google/Gemini thought inclusion flag
+    provider_metadata: dict[str, Any]  # Source evidence for native extensions
 
 
 __all__ = [

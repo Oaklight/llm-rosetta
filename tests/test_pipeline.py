@@ -601,6 +601,48 @@ class TestConversionPipeline:
         assert "reasoning" not in result
         assert [w.subject for w in pipe.warnings] == ["reasoning.summary"]
 
+    def test_official_chat_shim_does_not_advertise_reasoning_summary(self):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        pipe = ConversionPipeline(
+            "open_responses", "chat_completions", target_shim="openai--chat_completions"
+        )
+        result = pipe.convert_request(
+            {
+                "model": "m",
+                "input": "hello",
+                "reasoning": {"effort": "high", "summary": "auto"},
+            }
+        )
+        assert result["reasoning_effort"] == "high"
+        assert "reasoning" not in result
+        assert [w.subject for w in pipe.warnings] == ["reasoning.summary"]
+
+    @pytest.mark.parametrize("modes", [None, {}])
+    def test_responses_summary_mapping_distinguishes_default_and_empty(self, modes):
+        from llm_rosetta.pipeline import ConversionPipeline
+
+        shim = _make_shim(
+            format="open_responses",
+            reasoning=ReasoningCapability(
+                effort_field="reasoning.effort", visibility_modes=modes
+            ),
+        )
+        pipe = ConversionPipeline("open_responses", "open_responses", target_shim=shim)
+        result = pipe.convert_request(
+            {
+                "model": "m",
+                "input": "hello",
+                "reasoning": {"effort": "high", "summary": "auto"},
+            }
+        )
+        if modes is None:
+            assert result["reasoning"] == {"effort": "high", "summary": "auto"}
+            assert not pipe.warnings
+        else:
+            assert result["reasoning"] == {"effort": "high"}
+            assert [w.subject for w in pipe.warnings] == ["reasoning.summary"]
+
     def test_chat_summary_survives_a_native_round_trip(self):
         from llm_rosetta.pipeline import ConversionPipeline
 
