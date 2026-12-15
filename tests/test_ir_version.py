@@ -10,19 +10,25 @@ diff compares module-level names and parameter kinds, so changing a
 unreadable — is invisible to it.
 
 This test closes that gap.  It reads the ``ir/model`` source (no import, so
-it sees exactly what is written) and compares every class's field annotations
-and every union/alias definition against a snapshot committed beside it:
-``tests/fixtures/ir_model_shape.json``, keyed by IR level.
+it sees exactly what is written) and compares every class's declaration and
+field annotations and every union/alias definition against a snapshot
+committed beside it: ``tests/fixtures/ir_model_shape.json``, keyed by IR
+level.
+
+The class declaration counts as shape: ``TypedDict``'s ``total=False`` sits
+there, and it decides whether every bare annotation in the body is optional.
+Flipping it turns a value that omits the fields unreadable, exactly like
+deleting them — and no annotation changes when it happens.
 
 When this test fails, read the reported change:
 
 * an **added optional field** keeps every old IR value readable.  Update the
   snapshot under the current level — run ``python tests/test_ir_version.py
   --write`` — and no rise is needed;
-* anything else (a field removed, renamed or retyped, a union member dropped)
-  can make an old IR value unreadable.  Raise ``contracts.IR_VERSION``
-  (``ir/model/version.py``), then run ``--write``: it adds an entry for the
-  new level and keeps the earlier ones.
+* anything else (a field removed, renamed or retyped, a union member dropped,
+  ``total=`` flipped) can make an old IR value unreadable.  Raise
+  ``contracts.IR_VERSION`` (``ir/model/version.py``), then run ``--write``: it
+  adds an entry for the new level and keeps the earlier ones.
 
 The snapshot is keyed by level so the history stays readable: what the model
 looked like at level 1, at level 2, and so on.
@@ -52,6 +58,23 @@ def _text(node: ast.expr) -> str:
     return " ".join(ast.unparse(node).split())
 
 
+def _header(node: ast.ClassDef) -> str:
+    """The class declaration without its body: bases and keywords as written.
+
+    ``class X(TypedDict, total=False)`` reads ``"TypedDict, total=False"``.
+    The keywords carry ``total=``, which changes the meaning of every bare
+    annotation in the body; the bases carry inheritance (``TypedDict``,
+    another model class).
+    """
+    parts = [_text(base) for base in node.bases]
+    parts.extend(
+        f"{keyword.arg}={_text(keyword.value)}"
+        for keyword in node.keywords
+        if keyword.arg is not None
+    )
+    return ", ".join(parts)
+
+
 def _is_alias_value(node: ast.expr) -> bool:
     """Whether an assignment's value describes a type, not a value.
 
@@ -66,7 +89,7 @@ def _is_alias_value(node: ast.expr) -> bool:
 def module_shape(path: Path) -> dict[str, Any]:
     """The classes and aliases one ``ir/model`` file defines, as written."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    classes: dict[str, dict[str, str]] = {}
+    classes: dict[str, dict[str, Any]] = {}
     aliases: dict[str, str] = {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
@@ -76,7 +99,7 @@ def module_shape(path: Path) -> dict[str, Any]:
                     item.target, ast.Name
                 ):
                     fields[item.target.id] = _text(item.annotation)
-            classes[node.name] = fields
+            classes[node.name] = {"header": _header(node), "fields": fields}
         elif isinstance(node, ast.Assign) and _is_alias_value(node.value):
             for target in node.targets:
                 if isinstance(target, ast.Name) and not target.id.startswith("_"):
@@ -89,7 +112,7 @@ def module_shape(path: Path) -> dict[str, Any]:
 
 
 def model_shape() -> dict[str, Any]:
-    """The whole IR data model: every class's fields and every alias.
+    """The whole IR data model: every class's declaration and fields, every alias.
 
     Keyed by the file the definition lives in (``request``, ``messages``,
     ...), so a definition moving between files is a reported change too.
@@ -126,10 +149,25 @@ def _changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
             if was != now:
                 lines.append(f"{module}.{name}: {was!r} -> {now!r}")
         for cls in sorted(set(before["classes"]) | set(after["classes"])):
-            old_fields = before["classes"].get(cls, {})
-            new_fields = after["classes"].get(cls, {})
-            if not old_fields and not new_fields:
+            old_class = before["classes"].get(cls)
+            new_class = after["classes"].get(cls)
+            if old_class is None and new_class is not None:
+                lines.append(
+                    f"{module}.{cls}: added ({new_class['header'] or 'no bases'})"
+                )
                 continue
+            if old_class is not None and new_class is None:
+                lines.append(f"{module}.{cls}: removed")
+                continue
+            if old_class is None or new_class is None:
+                continue
+            if old_class["header"] != new_class["header"]:
+                lines.append(
+                    f"{module}.{cls} declaration: "
+                    f"{old_class['header']!r} -> {new_class['header']!r}"
+                )
+            old_fields = old_class["fields"]
+            new_fields = new_class["fields"]
             for field in sorted(set(old_fields) | set(new_fields)):
                 was = old_fields.get(field)
                 now = new_fields.get(field)
@@ -170,6 +208,39 @@ def test_the_snapshot_records_every_level_up_to_the_current_one():
     snapshot = load_snapshot()
     levels = sorted(int(level) for level in snapshot)
     assert levels == list(range(1, int(_ir_level()) + 1))
+
+
+def test_a_classes_total_keyword_is_part_of_its_shape(tmp_path):
+    """``total=False`` -> ``total=True`` changes no annotation and is breaking."""
+    path = tmp_path / "model.py"
+    path.write_text(
+        "class McpAuth(TypedDict, total=False):\n    token: str\n", encoding="utf-8"
+    )
+    optional = module_shape(path)
+    assert optional["classes"]["McpAuth"]["header"] == "TypedDict, total=False"
+
+    path.write_text(
+        "class McpAuth(TypedDict, total=True):\n    token: str\n", encoding="utf-8"
+    )
+    required = module_shape(path)
+    assert optional != required
+    changes = _changes({"m": optional}, {"m": required})
+    assert changes == [
+        "m.McpAuth declaration: 'TypedDict, total=False' -> 'TypedDict, total=True'"
+    ]
+
+
+def test_a_classes_base_list_is_part_of_its_shape(tmp_path):
+    path = tmp_path / "model.py"
+    path.write_text("class A(Base):\n    x: int\n", encoding="utf-8")
+    one = module_shape(path)
+    path.write_text("class A(Base, Mixin):\n    x: int\n", encoding="utf-8")
+    two = module_shape(path)
+    assert one["classes"]["A"]["header"] == "Base"
+    assert two["classes"]["A"]["header"] == "Base, Mixin"
+    assert _changes({"m": one}, {"m": two}) == [
+        "m.A declaration: 'Base' -> 'Base, Mixin'"
+    ]
 
 
 def _write() -> None:

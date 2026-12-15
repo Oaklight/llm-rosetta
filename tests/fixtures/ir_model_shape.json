@@ -7,35 +7,50 @@
       },
       "classes": {
         "BatchItem": {
-          "client_ref": "Required[str]",
-          "request": "Required[IRRequest]"
+          "fields": {
+            "client_ref": "Required[str]",
+            "request": "Required[IRRequest]"
+          },
+          "header": "TypedDict"
         },
         "BatchItemCounts": {
-          "cancelled": "int",
-          "errored": "int",
-          "expired": "int",
-          "processing": "int",
-          "succeeded": "int",
-          "total": "int"
+          "fields": {
+            "cancelled": "int",
+            "errored": "int",
+            "expired": "int",
+            "processing": "int",
+            "succeeded": "int",
+            "total": "int"
+          },
+          "header": "TypedDict, total=False"
         },
         "BatchItemError": {
-          "code": "Required[str]",
-          "message": "Required[str]",
-          "retryable": "NotRequired[bool]"
+          "fields": {
+            "code": "Required[str]",
+            "message": "Required[str]",
+            "retryable": "NotRequired[bool]"
+          },
+          "header": "TypedDict"
         },
         "BatchJob": {
-          "counts": "NotRequired[BatchItemCounts]",
-          "created_at": "NotRequired[int]",
-          "expires_at": "NotRequired[int | None]",
-          "id": "Required[str]",
-          "mode": "Required[BatchMode]",
-          "results": "NotRequired[list[BatchResultItem]]",
-          "state": "Required[BatchJobState]"
+          "fields": {
+            "counts": "NotRequired[BatchItemCounts]",
+            "created_at": "NotRequired[int]",
+            "expires_at": "NotRequired[int | None]",
+            "id": "Required[str]",
+            "mode": "Required[BatchMode]",
+            "results": "NotRequired[list[BatchResultItem]]",
+            "state": "Required[BatchJobState]"
+          },
+          "header": "TypedDict"
         },
         "BatchResultItem": {
-          "client_ref": "Required[str]",
-          "error": "NotRequired[BatchItemError | None]",
-          "response": "NotRequired[IRResponse | None]"
+          "fields": {
+            "client_ref": "Required[str]",
+            "error": "NotRequired[BatchItemError | None]",
+            "response": "NotRequired[IRResponse | None]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -43,7 +58,10 @@
       "aliases": {},
       "classes": {
         "ResolvedCapabilities": {
-          "items": "frozenset[str]"
+          "fields": {
+            "items": "frozenset[str]"
+          },
+          "header": ""
         }
       }
     },
@@ -51,32 +69,44 @@
       "aliases": {},
       "classes": {
         "CacheConfig": {
-          "key": "str",
-          "retention": "Literal['in-memory', '24h']"
+          "fields": {
+            "key": "str",
+            "retention": "Literal['in-memory', '24h']"
+          },
+          "header": "TypedDict, total=False"
         },
         "GenerationConfig": {
-          "frequency_penalty": "float",
-          "logit_bias": "dict[str, int]",
-          "logprobs": "bool",
-          "max_tokens": "int",
-          "n": "int",
-          "presence_penalty": "float",
-          "seed": "int",
-          "stop_sequences": "list[str]",
-          "temperature": "float",
-          "top_k": "int",
-          "top_logprobs": "int",
-          "top_p": "float",
-          "truncation": "Literal['auto', 'disabled']"
+          "fields": {
+            "frequency_penalty": "float",
+            "logit_bias": "dict[str, int]",
+            "logprobs": "bool",
+            "max_tokens": "int",
+            "n": "int",
+            "presence_penalty": "float",
+            "seed": "int",
+            "stop_sequences": "list[str]",
+            "temperature": "float",
+            "top_k": "int",
+            "top_logprobs": "int",
+            "top_p": "float",
+            "truncation": "Literal['auto', 'disabled']"
+          },
+          "header": "TypedDict, total=False"
         },
         "ResponseFormatConfig": {
-          "json_schema": "dict[str, Any]",
-          "mime_type": "str",
-          "type": "Literal['text', 'json_object', 'json_schema']"
+          "fields": {
+            "json_schema": "dict[str, Any]",
+            "mime_type": "str",
+            "type": "Literal['text', 'json_object', 'json_schema']"
+          },
+          "header": "TypedDict, total=False"
         },
         "StreamConfig": {
-          "enabled": "bool",
-          "include_usage": "bool"
+          "fields": {
+            "enabled": "bool",
+            "include_usage": "bool"
+          },
+          "header": "TypedDict, total=False"
         }
       }
     },
@@ -86,13 +116,19 @@
       },
       "classes": {
         "Range": {
-          "max": "float | None",
-          "min": "float | None",
-          "on_out_of_range": "OnOutOfRange"
+          "fields": {
+            "max": "float | None",
+            "min": "float | None",
+            "on_out_of_range": "OnOutOfRange"
+          },
+          "header": ""
         },
         "RequestConstraints": {
-          "defaults": "Mapping[str, Any]",
-          "ranges": "Mapping[str, Range]"
+          "fields": {
+            "defaults": "Mapping[str, Any]",
+            "ranges": "Mapping[str, Range]"
+          },
+          "header": ""
         }
       }
     },
@@ -108,62 +144,95 @@
       },
       "classes": {
         "AssertionAnswer": {
-          "probability": "Required[float]",
-          "type": "Required[Literal['assertion']]",
-          "unknown_probability": "NotRequired[float]"
+          "fields": {
+            "probability": "Required[float]",
+            "type": "Required[Literal['assertion']]",
+            "unknown_probability": "NotRequired[float]"
+          },
+          "header": "TypedDict"
         },
         "AssertionQuestion": {
-          "criteria": "NotRequired[list[DecisionEntry]]",
-          "instructions": "Required[Description]",
-          "type": "Required[Literal['assertion']]"
+          "fields": {
+            "criteria": "NotRequired[list[DecisionEntry]]",
+            "instructions": "Required[Description]",
+            "type": "Required[Literal['assertion']]"
+          },
+          "header": "TypedDict"
         },
         "ChoiceAnswer": {
-          "choice": "Required[str | bool]",
-          "confidence": "NotRequired[float]",
-          "probabilities": "Required[dict[str, float]]",
-          "type": "Required[Literal['choice']]",
-          "unknown_probability": "NotRequired[float]"
+          "fields": {
+            "choice": "Required[str | bool]",
+            "confidence": "NotRequired[float]",
+            "probabilities": "Required[dict[str, float]]",
+            "type": "Required[Literal['choice']]",
+            "unknown_probability": "NotRequired[float]"
+          },
+          "header": "TypedDict"
         },
         "ChoiceQuestion": {
-          "criteria": "Required[list[DecisionEntry]]",
-          "instructions": "Required[Description]",
-          "type": "Required[Literal['choice']]"
+          "fields": {
+            "criteria": "Required[list[DecisionEntry]]",
+            "instructions": "Required[Description]",
+            "type": "Required[Literal['choice']]"
+          },
+          "header": "TypedDict"
         },
         "DecisionEntry": {
-          "description": "NotRequired[Description]",
-          "label": "Required[str | bool]"
+          "fields": {
+            "description": "NotRequired[Description]",
+            "label": "Required[str | bool]"
+          },
+          "header": "TypedDict"
         },
         "DecisionUsageInfo": {
-          "input_tokens": "int",
-          "output_tokens": "int"
+          "fields": {
+            "input_tokens": "int",
+            "output_tokens": "int"
+          },
+          "header": "TypedDict, total=False"
         },
         "IRDecisionRequest": {
-          "model": "Required[str]",
-          "provider_extensions": "NotRequired[dict[str, Any]]",
-          "questions": "Required[dict[str, DecisionQuestion]]",
-          "state": "Required[DecisionState]"
+          "fields": {
+            "model": "Required[str]",
+            "provider_extensions": "NotRequired[dict[str, Any]]",
+            "questions": "Required[dict[str, DecisionQuestion]]",
+            "state": "Required[DecisionState]"
+          },
+          "header": "TypedDict"
         },
         "IRDecisionResponse": {
-          "answers": "Required[dict[str, DecisionAnswer]]",
-          "model": "Required[str]",
-          "object": "Required[Literal['decision']]",
-          "usage": "NotRequired[DecisionUsageInfo]"
+          "fields": {
+            "answers": "Required[dict[str, DecisionAnswer]]",
+            "model": "Required[str]",
+            "object": "Required[Literal['decision']]",
+            "usage": "NotRequired[DecisionUsageInfo]"
+          },
+          "header": "TypedDict"
         },
         "RefusalAnswer": {
-          "reason": "NotRequired[str]",
-          "type": "Required[Literal['refusal']]"
+          "fields": {
+            "reason": "NotRequired[str]",
+            "type": "Required[Literal['refusal']]"
+          },
+          "header": "TypedDict"
         },
         "ScoreAnswer": {
-          "confidence": "NotRequired[float]",
-          "probabilities": "Required[dict[str, float]]",
-          "score": "Required[float]",
-          "type": "Required[Literal['score']]",
-          "unknown_probability": "NotRequired[float]"
+          "fields": {
+            "confidence": "NotRequired[float]",
+            "probabilities": "Required[dict[str, float]]",
+            "score": "Required[float]",
+            "type": "Required[Literal['score']]",
+            "unknown_probability": "NotRequired[float]"
+          },
+          "header": "TypedDict"
         },
         "ScoreQuestion": {
-          "criteria": "Required[list[DecisionEntry]]",
-          "instructions": "Required[Description]",
-          "type": "Required[Literal['score']]"
+          "fields": {
+            "criteria": "Required[list[DecisionEntry]]",
+            "instructions": "Required[Description]",
+            "type": "Required[Literal['score']]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -174,31 +243,43 @@
       },
       "classes": {
         "EmbeddingItem": {
-          "embedding": "Required[list[float] | list[int] | str]",
-          "index": "Required[int]"
+          "fields": {
+            "embedding": "Required[list[float] | list[int] | str]",
+            "index": "Required[int]"
+          },
+          "header": "TypedDict"
         },
         "EmbeddingUsageInfo": {
-          "prompt_tokens": "int",
-          "total_tokens": "int"
+          "fields": {
+            "prompt_tokens": "int",
+            "total_tokens": "int"
+          },
+          "header": "TypedDict, total=False"
         },
         "IREmbeddingRequest": {
-          "dimensions": "NotRequired[int]",
-          "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
-          "input": "Required[list[str]]",
-          "model": "Required[str]",
-          "provider_extensions": "NotRequired[dict[str, Any]]",
-          "task_type": "NotRequired[EmbeddingTaskType]",
-          "truncation": "NotRequired[bool]",
-          "user": "NotRequired[str]"
+          "fields": {
+            "dimensions": "NotRequired[int]",
+            "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
+            "input": "Required[list[str]]",
+            "model": "Required[str]",
+            "provider_extensions": "NotRequired[dict[str, Any]]",
+            "task_type": "NotRequired[EmbeddingTaskType]",
+            "truncation": "NotRequired[bool]",
+            "user": "NotRequired[str]"
+          },
+          "header": "TypedDict"
         },
         "IREmbeddingResponse": {
-          "data": "Required[list[EmbeddingItem]]",
-          "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
-          "id": "NotRequired[str]",
-          "model": "Required[str]",
-          "object": "Required[Literal['list']]",
-          "provider_extensions": "NotRequired[dict[str, Any]]",
-          "usage": "NotRequired[EmbeddingUsageInfo]"
+          "fields": {
+            "data": "Required[list[EmbeddingItem]]",
+            "encoding_format": "NotRequired[EmbeddingEncodingFormat]",
+            "id": "NotRequired[str]",
+            "model": "Required[str]",
+            "object": "Required[Literal['list']]",
+            "provider_extensions": "NotRequired[dict[str, Any]]",
+            "usage": "NotRequired[EmbeddingUsageInfo]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -208,33 +289,45 @@
       },
       "classes": {
         "BatchMarker": {
-          "batch_id": "Required[str]",
-          "batch_type": "Required[Literal['start', 'end', 'partial']]",
-          "completed_items": "NotRequired[int]",
-          "metadata": "NotRequired[dict[str, Any]]",
-          "total_items": "NotRequired[int]",
-          "type": "Required[Literal['batch_marker']]"
+          "fields": {
+            "batch_id": "Required[str]",
+            "batch_type": "Required[Literal['start', 'end', 'partial']]",
+            "completed_items": "NotRequired[int]",
+            "metadata": "NotRequired[dict[str, Any]]",
+            "total_items": "NotRequired[int]",
+            "type": "Required[Literal['batch_marker']]"
+          },
+          "header": "TypedDict"
         },
         "SessionControl": {
-          "control_type": "Required[Literal['cancel_tool', 'modify_tool', 'pause_tool', 'resume_tool']]",
-          "new_input": "NotRequired[dict[str, Any]]",
-          "reason": "NotRequired[str]",
-          "target_id": "Required[str]",
-          "type": "Required[Literal['session_control']]"
+          "fields": {
+            "control_type": "Required[Literal['cancel_tool', 'modify_tool', 'pause_tool', 'resume_tool']]",
+            "new_input": "NotRequired[dict[str, Any]]",
+            "reason": "NotRequired[str]",
+            "target_id": "Required[str]",
+            "type": "Required[Literal['session_control']]"
+          },
+          "header": "TypedDict"
         },
         "SystemEvent": {
-          "event_data": "NotRequired[dict[str, Any]]",
-          "event_type": "Required[Literal['session_start', 'session_pause', 'session_resume', 'session_timeout', 'session_end', 'error', 'warning']]",
-          "message": "NotRequired[str]",
-          "timestamp": "Required[str]",
-          "type": "Required[Literal['system_event']]"
+          "fields": {
+            "event_data": "NotRequired[dict[str, Any]]",
+            "event_type": "Required[Literal['session_start', 'session_pause', 'session_resume', 'session_timeout', 'session_end', 'error', 'warning']]",
+            "message": "NotRequired[str]",
+            "timestamp": "Required[str]",
+            "type": "Required[Literal['system_event']]"
+          },
+          "header": "TypedDict"
         },
         "ToolChainNode": {
-          "auto_execute": "NotRequired[bool]",
-          "depends_on": "NotRequired[list[str]]",
-          "node_id": "Required[str]",
-          "tool_call": "Required[dict[str, Any]]",
-          "type": "Required[Literal['tool_chain_node']]"
+          "fields": {
+            "auto_execute": "NotRequired[bool]",
+            "depends_on": "NotRequired[list[str]]",
+            "node_id": "Required[str]",
+            "tool_call": "Required[dict[str, Any]]",
+            "type": "Required[Literal['tool_chain_node']]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -244,51 +337,75 @@
       },
       "classes": {
         "AssistantMessage": {
-          "content": "Required[list[AssistantContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "role": "Required[Literal['assistant']]"
+          "fields": {
+            "content": "Required[list[AssistantContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "role": "Required[Literal['assistant']]"
+          },
+          "header": "TypedDict"
         },
         "BaseMessage": {
-          "content": "Required[list[ContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]"
+          "fields": {
+            "content": "Required[list[ContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]"
+          },
+          "header": "TypedDict"
         },
         "LegacyMessage": {
-          "content": "Required[list[ContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "role": "Required[Literal['system', 'user', 'assistant', 'tool']]"
+          "fields": {
+            "content": "Required[list[ContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "role": "Required[Literal['system', 'user', 'assistant', 'tool']]"
+          },
+          "header": "TypedDict"
         },
         "MessageMetadata": {
-          "custom": "dict[str, Any]",
-          "message_id": "str",
-          "streaming": "StreamingMetadata",
-          "timestamp": "str"
+          "fields": {
+            "custom": "dict[str, Any]",
+            "message_id": "str",
+            "streaming": "StreamingMetadata",
+            "timestamp": "str"
+          },
+          "header": "TypedDict, total=False"
         },
         "StreamingMetadata": {
-          "chunk_index": "int",
-          "is_final": "bool",
-          "is_streaming": "bool"
+          "fields": {
+            "chunk_index": "int",
+            "is_final": "bool",
+            "is_streaming": "bool"
+          },
+          "header": "TypedDict, total=False"
         },
         "SystemMessage": {
-          "content": "Required[list[SystemContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "role": "Required[Literal['system']]"
+          "fields": {
+            "content": "Required[list[SystemContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "role": "Required[Literal['system']]"
+          },
+          "header": "TypedDict"
         },
         "ToolMessage": {
-          "batch_id": "NotRequired[str]",
-          "content": "Required[list[ToolContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "role": "Required[Literal['tool']]"
+          "fields": {
+            "batch_id": "NotRequired[str]",
+            "content": "Required[list[ToolContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "role": "Required[Literal['tool']]"
+          },
+          "header": "TypedDict"
         },
         "UserMessage": {
-          "content": "Required[list[UserContentPart]]",
-          "metadata": "NotRequired[MessageMetadata]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "role": "Required[Literal['user']]"
+          "fields": {
+            "content": "Required[list[UserContentPart]]",
+            "metadata": "NotRequired[MessageMetadata]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "role": "Required[Literal['user']]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -300,132 +417,186 @@
       },
       "classes": {
         "ApprovalRequestPart": {
-          "approval_id": "Required[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "raw_arguments": "NotRequired[str]",
-          "reason": "NotRequired[str]",
-          "tool_group": "NotRequired[str]",
-          "tool_input": "Required[dict[str, Any]]",
-          "tool_name": "Required[str]",
-          "type": "Required[Literal['approval_request']]"
+          "fields": {
+            "approval_id": "Required[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "raw_arguments": "NotRequired[str]",
+            "reason": "NotRequired[str]",
+            "tool_group": "NotRequired[str]",
+            "tool_input": "Required[dict[str, Any]]",
+            "tool_name": "Required[str]",
+            "type": "Required[Literal['approval_request']]"
+          },
+          "header": "TypedDict"
         },
         "ApprovalResponsePart": {
-          "approval_id": "Required[str]",
-          "approved": "Required[bool]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "reason": "NotRequired[str]",
-          "type": "Required[Literal['approval_response']]"
+          "fields": {
+            "approval_id": "Required[str]",
+            "approved": "Required[bool]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "reason": "NotRequired[str]",
+            "type": "Required[Literal['approval_response']]"
+          },
+          "header": "TypedDict"
         },
         "AudioData": {
-          "data": "Required[str]",
-          "media_type": "Required[str]"
+          "fields": {
+            "data": "Required[str]",
+            "media_type": "Required[str]"
+          },
+          "header": "TypedDict"
         },
         "AudioPart": {
-          "audio_data": "NotRequired[AudioData]",
-          "detail": "NotRequired[Literal['auto', 'low', 'high']]",
-          "provider_ref": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['audio']]",
-          "url": "NotRequired[str]"
+          "fields": {
+            "audio_data": "NotRequired[AudioData]",
+            "detail": "NotRequired[Literal['auto', 'low', 'high']]",
+            "provider_ref": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['audio']]",
+            "url": "NotRequired[str]"
+          },
+          "header": "TypedDict"
         },
         "CitationPart": {
-          "citation_type": "NotRequired[str]",
-          "cited_text": "NotRequired[str]",
-          "end_index": "NotRequired[int]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "start_index": "NotRequired[int]",
-          "text_citation": "NotRequired[TextCitation]",
-          "title": "NotRequired[str]",
-          "type": "Required[Literal['citation']]",
-          "url": "NotRequired[str]",
-          "url_citation": "NotRequired[UrlCitation]"
+          "fields": {
+            "citation_type": "NotRequired[str]",
+            "cited_text": "NotRequired[str]",
+            "end_index": "NotRequired[int]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "start_index": "NotRequired[int]",
+            "text_citation": "NotRequired[TextCitation]",
+            "title": "NotRequired[str]",
+            "type": "Required[Literal['citation']]",
+            "url": "NotRequired[str]",
+            "url_citation": "NotRequired[UrlCitation]"
+          },
+          "header": "TypedDict"
         },
         "FileData": {
-          "data": "Required[str]",
-          "media_type": "Required[str]"
+          "fields": {
+            "data": "Required[str]",
+            "media_type": "Required[str]"
+          },
+          "header": "TypedDict"
         },
         "FilePart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "file_data": "NotRequired[FileData]",
-          "file_name": "NotRequired[str]",
-          "file_type": "NotRequired[str]",
-          "file_url": "NotRequired[str]",
-          "provider_ref": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['file']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "file_data": "NotRequired[FileData]",
+            "file_name": "NotRequired[str]",
+            "file_type": "NotRequired[str]",
+            "file_url": "NotRequired[str]",
+            "provider_ref": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['file']]"
+          },
+          "header": "TypedDict"
         },
         "ImageData": {
-          "data": "Required[str]",
-          "media_type": "Required[str]"
+          "fields": {
+            "data": "Required[str]",
+            "media_type": "Required[str]"
+          },
+          "header": "TypedDict"
         },
         "ImagePart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "detail": "NotRequired[Literal['auto', 'low', 'high']]",
-          "image_data": "NotRequired[ImageData]",
-          "image_url": "NotRequired[str]",
-          "provider_ref": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['image']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "detail": "NotRequired[Literal['auto', 'low', 'high']]",
+            "image_data": "NotRequired[ImageData]",
+            "image_url": "NotRequired[str]",
+            "provider_ref": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['image']]"
+          },
+          "header": "TypedDict"
         },
         "McpListedTool": {
-          "annotations": "NotRequired[dict[str, Any]]",
-          "description": "NotRequired[str]",
-          "input_schema": "dict[str, Any]",
-          "name": "str"
+          "fields": {
+            "annotations": "NotRequired[dict[str, Any]]",
+            "description": "NotRequired[str]",
+            "input_schema": "dict[str, Any]",
+            "name": "str"
+          },
+          "header": "TypedDict"
         },
         "McpListingPart": {
-          "error": "NotRequired[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "server": "Required[str]",
-          "tools": "Required[list[McpListedTool]]",
-          "type": "Required[Literal['mcp_listing']]"
+          "fields": {
+            "error": "NotRequired[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "server": "Required[str]",
+            "tools": "Required[list[McpListedTool]]",
+            "type": "Required[Literal['mcp_listing']]"
+          },
+          "header": "TypedDict"
         },
         "ReasoningPart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "reasoning": "NotRequired[str]",
-          "redacted_data": "NotRequired[str]",
-          "signature": "NotRequired[str]",
-          "status": "NotRequired[Literal['in_progress', 'completed', 'incomplete']]",
-          "type": "Required[Literal['reasoning']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "reasoning": "NotRequired[str]",
+            "redacted_data": "NotRequired[str]",
+            "signature": "NotRequired[str]",
+            "status": "NotRequired[Literal['in_progress', 'completed', 'incomplete']]",
+            "type": "Required[Literal['reasoning']]"
+          },
+          "header": "TypedDict"
         },
         "RefusalPart": {
-          "refusal": "Required[str]",
-          "type": "Required[Literal['refusal']]"
+          "fields": {
+            "refusal": "Required[str]",
+            "type": "Required[Literal['refusal']]"
+          },
+          "header": "TypedDict"
         },
         "TextCitation": {
-          "cited_text": "str"
+          "fields": {
+            "cited_text": "str"
+          },
+          "header": "TypedDict, total=False"
         },
         "TextPart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "text": "Required[str]",
-          "type": "Required[Literal['text']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "text": "Required[str]",
+            "type": "Required[Literal['text']]"
+          },
+          "header": "TypedDict"
         },
         "ToolCallPart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "intrinsic_kind": "NotRequired[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "raw_arguments": "NotRequired[str]",
-          "tool_call_id": "Required[str]",
-          "tool_group": "NotRequired[str]",
-          "tool_input": "Required[dict[str, Any]]",
-          "tool_name": "Required[str]",
-          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
-          "type": "Required[Literal['tool_call']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "intrinsic_kind": "NotRequired[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "raw_arguments": "NotRequired[str]",
+            "tool_call_id": "Required[str]",
+            "tool_group": "NotRequired[str]",
+            "tool_input": "Required[dict[str, Any]]",
+            "tool_name": "Required[str]",
+            "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+            "type": "Required[Literal['tool_call']]"
+          },
+          "header": "TypedDict"
         },
         "ToolResultPart": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "intrinsic_kind": "NotRequired[str]",
-          "is_error": "NotRequired[bool]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "result": "Required[Any]",
-          "tool_call_id": "Required[str]",
-          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
-          "type": "Required[Literal['tool_result']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "intrinsic_kind": "NotRequired[str]",
+            "is_error": "NotRequired[bool]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "result": "Required[Any]",
+            "tool_call_id": "Required[str]",
+            "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+            "type": "Required[Literal['tool_result']]"
+          },
+          "header": "TypedDict"
         },
         "UrlCitation": {
-          "end_index": "int",
-          "start_index": "int",
-          "title": "str",
-          "url": "str"
+          "fields": {
+            "end_index": "int",
+            "start_index": "int",
+            "title": "str",
+            "url": "str"
+          },
+          "header": "TypedDict, total=False"
         }
       }
     },
@@ -433,17 +604,23 @@
       "aliases": {},
       "classes": {
         "ProviderPassthroughEvent": {
-          "item": "NotRequired[dict[str, Any]]",
-          "payload": "Required[dict[str, Any]]",
-          "position": "NotRequired[int]",
-          "provider": "Required[str]",
-          "type": "Required[Literal['provider_passthrough']]"
+          "fields": {
+            "item": "NotRequired[dict[str, Any]]",
+            "payload": "Required[dict[str, Any]]",
+            "position": "NotRequired[int]",
+            "provider": "Required[str]",
+            "type": "Required[Literal['provider_passthrough']]"
+          },
+          "header": "TypedDict"
         },
         "ProviderPassthroughItem": {
-          "payload": "Required[dict[str, Any]]",
-          "position": "NotRequired[int]",
-          "provider": "Required[str]",
-          "type": "Required[Literal['provider_passthrough_item']]"
+          "fields": {
+            "payload": "Required[dict[str, Any]]",
+            "position": "NotRequired[int]",
+            "provider": "Required[str]",
+            "type": "Required[Literal['provider_passthrough_item']]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -455,11 +632,14 @@
       },
       "classes": {
         "ReasoningConfig": {
-          "budget_tokens": "int",
-          "effort": "IREffort",
-          "include_thoughts": "bool",
-          "mode": "IRMode",
-          "summary": "IRVisibility"
+          "fields": {
+            "budget_tokens": "int",
+            "effort": "IREffort",
+            "include_thoughts": "bool",
+            "mode": "IRMode",
+            "summary": "IRVisibility"
+          },
+          "header": "TypedDict, total=False"
         }
       }
     },
@@ -469,20 +649,23 @@
       },
       "classes": {
         "IRRequest": {
-          "cache": "NotRequired[CacheConfig]",
-          "generation": "NotRequired[GenerationConfig]",
-          "messages": "Required[list[IRInputItem]]",
-          "model": "Required[str]",
-          "provider_extensions": "NotRequired[dict[str, Any]]",
-          "reasoning": "NotRequired[ReasoningConfig]",
-          "response_format": "NotRequired[ResponseFormatConfig]",
-          "service_tier": "NotRequired[str]",
-          "stream": "NotRequired[StreamConfig]",
-          "system_instruction": "NotRequired[list[TextPart]]",
-          "tool_choice": "NotRequired[ToolChoice]",
-          "tool_config": "NotRequired[ToolCallConfig]",
-          "tool_groups": "NotRequired[dict[str, ToolGroupDecl]]",
-          "tools": "NotRequired[list[ToolDefinition]]"
+          "fields": {
+            "cache": "NotRequired[CacheConfig]",
+            "generation": "NotRequired[GenerationConfig]",
+            "messages": "Required[list[IRInputItem]]",
+            "model": "Required[str]",
+            "provider_extensions": "NotRequired[dict[str, Any]]",
+            "reasoning": "NotRequired[ReasoningConfig]",
+            "response_format": "NotRequired[ResponseFormatConfig]",
+            "service_tier": "NotRequired[str]",
+            "stream": "NotRequired[StreamConfig]",
+            "system_instruction": "NotRequired[list[TextPart]]",
+            "tool_choice": "NotRequired[ToolChoice]",
+            "tool_config": "NotRequired[ToolCallConfig]",
+            "tool_groups": "NotRequired[dict[str, ToolGroupDecl]]",
+            "tools": "NotRequired[list[ToolDefinition]]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -490,34 +673,49 @@
       "aliases": {},
       "classes": {
         "IRRerankRequest": {
-          "documents": "Required[list[RerankDocument]]",
-          "max_tokens_per_doc": "NotRequired[int]",
-          "model": "Required[str]",
-          "provider_extensions": "NotRequired[dict[str, Any]]",
-          "query": "Required[str]",
-          "return_documents": "NotRequired[bool]",
-          "top_n": "NotRequired[int]",
-          "truncation": "NotRequired[bool]"
+          "fields": {
+            "documents": "Required[list[RerankDocument]]",
+            "max_tokens_per_doc": "NotRequired[int]",
+            "model": "Required[str]",
+            "provider_extensions": "NotRequired[dict[str, Any]]",
+            "query": "Required[str]",
+            "return_documents": "NotRequired[bool]",
+            "top_n": "NotRequired[int]",
+            "truncation": "NotRequired[bool]"
+          },
+          "header": "TypedDict"
         },
         "IRRerankResponse": {
-          "id": "NotRequired[str]",
-          "model": "Required[str]",
-          "object": "Required[Literal['rerank']]",
-          "results": "Required[list[RerankResultItem]]",
-          "usage": "NotRequired[RerankUsageInfo]"
+          "fields": {
+            "id": "NotRequired[str]",
+            "model": "Required[str]",
+            "object": "Required[Literal['rerank']]",
+            "results": "Required[list[RerankResultItem]]",
+            "usage": "NotRequired[RerankUsageInfo]"
+          },
+          "header": "TypedDict"
         },
         "RerankDocument": {
-          "text": "Required[str]"
+          "fields": {
+            "text": "Required[str]"
+          },
+          "header": "TypedDict"
         },
         "RerankResultItem": {
-          "document": "NotRequired[RerankDocument]",
-          "index": "Required[int]",
-          "relevance_score": "Required[float]"
+          "fields": {
+            "document": "NotRequired[RerankDocument]",
+            "index": "Required[int]",
+            "relevance_score": "Required[float]"
+          },
+          "header": "TypedDict"
         },
         "RerankUsageInfo": {
-          "cached_tokens": "int",
-          "prompt_tokens": "int",
-          "total_tokens": "int"
+          "fields": {
+            "cached_tokens": "int",
+            "prompt_tokens": "int",
+            "total_tokens": "int"
+          },
+          "header": "TypedDict, total=False"
         }
       }
     },
@@ -525,37 +723,49 @@
       "aliases": {},
       "classes": {
         "ChoiceInfo": {
-          "finish_reason": "Required[FinishReason]",
-          "index": "Required[int]",
-          "logprobs": "NotRequired[dict[str, Any] | None]",
-          "message": "Required[Message]"
+          "fields": {
+            "finish_reason": "Required[FinishReason]",
+            "index": "Required[int]",
+            "logprobs": "NotRequired[dict[str, Any] | None]",
+            "message": "Required[Message]"
+          },
+          "header": "TypedDict"
         },
         "FinishReason": {
-          "reason": "Required[Literal['stop', 'length', 'tool_calls', 'content_filter', 'refusal', 'error', 'cancelled']]",
-          "stop_sequence": "NotRequired[str]"
+          "fields": {
+            "reason": "Required[Literal['stop', 'length', 'tool_calls', 'content_filter', 'refusal', 'error', 'cancelled']]",
+            "stop_sequence": "NotRequired[str]"
+          },
+          "header": "TypedDict"
         },
         "IRResponse": {
-          "choices": "Required[list[ChoiceInfo]]",
-          "created": "Required[int]",
-          "id": "Required[str]",
-          "in_flight": "NotRequired[bool]",
-          "model": "Required[str]",
-          "object": "Required[Literal['response']]",
-          "provider_passthrough_items": "NotRequired[list[ProviderPassthroughItem]]",
-          "service_tier": "NotRequired[str]",
-          "system_fingerprint": "NotRequired[str | None]",
-          "usage": "NotRequired[UsageInfo]"
+          "fields": {
+            "choices": "Required[list[ChoiceInfo]]",
+            "created": "Required[int]",
+            "id": "Required[str]",
+            "in_flight": "NotRequired[bool]",
+            "model": "Required[str]",
+            "object": "Required[Literal['response']]",
+            "provider_passthrough_items": "NotRequired[list[ProviderPassthroughItem]]",
+            "service_tier": "NotRequired[str]",
+            "system_fingerprint": "NotRequired[str | None]",
+            "usage": "NotRequired[UsageInfo]"
+          },
+          "header": "TypedDict"
         },
         "UsageInfo": {
-          "cache_creation_tokens": "NotRequired[int]",
-          "cache_read_tokens": "NotRequired[int]",
-          "completion_tokens": "Required[int]",
-          "completion_tokens_details": "NotRequired[dict[str, int]]",
-          "compute_units": "NotRequired[int | None]",
-          "prompt_tokens": "Required[int]",
-          "prompt_tokens_details": "NotRequired[dict[str, int]]",
-          "reasoning_tokens": "NotRequired[int]",
-          "total_tokens": "Required[int]"
+          "fields": {
+            "cache_creation_tokens": "NotRequired[int]",
+            "cache_read_tokens": "NotRequired[int]",
+            "completion_tokens": "Required[int]",
+            "completion_tokens_details": "NotRequired[dict[str, int]]",
+            "compute_units": "NotRequired[int | None]",
+            "prompt_tokens": "Required[int]",
+            "prompt_tokens_details": "NotRequired[dict[str, int]]",
+            "reasoning_tokens": "NotRequired[int]",
+            "total_tokens": "Required[int]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -563,7 +773,10 @@
       "aliases": {},
       "classes": {
         "Secret": {
-          "_value": "str"
+          "fields": {
+            "_value": "str"
+          },
+          "header": ""
         }
       }
     },
@@ -573,112 +786,154 @@
       },
       "classes": {
         "ApprovalRequestEvent": {
-          "approval_id": "Required[str]",
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "raw_arguments": "NotRequired[str]",
-          "reason": "NotRequired[str]",
-          "tool_group": "NotRequired[str]",
-          "tool_input": "Required[dict[str, Any]]",
-          "tool_name": "Required[str]",
-          "type": "Required[Literal['approval_request']]"
+          "fields": {
+            "approval_id": "Required[str]",
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "raw_arguments": "NotRequired[str]",
+            "reason": "NotRequired[str]",
+            "tool_group": "NotRequired[str]",
+            "tool_input": "Required[dict[str, Any]]",
+            "tool_name": "Required[str]",
+            "type": "Required[Literal['approval_request']]"
+          },
+          "header": "TypedDict"
         },
         "CitationDeltaEvent": {
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "citation": "Required[CitationPart]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['citation_delta']]"
+          "fields": {
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "citation": "Required[CitationPart]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['citation_delta']]"
+          },
+          "header": "TypedDict"
         },
         "ContentBlockEndEvent": {
-          "block_index": "Required[int]",
-          "choice_index": "NotRequired[int]",
-          "type": "Required[Literal['content_block_end']]"
+          "fields": {
+            "block_index": "Required[int]",
+            "choice_index": "NotRequired[int]",
+            "type": "Required[Literal['content_block_end']]"
+          },
+          "header": "TypedDict"
         },
         "ContentBlockStartEvent": {
-          "block_index": "Required[int]",
-          "block_type": "Required[str]",
-          "choice_index": "NotRequired[int]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['content_block_start']]"
+          "fields": {
+            "block_index": "Required[int]",
+            "block_type": "Required[str]",
+            "choice_index": "NotRequired[int]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['content_block_start']]"
+          },
+          "header": "TypedDict"
         },
         "FinishEvent": {
-          "choice_index": "NotRequired[int]",
-          "finish_reason": "Required[FinishReason]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "type": "Required[Literal['finish']]"
+          "fields": {
+            "choice_index": "NotRequired[int]",
+            "finish_reason": "Required[FinishReason]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "type": "Required[Literal['finish']]"
+          },
+          "header": "TypedDict"
         },
         "ReasoningDeltaEvent": {
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "encrypted_content": "NotRequired[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "reasoning": "Required[str]",
-          "signature": "NotRequired[str]",
-          "type": "Required[Literal['reasoning_delta']]"
+          "fields": {
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "encrypted_content": "NotRequired[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "reasoning": "Required[str]",
+            "signature": "NotRequired[str]",
+            "type": "Required[Literal['reasoning_delta']]"
+          },
+          "header": "TypedDict"
         },
         "RefusalDeltaEvent": {
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "refusal": "Required[str]",
-          "type": "Required[Literal['refusal_delta']]"
+          "fields": {
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "refusal": "Required[str]",
+            "type": "Required[Literal['refusal_delta']]"
+          },
+          "header": "TypedDict"
         },
         "StreamEndEvent": {
-          "type": "Required[Literal['stream_end']]"
+          "fields": {
+            "type": "Required[Literal['stream_end']]"
+          },
+          "header": "TypedDict"
         },
         "StreamStartEvent": {
-          "created": "NotRequired[int]",
-          "model": "Required[str]",
-          "response_id": "Required[str]",
-          "type": "Required[Literal['stream_start']]"
+          "fields": {
+            "created": "NotRequired[int]",
+            "model": "Required[str]",
+            "response_id": "Required[str]",
+            "type": "Required[Literal['stream_start']]"
+          },
+          "header": "TypedDict"
         },
         "TextDeltaEvent": {
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "text": "Required[str]",
-          "type": "Required[Literal['text_delta']]"
+          "fields": {
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "text": "Required[str]",
+            "type": "Required[Literal['text_delta']]"
+          },
+          "header": "TypedDict"
         },
         "ToolCallDeltaEvent": {
-          "arguments_delta": "Required[str]",
-          "block_index": "NotRequired[int]",
-          "choice_index": "NotRequired[int]",
-          "input_wrapped": "NotRequired[bool]",
-          "intrinsic_kind": "NotRequired[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "signature": "NotRequired[str]",
-          "tool_call_id": "Required[str]",
-          "tool_call_index": "NotRequired[int]",
-          "type": "Required[Literal['tool_call_delta']]"
+          "fields": {
+            "arguments_delta": "Required[str]",
+            "block_index": "NotRequired[int]",
+            "choice_index": "NotRequired[int]",
+            "input_wrapped": "NotRequired[bool]",
+            "intrinsic_kind": "NotRequired[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "signature": "NotRequired[str]",
+            "tool_call_id": "Required[str]",
+            "tool_call_index": "NotRequired[int]",
+            "type": "Required[Literal['tool_call_delta']]"
+          },
+          "header": "TypedDict"
         },
         "ToolCallStartEvent": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "choice_index": "NotRequired[int]",
-          "intrinsic_kind": "NotRequired[str]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "tool_call_id": "Required[str]",
-          "tool_call_index": "NotRequired[int]",
-          "tool_group": "NotRequired[str]",
-          "tool_name": "Required[str]",
-          "tool_type": "NotRequired[str]",
-          "type": "Required[Literal['tool_call_start']]"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "choice_index": "NotRequired[int]",
+            "intrinsic_kind": "NotRequired[str]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "tool_call_id": "Required[str]",
+            "tool_call_index": "NotRequired[int]",
+            "tool_group": "NotRequired[str]",
+            "tool_name": "Required[str]",
+            "tool_type": "NotRequired[str]",
+            "type": "Required[Literal['tool_call_start']]"
+          },
+          "header": "TypedDict"
         },
         "ToolResultEvent": {
-          "block_index": "NotRequired[int]",
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "choice_index": "NotRequired[int]",
-          "intrinsic_kind": "NotRequired[str]",
-          "is_error": "NotRequired[bool]",
-          "provider_metadata": "NotRequired[dict[str, Any]]",
-          "result": "Required[Any]",
-          "tool_call_id": "Required[str]",
-          "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
-          "type": "Required[Literal['tool_result']]"
+          "fields": {
+            "block_index": "NotRequired[int]",
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "choice_index": "NotRequired[int]",
+            "intrinsic_kind": "NotRequired[str]",
+            "is_error": "NotRequired[bool]",
+            "provider_metadata": "NotRequired[dict[str, Any]]",
+            "result": "Required[Any]",
+            "tool_call_id": "Required[str]",
+            "tool_type": "NotRequired[Literal['function', 'mcp', 'custom', 'intrinsic']]",
+            "type": "Required[Literal['tool_result']]"
+          },
+          "header": "TypedDict"
         },
         "UsageEvent": {
-          "type": "Required[Literal['usage']]",
-          "usage": "Required[UsageInfo]"
+          "fields": {
+            "type": "Required[Literal['usage']]",
+            "usage": "Required[UsageInfo]"
+          },
+          "header": "TypedDict"
         }
       }
     },
@@ -686,66 +941,96 @@
       "aliases": {},
       "classes": {
         "McpApproval": {
-          "always": "list[str]",
-          "default": "Literal['always', 'never']",
-          "never": "list[str]"
+          "fields": {
+            "always": "list[str]",
+            "default": "Literal['always', 'never']",
+            "never": "list[str]"
+          },
+          "header": "TypedDict, total=False"
         },
         "McpAuth": {
-          "credential_id": "Secret",
-          "headers": "dict[str, Secret]",
-          "token": "Secret"
+          "fields": {
+            "credential_id": "Secret",
+            "headers": "dict[str, Secret]",
+            "token": "Secret"
+          },
+          "header": "TypedDict, total=False"
         },
         "McpOrigin": {
-          "kind": "Literal['url', 'connector_id', 'tunnel_id']",
-          "value": "str"
+          "fields": {
+            "kind": "Literal['url', 'connector_id', 'tunnel_id']",
+            "value": "str"
+          },
+          "header": "TypedDict"
         },
         "McpServerDecl": {
-          "allowed_tools": "NotRequired[list[str]]",
-          "approval": "NotRequired[McpApproval]",
-          "auth": "NotRequired[McpAuth]",
-          "defer_loading": "NotRequired[bool]",
-          "denied_tools": "NotRequired[list[str]]",
-          "origin": "McpOrigin",
-          "read_only": "NotRequired[bool]",
-          "transport": "NotRequired[dict[str, Any]]"
+          "fields": {
+            "allowed_tools": "NotRequired[list[str]]",
+            "approval": "NotRequired[McpApproval]",
+            "auth": "NotRequired[McpAuth]",
+            "defer_loading": "NotRequired[bool]",
+            "denied_tools": "NotRequired[list[str]]",
+            "origin": "McpOrigin",
+            "read_only": "NotRequired[bool]",
+            "transport": "NotRequired[dict[str, Any]]"
+          },
+          "header": "TypedDict"
         },
         "ToolCallConfig": {
-          "disable_parallel": "bool",
-          "max_calls": "int"
+          "fields": {
+            "disable_parallel": "bool",
+            "max_calls": "int"
+          },
+          "header": "TypedDict, total=False"
         },
         "ToolChoice": {
-          "allowed_tools": "NotRequired[list[ToolRef]]",
-          "mode": "Literal['none', 'auto', 'any', 'tool']",
-          "tool_group": "NotRequired[str]",
-          "tool_name": "NotRequired[str]",
-          "tool_type": "NotRequired[str]"
+          "fields": {
+            "allowed_tools": "NotRequired[list[ToolRef]]",
+            "mode": "Literal['none', 'auto', 'any', 'tool']",
+            "tool_group": "NotRequired[str]",
+            "tool_name": "NotRequired[str]",
+            "tool_type": "NotRequired[str]"
+          },
+          "header": "TypedDict"
         },
         "ToolDefinition": {
-          "cache_hint": "NotRequired[dict[str, Any]]",
-          "description": "str",
-          "intrinsic_kind": "NotRequired[str]",
-          "metadata": "NotRequired[dict[str, Any]]",
-          "name": "str",
-          "parameters": "dict[str, Any]",
-          "required_parameters": "NotRequired[list[str]]",
-          "strict": "NotRequired[bool]",
-          "tool_group": "NotRequired[str]",
-          "tool_group_description": "NotRequired[str]",
-          "type": "Literal['function', 'mcp', 'custom', 'intrinsic']"
+          "fields": {
+            "cache_hint": "NotRequired[dict[str, Any]]",
+            "description": "str",
+            "intrinsic_kind": "NotRequired[str]",
+            "metadata": "NotRequired[dict[str, Any]]",
+            "name": "str",
+            "parameters": "dict[str, Any]",
+            "required_parameters": "NotRequired[list[str]]",
+            "strict": "NotRequired[bool]",
+            "tool_group": "NotRequired[str]",
+            "tool_group_description": "NotRequired[str]",
+            "type": "Literal['function', 'mcp', 'custom', 'intrinsic']"
+          },
+          "header": "TypedDict"
         },
         "ToolGroupDecl": {
-          "description": "str",
-          "mode": "Literal['native', 'expanded', 'skipped']",
-          "resolved": "bool",
-          "source": "McpServerDecl"
+          "fields": {
+            "description": "str",
+            "mode": "Literal['native', 'expanded', 'skipped']",
+            "resolved": "bool",
+            "source": "McpServerDecl"
+          },
+          "header": "TypedDict, total=False"
         },
         "ToolRef": {
-          "name": "str",
-          "tool_group": "NotRequired[str]"
+          "fields": {
+            "name": "str",
+            "tool_group": "NotRequired[str]"
+          },
+          "header": "TypedDict"
         },
         "ToolSpec": {
-          "body": "dict[str, Any]",
-          "dialect": "Literal['json_schema', 'grammar', 'provider_config']"
+          "fields": {
+            "body": "dict[str, Any]",
+            "dialect": "Literal['json_schema', 'grammar', 'provider_config']"
+          },
+          "header": "TypedDict"
         }
       }
     }
