@@ -150,7 +150,11 @@ data; re-activating the tab is the one path every tab already implements.
 */
 function reactivateCurrentTab() {
   const el = document.querySelector('.tab[role="tab"].active');
-  if (el) activateTab(el, {push: false});
+  if (!el) return;
+  const route = parseHash(location.hash);
+  // A refresh keeps this tab's local route; a branding fallback starts bare.
+  const hash = route.tab === el.dataset.tab ? buildHash(route) : undefined;
+  activateTab(el, { push: false, hash });
 }
 
 // ===================== Tabs =====================
