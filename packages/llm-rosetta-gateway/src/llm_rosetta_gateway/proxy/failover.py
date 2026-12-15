@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..transport.provider_info import NoUntriedCredential
@@ -78,6 +78,12 @@ class FailoverBudget:
     lane_retried: bool = False
     #: Another provider has already been tried.
     cross_retried: bool = False
+    #: Fresh per-attempt allowance for the first step of an SSE request.
+    first_event_ms: int | None = None
+
+    def later_step(self) -> FailoverBudget:
+        """Keep the retry count, but do not time later MCP steps as a first event."""
+        return replace(self, first_event_ms=None)
 
     @property
     def spent(self) -> int:
@@ -87,7 +93,8 @@ class FailoverBudget:
     def after(self, route: ResolvedRoute, new_route: ResolvedRoute) -> FailoverBudget:
         """The budget once the retry on *new_route* has been made."""
         same_provider = new_route.provider_name == route.provider_name
-        return FailoverBudget(
+        return replace(
+            self,
             retries=self.retries + 1,
             lane_retried=self.lane_retried or same_provider,
             cross_retried=self.cross_retried or not same_provider,

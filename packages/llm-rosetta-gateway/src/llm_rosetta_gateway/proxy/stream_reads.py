@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, TypeVar
 
+from llm_rosetta.contracts.routing import ResolvedRoute
+
+from .._vendor.httpserver import Response
 from ..observability.logging import get_logger
-from ..transport import UpstreamConnectionError
+from ..routing import SelectionContext
+from ..transport import ProviderInfo, UpstreamConnectionError
+from .errors import (
+    RefusalAction,
+    RefusalDecision,
+    RefusalScope,
+    _first_token_timeout_response,
+)
+from .failover import FailoverBudget
+from .lifecycle import finish_attempt
 
 logger = get_logger()
 
@@ -163,3 +176,69 @@ async def buffered_chunks(
         if chunk is None:
             break
         yield chunk
+
+
+@dataclass(frozen=True, slots=True)
+class FirstTokenDeadline:
+    """An upstream that supplied no first event before its deadline.
+
+    Shaped like the refusal signals the failover path already takes: it only
+    has to say, in words a request log can carry, why the request moved.
+    """
+
+    provider: str
+    budget_ms: int
+
+    @property
+    def reason(self) -> str:
+        """The words the profile records for this failure."""
+        return f"no first token within {self.budget_ms} ms"
+
+
+_Answer = TypeVar("_Answer")
+
+
+async def missed_first_event(
+    retry: Callable[..., Awaitable[tuple[_Answer, dict[str, Any]] | None]],
+    expired: FirstEventExpired,
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    *,
+    config: Any,
+    selection: SelectionContext,
+    profile: dict[str, Any],
+    budget: FailoverBudget,
+    **options: Any,
+) -> tuple[Response | _Answer, dict[str, Any]]:
+    """Settle a missed deadline before retrying or returning the terminal 504."""
+    budget_ms = budget.first_event_ms
+    assert budget_ms is not None
+    finish_attempt(504)
+    profile["first_token_timeout_ms"] = budget_ms
+    failed_over = await retry(
+        config,
+        selection,
+        route,
+        body,
+        decision=RefusalDecision(
+            RefusalAction.FAILOVER,
+            signal=FirstTokenDeadline(route.provider_name, budget_ms),
+            scope=RefusalScope.LANE,
+        ),
+        profile=profile,
+        budget=budget,
+        **options,
+    )
+    if failed_over is not None:
+        return failed_over
+    return await _first_token_timeout_response(
+        body=body,
+        target_body=expired.target_body,
+        route=route,
+        provider_info=provider_info,
+        persistence=options["persistence"],
+        entry_id=options["entry_id"],
+        capture_state=options["capture_state"],
+        budget_ms=budget_ms,
+    ), profile

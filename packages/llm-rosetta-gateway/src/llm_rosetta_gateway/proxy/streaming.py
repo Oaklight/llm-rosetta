@@ -39,11 +39,8 @@ from ..transport.sse_format import (
 )
 from .errors import (
     RefusalAction,
-    RefusalDecision,
-    RefusalScope,
     _connection_error_response,
     _detect_stream_chunk_error,
-    _first_token_timeout_response,
     _upstream_error_passthrough,
     DumpContext,
     connection_refusal_decision,
@@ -64,7 +61,13 @@ from .metadata import (
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
-from .stream_reads import FirstEventExpired, close_quietly, open_stream, stream_chunks
+from .stream_reads import (
+    FirstEventExpired,
+    close_quietly,
+    open_stream,
+    stream_chunks,
+    missed_first_event,
+)
 from .engine import serve_mcp_stream
 from .tool_search_bridge import bridge_for
 from .mcp_loop import declares_mcp, state_from_pipeline
@@ -226,23 +229,6 @@ def _flush_and_finalize(
     if source_provider in ("chat_completions", "open_responses"):
         tail.append(format_sse_done())
     return tail
-
-
-@dataclass(frozen=True, slots=True)
-class FirstTokenDeadline:
-    """An upstream that supplied no first event before its deadline.
-
-    Shaped like the refusal signals the failover path already takes: it only
-    has to say, in words a request log can carry, why the request moved.
-    """
-
-    provider: str
-    budget_ms: int
-
-    @property
-    def reason(self) -> str:
-        """The words the profile records for this failure."""
-        return f"no first token within {self.budget_ms} ms"
 
 
 def _first_token_budget(selection: SelectionContext) -> int | None:
@@ -741,6 +727,7 @@ async def _prepare_or_serve_mcp(
     body: dict[str, Any],
     *,
     store: ProviderMetadataStore,
+    initial_budget: FailoverBudget,
     transport: UpstreamTransport,
     resolver: TransportResolver | None,
     extra_headers: dict[str, str] | None,
@@ -810,7 +797,7 @@ async def _prepare_or_serve_mcp(
         selection=selection,
         config=config,
         tool_search_bridge=bridge,
-        first_event_ms=_first_token_budget(selection),
+        initial_budget=initial_budget,
     )
     return None, served
 
@@ -863,51 +850,6 @@ def _note_preflight_usage(processor: Any, input_tokens: int | None) -> None:
         ctx = getattr(processor, "source_context", None)
         if ctx is not None:
             ctx.preflight_usage = {"prompt_tokens": input_tokens}
-
-
-async def _missed_first_event(
-    expired: FirstEventExpired,
-    route: ResolvedRoute,
-    provider_info: ProviderInfo,
-    body: dict[str, Any],
-    *,
-    config: Any,
-    selection: SelectionContext,
-    profile: dict[str, Any],
-    budget: FailoverBudget,
-    **options: Any,
-) -> tuple[Response | StreamingResponse, dict[str, Any]]:
-    """Settle a missed deadline before retrying or returning the terminal 504."""
-    budget_ms = _first_token_budget(selection)
-    assert budget_ms is not None
-    finish_attempt(504)
-    profile["first_token_timeout_ms"] = budget_ms
-    failed_over = await _failover_stream(
-        config,
-        selection,
-        route,
-        body,
-        decision=RefusalDecision(
-            RefusalAction.FAILOVER,
-            signal=FirstTokenDeadline(route.provider_name, budget_ms),
-            scope=RefusalScope.LANE,
-        ),
-        profile=profile,
-        budget=budget,
-        **options,
-    )
-    if failed_over is not None:
-        return failed_over
-    return await _first_token_timeout_response(
-        body=body,
-        target_body=expired.target_body,
-        route=route,
-        provider_info=provider_info,
-        persistence=options["persistence"],
-        entry_id=options["entry_id"],
-        capture_state=options["capture_state"],
-        budget_ms=budget_ms,
-    ), profile
 
 
 async def handle_streaming(  # noqa: C901
@@ -967,7 +909,9 @@ async def handle_streaming(  # noqa: C901
         preflight_token_count=preflight_token_count,
     )
     store = metadata_store or _default_metadata_store
-    budget = _failover_budget or FailoverBudget()
+    budget = _failover_budget or FailoverBudget(
+        first_event_ms=_first_token_budget(selection)
+    )
     profile: dict[str, Any] = {}
     # model was already injected into body by app.py, and app.py rewrites it to
     # the upstream id before calling us.  ``reported_model`` carries the name
@@ -979,6 +923,7 @@ async def handle_streaming(  # noqa: C901
             provider_info,
             body,
             store=store,
+            initial_budget=budget,
             transport=transport,
             resolver=resolver,
             extra_headers=extra_headers,
@@ -988,18 +933,6 @@ async def handle_streaming(  # noqa: C901
             selection=selection,
             profile=profile,
             config=config,
-        )
-    except FirstEventExpired as expired:
-        return await _missed_first_event(
-            expired,
-            route,
-            provider_info,
-            body,
-            config=config,
-            selection=selection,
-            profile=profile,
-            budget=budget,
-            **options,
         )
     except RequestRefused as refused:
         return refused.response, refused.profile
@@ -1049,7 +982,7 @@ async def handle_streaming(  # noqa: C901
         model=selection.model,
         selection=selection,
     )
-    budget_ms = _first_token_budget(selection)
+    budget_ms = budget.first_event_ms
     first_chunk = None
     chunk_iterator = None
     for _attempt in range(2):
@@ -1070,7 +1003,8 @@ async def handle_streaming(  # noqa: C901
                 target_body=target_body,
             )
         except FirstEventExpired as expired:
-            return await _missed_first_event(
+            return await missed_first_event(
+                _failover_stream,
                 expired,
                 route,
                 provider_info,

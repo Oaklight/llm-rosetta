@@ -328,6 +328,116 @@ class TestTheDeadline:
             assert profile["first_token_timeout_ms"] == 40
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("mcp", [False, True], ids=["plain", "mcp"])
+    @pytest.mark.parametrize("slow_b", [False, True], ids=["fresh-budget", "timeout"])
+    async def test_reset_then_header_wait_gets_a_new_deadline(
+        self, monkeypatch, mcp, slow_b
+    ):
+        from _mcp_world import _body, _World, install
+        from llm_rosetta_gateway.quota.state import QUOTA_STATE
+
+        install(monkeypatch, _World([]))
+        config = _config(budget=100)
+        for provider in config.providers.values():
+            provider.stream_required = True
+
+        class ResetThenWait(_Transport):
+            async def send_streaming(self, provider_info, url, body, **kw):
+                provider_info.auth_headers()
+                self.calls.append(provider_info.base_url)
+                if provider_info.base_url == "https://a.test":
+                    await asyncio.sleep(0.06)
+                    raise ConnectionResetError("reset before headers")
+                await asyncio.sleep(0.25 if slow_b else 0.06)
+                return _ChunkStream(_CHUNK)
+
+        transport = ResetThenWait()
+        selection = config.selection_context("m", "open_responses")
+        route, provider = config.resolve(selection)
+        body = (
+            _body(stream=True) if mcp else {"model": "m", "input": "hi", "stream": True}
+        )
+        response, profile = await handle_streaming(
+            route,
+            provider,
+            body,
+            selection=selection,
+            config=config,
+            transport=transport,
+        )
+        assert transport.calls == ["https://a.test", "https://b.test"]
+        reset = QUOTA_STATE.rate_limits.upstream_record("a", "m")
+        assert reset is not None and reset.refusals == 1
+        assert profile["failover"]["to"] == "b"
+        assert "reset before headers" in profile["failover"]["reason"]
+        if slow_b:
+            assert not isinstance(response, StreamingResponse)
+            assert response.status_code == 504
+            assert (
+                "'b' sent no first token within 100 ms"
+                in json.loads(response.body)["error"]["message"]
+            )
+            assert profile["failover"]["profile"]["first_token_timeout_ms"] == 100
+        else:
+            assert isinstance(response, StreamingResponse)
+            assert "hi" in str([part async for part in response._generator])
+
+    @pytest.mark.asyncio
+    async def test_retry_deadline_stops_after_initial_mcp_step(self, monkeypatch):
+        from _mcp_world import _body, _World, install
+
+        world = install(monkeypatch, _World([]))
+        config = _config(budget=40)
+        for provider in config.providers.values():
+            provider.stream_required = True
+        call_chunk = {
+            **_CHUNK,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "type": "function",
+                                "id": "c1",
+                                "function": {"name": "ask", "arguments": "{}"},
+                            }
+                        ]
+                    },
+                }
+            ],
+        }
+
+        class RetryThenTool(_Transport):
+            async def send_streaming(self, provider_info, url, body, **kw):
+                provider_info.auth_headers()
+                self.calls.append(provider_info.base_url)
+                if len(self.calls) == 1:
+                    raise ConnectionResetError("reset")
+                if len(self.calls) == 2:
+                    return _ChunkStream(call_chunk)
+                await asyncio.sleep(0.12)
+                return _ChunkStream(_CHUNK)
+
+        transport = RetryThenTool()
+        selection = config.selection_context("m", "open_responses")
+        route, provider = config.resolve(selection)
+        response, _ = await handle_streaming(
+            route,
+            provider,
+            _body(stream=True),
+            selection=selection,
+            config=config,
+            transport=transport,
+        )
+        assert isinstance(response, StreamingResponse)
+        assert "hi" in str([part async for part in response._generator])
+        assert world.mcp_calls == [("ask", {})]
+        assert transport.calls == ["https://a.test", "https://b.test", "https://b.test"]
+
+    @pytest.mark.asyncio
     async def test_json_mcp_step_has_no_first_event_deadline(self, monkeypatch):
         from _mcp_world import _body, _World, install
         from llm_rosetta_gateway.proxy import handle_non_streaming
