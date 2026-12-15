@@ -311,10 +311,10 @@ def test_the_image_defaults_follow_a_config_volume_that_is_not_slash_config(tmp_
         (None, None, "absolute"),
         ("~/rosetta", None, None),
         ("~/$(id)", None, None),
-        (None, "~root/plugins", None),
-        (None, None, "~root"),
-        (None, "~root/", None),
-        ("~root", "~root/plugins", None),
+        (None, "~{user}/rosetta-plugins-{case}", None),
+        (None, None, "~{user}"),
+        (None, "~{user}/", None),
+        ("~{user}", "~{user}/rosetta-plugins-{case}", None),
     ],
 )
 def test_binary_entrypoint_and_direct_cli_agree_on_paths(
@@ -323,15 +323,24 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
     home = tmp_path / "home"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(home))
-    root_value = root_setting or str(tmp_path / "root")
+    # The direct CLI probes the extensions path. Use the real runner account:
+    # its passwd home is traversable and distinct from the synthetic $HOME.
+    import pwd
+
+    names = {"user": pwd.getpwuid(os.getuid()).pw_name, "case": tmp_path.name}
+    root_value = (
+        root_setting.format(**names) if root_setting else str(tmp_path / "root")
+    )
     root = Path(root_value).expanduser()
     ext_value = (
         str(tmp_path / "ext")
         if extension_override == "absolute"
-        else extension_override
+        else (extension_override or "").format(**names)
     )
     tool_value = (
-        str(tmp_path / "tools") if tool_override == "absolute" else tool_override
+        str(tmp_path / "tools")
+        if tool_override == "absolute"
+        else (tool_override or "").format(**names)
     )
     extensions = Path(ext_value).expanduser() if ext_value else root / "extensions"
     tools = Path(tool_value).expanduser() if tool_value else root / "tools"
@@ -357,9 +366,10 @@ def test_binary_entrypoint_and_direct_cli_agree_on_paths(
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=30,
     )
+    assert direct.returncode == 0, direct.stderr
     paths = json.loads(direct.stdout)["paths"]
     assert paths["root"] == str(root)
     assert paths["extensions"] == seen["EXT"] == str(extensions)
