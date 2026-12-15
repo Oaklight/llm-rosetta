@@ -49,7 +49,13 @@ from .errors import (
     decide_on_refusal,
     error_response_for_source,
 )
-from .stream_reads import buffered_chunks, close_quietly, open_stream
+from .stream_reads import (
+    buffered_chunks,
+    close_quietly,
+    open_stream,
+    FirstEventExpired,
+    missed_first_event,
+)
 from .lifecycle import finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
@@ -419,7 +425,6 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
     profile: dict[str, Any],
     selection: SelectionContext | None = None,
     config: Any | None = None,
-    _first_event_ms: int | None = None,
     _failover_budget: FailoverBudget | None = None,
 ) -> tuple[Response, dict[str, Any]]:
     """Serve a non-streaming client from an upstream that only streams.
@@ -475,7 +480,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                     extra_headers=extra_headers,
                 ),
                 profile=profile,
-                budget_ms=_first_event_ms,
+                budget_ms=budget.first_event_ms,
                 target_body=target_body,
             )
             if not stream.is_error:
@@ -491,6 +496,26 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                     finish_attempt(buffered.status_code)
                     return buffered, profile
                 break
+        except FirstEventExpired as expired:
+            assert selection is not None
+            return await missed_first_event(
+                _failover_response,
+                expired,
+                route,
+                provider_info,
+                body,
+                config=config,
+                selection=selection,
+                profile=profile,
+                budget=budget,
+                transport=transport,
+                resolver=resolver,
+                metadata_store=metadata_store,
+                extra_headers=extra_headers,
+                entry_id=entry_id,
+                persistence=persistence,
+                capture_state=capture_state,
+            )
         except UpstreamConnectionError as exc:
             finish_attempt(502)
             if selection is None:
@@ -595,6 +620,40 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
 
     clear_upstream_rate_limit(provider_info)
     attempt.served()
+    return await _finish_buffered_response(
+        buffered,
+        pipeline=pipeline,
+        route=route,
+        provider_info=provider_info,
+        body=body,
+        target_body=target_body,
+        model=model,
+        persistence=persistence,
+        entry_id=entry_id,
+        profile=profile,
+        metadata_store=metadata_store,
+        capture_state=capture_state,
+        extra_headers=extra_headers,
+    )
+
+
+async def _finish_buffered_response(
+    buffered: _BufferedResponse,
+    *,
+    pipeline: ConversionPipeline,
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    target_body: dict[str, Any],
+    model: str,
+    persistence: Any | None,
+    entry_id: str | None,
+    profile: dict[str, Any],
+    metadata_store: ProviderMetadataStore | None,
+    capture_state: CaptureState | None,
+    extra_headers: dict[str, str] | None,
+) -> tuple[Response, dict[str, Any]]:
+    """Publish only the successful attempt’s folded events, metadata and usage."""
     # Publish metadata only from the attempt that produced a complete buffer.
     store = metadata_store if metadata_store is not None else _default_metadata_store
     for event in buffered.ir_events:
@@ -716,7 +775,9 @@ async def handle_non_streaming(
             route,
             provider_info,
             next_body,
-            _failover_budget=_failover_budget,
+            _failover_budget=_failover_budget.later_step()
+            if _failover_budget
+            else None,
             **options,
         )
 
@@ -866,7 +927,7 @@ async def serve_mcp_stream(
     provider_info: ProviderInfo,
     body: dict[str, Any],
     *,
-    first_event_ms: int | None = None,
+    initial_budget: FailoverBudget,
     **options: Any,
 ) -> tuple[Response | StreamingResponse, dict[str, Any]]:
     """Serve a streaming client from the MCP loop: buffer the steps, replay the answer.
@@ -891,7 +952,8 @@ async def serve_mcp_stream(
         route,
         provider_info,
         non_streaming,
-        {**options, "_first_event_ms": first_event_ms},
+        options,
+        initial_budget,
     )
     response, profile = first
     if response.status_code != 200:
@@ -954,7 +1016,6 @@ async def _non_streaming_step(  # noqa: C901
     config: Any | None = None,
     _failover_budget: FailoverBudget | None = None,
     _mcp_state: list[McpRequestState] | None = None,
-    _first_event_ms: int | None = None,
     tool_search_bridge: Any = None,
 ) -> tuple[Response, dict[str, Any]]:
     """One non-streaming step: convert -> forward -> convert back -> respond.
@@ -1021,7 +1082,6 @@ async def _non_streaming_step(  # noqa: C901
             selection=selection,
             config=config,
             _failover_budget=_failover_budget,
-            _first_event_ms=_first_event_ms,
         )
 
     # Phase 3: Forward to upstream via transport
