@@ -27,8 +27,11 @@ from __future__ import annotations
 
 import json
 import secrets
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+from llm_rosetta.ir.passes.tool_names import ToolNameMap
 
 from llm_rosetta.conversion_warnings import report_loss
 from llm_rosetta.ir.context import ConversionContext
@@ -87,42 +90,147 @@ def lower_client_tool_search(
     """
     search = next((t for t in tools if _client_item(t, "tool_search")), None)
     history = items if isinstance(items, list) else []
-    results = {
-        item["call_id"]: _client_hits(item)
-        for item in history
-        if _client_item(item, "tool_search_output")
-    }
+    results = _client_results(
+        history, context.options.get("search_self_namespace", False)
+    )
     if search is None and not results:
         return tools, items
 
-    # The client need not offer search again when it sends the result.
-    # History still needs the same spelling as the call it answers.
-    tools = _visible_tools(tools) if search is not None else list(tools)
-    for hits in results.values():
-        tools.extend(hits)
+    tools = _visible_tools(tools)
+    _publish_client_hits(tools, results)
     name = synthetic_tool_search_name(
         {"name": n} for tool in tools for n in _names_in(tool)
     )
     if search is not None:
         context.options["client_tool_search_name"] = name
-        tools = [{**t, "name": name} if t is search else t for t in tools]
+        tools = [
+            {**t, "type": "function", "name": name} if t is search else t for t in tools
+        ]
     if history:
+        context.options["client_search_hits"] = {
+            cid: list(dict.fromkeys(key for hit in hits for key in _identities(hit)))
+            for cid, hits in results.items()
+        }
         items = [_client_history_item(item, name, results) for item in history]
     return tools, items
 
 
-def _client_hits(item: dict[str, Any]) -> list[dict[str, Any]]:
+def _publish_client_hits(
+    tools: list[Any], results: dict[str, list[dict[str, Any]]]
+) -> None:
+    """Union discoveries by their native function identity, before flattening."""
+    seen = {key for tool in tools for key in _identities(tool)}
+    for hits in results.values():
+        for hit in hits:
+            if hit["type"] == "namespace":
+                children = []
+                for child in hit["tools"]:
+                    key = (child["name"], hit["name"])
+                    if key not in seen:
+                        children.append(child)
+                        seen.add(key)
+                if children:
+                    tools.append({**hit, "tools": children})
+            elif (hit["name"], None) not in seen:
+                tools.append(hit)
+                seen.add((hit["name"], None))
+
+
+def _identities(tool: dict[str, Any]) -> list[tuple[str, str | None]]:
+    group = tool.get("name") if tool.get("type") == "namespace" else None
+    return [(name, group) for name in _names_in(tool)]
+
+
+def _client_results(
+    history: list[Any], self_namespace: bool
+) -> dict[str, list[dict[str, Any]]]:
+    """Resolve outputs only against earlier, uniquely identified client calls."""
+    pending: set[str] = set()
+    calls = [
+        item
+        for item in history
+        if isinstance(item, dict) and str(item.get("type")).endswith("_call")
+    ]
+    counts = Counter(
+        item["call_id"] for item in calls if isinstance(item.get("call_id"), str)
+    )
+    results = {}
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("call_id")
+        if _client_item(item, "tool_search_call"):
+            if not isinstance(cid, str) or not cid or counts[cid] != 1:
+                raise ValueError("client tool_search_call requires a unique call_id")
+            pending.add(cid)
+        elif (
+            item.get("type") == "tool_search_output"
+            and item.get("execution") != "server"
+        ):
+            if item.get("execution") is None and cid is None:
+                continue  # A hosted output carries no client correlation id.
+            if cid not in pending:
+                raise ValueError(
+                    "client tool_search_output requires its preceding tool_search_call; replay the call in input"
+                )
+            pending.remove(cid)
+            results[cid] = _client_hits(item, self_namespace)
+    return results
+
+
+def _client_hits(item: dict[str, Any], self_namespace: bool) -> list[dict[str, Any]]:
     """A discovery supplies functions, never a new hosted tool or MCP server."""
     hits = []
     for tool in item["tools"]:
-        if tool.get("type") in ("function", "namespace"):
-            hits.append(tool)
-        else:
-            report_loss(
-                "Skipped a non-function declaration in a client tool search result",
-                subject="tool_search_output",
-            )
+        if (
+            isinstance(tool, dict)
+            and tool.get("type") == "namespace"
+            and tool.get("name")
+        ):
+            children = [
+                child for child in tool.get("tools", []) if _discovered_function(child)
+            ]
+            if children:
+                hits.append({**tool, "tools": children})
+        elif _discovered_function(tool):
+            # Model the address the client uses on the next turn. Only the
+            # measured OpenAI profile puts flat discoveries in their own group.
+            if self_namespace and tool.get("defer_loading"):
+                hits.append(
+                    {"type": "namespace", "name": tool["name"], "tools": [tool]}
+                )
+            else:
+                hits.append(tool)
     return hits
+
+
+def _discovered_function(tool: Any) -> bool:
+    if isinstance(tool, dict) and tool.get("type") == "function" and tool.get("name"):
+        return True
+    report_loss(
+        "Skipped a non-function declaration in a client tool search result",
+        subject="tool_search_output",
+    )
+    return False
+
+
+def write_client_search_hits(
+    ir_request: dict[str, Any], hits: dict[str, Any], name_map: ToolNameMap
+) -> None:
+    """Put the target's final callable spellings into generated search results."""
+    for message in ir_request.get("messages", []):
+        for part in message.get("content", []):
+            if not isinstance(part, dict) or part.get("type") != "tool_result":
+                continue
+            keys = hits.get(part.get("tool_call_id"))
+            if keys is not None:
+                part["result"] = json.dumps(
+                    {
+                        "tools": [
+                            name_map.to_upstream(name, group) for name, group in keys
+                        ]
+                    }
+                )
 
 
 def _client_item(item: Any, kind: str) -> bool:
@@ -143,7 +251,12 @@ def _client_history_item(
             "name": name,
             "arguments": item["arguments"],
         }
-    if _client_item(item, "tool_search_output"):
+    if (
+        isinstance(item, dict)
+        and item.get("type") == "tool_search_output"
+        and item.get("execution") != "server"
+        and item.get("call_id") in results
+    ):
         hits = [n for t in results[item["call_id"]] for n in _names_in(t)]
         return {
             "type": "function_call_output",

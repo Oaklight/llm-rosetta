@@ -53,6 +53,8 @@ tools:
     - image_generation
   custom_tools: true
   search_mode: native
+  # Measured on a flat deferred function from a client search (#1944).
+  search_self_namespace: true
 response_id_prefix: "resp_"
 # OpenAI-only lifecycle/echo fields, added to the base spec's preserve set.
 preserve_fields:

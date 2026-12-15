@@ -969,6 +969,20 @@ class ChatCompletionsConverter(BaseConverter):
         is_new_call = bool(effective_tc_id) and (
             context is None or context.get_tool_call_index(effective_tc_id) is None
         )
+        if (
+            is_new_call
+            and context is not None
+            and context.options.get("wait_for_tool_name")
+        ):
+            # The source writes different item types for ordinary functions and
+            # search. The first id/index fragment cannot yet distinguish them.
+            pending = context.metadata.setdefault("_pending_tool_arguments", {})
+            if not tc_name:
+                pending[effective_tc_id] = pending.get(effective_tc_id, "") + (
+                    tc_input or ""
+                )
+                return
+            tc_input = pending.pop(effective_tc_id, "") + (tc_input or "")
         if is_new_call and (tc_id or tc_name or tc_input):
             start_event_tc = ToolCallStartEvent(
                 type="tool_call_start",
