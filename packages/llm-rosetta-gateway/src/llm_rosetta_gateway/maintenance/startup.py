@@ -80,7 +80,7 @@ class DeferredStartup:
         return self._provider_states.get(name, ProviderInitState.READY)
 
     async def provider_credential_ready(self, name: str, pinfo: Any) -> None:
-        """Make a provider ready after an admin-installed credential.
+        """Make a seeded or admin-installed credential ready and start its refresher.
 
         A provider that needed sign-in at startup is intentionally absent from
         the initial refresher set.  Credential completion is an application
@@ -262,18 +262,6 @@ class DeferredStartup:
         cancelled first: they would otherwise keep refreshing objects that the
         new config no longer references.
         """
-        old_tasks = list(getattr(self._app, "_token_refresh_tasks", []))
-        for task in old_tasks:
-            task.cancel()
-        for task in old_tasks:
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:  # noqa: BLE001 - refreshers must not break reload
-                logger.warning("Token refresh task failed during reload: %s", exc)
-        setattr(self._app, "_token_refresh_tasks", [])
-
         # A seeding pass started before this reload would otherwise finish
         # against the config it is about to be replaced by: it reads
         # ``self._config`` and ``self._provider_states`` after the swap and
@@ -292,6 +280,18 @@ class DeferredStartup:
                 pass
             except Exception as exc:  # noqa: BLE001 - must not break the reload
                 logger.warning("Token seeding failed during reload: %s", exc)
+
+        old_tasks = list(getattr(self._app, "_token_refresh_tasks", []))
+        for task in old_tasks:
+            task.cancel()
+        for task in old_tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # noqa: BLE001 - refreshers must not break reload
+                logger.warning("Token refresh task failed during reload: %s", exc)
+        setattr(self._app, "_token_refresh_tasks", [])
 
         self._config = new_config
         # ``resolve()`` reads provider states off the config it routes through,
@@ -328,13 +328,7 @@ class DeferredStartup:
 
         try:
             await seed_credential(pinfo)
-            pinfo.token_status = {
-                "enabled": True,
-                "last_refresh": datetime.now(timezone.utc).isoformat(),
-                "consecutive_failures": 0,
-                "last_error": None,
-            }
-            self._provider_states[name] = ProviderInitState.READY
+            await self.provider_credential_ready(name, pinfo)
             logger.info("Seeded credential for '%s'", name)
         except InteractiveSetupRequired as exc:
             # A sign-in is not a transient failure: report what is needed and
@@ -367,7 +361,7 @@ class DeferredStartup:
             logger.error("Failed to seed credential for '%s': %s", name, exc)
 
     async def _seed_tokens(self) -> None:
-        """Seed all self-minting providers in parallel, then start refreshers.
+        """Seed providers in parallel; each success starts its own refresher.
 
         Failed providers get a single delayed retry before being marked
         permanently FAILED — this handles transient failures (network
@@ -378,8 +372,6 @@ class DeferredStartup:
         returns without registering refresh loops or clearing the readiness
         flag that now belongs to its replacement.
         """
-        from ..transport.token_refresh import start_token_refreshers
-
         generation = self._seed_generation
         pending = [
             name
@@ -397,14 +389,12 @@ class DeferredStartup:
         # Retry failed providers once after a delay.  A provider waiting for an
         # interactive sign-in is not retried: nothing changes in 30 seconds,
         # and the scheduled refresher picks the record up when a human signs in.
-        failed = [
-            name
-            for name in pending
-            if self._provider_states.get(name) == ProviderInitState.FAILED
-            and not (self._config.providers[name].token_status or {}).get(
-                "interactive_setup_required"
-            )
-        ]
+        def needs_retry(name: str) -> bool:
+            return self._provider_states.get(name) == ProviderInitState.FAILED and not (
+                self._config.providers[name].token_status or {}
+            ).get("interactive_setup_required")
+
+        failed = [name for name in pending if needs_retry(name)]
         if failed:
             logger.info(
                 "Retrying %d failed provider(s) in %ds: %s",
@@ -415,6 +405,8 @@ class DeferredStartup:
             await asyncio.sleep(self._RETRY_DELAY)
             if generation != self._seed_generation:
                 return
+            # An admin may have installed the credential during the delay.
+            failed = [name for name in failed if needs_retry(name)]
             for name in failed:
                 self._provider_states[name] = ProviderInitState.PENDING
             await asyncio.gather(
@@ -422,37 +414,6 @@ class DeferredStartup:
             )
             if generation != self._seed_generation:
                 return
-
-        # Start background refresh loops only for providers that succeeded.
-        # A credential installed through the admin panel while this pass was
-        # retrying arrives READY with its own loop already registered; a second
-        # loop over the same key ring would only duplicate the refresh.
-        live_names = {
-            task.get_name()
-            for task in getattr(self._app, "_token_refresh_tasks", [])
-            if not task.done()
-        }
-        ready_providers = {
-            name: pinfo
-            for name, pinfo in self._config.providers.items()
-            if (
-                pinfo.mints_credential
-                and self._provider_states.get(name) == ProviderInitState.READY
-                and f"token-refresh-{name}" not in live_names
-            )
-        }
-        if ready_providers:
-            refresh_tasks = await start_token_refreshers(ready_providers)
-            if generation != self._seed_generation:
-                # Superseded while registering: stop the loops just started —
-                # the superseding pass owns its own set.
-                for task in refresh_tasks:
-                    task.cancel()
-                return
-            # Store on app so run_gateway's finally block can cancel them
-            existing = getattr(self._app, "_token_refresh_tasks", [])
-            existing.extend(refresh_tasks)
-            setattr(self._app, "_token_refresh_tasks", existing)
 
         self._pending_tasks.discard("token_seed")
         logger.info(

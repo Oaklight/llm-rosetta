@@ -7,6 +7,8 @@ merge, health endpoint integration, and token_command binary validation.
 from __future__ import annotations
 
 import asyncio
+import threading
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -283,6 +285,134 @@ class TestDeferredStartupStates:
 
 
 class TestTokenSeeding:
+    @pytest.mark.asyncio
+    async def test_good_seed_renews_before_another_accounts_retry(self, monkeypatch):
+        from llm_rosetta_gateway.transport import token_refresh as refresh
+
+        now = 100.0
+        retrying, release_retry = asyncio.Event(), asyncio.Event()
+        good, bad = _make_pending_pinfo("good"), _make_pending_pinfo("bad")
+        renewed = asyncio.Event()
+        good_mints = []
+        bad_attempts = 0
+
+        async def mint(ctx):
+            good_mints.append(now)
+            if len(good_mints) == 2:
+                renewed.set()
+            return "good"
+
+        async def fail_then_block(argv, **kw):
+            nonlocal bad_attempts
+            bad_attempts += 1
+            if bad_attempts == 1:
+                raise RuntimeError("retry me")
+            retrying.set()
+            await release_retry.wait()
+            return "recovered"
+
+        good.auth_exchange = SimpleNamespace(
+            credential=mint, next_refresh_at=lambda ctx: 140.0
+        )
+        scheduled, fire = asyncio.Event(), asyncio.Event()
+
+        async def wait(event, delay):
+            if len(good_mints) == 1:
+                assert now + delay == 140
+                scheduled.set()
+                await fire.wait()
+                return True
+            await event.wait()
+            return False
+
+        monkeypatch.setattr(
+            refresh, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: now)
+        )
+        monkeypatch.setattr(refresh, "_wait_for_refresh", wait)
+        monkeypatch.setattr(refresh, "run_token_command", fail_then_block)
+        app = _FakeApp()
+        ds = DeferredStartup(_FakeConfig({"good": good, "bad": bad}), app)
+        ds._RETRY_DELAY = 0
+        await ds.start()
+        try:
+            await asyncio.wait_for(retrying.wait(), 2)
+            assert ds.provider_state("good") == ProviderInitState.READY
+            assert [t.get_name() for t in app._token_refresh_tasks] == [
+                "token-refresh-good"
+            ]
+            await asyncio.wait_for(scheduled.wait(), 2)
+            now = 140
+            fire.set()
+            await asyncio.wait_for(renewed.wait(), 2)
+            assert good_mints == [100, 140]
+            assert not release_retry.is_set()
+            owned = list(app._token_refresh_tasks)
+            await ds.apply_config_reload(_FakeConfig({}))
+            assert not app._token_refresh_tasks
+            assert all(t.cancelled() for t in owned)
+        finally:
+            release_retry.set()
+            await ds.shutdown()
+            for task in app._token_refresh_tasks:
+                task.cancel()
+            await asyncio.gather(*app._token_refresh_tasks, return_exceptions=True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("old_fails", [False, True])
+    async def test_reload_waits_for_thread_exchange_only_in_its_scope(self, old_fails):
+        from llm_rosetta_gateway.transport import token_refresh as refresh
+
+        loop = asyncio.get_running_loop()
+        entered, unrelated = asyncio.Event(), asyncio.Event()
+        release = threading.Event()
+        calls = []
+
+        def blocking_exchange():
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(10)
+            if old_fails:
+                raise RuntimeError("old exchange failed")
+            return "old-result"
+
+        async def old_mint(ctx):
+            return await asyncio.to_thread(blocking_exchange)
+
+        async def mint(ctx):
+            calls.append(ctx.provider)
+            if ctx.provider == "other":
+                unrelated.set()
+            return ctx.provider
+
+        old = _make_pending_pinfo("owner")
+        old.auth_exchange = SimpleNamespace(credential=old_mint)
+        new = _make_pending_pinfo("owner")
+        other = _make_pending_pinfo("other")
+        other.auth_exchange = new.auth_exchange = SimpleNamespace(credential=mint)
+        app = _FakeApp()
+        ds = DeferredStartup(_FakeConfig({"owner": old}), app)
+        # Reload cancels this old owner while its exchange is in a worker thread.
+        app._token_refresh_tasks = [asyncio.create_task(refresh.force_refresh(old))]
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.wait_for(
+                ds.apply_config_reload(_FakeConfig({"owner": new, "other": other})), 2
+            )
+            await asyncio.wait_for(unrelated.wait(), 2)
+            assert calls == ["other"]
+            assert new.credentials_pending and old.credentials_pending
+            release.set()
+            assert ds._seed_task is not None
+            await asyncio.wait_for(ds._seed_task, 2)
+            assert calls == ["other", "owner"]
+            assert old.credentials_pending
+            assert new.key_ring.next() == "owner"
+        finally:
+            release.set()
+            await ds.shutdown()
+            for task in app._token_refresh_tasks:
+                task.cancel()
+            await asyncio.gather(*app._token_refresh_tasks, return_exceptions=True)
+
     def test_seed_success(self):
         pinfo = _make_pending_pinfo("alcf")
         config = _FakeConfig({"alcf": pinfo})

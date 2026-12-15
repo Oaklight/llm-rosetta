@@ -351,8 +351,18 @@ class TestToolCollisionHint:
         The collision is incidental there, and a tool-name sentence would
         misdirect the client away from the actual cause.
         """
-        info = _make_provider_info()
-        info.token_command = None  # keep _handle_401 out of the 401 path
+        from llm_rosetta_gateway.transport.provider_info import (
+            ProviderInfo,
+            openai_auth,
+        )
+
+        info = ProviderInfo(
+            name="chat_completions",
+            api_key="test",
+            base_url="https://api.example.com/v1",
+            auth_header_fn=openai_auth,
+            url_template="{base_url}/chat/completions",
+        )
         transport = _make_mock_transport(
             {"error": {"message": "nope"}}, status_code=status_code
         )
