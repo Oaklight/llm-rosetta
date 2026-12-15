@@ -1035,7 +1035,9 @@ class TestTheConfigFile:
             )
 
 
-def _group_route(keys: str | None, channels=("one", "two"), *, shim="chat_completions"):
+def _group_route(
+    keys: str | None, channels=("one", "two"), *, shim="chat_completions", third=False
+):
     return GatewayConfig(
         {
             "provider_groups": {
@@ -1047,7 +1049,23 @@ def _group_route(keys: str | None, channels=("one", "two"), *, shim="chat_comple
                     },
                 }
             },
-            "models": {"m": {"providers": [f"g/{name}" for name in channels]}},
+            "providers": {
+                "third": {
+                    "type": "chat_completions",
+                    "base_url": "https://third.test",
+                    "api_key": "placeholder",
+                }
+            }
+            if third
+            else {},
+            "models": {
+                "m": {
+                    "providers": [
+                        *(f"g/{name}" for name in channels),
+                        *(["third"] if third else []),
+                    ]
+                }
+            },
         }
     )
 
@@ -1168,7 +1186,7 @@ class TestTheCredentialWalk:
 
     @pytest.mark.parametrize("stream", [False, True])
     def test_group_ring_does_not_widen_a_pin(self, stream):
-        config = _group_route("spent,healthy")
+        config = _group_route("spent,healthy", third=True)
         refusal = _payment_required()
         if stream:
             transport = _StreamTransport(_ErrorStream(402, refusal.error_text))
@@ -1194,13 +1212,17 @@ class TestTheCredentialWalk:
         assert config.providers["g/one"].key_ring.any_usable()
 
     @pytest.mark.parametrize("stream", [False, True])
-    def test_alternative_removed_before_send_keeps_the_original_refusal(self, stream):
-        config = _group_route("spent,healthy")
+    @pytest.mark.parametrize("third", [False, True], ids=["exhausted", "independent"])
+    def test_alternative_removed_before_send_walks_remaining_route(self, stream, third):
+        config = _group_route("spent,healthy", ("one", "two", "three"), third=third)
         refusal = _payment_required()
+
+        prepared = []
 
         class RefreshAtSibling(_StreamTransport):
             def refresh(self, provider_info):
-                if self.calls:
+                prepared.append(provider_info.config_name)
+                if provider_info.config_name == "g/two":
                     provider_info.key_ring.refresh("spent")
 
             async def send(self, provider_info, url, body, **kw):
@@ -1212,12 +1234,25 @@ class TestTheCredentialWalk:
                 return await super().send_streaming(provider_info, url, body, **kw)
 
         transport = RefreshAtSibling(
-            _ErrorStream(402, refusal.error_text) if stream else refusal
+            _ErrorStream(402, refusal.error_text) if stream else refusal,
+            _EmptyStream() if stream else _ok(),
         )
         response, profile = (_run_stream if stream else _run)(config, transport)
-        assert response.status_code == 402
-        assert transport.calls == ["https://one.test"]
-        assert "failover" not in profile
+        assert prepared == (
+            ["g/one", "g/two", "third"] if third else ["g/one", "g/two"]
+        )
+        if third:
+            assert response.status_code == 200
+            assert transport.calls == ["https://one.test", "https://third.test"]
+            assert transport.credentials == ["spent", "placeholder"]
+            assert profile["failover"]["from"] == "g/one"
+            assert profile["failover"]["to"] == "third"
+            assert "failover" not in profile["failover"]["profile"]
+        else:
+            assert response.status_code == 402
+            assert response.body == refusal.raw_content
+            assert transport.calls == ["https://one.test"]
+            assert "failover" not in profile
 
     def test_a_transport_that_did_not_select_a_key_cannot_exclude_the_ring(self):
         config = _group_route("one-key")
