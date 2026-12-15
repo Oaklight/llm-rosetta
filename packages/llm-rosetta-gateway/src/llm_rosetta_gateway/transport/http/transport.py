@@ -61,7 +61,12 @@ class HttpUpstreamStream(UpstreamStream):
 
     async def read_error(self) -> str:
         """Read the error body as a string."""
-        raw = await self._resp.aread()
+        try:
+            raw = await self._resp.aread()
+        except HttpTimeoutError as exc:
+            raise UpstreamTimeoutError(str(exc)) from exc
+        except HttpConnectionError as exc:
+            raise UpstreamConnectionError(str(exc)) from exc
         return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
 
     async def __aiter__(self) -> AsyncIterator[dict[str, Any]]:  # type: ignore[override]
