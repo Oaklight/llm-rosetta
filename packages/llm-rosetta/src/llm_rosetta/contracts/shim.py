@@ -559,6 +559,9 @@ class ToolsConfig:
     conversion map it to this provider's native server tool.
     """
 
+    search_self_namespace: bool = False
+    """Whether a discovered top-level function is called in its own namespace."""
+
 
 #: Constructor keywords an earlier release accepted, and what replaced each.
 #: Passing one raises :class:`TypeError` naming the replacement; the unknown-key

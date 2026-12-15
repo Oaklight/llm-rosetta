@@ -312,6 +312,10 @@ class ConversionPipeline(PipelineIntrospection):
             else False
         )
         resolved_source_for_prefix = resolved_source or resolve_shim(source_provider)
+        self._source_search_self_namespace = bool(
+            resolved_source_for_prefix
+            and resolved_source_for_prefix.tools.search_self_namespace
+        )
         self._source_id_prefix = (
             resolved_source_for_prefix.response_id_prefix
             if resolved_source_for_prefix
@@ -505,9 +509,10 @@ class ConversionPipeline(PipelineIntrospection):
         # A client-run search can travel as a function when the target has
         # no native spelling. Keep the native items within a wire family.
         target = self._resolved_target_shim
-        ctx.options["lower_client_tool_search"] = target_format != resolve_format(
-            self._source_provider
-        ) and not (target and target.tools.search_mode == "native")
+        ctx.options["search_self_namespace"] = self._source_search_self_namespace
+        ctx.options["lower_client_tool_search"] = target_format != "open_responses" or (
+            target is not None and target.tools.search_mode != "native"
+        )
 
         # Capability enforcement: reasoning (pre-IR)
         enforce_reasoning(
@@ -817,6 +822,8 @@ class ConversionPipeline(PipelineIntrospection):
             carries_groups=self._target_tool_groups,
         )
 
+        self._write_search_hits(ir_request, ctx)
+
         # Request-field constraints: what the dialect requires of its own
         # fields, with the target shim's per-vendor declaration laid over it.
         # Only the merge happens here: the target converter applies the result
@@ -867,6 +874,17 @@ class ConversionPipeline(PipelineIntrospection):
             (time.perf_counter() - t_total) * 1000, 2
         )
         return target_body
+
+    def _write_search_hits(
+        self, ir_request: dict[str, Any], ctx: ConversionContext
+    ) -> None:
+        """A search result lists names on the target wire, after qualification."""
+        if hits := ctx.options.get("client_search_hits"):
+            from llm_rosetta.converters.llm.open_responses.tool_search_items import (
+                write_client_search_hits,
+            )
+
+            write_client_search_hits(ir_request, hits, self._name_map)
 
     def _refuse_permission_widening(self, warnings: WarningSink) -> None:
         """Raise when the request lost a restriction and that was not allowed.
@@ -1199,6 +1217,7 @@ class ConversionPipeline(PipelineIntrospection):
                 "mcp_listings_to_write"
             ]
         if "client_tool_search_name" in ctx.options:
+            from_ctx.options["wait_for_tool_name"] = True
             to_ctx.options["client_tool_search_name"] = ctx.options[
                 "client_tool_search_name"
             ]

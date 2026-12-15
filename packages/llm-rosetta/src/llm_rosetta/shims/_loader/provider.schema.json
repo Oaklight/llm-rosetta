@@ -256,6 +256,11 @@
               "description": "'disabled' drops tool_search items. 'native' passes through. 'bridge' emulates via BM25 search.",
               "default": "disabled"
             },
+            "search_self_namespace": {
+              "type": "boolean",
+              "description": "Whether a discovered top-level function is called in a namespace with its own name.",
+              "default": false
+            },
             "multimodal_result": {
               "type": "boolean",
               "description": "Whether the provider supports multimodal content in tool results natively. null defers to the converter default."

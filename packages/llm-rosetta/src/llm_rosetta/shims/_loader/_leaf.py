@@ -330,6 +330,7 @@ def _load_single_provider(
             custom_tools=tools_raw.get("custom_tools", False),
             max_description_length=tools_raw.get("max_description_length"),
             search_mode=tools_raw.get("search_mode", "disabled"),
+            search_self_namespace=tools_raw.get("search_self_namespace", False),
             multimodal_result=tools_raw.get("multimodal_result"),
             tool_groups=tools_raw.get("tool_groups", False),
             mcp=_mcp_support(tools_raw.get("mcp"), yaml_path),
