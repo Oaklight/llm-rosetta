@@ -598,9 +598,6 @@ class OpenResponsesConverter(
         message's ``status``, a text part's ``annotations`` / ``logprobs``,
         ``service_tier`` — is applied afterwards by :meth:`_apply_body_shape`.
         """
-        stream_context = self.create_stream_context()
-        stream_context.options.update(getattr(context, "options", None) or {})
-
         choices = ir_response.get("choices") or []
         body: dict[str, Any] = {}
         output: list[dict[str, Any]] = []
@@ -612,16 +609,17 @@ class OpenResponsesConverter(
             one = cast(IRResponse, dict(ir_response))
             if choice is not None:
                 one["choices"] = [choice]
+            stream_context = self.create_stream_context()
+            stream_context.options.update(getattr(context, "options", None) or {})
+            if choice is None and ir_response.get("in_flight"):
+                body = self._in_flight_body(ir_response, stream_context)
+                break
             folded = self._fold_events(one, stream_context)
             output.extend(folded.get("output") or [])
             body = folded
         if choices:
             body["output"] = output
             self._renumber_message_items(body, str(ir_response.get("id", "")))
-        elif ir_response.get("in_flight"):
-            # No finish reason, so no terminal event to read the body off: the
-            # envelope ``response.created`` carries is the in-flight body.
-            body = self._in_flight_body(ir_response, stream_context)
 
         self._apply_body_shape(body, ir_response, context=context, kwargs=kwargs)
         return body
@@ -652,8 +650,7 @@ class OpenResponsesConverter(
 
         Args:
             ir_response: The turn to fold.
-            stream_context: The writer context, shared across choices so the
-                response envelope (id, model, created) is built once.
+            stream_context: The writer context for this choice only.
 
         Returns:
             The response payload of the terminal event, or ``{}``.
