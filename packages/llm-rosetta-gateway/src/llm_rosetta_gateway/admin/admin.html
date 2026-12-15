@@ -481,7 +481,12 @@
         <label role="radio" aria-checked="false" tabindex="-1" data-view="profiling" onclick="switchLogView('profiling')" data-i18n="logView.profiling">Profiling</label>
         <label role="radio" aria-checked="false" tabindex="-1" data-view="capture" onclick="switchLogView('capture')" data-i18n="logView.capture">Capture</label>
       </div>
-      <button class="btn btn-sm" id="logPauseBtn" onclick="toggleLogPause()" aria-pressed="false" data-i18n="btn.pauseRefresh" data-i18n-title="hint.pauseRefresh" title="Pause automatic refresh while you read">Pause refresh</button>
+      <button class="btn btn-sm log-pause-btn" id="logPauseBtn" onclick="toggleLogPause()" aria-pressed="false" data-i18n-title="hint.pauseRefresh" title="Pause automatic refresh while you read">
+        <svg class="pause-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" fill="currentColor"/><rect x="9" y="3" width="3" height="10" rx="1" fill="currentColor"/></svg>
+        <svg class="play-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" hidden><path d="M5 3.5v9l8-4.5z" fill="currentColor"/></svg>
+        <span class="pause-text" data-i18n="btn.pauseRefresh">Pause refresh</span>
+        <span class="play-text" data-i18n="btn.resumeRefresh" hidden>Resume refresh</span>
+      </button>
     </div>
     <div id="logView-requests">
       <div class="toolbar is-stacked">

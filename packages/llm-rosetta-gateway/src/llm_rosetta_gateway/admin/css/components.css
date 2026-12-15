@@ -887,6 +887,10 @@ code.copyable:hover { background: var(--surface-2); }
 .toast.show { opacity: 0.95; }
 .toast.success { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .toast.error { background: var(--surface); color: var(--text); border: 1px solid var(--neg); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+.log-pause-btn { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
+.log-pause-btn.is-paused { color:var(--accent); border-color:var(--accent); }
+.log-pause-btn.is-paused:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
+
 .spinner {
   display: inline-block; width: 14px; height: 14px; vertical-align: middle;
   border: 2px solid var(--hairline); border-top-color: var(--accent);
