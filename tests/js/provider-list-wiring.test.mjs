@@ -82,7 +82,7 @@ test('a new query, a filter or a status change clears the pin', () => {
 
 test('entering the providers tab clears the pin before the reload', () => {
   const body = activateTabBody(INIT);
-  const reset = body.indexOf('window.resetProviderListOrder?.()');
+  const reset = body.indexOf('applyProviderRoute(parseHash(location.hash))');
   const reload = body.indexOf('loadConfig()');
   assert.notEqual(reset, -1, 'activateTab drops the provider-list pin');
   assert.notEqual(reload, -1, 'activateTab reloads the config');
@@ -95,4 +95,30 @@ test('a view switch keeps the pin', () => {
   const body = bodyOf(PROVIDERS, 'function setProviderView(');
   assert.match(body, /renderProviders\(\)/);
   assert.doesNotMatch(body, /_pinnedOrder/);
+});
+
+// Exercise the page handlers with the search control and history writer stubbed.
+test('Providers restores, changes and clears the filters in a shared route', () => {
+  const S = { currentTab: 'providers', configData: {} };
+  const input = { value: '' };
+  const params = { status: 'problem', q: 'a', type: 'embeddings' };
+  let writes = 0;
+  const handlers = ['setProviderStatus', 'switchProviderFilter', 'clearProviderSearch', 'applyProviderRoute']
+    .map(name => bodyOf(PROVIDERS, `function ${name}(`) + '\n}').join('\n');
+  const api = Function('S', 'document', 'window', 'renderProviders', '_buildProviderSegControls', '_activateSegChild', `let _pinnedOrder; ${handlers}
+    return { setProviderStatus, switchProviderFilter, clearProviderSearch, applyProviderRoute };`)(
+    S, { getElementById: () => input }, { writeRoute: patch => { writes++; Object.assign(params, patch.params); } }, () => {}, () => {}, () => {},
+  );
+  api.applyProviderRoute({ params });
+  assert.equal(input.value, 'a');
+  assert.equal(S._providerStatus, 'problem');
+  assert.equal(S._providerFilter, 'embeddings');
+  assert.equal(writes, 0);
+  api.switchProviderFilter({}, 'llm');
+  api.setProviderStatus('off');
+  assert.deepEqual(params, { status: 'off', q: 'a', type: 'llm' });
+  api.clearProviderSearch();
+  assert.deepEqual(params, { status: '', q: '', type: '' });
+  api.applyProviderRoute({ params: { status: 'unknown' } });
+  assert.equal(S._providerStatus, 'all');
 });

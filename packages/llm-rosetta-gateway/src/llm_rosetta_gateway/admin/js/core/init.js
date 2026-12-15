@@ -11,7 +11,7 @@ import {
 } from './utils.js';
 import { checkAuthAndInit, showLoginOverlay, openSettings } from './auth.js';
 import { bindScrimDismiss } from './dialog.js';
-import { loadConfig, renderProviders, applyProviderHealth } from '../tabs/providers.js';
+import { loadConfig, renderProviders, applyProviderHealth, applyProviderRoute } from '../tabs/providers.js';
 import { renderModels } from '../tabs/models.js';
 import '../components/fetch-models.js';
 import { loadKeys, loadLogKeyLabels, renderKeys } from '../tabs/keys.js';
@@ -255,7 +255,7 @@ function activateTab(tab, opts = {}) {
   }
   // Entering the list is a fresh view: a switch flip pins the order only
   // while the operator stays on the page, so the sort runs again here.
-  if (id === 'providers') { window.resetProviderListOrder?.(); }
+  if (id === 'providers') applyProviderRoute(parseHash(location.hash));
   if (id === 'providers' || id === 'models') { loadConfig(); }
   if (id === 'shims' && _tabEnabled('shims')) { loadShimsPage(); }
   if (id === 'extensions' && _tabEnabled('extensions')) { loadExtensionsPage(); }
@@ -369,11 +369,8 @@ function _applyRoute() {
   else if (route.tab === 'observability') window.applyLogRoute?.(route.id);
   else if (route.tab === 'extensions') window.applyExtensionRoute?.(route.id);
   else if (route.tab === 'shims') window.applyShimsRoute?.(route.id);
-  else if (route.tab === 'providers') {
-    const el = document.getElementById('providerSearch');
-    if (el && el.value !== q) el.value = q;
-    window.onProviderSearch?.();
-  } else if (route.tab === 'keys') {
+  else if (route.tab === 'providers') applyProviderRoute(route);
+  else if (route.tab === 'keys') {
     const el = document.getElementById('keySearch');
     if (el && el.value !== q) el.value = q;
     window.renderKeys?.();

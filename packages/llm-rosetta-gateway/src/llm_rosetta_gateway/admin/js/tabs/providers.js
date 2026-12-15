@@ -2465,7 +2465,15 @@ function _buildProviderSegControls() {
   // Remove all children except the static "All" option (first div child)
   const allDiv = seg.querySelector(':scope > div:first-child');
   while (seg.lastChild && seg.lastChild !== allDiv) seg.removeChild(seg.lastChild);
-  for (const desc of S.configData?.model_types || []) {
+  const types = S.configData?.model_types || [];
+  if (!types.some(desc => desc.name === S._providerFilter)) S._providerFilter = 'all';
+  if (allDiv) {
+    const all = S._providerFilter === 'all';
+    allDiv.classList.toggle('active', all);
+    allDiv.setAttribute('aria-checked', String(all));
+    allDiv.tabIndex = all ? 0 : -1;
+  }
+  for (const desc of types) {
     // A listener, not an attribute string: an apostrophe in a type name would
     // otherwise end the literal this compiles from (issue #1394).  The option
     // itself, mark included, comes from the shared type-switch builder.
@@ -2646,6 +2654,7 @@ function _activateSegChild(el) {
 function switchProviderFilter(el, filter) {
   _activateSegChild(el);
   S._providerFilter = filter;
+  if (S.currentTab === 'providers') window.writeRoute?.({ params: { type: filter === 'all' ? '' : filter } });
   _pinnedOrder = null;
   renderProviders();
 }
@@ -2671,6 +2680,7 @@ function _buildProviderStatusSeg(counts) {
 
 function setProviderStatus(value) {
   S._providerStatus = value;
+  if (S.currentTab === 'providers') window.writeRoute?.({ params: { status: value === 'all' ? '' : value } });
   _pinnedOrder = null;
   renderProviders();
 }
@@ -2689,11 +2699,19 @@ function _currentProviderOrder() {
   return Array.from(document.querySelectorAll(sel), el => el.dataset.provider);
 }
 
-/** Drop the pin so the next render sorts afresh. */
-function resetProviderListOrder() {
+/** Restore the list without turning a history read into a history write. */
+export function applyProviderRoute(route) {
+  const search = document.getElementById('providerSearch');
+  if (search) search.value = route.params.q || '';
+  S._providerFilter = route.params.type || 'all';
+  const status = route.params.status;
+  S._providerStatus = status === 'off' || status === 'problem' ? status : 'all';
   _pinnedOrder = null;
+  if (S.configData) {
+    _buildProviderSegControls();
+    renderProviders();
+  }
 }
-window.resetProviderListOrder = resetProviderListOrder;
 
 /** Search input: a new query is a fresh view, so the list re-sorts. */
 function onProviderSearch() {
@@ -2713,7 +2731,10 @@ function clearProviderSearch() {
   if (input) input.value = '';
   S._providerFilter = 'all';
   S._providerStatus = 'all';
-  onProviderSearch();
+  _pinnedOrder = null;
+  _buildProviderSegControls();
+  renderProviders();
+  if (S.currentTab === 'providers') window.writeRoute?.({ params: { q: '', type: '', status: '' } });
 }
 
 // Below this width a row layout has no room left, so list view falls back to
