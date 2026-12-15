@@ -314,8 +314,23 @@ def _merge_tree(
     names = rename or {}
     ignored = skip or set()
     target.mkdir(parents=True, exist_ok=True)
-    for child in sorted(source.iterdir(), key=lambda path: path.name):
-        if child.name in ignored:
+    entries = sorted(source.iterdir(), key=lambda path: path.name)
+    databases = {
+        child.name
+        for child in entries
+        if child.name.endswith(".db") and not child.is_dir()
+    }
+    # A database's sidecars travel with it in _place_sqlite.  They are still
+    # in this directory's snapshot, so processing them again would try to move
+    # paths that no longer exist.
+    sidecars = {
+        database + suffix
+        for database in databases
+        for suffix in _SQLITE_SUFFIXES
+        if suffix
+    }
+    for child in entries:
+        if child.name in ignored or child.name in sidecars:
             continue
         destination = target / names.get(child.name, child.name)
         if child.name.endswith(".db") and not child.is_dir():

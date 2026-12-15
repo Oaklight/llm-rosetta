@@ -97,12 +97,15 @@ def test_sqlite_moves_with_its_sidecars(tmp_path, _legacy_home):
     conn.commit()
     conn.close()
     _write(db.with_name("gateway.db-wal"), "wal")
+    _write(db.with_name("gateway.db-shm"), "shm")
 
-    migrate_layout()
+    result = migrate_layout()
 
     moved = _root(tmp_path) / "data" / "gateway.db"
+    assert result.errors == []
     assert moved.is_file()
     assert (moved.with_name("gateway.db-wal")).is_file()
+    assert (moved.with_name("gateway.db-shm")).is_file()
     assert not db.exists()
 
 
