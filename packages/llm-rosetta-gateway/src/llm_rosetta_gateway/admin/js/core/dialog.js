@@ -1,7 +1,7 @@
 // dialog.js — the rules a dialog follows, in one place (issue #1472 P5).
 //
 // A dialog owns the page while it is open: the page behind it does not
-// scroll, Tab cycles inside it, Escape closes it, and focus comes back to
+// scroll, Tab cycles inside it, Escape normally closes it, and focus comes back to
 // whatever opened it.  The fourteen overlays and the model side panel use
 // this module, so a rule changed here changes every dialog at once.
 //
@@ -9,7 +9,7 @@
 // closes it only while the operator has not typed into it
 // (`isDialogPristine`).  A prefill the script wrote is not an edit, so a
 // drawer that opened with a suggested name and a pre-ticked capability is
-// still dismissable; `✕`, Cancel and Escape always close.
+// still dismissable. The one-time key display requires the Close button.
 
 /** What can take focus inside a dialog.  A `tabindex="-1"` container is a
  *  landing point, not a stop: it is never in this list. */
@@ -33,10 +33,9 @@ const _edited = new WeakSet();
 const _watched = new WeakSet();
 
 function _markEdited(e) {
-  // `input` and `change` are fired by a person; `el.value = …` is not.  That
-  // is the whole discriminator: a prefill (a shim pick, a key fetched after
-  // the drawer opened, a pane switch) is not an edit, and only an edit makes
-  // a panel too precious to throw away with a click on the page behind it.
+  // Filters apply immediately. A selection list is compared with its initial
+  // checks at dismissal, including changes made by Select All / Deselect All.
+  if (e.target?.closest('[data-dialog-edits]')) return;
   if (e.currentTarget) _edited.add(e.currentTarget);
 }
 
@@ -91,7 +90,19 @@ export function markDialogPristine(el) {
  */
 export function isDialogPristine(el) {
   const panel = _panelFor(el);
-  return !panel || !_edited.has(panel);
+  if (!panel) return true;
+  if (_edited.has(panel)) return false;
+  const boxes = panel.querySelectorAll('[data-dialog-edits="selection"] input[type="checkbox"]');
+  return !Array.from(boxes).some(box => box.checked !== box.defaultChecked);
+}
+
+/** Close an untouched dialog on a direct scrim click, unless it requires an
+ *  explicit close (the one-time key display). */
+export function bindScrimDismiss(overlay, close) {
+  overlay.addEventListener('click', event => {
+    if (event.target !== overlay || overlay.dataset.dismiss === 'explicit') return;
+    if (isDialogPristine(overlay)) close(overlay.id);
+  });
 }
 
 

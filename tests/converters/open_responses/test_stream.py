@@ -3166,6 +3166,61 @@ class TestStreamingRefusal:
         assert events[0]["type"] == "refusal_delta"
         assert events[0]["refusal"] == "I cannot help"
 
+    @pytest.mark.parametrize("prefix", ["", "Not", "Not allowed"])
+    def test_done_emits_only_missing_refusal(self, prefix):
+        ctx = self.converter.create_stream_context()
+        part = {"output_index": 0, "content_index": 0, "item_id": "msg_1"}
+        chunks = []
+        if prefix:
+            chunks.append(dict(part, type="response.refusal.delta", delta=prefix))
+        chunks.append(dict(part, type="response.refusal.done", refusal="Not allowed"))
+        events = [
+            event
+            for chunk in chunks
+            for event in self.converter.stream_response_from_provider(
+                chunk, context=ctx
+            )
+        ]
+        assert (
+            "".join(e["refusal"] for e in events if e["type"] == "refusal_delta")
+            == "Not allowed"
+        )
+
+    def test_refusal_progress_is_local_to_its_part(self):
+        from llm_rosetta.ir.primitives import fold_response_events
+
+        def part_event(kind, index, **fields):
+            return dict(
+                type=f"response.{kind}", output_index=0, content_index=index, **fields
+            )
+
+        part = {"type": "refusal", "refusal": ""}
+        chunks = [
+            part_event("content_part.added", 0, part=part),
+            part_event("refusal.delta", 0, delta="Not"),
+            part_event("content_part.added", 1, part=part),
+            part_event("refusal.done", 1, refusal="Never"),
+            part_event("refusal.done", 0, refusal="Not now"),
+            part_event("content_part.done", 0, part=dict(part, refusal="Not now")),
+            part_event("content_part.done", 1, part=dict(part, refusal="Never")),
+        ]
+        events = list(self.converter.iter_stream_from_provider(chunks))
+        content = fold_response_events(events)["choices"][0]["message"]["content"]
+        assert [p["refusal"] for p in content if p["type"] == "refusal"] == [
+            "Not now",
+            "Never",
+        ]
+        starts = [
+            e["block_index"] for e in events if e["type"] == "content_block_start"
+        ]
+        first, second = starts
+        assert [
+            e.get("block_index") for e in events if e["type"] == "refusal_delta"
+        ] == [first, second, first]
+        assert [
+            e["block_index"] for e in events if e["type"] == "content_block_end"
+        ] == starts
+
     def test_refusal_delta_empty_string(self):
         """Empty refusal delta still produces an event."""
         event = {"type": "response.refusal.delta", "delta": ""}

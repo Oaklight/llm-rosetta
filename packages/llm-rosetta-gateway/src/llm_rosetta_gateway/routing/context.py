@@ -22,7 +22,7 @@ from .session_identity import SessionIdentity
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ..transport.provider_info import ProviderInfo
+    from ..transport.provider_info import KeyRing, ProviderInfo
     from .eligibility import Eligibility
     from .strategy import EntryKey, ModelRoute, ProviderEntry
 
@@ -87,6 +87,7 @@ class SelectionContext:
         "quota_headroom",
         "quota_excluded",
         "failover_excluded",
+        "refused_credentials",
         "lane_excluded",
         "pinned",
         "pinned_lane",
@@ -150,6 +151,8 @@ class SelectionContext:
         # Providers this request has already been refused by.  They are out
         # for the rest of *this* request only — a failed-over request must not
         # bounce back to the provider that just said no.
+        # Ring identity keeps independent providers with identical key text separate.
+        self.refused_credentials: dict[KeyRing, frozenset[str]] = {}
         self.failover_excluded: frozenset[str] = frozenset()
         # Candidate lanes this request has been refused by for a reason of
         # their own — an upstream error, a first token that never came —

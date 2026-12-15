@@ -12,6 +12,7 @@ from ._common import (
     _DB_FILENAME,
     logger,
 )
+from .ops_log import _OPS_LOG_SCHEMA
 from ._state import _StoreState
 
 
@@ -23,6 +24,7 @@ class _SchemaMixin(_StoreState):
     # ------------------------------------------------------------------
 
     async def _init_tables(self) -> None:
+        await self._conn.executescript(_OPS_LOG_SCHEMA)
         await self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS request_log (
                 id              TEXT PRIMARY KEY,
@@ -75,22 +77,6 @@ class _SchemaMixin(_StoreState):
                 ON error_dumps(timestamp DESC);
             CREATE INDEX IF NOT EXISTS idx_ed_request_log
                 ON error_dumps(request_log_id);
-
-            CREATE TABLE IF NOT EXISTS ops_log (
-                id          TEXT PRIMARY KEY,
-                timestamp   TEXT NOT NULL,
-                event_type  TEXT NOT NULL,
-                severity    TEXT NOT NULL,
-                message     TEXT NOT NULL,
-                details     TEXT,
-                source      TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_ol_timestamp
-                ON ops_log(timestamp DESC);
-            CREATE INDEX IF NOT EXISTS idx_ol_event_type
-                ON ops_log(event_type);
-            CREATE INDEX IF NOT EXISTS idx_ol_severity_ts
-                ON ops_log(severity, timestamp DESC);
 
             CREATE TABLE IF NOT EXISTS schema_version (
                 version     INTEGER PRIMARY KEY,

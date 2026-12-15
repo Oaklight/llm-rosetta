@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 from ..cli_complete import ALIASES as _ALIASES
 from ..cli_complete import complete_gateway as _complete_gateway
 from ..cli_complete import complete_serve as _complete_serve
+from ..config.audit import record_save
+from ._audit import audit_editor_save, snapshot
 from ._tls import ensure_ca_bundle
 from .banner import print_banner, print_shim_sources
 from ..config import (
@@ -42,6 +44,7 @@ from ..config import (
     load_config_raw,
     write_config,
 )
+from ..config.edit import ConfigEditError
 from ..config.errors import RetiredConfigName
 from ..observability.logging import get_logger, setup_logging
 from ..config.providers import (
@@ -58,7 +61,9 @@ logger = get_logger()
 # ---------------------------------------------------------------------------
 
 
-def _open_in_editor(config_path: str | None = None) -> None:
+def _open_in_editor(
+    config_path: str | None = None, data_dir: str | None = None
+) -> None:
     """Open a config file in the user's preferred editor."""
     paths = [config_path] if config_path else search_paths()
 
@@ -70,10 +75,10 @@ def _open_in_editor(config_path: str | None = None) -> None:
 
     for path in paths:
         if path and os.path.exists(path):
+            before = snapshot(path)
             for editor in editors:
                 try:
                     subprocess.run([editor, path], check=True)
-                    return
                 except FileNotFoundError:
                     continue
                 except Exception as exc:
@@ -82,11 +87,22 @@ def _open_in_editor(config_path: str | None = None) -> None:
                         file=sys.stderr,
                     )
                     sys.exit(1)
+                audit_editor_save(path, before, data_dir)
+                return
 
     print("Error: no config file found to edit. Searched:", file=sys.stderr)
     for p in paths:
         print(f"  {p}", file=sys.stderr)
     sys.exit(1)
+
+
+def _edit_main(config_path: str | None, data_dir: str | None) -> int:
+    try:
+        _open_in_editor(config_path, data_dir)
+    except ConfigEditError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +126,9 @@ def _load_or_create_config(path: str) -> tuple[dict[str, Any], str]:
 
 
 def _write_jsonc(path: str, data: dict[str, Any]) -> None:
+    before = snapshot(path)
     write_config(path, data)
+    record_save(path, before, data)
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +181,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     with open(config_path, "w", encoding="utf-8") as handle:
         handle.write(template)
     os.chmod(config_path, 0o600)
+    audit_editor_save(config_path, {})
     print(f"Created config at {config_path}")
     print("Edit it to add your API keys, then run: llm-rosetta-gateway")
 
@@ -283,7 +302,10 @@ def _cmd_set_password(args: argparse.Namespace) -> None:
     data.setdefault("server", {})["admin_password"] = new_pw
 
     try:
-        write_config(config_path, data)
+        _write_jsonc(config_path, data)
+    except ConfigEditError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
     except Exception as exc:
         print(f"Failed to write config: {exc}")
         sys.exit(1)
@@ -1107,8 +1129,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
 
     # --- edit mode ---
     if args.edit:
-        _open_in_editor(args.config)
-        return 0
+        return _edit_main(args.config, args.data_dir)
 
     # --- normal server startup ---
     if not args.no_banner:

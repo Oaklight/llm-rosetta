@@ -9,6 +9,7 @@ writes nothing, and ``--replace`` really replaces.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -245,3 +246,115 @@ def test_apply_refuses_a_document_that_needs_migration(tmp_path: Path):
     assert "gateway migrate" in payload["errors"][0]
     assert path.read_bytes() == before
     assert not (tmp_path / "config.jsonc.pre-migration.bak").exists()
+
+
+def test_cli_audit_one_row_and_no_secret(tmp_path: Path):
+    path = _config(
+        tmp_path,
+        {"providers": {"a": PROVIDER}, "models": {}, "server": {"data_dir": "audit"}},
+    )
+    new = {**PROVIDER, "api_key": "test-value-never-log"}
+    assert _apply(path, {"providers": {"a": new}})[0] == 0
+    assert _apply(path, {"providers": {"a": new}})[0] == 0
+    assert _apply(path, {"providers": {"a": PROVIDER}}, "--dry-run")[0] == 0
+    assert _apply(path, {"models": {"bad": "missing-provider"}})[0] != 0
+    with sqlite3.connect(tmp_path / "audit/gateway.db") as db:
+        rows = db.execute(
+            "select message, details from ops_log where event_type = 'config_change'"
+        ).fetchall()
+    assert len(rows) == 1
+    assert json.loads(rows[0][1])["changed_fields"] == ["providers.a.api_key"]
+    assert new["api_key"] not in str(rows) and PROVIDER["api_key"] not in str(rows)
+
+
+def test_wizard_rename_audits_derived_model_edit(tmp_path: Path):
+    from llm_rosetta_gateway.cli import configure
+    from llm_rosetta_gateway.config.edit import ConfigDraft
+
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"a": PROVIDER},
+            "models": {"m": "a"},
+            "server": {"data_dir": "audit"},
+        },
+    )
+    draft = ConfigDraft.load(str(path))
+    draft.rename_provider("a", "b")
+    assert configure._review(draft, yes=True, dry_run=False) == 0
+    with sqlite3.connect(tmp_path / "audit/gateway.db") as db:
+        (row,) = db.execute("select details from ops_log").fetchall()
+    assert set(json.loads(row[0])["changed_fields"]) == {
+        "models.m",
+        "providers.a",
+        "providers.b",
+    }
+
+
+def test_unwritable_audit_store_never_reports_success(tmp_path: Path):
+    from llm_rosetta_gateway.cli import configure
+    from llm_rosetta_gateway.config.audit import ConfigAuditError
+    from llm_rosetta_gateway.config.edit import ConfigDraft
+
+    (tmp_path / "not-a-directory").write_text("regular file")
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"a": PROVIDER},
+            "models": {},
+            "server": {"data_dir": "not-a-directory"},
+        },
+    )
+    draft = ConfigDraft.load(str(path))
+    draft.rename_provider("a", "b")
+    with pytest.raises(
+        ConfigAuditError,
+        match="Config was saved, but its audit row could not be written",
+    ):
+        configure._review(draft, yes=True, dry_run=False)
+    assert "b" in json.loads(path.read_text())["providers"]
+
+
+def test_port_edit_preserves_legacy_logs_and_schema(tmp_path: Path, monkeypatch):
+    from llm_rosetta_gateway import cli
+
+    data = tmp_path / "audit"
+    data.mkdir()
+    legacy = data / "request_log.jsonl"
+    history = b'{"model":"historical"}\n'
+    legacy.write_bytes(history)
+    with sqlite3.connect(data / "gateway.db") as db:
+        db.execute(
+            "create table schema_version(version integer primary key, applied_at text)"
+        )
+    path = _config(tmp_path, {"server": {"data_dir": "audit", "port": 8000}})
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda *a, **kw: path.write_text(path.read_text().replace("8000", "8001")),
+    )
+    assert cli.serve_main(["--edit", "--config", str(path)]) == 0
+    assert legacy.read_bytes() == history
+    with sqlite3.connect(data / "gateway.db") as db:
+        assert db.execute("select version from schema_version").fetchall() == []
+        assert db.execute("select message from ops_log").fetchall() == [
+            ("Config server updated: server.port",)
+        ]
+
+
+@pytest.mark.parametrize("content", ["{", "[]"])
+def test_editor_rejects_invalid_document_without_audit(
+    tmp_path, monkeypatch, capsys, content
+):
+    from llm_rosetta_gateway import cli
+
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    path = _config(tmp_path, {"server": {"data_dir": "custom"}})
+    monkeypatch.setattr(
+        cli.subprocess, "run", lambda *a, **kw: path.write_text(content)
+    )
+    assert cli.serve_main(["--edit", "--config", str(path)]) == 1
+    assert "valid JSONC object" in capsys.readouterr().err
+    assert path.read_text() == content
+    assert not (tmp_path / "root/data/gateway.db").exists()
+    assert not (tmp_path / "custom/gateway.db").exists()

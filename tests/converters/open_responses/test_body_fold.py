@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from llm_rosetta import convert_response
 from llm_rosetta.converters.llm.open_responses import OpenResponsesConverter
 from llm_rosetta.ir.primitives import expand_response
 
@@ -207,6 +208,32 @@ class TestTheBodyShape:
         item = body["output"][0]
         assert item["type"] == "reasoning"
         assert item["content"] == [{"type": "reasoning_text", "text": "raw"}]
+
+    def test_chat_choices_keep_separate_text_in_responses_body(self):
+        body = convert_response(
+            {
+                "id": "chatcmpl-colors",
+                "model": "m",
+                "created": 1,
+                "choices": [
+                    {
+                        "index": i,
+                        "message": {"role": "assistant", "content": color},
+                        "finish_reason": "stop",
+                    }
+                    for i, color in enumerate(("red", "blue"))
+                ],
+            },
+            {"model": "m", "input": "colors"},
+            "open_responses",
+            "chat_completions",
+        )
+        items = body["output"]
+        assert [[part["text"] for part in item["content"]] for item in items] == [
+            ["red"],
+            ["blue"],
+        ]
+        assert len({item["id"] for item in items}) == 2
 
     def test_each_choice_gets_its_own_message_item(self):
         ir = _ir([{"type": "text", "text": "SAME"}], choices=2)

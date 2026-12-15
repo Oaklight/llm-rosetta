@@ -55,8 +55,8 @@ from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
-    prepare_failover,
-    record_failover,
+    failover_candidates,
+    failover_attempt,
 )
 from .metadata import (
     ProviderMetadataStore,
@@ -704,47 +704,35 @@ async def _failover_stream(
         The attempt's response and this request's merged profile, or ``None``
         when there will not be one.
     """
-    prepared = prepare_failover(
+    for new_route, new_pinfo, retry_body, next_budget in failover_candidates(
         config, selection, route, body, decision=decision, budget=budget
-    )
-    if prepared is None:
-        return None
-    new_route, new_pinfo, retry_body, next_budget = prepared
-    sub_profile: dict[str, Any] = {}
-    # The lane is resolved inside ``handle_streaming`` (``_lane_for_prepared``),
-    # against the provider it was handed; resolving it here too would be the
-    # same lookup twice, and the first could never be observed.
-    try:
-        response, sub_profile = await handle_streaming(
-            new_route,
-            new_pinfo,
-            retry_body,
-            reported_model=reported_model,
-            transport=transport,
-            resolver=resolver,
-            metadata_store=metadata_store,
-            extra_headers=extra_headers,
-            entry_id=entry_id,
-            request_log=request_log,
-            metrics=metrics,
-            persistence=persistence,
-            capture_state=capture_state,
-            preflight_token_count=preflight_token_count,
-            selection=selection,
-            config=config,
-            _failover_budget=next_budget,
-        )
-    finally:
-        # Same rule as the non-streaming path: whichever provider ran owns
-        # the outcome, including a failure.
-        record_failover(
-            profile,
-            route=route,
-            new_route=new_route,
-            decision=decision,
-            sub_profile=sub_profile,
-        )
-    return response, profile
+    ):
+        # The lane is resolved inside ``handle_streaming`` (``_lane_for_prepared``),
+        # against the provider it was handed; resolving it here too would be the
+        # same lookup twice, and the first could never be observed.
+        with failover_attempt(profile, route, new_route, decision) as details:
+            response, sub_profile = await handle_streaming(
+                new_route,
+                new_pinfo,
+                retry_body,
+                reported_model=reported_model,
+                transport=transport,
+                resolver=resolver,
+                metadata_store=metadata_store,
+                extra_headers=extra_headers,
+                entry_id=entry_id,
+                request_log=request_log,
+                metrics=metrics,
+                persistence=persistence,
+                capture_state=capture_state,
+                preflight_token_count=preflight_token_count,
+                selection=selection,
+                config=config,
+                _failover_budget=next_budget,
+            )
+            details.update(sub_profile)
+            return response, profile
+    return None
 
 
 async def _prepare_or_serve_mcp(

@@ -54,8 +54,8 @@ from .lifecycle import finish_attempt, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
-    prepare_failover,
-    record_failover,
+    failover_candidates,
+    failover_attempt,
 )
 from .fidelity import (
     _fidelity_check_and_dump,
@@ -231,52 +231,39 @@ async def _failover_response(
         budget is spent, or nothing else can serve.  The caller then reports
         the upstream's own refusal.
     """
-    prepared = prepare_failover(
+    for new_route, new_pinfo, retry_body, next_budget in failover_candidates(
         config, selection, route, body, decision=decision, budget=budget
-    )
-    if prepared is None:
-        return None
-    new_route, new_pinfo, retry_body, next_budget = prepared
-    sub_profile: dict[str, Any] = {}
-    try:
-        new_transport = (
-            resolver.for_provider(new_pinfo) if resolver is not None else transport
-        )
-    except MissingLaneTransport as exc:
-        response = error_response_for_source(
-            new_route.source_provider,
-            503,
-            lane_missing_message(exc.provider_name, exc.transport_key),
-        )
-        return response, profile
-    try:
-        response, sub_profile = await handle_non_streaming(
-            new_route,
-            new_pinfo,
-            retry_body,
-            transport=new_transport,
-            resolver=resolver,
-            metadata_store=metadata_store,
-            extra_headers=extra_headers,
-            persistence=persistence,
-            capture_state=capture_state,
-            entry_id=entry_id,
-            selection=selection,
-            config=config,
-            _failover_budget=next_budget,
-        )
-    finally:
-        # Recorded even when the second attempt raises: a failure produced by
-        # the provider that actually ran must not be attributed to the one
-        # that refused.
-        record_failover(
-            profile,
-            route=route,
-            new_route=new_route,
-            decision=decision,
-            sub_profile=sub_profile,
-        )
-    return response, profile
+    ):
+        try:
+            new_transport = (
+                resolver.for_provider(new_pinfo) if resolver is not None else transport
+            )
+        except MissingLaneTransport as exc:
+            response = error_response_for_source(
+                new_route.source_provider,
+                503,
+                lane_missing_message(exc.provider_name, exc.transport_key),
+            )
+            return response, profile
+        with failover_attempt(profile, route, new_route, decision) as details:
+            response, sub_profile = await handle_non_streaming(
+                new_route,
+                new_pinfo,
+                retry_body,
+                transport=new_transport,
+                resolver=resolver,
+                metadata_store=metadata_store,
+                extra_headers=extra_headers,
+                persistence=persistence,
+                capture_state=capture_state,
+                entry_id=entry_id,
+                selection=selection,
+                config=config,
+                _failover_budget=next_budget,
+            )
+            details.update(sub_profile)
+            return response, profile
+    return None
 
 
 async def close_resources(

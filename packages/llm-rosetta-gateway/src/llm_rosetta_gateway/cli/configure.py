@@ -19,6 +19,8 @@ from typing import Any
 
 from llm_rosetta.api import get_shim, list_shims
 
+from ._audit import commit_draft
+from ..config.audit import ConfigAuditError
 from ..config.edit import (
     KEEP,
     ConfigConflict,
@@ -627,7 +629,7 @@ def _review(draft: ConfigDraft, *, yes: bool, dry_run: bool) -> int:
         print("Not saved.")
         return 0
     try:
-        result = draft.commit()
+        result = commit_draft(draft)
     except ConfigConflict as exc:
         print(f"error: {exc}", file=sys.stderr)
         if _ask_bool("Reload from disk and discard the draft?", False):
@@ -636,6 +638,9 @@ def _review(draft: ConfigDraft, *, yes: bool, dry_run: bool) -> int:
             except ConfigEditError as reload_error:
                 print(f"error: {reload_error}", file=sys.stderr)
         return 1
+    except ConfigAuditError:
+        # The file was saved. Retrying this draft cannot restore its audit row.
+        raise
     except ConfigEditError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -763,6 +768,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.section:
             return _run_section(draft, args.section, yes=args.yes, dry_run=args.dry_run)
         return _main_loop(draft, yes=args.yes, dry_run=args.dry_run)
+    except ConfigAuditError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     except (EOFError, KeyboardInterrupt):
         print("\nCancelled; no changes written.", file=sys.stderr)
         return 130

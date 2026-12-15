@@ -193,10 +193,14 @@ class TestTheServerStart:
 
     def test_edit_opens_the_editor_and_does_not_serve(self, monkeypatch, served):
         opened = []
-        monkeypatch.setattr(cli, "_open_in_editor", lambda path: opened.append(path))
+        monkeypatch.setattr(
+            cli,
+            "_open_in_editor",
+            lambda path, directory: opened.append((path, directory)),
+        )
 
         assert cli.main(["--edit", "--config", "c.jsonc"]) == 0
-        assert opened == ["c.jsonc"] and "run" not in served
+        assert opened == [("c.jsonc", None)] and "run" not in served
 
     def test_the_version_flag(self, capsys):
         with pytest.raises(SystemExit) as info:

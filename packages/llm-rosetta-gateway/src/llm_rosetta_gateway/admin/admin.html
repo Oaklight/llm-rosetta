@@ -1410,7 +1410,7 @@
 <div class="settings-popup" id="settingsPopup" style="display:none"></div>
 
 <!-- Provider Modal -->
-<div class="modal-overlay" id="providerModal" data-scrim-close="pristine">
+<div class="modal-overlay" id="providerModal">
   <div class="modal modal-wide is-drawer" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="providerModalTitle">
     <div class="panel-head">
       <h3 id="providerModalTitle" data-i18n="modal.addProvider">Add Provider</h3>
@@ -1985,12 +1985,12 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     </div>
     <div id="fetchModelsContent" style="display:none">
       <div class="toolbar">
-        <input id="fetchModelSearch" placeholder="Filter models..." data-i18n-placeholder="label.filterModels" oninput="filterFetchedModels()">
+        <input id="fetchModelSearch" data-dialog-edits="ignore" placeholder="Filter models..." data-i18n-placeholder="label.filterModels" oninput="filterFetchedModels()">
         <button class="btn btn-sm" onclick="toggleAllFetched(true)" data-i18n="btn.selectAll">Select All</button>
         <button class="btn btn-sm" onclick="toggleAllFetched(false)" data-i18n="btn.deselectAll">Deselect All</button>
         <span class="fetch-count" id="fetchCount"></span>
       </div>
-      <div class="fetch-models-list" id="fetchModelsList"></div>
+      <div class="fetch-models-list" id="fetchModelsList" data-dialog-edits="selection"></div>
       <div class="prefix-group">
         <label data-i18n="label.modelPrefix">Prefix:</label>
         <input id="fetchPrefix" placeholder="e.g. myprefix/">
@@ -2265,7 +2265,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
 </div>
 
 <!-- Key Created Modal -->
-<div class="modal-overlay" id="keyCreatedModal" data-scrim-close="never">
+<div class="modal-overlay" id="keyCreatedModal" data-dismiss="explicit">
   <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="keyCreatedModalTitle">
     <h3 data-i18n="modal.keyCreated" id="keyCreatedModalTitle">Key Created</h3>
     <p style="font-size:13px;color:var(--text-dim);margin-bottom:12px" data-i18n="keys.copyWarning">Copy this key now. It will not be shown again in full.</p>
@@ -2313,7 +2313,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
 </div>
 
 <!-- Token Usage Modal -->
-<div class="modal-overlay" id="tokenUsageModal">
+<div class="modal-overlay" id="tokenUsageModal" data-dialog-edits="ignore">
   <div class="modal modal-wide" style="width:780px;max-width:95vw" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="tokenUsageModalTitle">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h3 style="margin:0" data-i18n="tokenUsage.title" id="tokenUsageModalTitle">Token Usage Details</h3>

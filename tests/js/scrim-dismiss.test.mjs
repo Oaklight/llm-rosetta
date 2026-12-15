@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  openDialog, closeDialog, watchDialogEdits, markDialogPristine, isDialogPristine,
+  bindScrimDismiss, openDialog, closeDialog, watchDialogEdits, markDialogPristine, isDialogPristine,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/dialog.js';
 
 // One rule for every panel: a click on the page behind a drawer closes it only
@@ -75,8 +75,9 @@ function fakePanel() {
   const listeners = {};
   return {
     listeners,
+    querySelectorAll: () => [],
     addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    fire(type) { for (const fn of listeners[type] || []) fn({ currentTarget: this }); },
+    fire(type, target) { for (const fn of listeners[type] || []) fn({ currentTarget: this, target }); },
   };
 }
 
@@ -188,14 +189,110 @@ test('opening a dialog watches it and starts it clean', () => {
   assert.match(body, /markDialogPristine\(panel\);/);
 });
 
-test('the overlay scrim asks the rule, not the provider module', () => {
-  const init = code('js/core/init.js');
+test('the overlay scrim protects an edited dialog without an opt-in', () => {
+  stubDocument();
+  const panel = fakePanel();
+  panel.focus = () => {};
+  const overlay = Object.assign(fakePanel(), {
+    id: 'keyLabelModal', dataset: {}, contains: node => node === panel,
+  });
+  const closed = [];
+  bindScrimDismiss(overlay, id => { closed.push(id); closeDialog(panel); });
+  const click = target => overlay.listeners.click[0]({ target });
+  openDialog(panel);
+  click(panel);
+  assert.deepEqual(closed, [], 'clicks inside the dialog are not scrim clicks');
+  panel.fire('input');
+  click(overlay);
+  assert.deepEqual(closed, [], 'an outside click must not discard an edit');
+  closeDialog(panel); // explicit cancellation
+  openDialog(panel);
+  click(overlay);
+  assert.deepEqual(closed, ['keyLabelModal'], 'the reopened form starts pristine');
+  overlay.dataset.dismiss = 'explicit';
+  openDialog(panel);
+  click(overlay);
+  assert.deepEqual(closed, ['keyLabelModal'], 'explicit-close-only dialogs stay open');
+  closeDialog(panel);
+});
 
-  assert.match(init, /from '\.\/dialog\.js'/);
-  assert.match(init, /rule === 'pristine' && !isDialogPristine\(m\)/);
-  // The old indirect lookup through `window` let a module's absence read as
-  // "pristine", which is how a missing predicate silently disabled the guard.
-  assert.doesNotMatch(init, /window\.providerFormPristine/);
+// The checkbox default is the fetched configuration, not the last click.
+// Bulk buttons assign `checked` directly; individual changes also bubble.
+test('pending additions and removals block the scrim until reverted', async () => {
+  stubDocument();
+  const panel = fakePanel();
+  panel.focus = () => {};
+  const listTag = readFileSync(join(ADMIN, 'admin.html'), 'utf8').match(/<div[^>]+id="fetchModelsList"[^>]*>/)[0];
+  assert.match(listTag, /data-dialog-edits="selection"/);
+  const existing = { checked: true, defaultChecked: true, dataset: { exists: 'true' } };
+  const added = { checked: false, defaultChecked: false, dataset: {} };
+  globalThis.window = globalThis;
+  globalThis.localStorage = { getItem: () => null };
+  document.documentElement = { getAttribute: () => null };
+  document.getElementById = () => ({});
+  document.querySelectorAll = selector => selector === '#fetchModelsList input[type="checkbox"]' ? [existing, added] : [];
+  await import('../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/components/fetch-models.js');
+  panel.querySelectorAll = selector => {
+    assert.equal(selector, '[data-dialog-edits="selection"] input[type="checkbox"]');
+    return [existing, added];
+  };
+  const overlay = Object.assign(fakePanel(), { dataset: {}, contains: el => el === panel });
+  let closed = false;
+  bindScrimDismiss(overlay, () => { closed = true; closeDialog(panel); });
+  const scrim = () => overlay.listeners.click[0]({ target: overlay });
+  openDialog(panel);
+  window.toggleAllFetched(true); // Select All; no DOM event
+  scrim();
+  assert.equal(closed, false);
+  window.toggleAllFetched(false); // Deselect All
+  assert.equal(isDialogPristine(panel), true);
+  existing.checked = false;
+  const checkbox = { closest: () => panel };
+  panel.fire('input', checkbox);
+  panel.fire('change', checkbox);
+  scrim();
+  assert.equal(closed, false);
+  existing.checked = true;
+  panel.fire('change', checkbox);
+  scrim();
+  assert.equal(closed, true);
+});
+
+test('usage filters do not count as edits and the secret needs explicit Close', async () => {
+  // Use the actual opener and the policy declared on each overlay in the page.
+  const html = readFileSync(join(ADMIN, 'admin.html'), 'utf8');
+  const listeners = {};
+  stubDocument();
+  document.addEventListener = (name, fn) => { listeners[name] = fn; };
+  document.documentElement = { getAttribute: () => null };
+  globalThis.window = globalThis;
+  globalThis.localStorage = { getItem: () => null };
+  const { openModal, closeModal } = await import('../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/utils.js');
+  for (const id of ['tokenUsageModal', 'keyCreatedModal']) {
+    const tag = html.match(new RegExp(`<div class="modal-overlay" id="${id}"[^>]*>`))[0];
+    const panel = fakePanel();
+    panel.focus = () => {};
+    const classes = new Set();
+    const overlay = Object.assign(fakePanel(), {
+      id, contains: el => el === panel, querySelector: () => panel,
+      classList: { contains: key => classes.has(key), add: key => classes.add(key), remove: key => classes.delete(key) },
+      dataset: { dismiss: tag.match(/data-dismiss="([^"]+)"/)?.[1] },
+    });
+    document.getElementById = () => overlay;
+    bindScrimDismiss(overlay, closeModal);
+    openModal(id);
+    if (id === 'tokenUsageModal') {
+      panel.fire('change', { closest: selector => selector === '[data-dialog-edits]' && tag.includes('data-dialog-edits="ignore"') ? overlay : null });
+    }
+    overlay.listeners.click[0]({ target: overlay });
+    if (id === 'keyCreatedModal') {
+      assert.ok(classes.has('open'), 'backdrop must not discard the key');
+      listeners.keydown({ key: 'Escape' });
+      assert.ok(classes.has('open'), 'Escape must not discard the key');
+      closeModal(id);
+    }
+    assert.equal(classes.has('open'), false);
+  }
 });
 
 test('the provider drawer delegates instead of snapshotting', () => {

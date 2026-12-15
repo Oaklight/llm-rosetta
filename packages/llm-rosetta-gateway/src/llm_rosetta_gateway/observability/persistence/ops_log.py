@@ -3,13 +3,63 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from typing import Any
 
 from ._common import (
+    _DB_FILENAME,
     _and,
     _where,
 )
 from ._state import _StoreState
+
+
+# SQLite stores this SQL literally in sqlite_master; keep its original spacing.
+_OPS_LOG_SCHEMA = """
+            CREATE TABLE IF NOT EXISTS ops_log (
+                id          TEXT PRIMARY KEY,
+                timestamp   TEXT NOT NULL,
+                event_type  TEXT NOT NULL,
+                severity    TEXT NOT NULL,
+                message     TEXT NOT NULL,
+                details     TEXT,
+                source      TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_ol_timestamp
+                ON ops_log(timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_ol_event_type
+                ON ops_log(event_type);
+            CREATE INDEX IF NOT EXISTS idx_ol_severity_ts
+                ON ops_log(severity, timestamp DESC);
+"""
+_INSERT_OPS_LOG = (
+    "INSERT OR IGNORE INTO ops_log "
+    "(id, timestamp, event_type, severity, message, details, source) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?)"
+)
+
+
+def _row_values(entry: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        entry["id"],
+        entry["timestamp"],
+        entry["event_type"],
+        entry["severity"],
+        entry["message"],
+        json.dumps(entry["details"]) if entry.get("details") else None,
+        entry.get("source"),
+    )
+
+
+def append_offline_entry(data_dir: str, entry: dict[str, Any]) -> None:
+    """Write one CLI audit row without starting gateway database maintenance."""
+    directory = Path(data_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(directory / _DB_FILENAME)) as db, db:
+        db.executescript(_OPS_LOG_SCHEMA)
+        db.execute(_INSERT_OPS_LOG, _row_values(entry))
 
 
 class _OpsLogMixin(_StoreState):
@@ -39,21 +89,7 @@ class _OpsLogMixin(_StoreState):
         if not entries:
             return
         await self._conn.executemany(
-            "INSERT OR IGNORE INTO ops_log "
-            "(id, timestamp, event_type, severity, message, details, source) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    e["id"],
-                    e["timestamp"],
-                    e["event_type"],
-                    e["severity"],
-                    e["message"],
-                    json.dumps(e["details"]) if e.get("details") else None,
-                    e.get("source"),
-                )
-                for e in entries
-            ],
+            _INSERT_OPS_LOG, [_row_values(entry) for entry in entries]
         )
         await self._conn.commit()
         if _skip_prune:

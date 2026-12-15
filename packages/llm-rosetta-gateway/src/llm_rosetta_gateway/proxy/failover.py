@@ -4,9 +4,9 @@ Two kinds of refusal qualify, and they leave different parts of the route
 standing:
 
 - A **credential-level** one — an allowance that ran out (a ``429`` the quota
-  probe can explain, or a ``402``) — is one key's state.  Every lane of that
-  provider shares the key, so the provider leaves the route for the rest of the
-  request and the model's other providers may serve.
+  probe can explain, or a ``402``) — removes the refusing provider. Other
+  providers sharing its ring may serve with an untried eligible key. A keyless
+  refusal removes only the provider that answered.
 - A **content-level** one — a transient upstream status (``5xx``, ``408``,
   ``529``), or a first token that never came — is about the upstream model that
   answered.  Only that lane leaves, the provider's siblings are tried first,
@@ -17,11 +17,10 @@ routing one — the second one is a different prompt cache and possibly a
 different model build — so it is opt-in per model (``failover_on_error``, or
 the older ``failover_on_quota``).  What a content-level refusal may spend is
 :class:`FailoverBudget` — one sibling retry, then one cross-provider retry.  A
-credential-level refusal is not capped by a count: it excludes the account
-that refused and asks the resolver again, so the walk covers the route's
-remaining accounts and stops when there are none.
+credential-level refusal removes at least the provider that refused, so the
+walk is bounded by the number of providers on the route.
 
-Both handlers use this module the same way: ask :func:`prepare_failover`, and
+Both handlers use this module the same way: ask :func:`failover_candidates`, and
 when it returns a target, run the whole request again against it and record the
 outcome with :func:`record_failover`.  The streaming handler reaches this
 before it has written anything to the client, which is the only point at which
@@ -30,12 +29,17 @@ a different answer can still be given.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..transport.provider_info import NoUntriedCredential
 from ..routing.failover import (
     reselect_after_credential_refusal,
     reselect_after_lane_refusal,
+    reselect_after_provider_denial,
+    reselect_after_unusable_provider,
 )
 
 from .lifecycle import current_lifecycle
@@ -58,9 +62,8 @@ class FailoverBudget:
     that lane has none left, or its sibling refused in turn — another
     provider.  That bounds a request's *content* retries at two.
 
-    A credential-level refusal is not counted here.  It excludes one account
-    and asks the resolver again; the exclusion set only grows, so the walk is
-    bounded by the route's accounts rather than by a retry count.  The count
+    A credential-level refusal is not counted here. Each refusal excludes a
+    provider; the walk is bounded by the route rather than by a retry count.  The count
     is why a request with four lanes, two unpaid, used to come back 402 with
     two healthy accounts untouched.
     """
@@ -117,13 +120,13 @@ def admit_route(
             config, "model_failover", {}
         ):
             return None
-        target = reselect_after_credential_refusal(
+        target = reselect_after_provider_denial(
             selection, exclude=provider, resolve=config.resolve
         )
     return target
 
 
-def prepare_failover(
+def failover_candidates(
     config: GatewayConfig | None,
     selection: SelectionContext,
     route: ResolvedRoute,
@@ -131,29 +134,28 @@ def prepare_failover(
     *,
     decision: RefusalDecision,
     budget: FailoverBudget,
-) -> tuple[ResolvedRoute, ProviderInfo, dict[str, Any], FailoverBudget] | None:
+) -> Iterator[tuple[ResolvedRoute, ProviderInfo, dict[str, Any], FailoverBudget]]:
     """Decide whether this request may be tried on another lane or provider.
 
     The model must have opted in — a different lane is a different prompt
     cache and possibly a different model build — and the budget must still
     allow the attempt the refusal earns.
 
-    Returns:
-        ``(route, provider_info, body, budget)`` for the next attempt, with the
-        body carrying the new lane's upstream model name and the budget
-        recording what the attempt spends, or ``None`` when there will not be
-        one.
+    Yields:
+        A route, transport config, rewritten body and budget for a retry.
+        The caller returns after a send. It asks for another candidate only
+        when the previous candidate lost its last eligible key before sending.
     """
     from ..observability.logging import get_logger
     from .errors import RefusalScope
 
     if config is None:
-        return None
+        return
     if selection.model not in getattr(config, "model_failover", {}):
-        return None
+        return
     if decision.scope is RefusalScope.LANE:
         if budget.spent >= _CONTENT_RETRIES:
-            return None
+            return
         if not budget.lane_retried:
             target = reselect_after_lane_refusal(
                 selection, lane=_refused_lane(selection, route), resolve=config.resolve
@@ -167,46 +169,43 @@ def prepare_failover(
                 try_siblings=False,
             )
         else:
-            return None
+            return
     else:
-        # A credential-level refusal is one account's state: exclude every
-        # lane of the provider that refused and keep walking.  The budget used
-        # to stop after one cross-provider retry, which ended the request on
-        # the second refusal even when the route held more accounts — four
-        # lanes, two unpaid, two healthy, and the client got the 402.  The
-        # exclusion set only grows and the resolver picks from what is left,
-        # so the walk is bounded by the route, not by a count.
+        # Each credential refusal excludes at least this provider, even when
+        # another channel can use the next key. The route bounds the walk.
         target = reselect_after_credential_refusal(
             selection, exclude=route.provider_name, resolve=config.resolve
         )
-    target = admit_route(config, selection, target)
-    if target is None:
-        if decision.scope is RefusalScope.CREDENTIAL:
-            # The client receives the upstream's own refusal, whatever status
-            # it was, so this line is the only trace of why the request was
-            # not tried anywhere else: the route had no other usable lane.
-            get_logger().warning(
-                "No other lane for model %s after %s on %s; "
-                "returning the upstream refusal",
-                selection.model,
-                getattr(decision.signal, "reason", None) or "upstream refusal",
-                lane_label(route.provider_name, route.upstream_model),
-            )
-        return None
-    new_route, new_pinfo = target
-    reason = getattr(decision.signal, "reason", None) or "upstream refusal"
-    get_logger().warning(
-        "Upstream failover for model %s: %s -> %s (%s)",
-        selection.model,
-        lane_label(route.provider_name, route.upstream_model),
-        lane_label(new_route.provider_name, new_route.upstream_model),
-        reason,
-    )
-    retry_body = dict(body)
-    # The client's model name may have been replaced by the first lane's
-    # upstream alias; the next lane gets its own, or the original name.
-    retry_body["model"] = new_route.upstream_model or selection.model
-    return new_route, new_pinfo, retry_body, budget.after(route, new_route)
+    while (target := admit_route(config, selection, target)) is not None:
+        new_route, new_pinfo = target
+        new_pinfo = new_pinfo.without_credentials(
+            selection.refused_credentials.get(new_pinfo.key_ring, frozenset())
+        )
+        reason = getattr(decision.signal, "reason", None) or "upstream refusal"
+        get_logger().warning(
+            "Upstream failover for model %s: %s -> %s (%s)",
+            selection.model,
+            lane_label(route.provider_name, route.upstream_model),
+            lane_label(new_route.provider_name, new_route.upstream_model),
+            reason,
+        )
+        retry_body = dict(body)
+        # The client's model name may have been replaced by the first lane's
+        # upstream alias; the next lane gets its own, or the original name.
+        retry_body["model"] = new_route.upstream_model or selection.model
+        yield new_route, new_pinfo, retry_body, budget.after(route, new_route)
+        # Only an unsent candidate resumes this iterator. It cannot take another
+        # turn, and its admission cost no send and no retry budget.
+        target = reselect_after_unusable_provider(
+            selection, exclude=new_route.provider_name, resolve=config.resolve
+        )
+    if decision.scope is RefusalScope.CREDENTIAL:
+        get_logger().warning(
+            "No other lane for model %s after %s on %s; returning the upstream refusal",
+            selection.model,
+            getattr(decision.signal, "reason", None) or "upstream refusal",
+            lane_label(route.provider_name, route.upstream_model),
+        )
 
 
 class RoutedModel(Protocol):
@@ -261,6 +260,38 @@ def _refused_lane(selection: SelectionContext, route: ResolvedRoute) -> EntryKey
     if selection.chosen is not None:
         return selection.chosen.key
     return (route.provider_name, route.upstream_model)
+
+
+@contextmanager
+def failover_attempt(
+    profile: dict[str, Any],
+    route: ResolvedRoute,
+    new_route: ResolvedRoute,
+    decision: RefusalDecision,
+) -> Iterator[dict[str, Any]]:
+    """Attribute a sent retry to its provider, even when its handler raises."""
+    details: dict[str, Any] = {}
+    sent = True
+    try:
+        yield details
+    except NoUntriedCredential:
+        # The ring changed during preparation. No request was sent; keep the
+        # first provider's error and leave the retry's breaker untouched.
+        sent = False
+        ctx = current_lifecycle()
+        if ctx is not None:
+            ctx.cancel_unsent_attempt()
+    finally:
+        # An ordinary exception is still an outcome of the retry, not of the
+        # original provider. Only the unsent-credential case has no outcome.
+        if sent:
+            record_failover(
+                profile,
+                route=route,
+                new_route=new_route,
+                decision=decision,
+                sub_profile=details,
+            )
 
 
 def record_failover(

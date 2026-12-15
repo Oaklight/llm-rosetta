@@ -56,6 +56,22 @@ _SERVER_ITEM_INTRINSIC_KINDS: frozenset[str] = frozenset(_ITEM_TO_INTRINSIC_KIND
 _SERVER_RESULT_ITEM_TYPES: frozenset[str] = frozenset(_INTRINSIC_RESULT_TYPES)
 
 
+def _part_key(chunk: dict[str, Any]) -> tuple[int, int]:
+    return chunk.get("output_index", 0), chunk.get("content_index", 0)
+
+
+def _refusal_delta(
+    text: str, key: tuple[int, int], context: StreamContext | None
+) -> RefusalDeltaEvent:
+    event = RefusalDeltaEvent(type="refusal_delta", refusal=text)
+    if isinstance(context, OpenResponsesStreamContext):
+        lengths = context._inbound_refusal_lengths
+        lengths[key] = lengths.get(key, 0) + len(text)
+        if key in context._inbound_part_blocks:
+            event["block_index"] = context._inbound_part_blocks[key]
+    return event
+
+
 class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
     """Handlers that turn Responses SSE events into IR stream events."""
 
@@ -217,12 +233,23 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         context: StreamContext | None,
         events: list[IRStreamEvent],
     ) -> None:
-        events.append(
-            RefusalDeltaEvent(
-                type="refusal_delta",
-                refusal=chunk.get("delta", ""),
-            )
-        )
+        events.append(_refusal_delta(chunk.get("delta", ""), _part_key(chunk), context))
+
+    def _handle_p_refusal_done_to_ir(
+        self,
+        chunk: dict[str, Any],
+        context: StreamContext | None,
+        events: list[IRStreamEvent],
+    ) -> None:
+        if not isinstance(context, OpenResponsesStreamContext):
+            # A stateless reader cannot distinguish an unsent suffix from
+            # repeated deltas. Keep its existing delta-only semantics.
+            return
+        key = _part_key(chunk)
+        sent = context._inbound_refusal_lengths.get(key, 0)
+        suffix = chunk.get("refusal", "")[sent:]
+        if suffix:
+            events.append(_refusal_delta(suffix, key, context))
 
     def _handle_p_output_item_added_to_ir(
         self,
@@ -508,6 +535,8 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             elif part_type == "refusal":
                 block_type = "refusal"
             block_index = context.next_block_index()
+            if isinstance(context, OpenResponsesStreamContext):
+                context._inbound_part_blocks[_part_key(chunk)] = block_index
             event = ContentBlockStartEvent(
                 type="content_block_start",
                 block_index=block_index,
@@ -536,11 +565,13 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         events: list[IRStreamEvent],
     ) -> None:
         if context is not None:
-            events.append(
-                ContentBlockEndEvent(
-                    type="content_block_end",
-                    block_index=context.current_block_index,
+            block_index = context.current_block_index
+            if isinstance(context, OpenResponsesStreamContext):
+                block_index = context._inbound_part_blocks.get(
+                    _part_key(chunk), block_index
                 )
+            events.append(
+                ContentBlockEndEvent(type="content_block_end", block_index=block_index)
             )
 
     def _handle_p_output_item_done_to_ir(
@@ -812,6 +843,7 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         ResponsesEventType.RESPONSE_INCOMPLETE: "_handle_p_response_completed_to_ir",
         ResponsesEventType.RESPONSE_FAILED: "_handle_p_response_failed_to_ir",
         ResponsesEventType.REFUSAL_DELTA: "_handle_p_refusal_delta_to_ir",
+        ResponsesEventType.REFUSAL_DONE: "_handle_p_refusal_done_to_ir",
     }
 
     _IR_TO_P_DISPATCH: dict[str, str] = {

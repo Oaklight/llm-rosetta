@@ -36,6 +36,7 @@ from ..observability.logging import get_logger
 from ..maintenance.dumps import DeferredDumpStore
 from ..middleware.circuit_breaker import CircuitBreaker
 from ..error_codes.envelopes import detect_api_format, format_error_response
+from ..transport.provider_info import clear_active_credential
 from ..middleware.headers import get_request_id
 from ..middleware.request_context import request_context_var
 from ..ops.proxy import record_proxy_request
@@ -103,8 +104,8 @@ class LifecycleContext:
     ) -> None:
         """Record routing facts the handler has resolved.
 
-        Only the arguments that are not ``None`` are applied, so a caller can
-        fill in the model first and the target provider later.
+        Recording a provider replaces its lane, including a missing upstream
+        alias. Updates to other facts leave the lane unchanged.
         """
         if source_format is not None:
             self.source_format = source_format
@@ -112,7 +113,7 @@ class LifecycleContext:
             self.target_format = target_format
         if provider_name is not None:
             self.provider_name = provider_name
-        if upstream_model is not None:
+        if provider_name is not None or upstream_model is not None:
             self.upstream_model = upstream_model
         if model is not None:
             self.model = model
@@ -150,8 +151,13 @@ class LifecycleContext:
         if self._reserved_for != provider and not self.reserve_attempt(provider):
             return self.breaker_rejection(provider)
         self._reserved_for = None
-        self._probe = None
         return None
+
+    def cancel_unsent_attempt(self) -> None:
+        """Release an admission when credential selection stopped the send."""
+        if self._breaker is not None and self._probe is not None:
+            self._breaker.release_unused_probe(self._probe)
+        self._breaker = self._probe = self._reserved_for = None
 
     def finish_attempt(self, status: int) -> None:
         """Settle exactly one admission; an unsent request has no outcome."""
@@ -211,6 +217,7 @@ def current_lifecycle() -> LifecycleContext | None:
 
 def start_attempt(provider: str) -> Response | None:
     """Admit a transport send inside the instrumented request lifecycle."""
+    clear_active_credential()
     ctx = current_lifecycle()
     return ctx.start_attempt(provider) if ctx is not None else None
 
