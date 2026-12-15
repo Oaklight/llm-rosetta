@@ -555,11 +555,16 @@ def _call(handler, app, *args, body=None):
     return response.status_code, json.loads(response.body)
 
 
-def _tools(ext_dir: Path, ext_id: str, *, npm: bool = False) -> Path:
-    root = ext_dir.parent / "tools" / ext_id
-    (root / ("npm-1.0.0" if npm else "release-1.0.0")).mkdir(parents=True)
-    (root / "installed.json").write_text("{}")
-    return root
+@pytest.fixture
+def installed_tool(tmp_path: Path, monkeypatch) -> Path:
+    """Stage an installed acme program under ROOT, not beside the extensions."""
+    root = tmp_path / "runtime"
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(root))
+    monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
+    program = root / "tools" / "acme"
+    (program / "release-1.0.0").mkdir(parents=True)
+    (program / "installed.json").write_text("{}")
+    return program
 
 
 @pytest.fixture
@@ -575,9 +580,10 @@ def reloads(monkeypatch) -> list:
 
 
 class TestRemovingAnExtension:
-    def test_the_plan_lists_what_would_go_and_changes_nothing(self, ext_dir):
+    def test_the_plan_lists_what_would_go_and_changes_nothing(
+        self, ext_dir, installed_tool
+    ):
         _install(ext_dir, "acme")
-        root = _tools(ext_dir, "acme")
         app, _ = _ops_app()
 
         status, plan = _call(extensions_route.get_extension_removal_plan, app, "acme")
@@ -585,8 +591,10 @@ class TestRemovingAnExtension:
         assert status == 200 and plan["origin"] == "directory" and plan["removable"]
         paths = [row["path"] for row in plan["delete"]]
         assert str(ext_dir / "llm_rosetta_ext" / "acme") in paths
-        assert str(root) in paths
-        assert (ext_dir / "llm_rosetta_ext" / "acme").is_dir() and root.is_dir()
+        assert str(installed_tool) in paths
+        assert (
+            ext_dir / "llm_rosetta_ext" / "acme"
+        ).is_dir() and installed_tool.is_dir()
 
     def test_an_unknown_extension_has_no_plan(self, ext_dir):
         app, _ = _ops_app()
@@ -594,10 +602,9 @@ class TestRemovingAnExtension:
         assert (status, body["reason"]) == (404, "unknown_extension")
 
     def test_it_removes_the_extension_and_its_programs_and_reloads(
-        self, ext_dir, reloads
+        self, ext_dir, reloads, installed_tool
     ):
         _install(ext_dir, "acme")
-        root = _tools(ext_dir, "acme")
         app, log = _ops_app()
 
         status, body = _call(
@@ -607,7 +614,7 @@ class TestRemovingAnExtension:
         assert status == 200 and body["extension"] == "acme"
         assert body["failed"] == [] and body["reload_error"] is None
         assert not (ext_dir / "llm_rosetta_ext" / "acme").exists()
-        assert not root.exists()
+        assert not installed_tool.exists()
         assert reloads == [1]
         entry = log.add.call_args[0][0]
         assert entry.event_type == "extension_remove"
@@ -627,13 +634,12 @@ class TestRemovingAnExtension:
         assert log.add.call_args[0][0].details["replace"] is True
 
     def test_an_image_extension_is_refused_and_nothing_is_deleted(
-        self, ext_dir, tmp_path, monkeypatch, reloads
+        self, ext_dir, tmp_path, monkeypatch, reloads, installed_tool
     ):
         from llm_rosetta_gateway.shims import extension_view
 
         site = tmp_path / "site-packages" / "acme"
         site.mkdir(parents=True)
-        root = _tools(ext_dir, "acme")
         monkeypatch.setattr(
             extension_view, "locate_extension", lambda ext_id: (site, "0.1.0")
         )
@@ -645,7 +651,7 @@ class TestRemovingAnExtension:
 
         assert (status, body["reason"]) == (409, "not_removable")
         assert "rebuild the image" in body["error"]
-        assert site.is_dir() and root.is_dir() and reloads == []
+        assert site.is_dir() and installed_tool.is_dir() and reloads == []
         log.add.assert_not_called()
 
     def test_an_unknown_extension_is_a_404(self, ext_dir, reloads):
