@@ -499,7 +499,7 @@ def _admit_route(
     model: str,
     source_format: str,
     excluded: frozenset[str],
-    path: str,
+    request: Any,
 ) -> tuple[TypedRoute, frozenset[str], Response | None]:
     """Skip a breaker-denied provider using the typed pool's normal resolver."""
     ctx = current_lifecycle()
@@ -517,7 +517,7 @@ def _admit_route(
                 pass
         if target is None:
             route = preferred
-            rejection = ctx.breaker_rejection(preferred.provider_name, path)
+            rejection = ctx.breaker_rejection(preferred.provider_name, request.path)
             break
         route = target
     ctx.note_route(
@@ -559,7 +559,7 @@ async def handle_typed_request(
     refreshed = False
     while True:
         route, excluded, rejection = _admit_route(
-            config, handler, route, model, source_format, excluded, request.path
+            config, handler, route, model, source_format, excluded, request
         )
         if rejection is not None:
             return rejection
