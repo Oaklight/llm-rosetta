@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import zlib
 from collections.abc import AsyncIterator, Mapping
 from typing import Any, cast
 
@@ -21,7 +22,6 @@ from llm_rosetta.contracts.transport import TransportProvider
 from llm_rosetta_gateway._vendor import httpclient
 from llm_rosetta_gateway._vendor.httpclient import (
     HttpClientError,
-    HttpConnectionError,
     HttpTimeoutError,
     Response as HttpResponse,
     StreamingResponse as HttpStreamingResponse,
@@ -65,7 +65,7 @@ class HttpUpstreamStream(UpstreamStream):
             raw = await self._resp.aread()
         except HttpTimeoutError as exc:
             raise UpstreamTimeoutError(str(exc)) from exc
-        except HttpConnectionError as exc:
+        except (HttpClientError, zlib.error) as exc:
             raise UpstreamConnectionError(str(exc)) from exc
         return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
 
@@ -85,7 +85,7 @@ class HttpUpstreamStream(UpstreamStream):
                     logger.warning("Skipping malformed SSE data: %s", event.data[:200])
         except HttpTimeoutError as exc:
             raise UpstreamTimeoutError(str(exc)) from exc
-        except HttpConnectionError as exc:
+        except (HttpClientError, zlib.error) as exc:
             raise UpstreamConnectionError(str(exc)) from exc
 
     async def close(self) -> None:

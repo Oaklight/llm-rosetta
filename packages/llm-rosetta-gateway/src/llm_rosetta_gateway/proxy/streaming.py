@@ -64,7 +64,7 @@ from .metadata import (
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
-from .stream_reads import FirstEventExpired, open_stream, stream_chunks
+from .stream_reads import FirstEventExpired, close_quietly, open_stream, stream_chunks
 from .engine import serve_mcp_stream
 from .tool_search_bridge import bridge_for
 from .mcp_loop import declares_mcp, state_from_pipeline
@@ -1049,7 +1049,7 @@ async def handle_streaming(  # noqa: C901
             break
 
         stream_error_code = stream.status_code
-        await stream.close()
+        await close_quietly(stream)
         stream = None
 
         finish_attempt(stream_error_code)
