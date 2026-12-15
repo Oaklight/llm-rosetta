@@ -220,7 +220,7 @@ function _formatRow(shim) {
   const used = normalizeUsedBy(shim.used_by);
   const blocked = shim.enabled !== false && used.list.length > 0;
   const usedNote = usedByHtml(shim.used_by);
-  const title = blocked ? usedByText(shim.used_by) : t('shimPage.switchHint');
+  const title = blocked ? t('usedBy.blockedHint', { detail: usedByText(shim.used_by) }) : t('shimPage.switchHint');
   return `<div class="shim-row${shim.enabled === false ? ' is-off' : ''}">`
     + `<span class="shim-row-name">${esc(labelOf(shim))}</span>${type}${free}`
     + `<button type="button" class="shim-row-add"`
@@ -240,7 +240,7 @@ function _orphanActions(vendor, rows) {
   const users = new Set(normalizeUsedBy(rows.flatMap((row) => row.used_by || [])).list
     .map((row) => row.name));
   const blocked = enabled && users.size > 0;
-  const title = blocked ? usedByText(rows.flatMap((row) => row.used_by || [])) : '';
+  const title = blocked ? t('usedBy.blockedHint', { detail: usedByText(rows.flatMap((row) => row.used_by || [])) }) : '';
   return `<div class="shim-orphan-actions">`
     + `<span class="ext-row-line is-warn">${esc(rows[0].reason || t('shimSrc.orphanProvides'))}</span>`
     + `<button type="button" class="btn btn-sm" onclick="jumpToAvailableVendor(${jsArg(vendor)})">${esc(t('shimPage.orphanReinstall'))}</button>`

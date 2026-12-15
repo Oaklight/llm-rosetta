@@ -228,7 +228,7 @@ function _extensionCard(ext) {
   const users = normalizeUsedBy(usedValues).list;
   const blocked = actions.canToggle && !actions.disabled && users.length > 0;
   const usedNote = usedByHtml(usedValues);
-  const blockedTitle = blocked ? usedByText(usedValues) : '';
+  const blockedTitle = blocked ? t('usedBy.blockedHint', { detail: usedByText(usedValues) }) : '';
   const line = updateLine(ext, update);
   const skipped = skippedDeclaration(_catalog, ext.id);
   const shims = ext.shims || ext.provides_shims || [];

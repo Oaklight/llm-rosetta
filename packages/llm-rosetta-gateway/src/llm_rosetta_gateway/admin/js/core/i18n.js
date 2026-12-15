@@ -631,7 +631,7 @@ export const I18N = {
     'error.baseUrlRequired':'The base URL is required.',
     'error.typeRequired':'Choose a top level for the LLM endpoint.',
     'shimPage.sourceOnlyTitle':'Available in Extensions', 'shimPage.sourceOnlyHint':'{name} is not loaded here. It is listed in Extensions under {source}; install its extension there.', 'shimPage.sourceOnlyAction':'View in Extensions', 'hint.staleBuild':'This tab is running an older build of the panel than the backend now serving it. Reload the page (Ctrl/Cmd+Shift+R) to pick up the current one.',
-    'usedBy.count':'{n} providers referencing', 'usedBy.countOne':'1 provider referencing', 'usedBy.breakdown':' · {on} enabled / {off} disabled', 'usedBy.enabled':'enabled', 'usedBy.disabled':'disabled', 'usedBy.listTitle':'Referencing providers',
+    'usedBy.count':'{n} providers referencing', 'usedBy.countOne':'1 provider referencing', 'usedBy.breakdown':' · {on} enabled / {off} disabled', 'usedBy.blockedHint':'Still referenced by providers; cannot disable: {detail}', 'usedBy.enabled':'enabled', 'usedBy.disabled':'disabled', 'usedBy.listTitle':'Referencing providers',
   },
   zh: {
     'btn.logout':'\u9000\u51fa\u767b\u5f55',
@@ -1247,7 +1247,7 @@ export const I18N = {
     'error.baseUrlRequired':'Base URL \u4e3a\u5fc5\u586b\u9879\u3002',
     'error.typeRequired':'\u8bf7\u4e3a LLM \u7aef\u70b9\u9009\u62e9\u9876\u5c42\u7c7b\u578b\u3002',
     'shimPage.sourceOnlyTitle':'\u5728\u201c\u6269\u5c55\u201d\u4e2d\u53ef\u5b89\u88c5', 'shimPage.sourceOnlyHint':'{name} \u5f53\u524d\u672a\u52a0\u8f7d\uff1b\u5b83\u5728\u201c\u6269\u5c55\u201d\u9875\u7684 {source} \u6765\u6e90\u4e2d\u53ef\u89c1\uff0c\u53ef\u5728\u90a3\u91cc\u5b89\u88c5\u5bf9\u5e94\u6269\u5c55\u3002', 'shimPage.sourceOnlyAction':'\u5728\u201c\u6269\u5c55\u201d\u4e2d\u67e5\u770b', 'hint.staleBuild':"\u6b64\u6807\u7b7e\u9875\u8fd0\u884c\u7684\u9762\u677f\u7248\u672c\u65e9\u4e8e\u540e\u7aef\u5f53\u524d\u63d0\u4f9b\u7684\u7248\u672c\u3002\u8bf7\u91cd\u65b0\u52a0\u8f7d\u9875\u9762\uff08Ctrl/Cmd+Shift+R\uff09\u4ee5\u4f7f\u7528\u6700\u65b0\u7248\u672c\u3002",
-    'usedBy.count':'{n} \u4e2a\u670d\u52a1\u65b9\u5f15\u7528', 'usedBy.countOne':'1 \u4e2a\u670d\u52a1\u65b9\u5f15\u7528', 'usedBy.breakdown':' \u00b7 {on} \u542f\u7528 / {off} \u505c\u7528', 'usedBy.enabled':'\u542f\u7528', 'usedBy.disabled':'\u505c\u7528', 'usedBy.listTitle':'\u5f15\u7528\u7684\u670d\u52a1\u65b9',
+    'usedBy.count':'{n} \u4e2a\u670d\u52a1\u65b9\u5f15\u7528', 'usedBy.countOne':'1 \u4e2a\u670d\u52a1\u65b9\u5f15\u7528', 'usedBy.breakdown':' \u00b7 {on} \u542f\u7528 / {off} \u505c\u7528', 'usedBy.blockedHint':'\u4ecd\u6709\u670d\u52a1\u65b9\u5f15\u7528\uff0c\u65e0\u6cd5\u505c\u7528\uff1a{detail}', 'usedBy.enabled':'\u542f\u7528', 'usedBy.disabled':'\u505c\u7528', 'usedBy.listTitle':'\u5f15\u7528\u7684\u670d\u52a1\u65b9',
   },
 };
 
