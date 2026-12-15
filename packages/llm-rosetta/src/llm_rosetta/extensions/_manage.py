@@ -27,7 +27,7 @@ from ._install import (
     remove_extension,
 )
 
-from ._tools import _read_state
+from ._tools import _read_state, _receipt_owners
 
 #: The links of the shared Node.js; kept in step with ``_tools._NODE_LINKS``.
 _NODE_LINKS = ("node", "npm", "npx")
@@ -221,34 +221,44 @@ def plan_removal(
     tools_root = Path(tools) if tools is not None else tools_dir()
     own = tools_root / ext_id
     keep: list[PathEntry] = []
-    if own.is_dir() and _read_state(own).get("extensions_dir") != str(target.resolve()):
-        # An id is not proof of ownership: two extension directories can share
-        # one tools override. Older receipts have no owner; keep them too.
-        keep.append(
-            PathEntry(
-                str(own), 0, "installed by another or unknown extensions directory"
-            )
+    if own.is_dir():
+        owners = _receipt_owners(_read_state(own))
+        owner = str(target.resolve())
+        # Preserve for unknown/legacy/malformed receipts.  A receipt can list
+        # several extension directories; keep the tool while another live copy
+        # still has this id, even when the removing directory installed it.
+        other = any(
+            other != owner and (Path(other) / NAMESPACE / ext_id).is_dir()
+            for other in owners
         )
-    elif own.is_dir():
-        delete += [_entry(link) for link in _shared_links(tools_root, ext_id)]
-        delete.append(_entry(own))
-        node = tools_root / "node"
-        users = _npm_users(tools_root, ext_id)
-        if node.is_dir() and users:
+        if owner not in owners or other:
             keep.append(
                 PathEntry(
-                    str(node),
+                    str(own),
                     0,
-                    f"still used by: {', '.join(users)}",
+                    "installed by another or unknown extensions directory",
                 )
             )
-        elif node.is_dir():
-            delete.append(_entry(node))
-            delete += [
-                _entry(link)
-                for name in _NODE_LINKS
-                if (link := tools_root / "bin" / name).is_symlink()
-            ]
+        else:
+            delete += [_entry(link) for link in _shared_links(tools_root, ext_id)]
+            delete.append(_entry(own))
+            node = tools_root / "node"
+            users = _npm_users(tools_root, ext_id)
+            if node.is_dir() and users:
+                keep.append(
+                    PathEntry(
+                        str(node),
+                        0,
+                        f"still used by: {', '.join(users)}",
+                    )
+                )
+            elif node.is_dir():
+                delete.append(_entry(node))
+                delete += [
+                    _entry(link)
+                    for name in _NODE_LINKS
+                    if (link := tools_root / "bin" / name).is_symlink()
+                ]
     return RemovalPlan(ext_id, version, "directory", True, tuple(delete), tuple(keep))
 
 

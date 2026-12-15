@@ -212,6 +212,36 @@ def _read_state(root: Path) -> dict[str, object]:
         return {}
 
 
+def _receipt_owners(state: Mapping[str, object]) -> set[str]:
+    """Return the resolved extensions directories recorded for an install."""
+    values = state.get("extensions_dirs")
+    if not isinstance(values, list):
+        values = [state.get("extensions_dir")]
+    return {
+        str(Path(value).resolve())
+        for value in values
+        if isinstance(value, str) and value
+    }
+
+
+def _record_owner(root: Path, state: Mapping[str, object]) -> tuple[dict[str, object], bool]:
+    """Add the current extensions directory to a tool receipt.
+
+    Returns the updated mapping and whether it changed, so an ``unchanged``
+    install can record a second extension directory without reinstalling.
+    """
+    updated = dict(state)
+    owners = _receipt_owners(state)
+    owner = str(extensions_dir().resolve())
+    owners.add(owner)
+    ordered = sorted(owners)
+    changed = updated.get("extensions_dirs") != ordered
+    updated["extensions_dirs"] = ordered
+    if not updated.get("extensions_dir"):
+        updated["extensions_dir"] = owner
+    return updated, changed
+
+
 def _write_state(root: Path, state: Mapping[str, object]) -> None:
     tmp = root / f".{_STATE}.tmp"
     tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -505,6 +535,10 @@ def install_cli(
         and check_external(program, search=[root / "bin", tools_dir() / "bin"]).state
         == "ok"
     ):
+        if not dry_run:
+            updated, changed = _record_owner(root, state)
+            if changed:
+                _write_state(root, updated)
         return CliInstallResult(
             program.name, "unchanged", install.version, str(link), install.version
         )
@@ -533,7 +567,8 @@ def install_cli(
             f"{program.name} {install.version} was installed but its check says "
             f"{status.state}: {status.detail or 'no detail'}"
         )
-    current["extensions_dir"] = str(extensions_dir().resolve())
+    current, _ = _record_owner(root, state)
+    current.update(program=program.name, version=install.version, source=source)
     _write_state(root, current)
     _prune(root, directory)
     return CliInstallResult(

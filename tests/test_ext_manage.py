@@ -32,10 +32,10 @@ def layout(tmp_path):
 
 def _extension(dest: Path, ext_id: str, version: str = "0.1.0") -> Path:
     folder = dest / "llm_rosetta_ext" / ext_id
-    folder.mkdir()
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "plugin.yaml").write_text(MANIFEST.format(id=ext_id, version=version))
     info = dest / f"{ext_id}-{version}.dist-info"
-    info.mkdir()
+    info.mkdir(parents=True, exist_ok=True)
     (info / "LLM_ROSETTA_EXTENSION").write_text(ext_id)
     return folder
 
@@ -244,3 +244,21 @@ class TestRemove:
         assert result.failed == ((str(tools / "acme"), "PermissionError: denied"),)
         assert str(tools / "acme") not in result.deleted
         assert not (dest / "llm_rosetta_ext" / "acme").exists()
+
+
+class TestSharedToolOwnership:
+    def test_removing_the_owner_keeps_the_tool_for_another_install(self, layout, tmp_path):
+        dest, tools = layout
+        other_dest = tmp_path / "install-b" / "extensions"
+        _extension(dest, "acme")
+        _extension(other_dest, "acme")
+        _program(tools, "acme")
+        # The receipt has both owners; either directory may be removed safely.
+        (tools / "acme" / "installed.json").write_text(json.dumps({
+            "extensions_dir": str(dest.resolve()),
+            "extensions_dirs": [str(dest.resolve()), str(other_dest.resolve())],
+        }))
+        plan = plan_removal("acme", dest=dest, tools=tools)
+        assert str(tools / "acme") not in [e.path for e in plan.delete]
+        assert str(tools / "bin" / "acme") not in [e.path for e in plan.delete]
+        assert plan.keep
