@@ -23,6 +23,7 @@ VERB_NAMES: tuple[str, ...] = (
     "configure",
     "credential",
     "password",
+    "key",
     "db",
     "usage",
     "paths",
@@ -34,6 +35,7 @@ VERB_NAMES: tuple[str, ...] = (
 ALIASES: dict[str, str] = {"set-password": "password"}
 
 ADD_ACTIONS: tuple[str, ...] = ("provider", "model")
+KEY_ACTIONS: tuple[str, ...] = ("create", "list", "delete", "rotate")
 DB_ACTIONS: tuple[str, ...] = (
     "cleanup",
     "cleanup-logs",
@@ -78,6 +80,8 @@ def complete_gateway(words: Sequence[str]) -> list[str]:
     if len(words) == 1:
         if head == "add":
             return list(ADD_ACTIONS)
+        if head == "key":
+            return list(KEY_ACTIONS)
         if head == "db":
             return list(DB_ACTIONS)
     if head == "add" and len(words) == 2 and words[1] == "provider":
