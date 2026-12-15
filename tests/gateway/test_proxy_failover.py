@@ -17,7 +17,7 @@ from typing import Any, cast
 import pytest
 
 from llm_rosetta.api import ErrorClassRule
-from llm_rosetta.contracts.shim import ProviderShim
+from llm_rosetta.contracts.shim import ConnectionConfig, ProviderShim
 from llm_rosetta.shims import register_shim, unregister_shim
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse
 from llm_rosetta_gateway.config import GatewayConfig
@@ -97,6 +97,7 @@ class _Transport:
         self._responses = list(responses)
         self.calls: list[str] = []
         self.models: list[Any] = []
+        self.credentials: list[str | None] = []
 
     async def send_streaming(
         self, provider_info: Any, url: str, body: Any, **kw: Any
@@ -110,6 +111,7 @@ class _Transport:
         # The real transport picks a key here, which is what makes the
         # credential the refusal belongs to known to the quota layer.
         provider_info.auth_headers()
+        self.credentials.append(provider_info.active_key())
         self.calls.append(provider_info.base_url)
         self.models.append(body.get("model"))
         return self._responses.pop(0)
@@ -199,8 +201,12 @@ def _run(
     config: GatewayConfig,
     transport: _Transport,
     resolver: Any | None = None,
+    *,
+    pin: str | None = None,
+    client: str | None = None,
 ):
-    selection = config.selection_context("m", "chat_completions")
+    selection = config.selection_context("m", "chat_completions", pinned_provider=pin)
+    selection.with_client(client)
     route, pinfo = config.resolve(selection)
     body = dict(_REQUEST)
     # The route handler rewrites the model to the provider's upstream alias
@@ -582,6 +588,7 @@ class _StreamTransport(_Transport):
         self, provider_info: Any, url: str, body: Any, **kw: Any
     ) -> Any:
         provider_info.auth_headers()
+        self.credentials.append(provider_info.active_key())
         self.calls.append(provider_info.base_url)
         self.models.append(body.get("model"))
         return self._responses.pop(0)
@@ -595,8 +602,12 @@ def _run_stream(
     config: GatewayConfig,
     transport: _Transport,
     resolver: Any | None = None,
+    *,
+    pin: str | None = None,
+    client: str | None = None,
 ):
-    selection = config.selection_context("m", "chat_completions")
+    selection = config.selection_context("m", "chat_completions", pinned_provider=pin)
+    selection.with_client(client)
     route, pinfo = config.resolve(selection)
     body = {**_REQUEST, "stream": True}
     # Same rewrite the route handler does; a lane's alias must reach the wire.
@@ -1024,6 +1035,23 @@ class TestTheConfigFile:
             )
 
 
+def _group_route(keys: str | None, channels=("one", "two"), *, shim="chat_completions"):
+    return GatewayConfig(
+        {
+            "provider_groups": {
+                "g": {
+                    **({"api_key": keys} if keys is not None else {}),
+                    "channels": {
+                        name: {"type": shim, "base_url": f"https://{name}.test"}
+                        for name in channels
+                    },
+                }
+            },
+            "models": {"m": {"providers": [f"g/{name}" for name in channels]}},
+        }
+    )
+
+
 class TestTheCredentialWalk:
     """A credential refusal excludes that account; the walk continues.
 
@@ -1070,10 +1098,11 @@ class TestTheCredentialWalk:
         ]
         assert profile["failover"]["profile"]["failover"]["to"] == "c"
 
+    @pytest.mark.parametrize("stream", [False, True])
     @pytest.mark.parametrize("first, sibling", [("one", "two"), ("two", "one")])
     @pytest.mark.parametrize("credential_refusal", [True, False])
     def test_group_refusal_excludes_only_its_scope(
-        self, first, sibling, credential_refusal
+        self, first, sibling, credential_refusal, stream
     ):
         def channel(name):
             return {"type": "chat_completions", "base_url": f"https://{name}.test"}
@@ -1092,9 +1121,14 @@ class TestTheCredentialWalk:
             }
         )
         refusal = _payment_required() if credential_refusal else _server_error()
-        transport = _Transport(refusal, _ok())
-
-        response, _ = _run(config, transport)
+        if stream:
+            transport = _StreamTransport(
+                _ErrorStream(refusal.status_code, refusal.error_text), _EmptyStream()
+            )
+            response, _ = _run_stream(config, transport)
+        else:
+            transport = _Transport(refusal, _ok())
+            response, _ = _run(config, transport)
 
         assert response.status_code == 200
         next_provider = "third" if credential_refusal else sibling
@@ -1102,6 +1136,103 @@ class TestTheCredentialWalk:
             f"https://{first}.test",
             f"https://{next_provider}.test",
         ]
+
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("keyless", [False, True], ids=["ring", "keyless"])
+    def test_group_only_tries_a_usable_sibling(self, stream, keyless):
+        shim = ProviderShim(
+            name="group-test--chat_completions",
+            format="chat_completions",
+            connection=ConnectionConfig(keyless=keyless),
+        )
+        register_shim(shim)
+        try:
+            config = _group_route(None if keyless else "spent,healthy", shim=shim.name)
+            refusal = _refused() if keyless else _payment_required()
+            if stream:
+                transport = _StreamTransport(
+                    _ErrorStream(refusal.status_code, refusal.error_text),
+                    _EmptyStream(),
+                )
+                response, _ = _run_stream(config, transport)
+            else:
+                transport = _Transport(refusal, _ok())
+                response, _ = _run(config, transport)
+            assert response.status_code == 200
+            assert transport.calls == ["https://one.test", "https://two.test"]
+            assert transport.credentials == (
+                [None, None] if keyless else ["spent", "healthy"]
+            )
+        finally:
+            unregister_shim(shim.name)
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_group_ring_does_not_widen_a_pin(self, stream):
+        config = _group_route("spent,healthy")
+        refusal = _payment_required()
+        if stream:
+            transport = _StreamTransport(_ErrorStream(402, refusal.error_text))
+            response, _ = _run_stream(config, transport, pin="g/one")
+        else:
+            transport = _Transport(refusal)
+            response, _ = _run(config, transport, pin="g/one")
+        assert response.status_code == 402
+        assert transport.calls == ["https://one.test"]
+
+    @pytest.mark.parametrize(
+        "client", [None, "same-client"], ids=["rotation", "affinity"]
+    )
+    def test_group_walk_stops_after_distinct_eligible_keys(self, client):
+        config = _group_route("a,a,b,disabled", ("one", "two", "three"))
+        config.providers["g/one"].key_ring.set_usable(lambda key: key != "disabled")
+        transport = _Transport(_payment_required(), _payment_required())
+        response, _ = _run(config, transport, client=client)
+        assert response.status_code == 402
+        assert transport.calls == ["https://one.test", "https://two.test"]
+        assert set(transport.credentials) == {"a", "b"}
+        # No process-wide demotion: another request can still use these keys.
+        assert config.providers["g/one"].key_ring.any_usable()
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_alternative_removed_before_send_keeps_the_original_refusal(self, stream):
+        config = _group_route("spent,healthy")
+        refusal = _payment_required()
+
+        class RefreshAtSibling(_StreamTransport):
+            def refresh(self, provider_info):
+                if self.calls:
+                    provider_info.key_ring.refresh("spent")
+
+            async def send(self, provider_info, url, body, **kw):
+                self.refresh(provider_info)
+                return await super().send(provider_info, url, body, **kw)
+
+            async def send_streaming(self, provider_info, url, body, **kw):
+                self.refresh(provider_info)
+                return await super().send_streaming(provider_info, url, body, **kw)
+
+        transport = RefreshAtSibling(
+            _ErrorStream(402, refusal.error_text) if stream else refusal
+        )
+        response, profile = (_run_stream if stream else _run)(config, transport)
+        assert response.status_code == 402
+        assert transport.calls == ["https://one.test"]
+        assert "failover" not in profile
+
+    def test_a_transport_that_did_not_select_a_key_cannot_exclude_the_ring(self):
+        config = _group_route("one-key")
+        # Seed a stale credential in the calling task, as a preflight could.
+        config.providers["g/one"].auth_headers()
+
+        class WithoutGatewayAuth(_Transport):
+            async def send(self, provider_info, url, body, **kw):
+                self.calls.append(provider_info.base_url)
+                return _payment_required() if len(self.calls) == 1 else _ok()
+
+        transport = WithoutGatewayAuth()
+        response, _ = _run(config, transport)
+        assert response.status_code == 200
+        assert transport.calls == ["https://one.test", "https://two.test"]
 
     def test_every_account_refusing_still_reports_the_refusal(self):
         """The walk is bounded by the route: four lanes, four refusals, one answer."""

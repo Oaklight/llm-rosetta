@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
-from .credential_schemes import auth_headers
+from .credential_schemes import auth_headers, credential_fingerprint
 from .token_refresh import RefreshState
 from .lane_allowance import UNBOUND, LaneAllowanceSink
 
@@ -55,6 +55,15 @@ _REQUEST_SEQ = itertools.count(1)
 # ---------------------------------------------------------------------------
 # API key rotation (round-robin)
 # ---------------------------------------------------------------------------
+
+
+class NoUntriedCredential(Exception):
+    """The last eligible alternative disappeared before the retry was sent."""
+
+
+def clear_active_credential() -> None:
+    """A transport that does not select a key must not inherit a previous send's key."""
+    _ACTIVE_CREDENTIAL.set(None)
 
 
 class KeyRing:
@@ -102,10 +111,12 @@ class KeyRing:
         """Return the configured keys in order (never logged or returned)."""
         return tuple(self._keys)
 
-    def _is_usable(self, key: str) -> bool:
-        return self._usable is None or self._usable(key)
+    def _is_usable(self, key: str, refused: frozenset[str]) -> bool:
+        return (not refused or credential_fingerprint(key) not in refused) and (
+            self._usable is None or self._usable(key)
+        )
 
-    def any_usable(self) -> bool:
+    def any_usable(self, refused: frozenset[str] = frozenset()) -> bool:
         """Whether at least one key may be used right now.
 
         The provider-level half of eligibility: a ring whose every key is
@@ -114,7 +125,7 @@ class KeyRing:
         whole ring because a provider that *was* chosen must still send
         something.
         """
-        return any(self._is_usable(key) for key in self._keys)
+        return any(self._is_usable(key, refused) for key in self._keys)
 
     def refresh(self, keys_csv: str) -> int | None:
         """Replace all keys atomically via reference swap.
@@ -138,14 +149,15 @@ class KeyRing:
         self._idx = self._idx % len(new)
         return old_count if old_count != len(new) else None
 
-    def next(self) -> str:
+    def next(self, refused: frozenset[str] = frozenset()) -> str:
         """Return the next usable API key.
 
         A key the configured predicate rejects (for example one a quota probe
         demoted until its window resets) is skipped exactly like an absent
         key.  If every key is rejected the ring falls back to plain
         round-robin: a demotion is advisory, and refusing here would take the
-        whole provider out of service on a stale reading.
+        whole provider out of service on a stale reading. On failover, refused
+        fingerprints are a hard exclusion; an exhausted ring cannot fall back.
         """
         if not self._keys:
             raise ValueError("No API keys configured")
@@ -153,14 +165,16 @@ class KeyRing:
         for offset in range(n):
             idx = (self._idx + offset) % n
             key = self._keys[idx]
-            if self._is_usable(key):
+            if self._is_usable(key, refused):
                 self._idx = (idx + 1) % n
                 return key
+        if refused:
+            raise NoUntriedCredential
         key = self._keys[self._idx]
         self._idx = (self._idx + 1) % n
         return key
 
-    def select(self, identity: str) -> str:
+    def select(self, identity: str, refused: frozenset[str] = frozenset()) -> str:
         """Return the key with the highest rendezvous hash score.
 
         Uses rendezvous hashing (highest random weight) so that
@@ -168,12 +182,16 @@ class KeyRing:
         mappings, preserving prompt-cache locality across key
         refreshes.
 
-        Unlike :meth:`next`, this does not advance the round-robin
-        counter.
+        Like :meth:`next`, never fall back to a refused credential. Unlike
+        :meth:`next`, this does not advance the round-robin counter.
         """
         if not self._keys:
             raise ValueError("No API keys configured")
-        candidates = [k for k in self._keys if self._is_usable(k)] or self._keys
+        candidates = [k for k in self._keys if self._is_usable(k, refused)]
+        if not candidates:
+            if refused:
+                raise NoUntriedCredential
+            candidates = self._keys
         if len(candidates) == 1:
             return candidates[0]
         best_key = candidates[0]
@@ -305,6 +323,7 @@ class ProviderInfo:
         self._stream_url_template = stream_url_template
         self.proxy_url = proxy_url
         self.timeout = timeout
+        self._refused_credentials: frozenset[str] = frozenset()
         self._affinity_identity: str | None = None
         self.token_command = token_command
         self.token_refresh_interval = token_refresh_interval
@@ -579,9 +598,11 @@ class ProviderInfo:
             _ACTIVE_CREDENTIAL.set(None)
             return self._auth_header_fn("")
         if self._affinity_identity is not None:
-            key = self.key_ring.select(self._affinity_identity)
+            key = self.key_ring.select(
+                self._affinity_identity, self._refused_credentials
+            )
         else:
-            key = self.key_ring.next()
+            key = self.key_ring.next(self._refused_credentials)
         _ACTIVE_CREDENTIAL.set(key)
         return self._auth_header_fn(key)
 
@@ -622,6 +643,11 @@ class ProviderInfo:
     def active_key(self) -> str | None:
         """Return the credential this request went out with, if any."""
         return _ACTIVE_CREDENTIAL.get()
+
+    def active_credential_id(self) -> str | None:
+        """Identify the selected key without exposing it to the router."""
+        key = self.active_key()
+        return credential_fingerprint(key) if key and not self.keyless else None
 
     def request_headers(self) -> dict[str, str]:
         """Return the per-request identifier header, if the shim declared one.
@@ -691,6 +717,16 @@ class ProviderInfo:
 
         clone = copy.copy(self)
         clone.timeout = timeout
+        return clone
+
+    def without_credentials(self, refused: frozenset[str]) -> ProviderInfo:
+        """Exclude this request's refused fingerprints without changing the shared ring."""
+        if not refused:
+            return self
+        import copy
+
+        clone = copy.copy(self)
+        clone._refused_credentials = refused
         return clone
 
     def with_affinity(self, identity: str | None) -> ProviderInfo:

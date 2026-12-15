@@ -18,6 +18,7 @@ here, and there is no separate spelling to keep in step.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -251,6 +252,22 @@ def redaction_header_names() -> frozenset[str]:
     return frozenset(names)
 
 
+def credential_fingerprint(key: str) -> str:
+    """Return a stable, non-secret identity for a credential.
+
+    The digest is truncated because it is only an identity: 64 bits is far
+    more than enough to keep a key ring apart, and a short value is safe to
+    put in an admin payload.
+
+    Args:
+        key: The raw API key or access token.
+
+    Returns:
+        The first 16 hex characters of the key's SHA-256 digest.
+    """
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
 __all__ = [
     "CredentialScheme",
     "DEFAULT_SCHEME",
@@ -258,6 +275,7 @@ __all__ = [
     "auth_header_fn",
     "auth_headers",
     "client_example",
+    "credential_fingerprint",
     "extract_credential",
     "has_credential_header",
     "redaction_header_names",

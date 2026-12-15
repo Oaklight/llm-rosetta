@@ -8,11 +8,12 @@ the admin surface and the router consume only these.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from llm_rosetta.contracts.quota import InBandSignal, QuotaWindow
+
+from ..transport.credential_schemes import credential_fingerprint
 
 # Reading statuses.  ``ok`` means the probe answered and at least one window
 # was understood; the others say why there is nothing to show.
@@ -29,22 +30,6 @@ __all__ = [
     "STATUS_UNSUPPORTED",
     "credential_fingerprint",
 ]
-
-
-def credential_fingerprint(key: str) -> str:
-    """Return a stable, non-secret identity for a credential.
-
-    The digest is truncated because it is only an identity: 64 bits is far
-    more than enough to keep a key ring apart, and a short value is safe to
-    put in an admin payload.
-
-    Args:
-        key: The raw API key or access token.
-
-    Returns:
-        The first 16 hex characters of the key's SHA-256 digest.
-    """
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
 def _iso(value: datetime | None) -> str | None:
