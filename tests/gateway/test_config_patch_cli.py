@@ -291,8 +291,9 @@ def test_wizard_rename_audits_derived_model_edit(tmp_path: Path):
     }
 
 
-def test_unwritable_audit_store_never_reports_success(tmp_path: Path, capsys):
+def test_unwritable_audit_store_never_reports_success(tmp_path: Path):
     from llm_rosetta_gateway.cli import configure
+    from llm_rosetta_gateway.config.audit import ConfigAuditError
     from llm_rosetta_gateway.config.edit import ConfigDraft
 
     (tmp_path / "not-a-directory").write_text("regular file")
@@ -306,11 +307,11 @@ def test_unwritable_audit_store_never_reports_success(tmp_path: Path, capsys):
     )
     draft = ConfigDraft.load(str(path))
     draft.rename_provider("a", "b")
-    assert configure._review(draft, yes=True, dry_run=False) == 1
-    assert (
-        "Config was saved, but its audit row could not be written"
-        in capsys.readouterr().err
-    )
+    with pytest.raises(
+        ConfigAuditError,
+        match="Config was saved, but its audit row could not be written",
+    ):
+        configure._review(draft, yes=True, dry_run=False)
     assert "b" in json.loads(path.read_text())["providers"]
 
 
