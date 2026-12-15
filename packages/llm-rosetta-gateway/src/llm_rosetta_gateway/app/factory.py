@@ -141,8 +141,11 @@ async def _setup_auth(
 
     internal_token = f"rsk-internal-{secrets.token_hex(16)}"
 
-    if config.api_keys_db:
-        keys_db_path = config.api_keys_db
+    from ..config.settings import resolve_api_keys_db
+
+    api_keys_db = resolve_api_keys_db(config.api_keys_db, config_path)
+    if api_keys_db:
+        keys_db_path = api_keys_db
     elif data_dir:
         new_path = os.path.join(data_dir, "keys.db")
         old_path = (

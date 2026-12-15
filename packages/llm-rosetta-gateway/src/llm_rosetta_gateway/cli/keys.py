@@ -13,14 +13,23 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from .._vendor.ratelimit import parse_quota
-from ..config import discover_config, load_config
-from ..config.settings import resolve_data_dir
+from ..config import JsoncConfigIO, discover_config
+from ..config.migrate.layout import migrate_layout
+from ..config.settings import resolve_api_keys_db, resolve_data_dir
 from ..keystore import KeyStore
+from ..observability.ops_log import (
+    EVENT_KEY_CREATE,
+    EVENT_KEY_DELETE,
+    EVENT_KEY_ROTATE,
+)
+from ._audit import KeyAuditError, record_key_change
 
 #: Model-name shape accepted by the admin key routes.
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9._:\-/@+]+$")
@@ -28,6 +37,14 @@ _MODEL_NAME = re.compile(r"^[A-Za-z0-9._:\-/@+]+$")
 
 class _CliError(Exception):
     """A user-facing failure that maps to exit code 1."""
+
+
+@dataclass(frozen=True)
+class _KeyContext:
+    """The two databases one offline key command touches."""
+
+    keys_db: str
+    data_dir: str
 
 
 def _add_common_options(
@@ -93,50 +110,82 @@ def _parse_rate_limit(raw: str | None) -> str:
     return ", ".join(parts)
 
 
-def _resolve_keys_db_path(args: argparse.Namespace) -> str:
-    """Resolve keys.db the same way the server's auth setup does.
+def _migrate_layout_or_fail() -> None:
+    """Run the one-shot layout move before resolving any on-disk path."""
+    try:
+        result = migrate_layout()
+    except Exception as exc:  # noqa: BLE001 - report the migration failure
+        raise _CliError(f"Failed to migrate the gateway layout: {exc}") from exc
+    if result.errors:
+        raise _CliError(
+            "Failed to migrate the gateway layout: " + "; ".join(result.errors)
+        )
 
-    The precedence matches ``app/factory.py:_setup_auth``: an explicit
-    ``server.api_keys_db`` wins, then ``<data_dir>/keys.db`` with a fallback to
-    a legacy ``keys.db`` beside the config file.  The data directory defaults
-    to the ROOT's ``data`` directory when no config or override names one.
+
+def _load_config_for_paths(config_path: str) -> dict[str, Any]:
+    """Read the config without writing load-time migrations back."""
+    try:
+        document = JsoncConfigIO().load(config_path, defer_write=True)
+    except Exception as exc:  # noqa: BLE001 - surface the config error
+        raise _CliError(f"Failed to read config {config_path}: {exc}") from exc
+    if not isinstance(document, dict):
+        raise _CliError(f"Config file must be a JSON object: {config_path}")
+    return document
+
+
+def _resolve_key_context(args: argparse.Namespace) -> _KeyContext:
+    """Resolve the key store and audit database the way server startup does.
+
+    The one-shot layout migration runs first, so a pre-ROOT ``keys.db`` is
+    already in the ROOT before this command looks for it.  The config read
+    defers its migration write-back: a read must not rewrite the operator's
+    file.
     """
+    _migrate_layout_or_fail()
     explicit = getattr(args, "config", None)
-    config_path = discover_config(explicit)
-    if explicit is not None and (
-        config_path is None or not os.path.isfile(config_path)
-    ):
-        raise _CliError(f"Config file not found: {explicit}")
+    if explicit is not None:
+        explicit = os.path.expanduser(explicit)
+        config_path = discover_config(explicit)
+        if config_path is None or not os.path.isfile(config_path):
+            raise _CliError(f"Config file not found: {explicit}")
+    else:
+        config_path = discover_config(None)
+    if config_path:
+        config_path = os.path.abspath(config_path)
 
     raw: dict[str, Any] = {}
     if config_path:
-        try:
-            raw = load_config(config_path)
-        except Exception as exc:  # noqa: BLE001 - surface the config error
-            raise _CliError(f"Failed to read config {config_path}: {exc}") from exc
+        raw = _load_config_for_paths(config_path)
 
     server = raw.get("server")
     if not isinstance(server, dict):
         server = {}
 
     configured_data_dir = getattr(args, "data_dir", None) or server.get("data_dir")
+    if configured_data_dir is not None and not isinstance(configured_data_dir, str):
+        raise _CliError("server.data_dir must be a string")
     data_dir = resolve_data_dir(configured_data_dir, config_path)
+    if configured_data_dir and not os.path.isabs(data_dir):
+        data_dir = os.path.abspath(data_dir)
 
-    api_keys_db = server.get("api_keys_db")
+    configured_db = server.get("api_keys_db")
+    api_keys_db = resolve_api_keys_db(
+        str(configured_db) if configured_db else None, config_path
+    )
     if api_keys_db:
-        return str(api_keys_db)
+        return _KeyContext(keys_db=api_keys_db, data_dir=data_dir)
 
     new_path = os.path.join(data_dir, "keys.db")
     old_path = (
-        os.path.join(os.path.dirname(os.path.abspath(config_path)), "keys.db")
-        if config_path
-        else None
+        os.path.join(os.path.dirname(config_path), "keys.db") if config_path else None
     )
     if os.path.exists(new_path):
-        return new_path
-    if old_path and os.path.exists(old_path):
-        return old_path
-    return new_path
+        keys_db = new_path
+    elif old_path and os.path.exists(old_path):
+        keys_db = old_path
+    else:
+        keys_db = new_path
+    return _KeyContext(keys_db=keys_db, data_dir=data_dir)
 
 
 def _run_with_store(keys_db_path: str, operation: Any) -> Any:
@@ -150,6 +199,34 @@ def _run_with_store(keys_db_path: str, operation: Any) -> Any:
             await store.close()
 
     return asyncio.run(_run())
+
+
+def _audit_key_change(
+    ctx: _KeyContext,
+    *,
+    event_type: str,
+    key_id: str,
+    label: str | None,
+    completed: str,
+) -> None:
+    """Write the offline audit row or fail the command without success output."""
+    try:
+        record_key_change(
+            ctx.data_dir,
+            event_type=event_type,
+            key_id=key_id,
+            label=label,
+            completed=completed,
+        )
+    except KeyAuditError as exc:
+        raise _CliError(str(exc)) from exc
+
+
+def _operation_failed(action: str, keys_db: str, exc: Exception) -> _CliError:
+    """Turn a key-store failure into a secret-free one-line CLI error."""
+    if isinstance(exc, sqlite3.IntegrityError):
+        return _CliError(f"Failed to {action}: the key value is already in use")
+    return _CliError(f"Failed to {action}: {type(exc).__name__} (key store: {keys_db})")
 
 
 def _print_key_created(
@@ -187,11 +264,11 @@ def _cmd_create(args: argparse.Namespace) -> int:
     label = args.label or ""
     allowed_models = _parse_models(args.allow_models)
     rate_limit = _parse_rate_limit(args.rate_limit)
-    keys_db_path = _resolve_keys_db_path(args)
+    ctx = _resolve_key_context(args)
 
     try:
         key_id, raw_key = _run_with_store(
-            keys_db_path,
+            ctx.keys_db,
             lambda store: store.create_key(
                 label=label,
                 allowed_models=allowed_models,
@@ -200,8 +277,15 @@ def _cmd_create(args: argparse.Namespace) -> int:
             ),
         )
     except Exception as exc:  # noqa: BLE001 - report operational failure
-        raise _CliError(f"Failed to create key: {exc}") from exc
+        raise _operation_failed("create key", ctx.keys_db, exc) from exc
 
+    _audit_key_change(
+        ctx,
+        event_type=EVENT_KEY_CREATE,
+        key_id=key_id,
+        label=label,
+        completed=f"Key '{key_id}' was created",
+    )
     _print_key_created(
         key_id=key_id,
         raw_key=raw_key,
@@ -214,8 +298,11 @@ def _cmd_create(args: argparse.Namespace) -> int:
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
-    keys_db_path = _resolve_keys_db_path(args)
-    entries = _run_with_store(keys_db_path, lambda store: store.list_keys())
+    ctx = _resolve_key_context(args)
+    try:
+        entries = _run_with_store(ctx.keys_db, lambda store: store.list_keys())
+    except Exception as exc:  # noqa: BLE001 - report operational failure
+        raise _operation_failed("list keys", ctx.keys_db, exc) from exc
     if args.json:
         print(json.dumps({"keys": entries}, ensure_ascii=False))
         return 0
@@ -234,7 +321,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_delete(args: argparse.Namespace) -> int:
-    keys_db_path = _resolve_keys_db_path(args)
+    ctx = _resolve_key_context(args)
     key_id = args.key_id
 
     async def _delete(store: KeyStore) -> tuple[dict[str, Any] | None, bool]:
@@ -243,10 +330,20 @@ def _cmd_delete(args: argparse.Namespace) -> int:
         deleted = await store.delete(key_id)
         return entry, deleted
 
-    entry, deleted = _run_with_store(keys_db_path, _delete)
+    try:
+        entry, deleted = _run_with_store(ctx.keys_db, _delete)
+    except Exception as exc:  # noqa: BLE001 - report operational failure
+        raise _operation_failed("delete key", ctx.keys_db, exc) from exc
     if not deleted:
         raise _CliError(f"Key '{key_id}' not found")
-    label = entry["label"] if entry else ""
+    label = entry["label"] if entry else None
+    _audit_key_change(
+        ctx,
+        event_type=EVENT_KEY_DELETE,
+        key_id=key_id,
+        label=label,
+        completed=f"Key '{key_id}' was deleted",
+    )
     print(f"Deleted key {key_id}" + (f" ({label})" if label else ""))
     print(
         "Restart a running gateway so the deleted key is no longer accepted.",
@@ -256,7 +353,7 @@ def _cmd_delete(args: argparse.Namespace) -> int:
 
 
 def _cmd_rotate(args: argparse.Namespace) -> int:
-    keys_db_path = _resolve_keys_db_path(args)
+    ctx = _resolve_key_context(args)
     key_id = args.key_id
 
     async def _rotate(store: KeyStore) -> tuple[dict[str, Any] | None, str | None]:
@@ -265,10 +362,20 @@ def _cmd_rotate(args: argparse.Namespace) -> int:
         new_key = await store.rotate(key_id)
         return entry, new_key
 
-    entry, new_key = _run_with_store(keys_db_path, _rotate)
+    try:
+        entry, new_key = _run_with_store(ctx.keys_db, _rotate)
+    except Exception as exc:  # noqa: BLE001 - report operational failure
+        raise _operation_failed("rotate key", ctx.keys_db, exc) from exc
     if new_key is None:
         raise _CliError(f"Key '{key_id}' not found")
-    label = entry["label"] if entry else ""
+    label = entry["label"] if entry else None
+    _audit_key_change(
+        ctx,
+        event_type=EVENT_KEY_ROTATE,
+        key_id=key_id,
+        label=label,
+        completed=f"Key '{key_id}' was rotated",
+    )
     if args.json:
         print(
             json.dumps(
