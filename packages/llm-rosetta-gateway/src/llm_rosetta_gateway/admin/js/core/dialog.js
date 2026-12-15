@@ -94,6 +94,15 @@ export function isDialogPristine(el) {
   return !panel || !_edited.has(panel);
 }
 
+/** Close an untouched dialog on a direct scrim click, unless it requires an
+ *  explicit close (the one-time key display). */
+export function bindScrimDismiss(overlay, close) {
+  overlay.addEventListener('click', event => {
+    if (event.target !== overlay || overlay.dataset.scrimClose === 'never') return;
+    if (isDialogPristine(overlay)) close(overlay.id);
+  });
+}
+
 
 const _top = () => _stack[_stack.length - 1];
 
