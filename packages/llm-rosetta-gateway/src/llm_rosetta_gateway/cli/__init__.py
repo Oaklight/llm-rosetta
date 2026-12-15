@@ -842,6 +842,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "llm_rosetta_gateway.cli:password_main",
     ),
     CommandSpec(
+        "key",
+        "Manage gateway API keys (create, list, delete, rotate)",
+        "llm_rosetta_gateway.cli.keys:key_main",
+    ),
+    CommandSpec(
         "db",
         "Database maintenance: cleanup and error-dump export",
         "llm_rosetta_gateway.cli:db_main",
@@ -1469,6 +1474,10 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         from ..config.migrate.migrate_0140 import main as migrate_main
 
         return migrate_main
+    if name == "key":
+        from .keys import key_main
+
+        return key_main
     return {
         "serve": serve_main,
         "update": update_main,
@@ -1496,7 +1505,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, update, init, add, configure, credential, password, db, usage, paths, migrate, config"""
+    """The gateway: serve, update, init, add, configure, credential, password, key, db, usage, paths, migrate, config"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
@@ -1532,6 +1541,7 @@ _VALUE_OPTIONS = frozenset(
 #: The options that came before a command and still reach it, per command.
 _CARRIED: dict[str, tuple[str, ...]] = {
     "credential": ("config", "proxy", "data_dir", "tls_cert", "tls_key"),
+    "key": ("config", "data_dir"),
     "db": ("config", "data_dir"),
 }
 
