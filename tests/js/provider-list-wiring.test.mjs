@@ -44,21 +44,19 @@ function activateTabBody(text) {
 }
 
 test('a toggle pins the order it was clicked on, before the request', () => {
-  const body = bodyOf(PROVIDERS, 'async function toggleProvider(');
-  const capture = body.indexOf('const order = _currentProviderOrder()');
-  const request = body.indexOf('await api.post(');
+  const body = bodyOf(PROVIDERS, 'function toggleProvider(');
+  const capture = body.indexOf('_pinnedOrder = _currentProviderOrder()');
+  const queued = body.indexOf('optimisticToggle(');
   assert.notEqual(capture, -1, 'toggleProvider reads the on-screen order');
-  assert.notEqual(request, -1, 'toggleProvider still calls the toggle API');
+  assert.notEqual(queued, -1, 'toggleProvider queues the toggle write');
   assert.ok(
-    capture < request,
+    capture < queued,
     'the order is read at click time, not when the response lands',
   );
 
-  const pin = body.indexOf('_pinnedOrder = order');
-  const reload = body.indexOf('loadConfig()');
-  assert.notEqual(pin, -1, 'a successful toggle pins the captured order');
-  assert.notEqual(reload, -1, 'a successful toggle reloads the config');
-  assert.ok(pin < reload, 'the pin is set before the list re-renders');
+  const refresh = body.indexOf('_refreshProvidersSoon()');
+  assert.notEqual(refresh, -1, 'a settled toggle reloads the config');
+  assert.ok(capture < refresh, 'the pin is set before the list re-renders');
 });
 
 test('the render hands the pinned order to the sort', () => {

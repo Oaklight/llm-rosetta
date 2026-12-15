@@ -17,6 +17,7 @@ import {
   openDialog, closeDialog, isDialogPristine,
 } from '../core/dialog.js';
 import { typeOptionHtml, typeMark } from '../core/type-switch.js';
+import { optimisticToggle } from '../core/optimistic-toggle.js';
 
 // ── helpers (module-private) ──
 
@@ -1670,7 +1671,7 @@ function renderModels() {
       </td>
       <td class="model-provider-cell" role="cell" aria-labelledby="sortProvider">${_renderProviderCell(name, info, disabledProviders)}</td>
       <td class="model-actions-cell" role="cell" aria-labelledby="sortEnabled">
-        <label class="toggle is-sm" style="margin-right:6px" title="${allProvsDisabled ? t('provider.disabled') : modelEnabled ? t('model.enabled') : t('model.disabled')}"><input type="checkbox" role="switch" ${effectiveEnabled ? 'checked' : ''} aria-checked="${effectiveEnabled}" aria-label="${esc(name)}" onchange="toggleModel(${jsArg(name)})"><span class="slider"></span></label>
+        <label class="toggle is-sm" style="margin-right:6px" title="${allProvsDisabled ? t('provider.disabled') : modelEnabled ? t('model.enabled') : t('model.disabled')}"><input type="checkbox" role="switch" data-model-toggle="${esc(name)}" ${effectiveEnabled ? 'checked' : ''} aria-checked="${effectiveEnabled}" aria-label="${esc(name)}" onchange="toggleModel(${jsArg(name)}, this.checked)"><span class="slider"></span></label>
         ${_testGroup(name, modelType, {hasTools, hasVision, hasReasoning}, null, {extraClass: modelType !== 'llm' ? 'btn-test-embed' : '', inline: true})}
         <button class="icon-btn more-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${t('btn.more')} ${esc(name)}" onclick="toggleMoreMenu(this)">⋯</button>
         <div class="menu more-menu" role="menu">
@@ -1811,13 +1812,55 @@ function deleteModel(name, btn) {
   inlineConfirm(btn, () => _doDeleteModel(name));
 }
 
-async function toggleModel(name) {
-  const res = await api.post(`/admin/api/config/models/${encodeURIComponent(name)}/toggle`);
-  if (res.ok) {
-    const stateKey = res.enabled ? 'model.enabled' : 'model.disabled';
-    showToast(`${name}: ${t(stateKey)}`);
+let _modelRefresh = null;
+
+/** Repaint the model switches from the authoritative value. */
+function _paintModelToggle(name, enabled) {
+  for (const input of document.querySelectorAll(
+    `#tab-models input[data-model-toggle="${CSS.escape(name)}"]`,
+  )) {
+    input.checked = enabled;
+    input.setAttribute('aria-checked', String(enabled));
+  }
+  const info = S.configData?.models?.[name];
+  if (info && typeof info === 'object') info.enabled = enabled;
+}
+
+/** Re-read the config after a write settles, not while the switch is moving. */
+function _refreshModelsSoon() {
+  if (_modelRefresh) clearTimeout(_modelRefresh);
+  _modelRefresh = setTimeout(() => {
+    _modelRefresh = null;
     window.loadConfig();
-  } else { showToast(res.error || t('toast.error'), 'error'); }
+  }, 400);
+}
+
+function toggleModel(name, desired) {
+  if (_modelRefresh) { clearTimeout(_modelRefresh); _modelRefresh = null; }
+  const info = S.configData?.models?.[name];
+  const confirmed = typeof info === 'object' ? info.enabled !== false : true;
+  const target = typeof desired === 'boolean' ? desired : !confirmed;
+  if (info && typeof info === 'object') info.enabled = target;
+  _paintModelToggle(name, target);
+  optimisticToggle(`model:${name}`, target, {
+    confirmed,
+    write: async (value) => {
+      const res = await api.post(
+        `/admin/api/config/models/${encodeURIComponent(name)}/toggle`,
+        { enabled: value },
+      );
+      if (!res || res.ok === false) {
+        throw new Error(res?.error || t('toast.error'));
+      }
+      return res.enabled !== false;
+    },
+    apply: (value) => _paintModelToggle(name, value),
+    fail: (error) => showToast(String(error.message || error), 'error'),
+    done: (value) => {
+      showToast(`${name}: ${t(value ? 'model.enabled' : 'model.disabled')}`);
+      _refreshModelsSoon();
+    },
+  });
 }
 
 function editModel(name, provider) {

@@ -28,6 +28,7 @@ from .._shared import (
     _get_config_path,
     _qp,
     config_mutate,
+    optional_enabled,
     parse_json_body,
 )
 
@@ -242,9 +243,16 @@ async def delete_group_channel(request: Any, **kwargs: Any) -> Response:
 
 
 async def toggle_group_channel(request: Any, **kwargs: Any) -> Response:
-    """Flip one channel's own switch without touching its siblings."""
+    """Flip one channel's own switch without touching its siblings.
+
+    A body of ``{"enabled": bool}`` sets that state instead of flipping it;
+    an empty body keeps the original flip behaviour.
+    """
     group_id = request.path_params["group"]
     channel_id = request.path_params["channel"]
+    desired, err = optional_enabled(request)
+    if err:
+        return err
     current_config = _get_gateway_config(request)
     data_dir = getattr(current_config, "data_dir", None)
 
@@ -261,10 +269,11 @@ async def toggle_group_channel(request: Any, **kwargs: Any) -> Response:
                 status_code=404,
             )
         enabled = entry.get("enabled", True) is not False
-        if enabled:
-            entry["enabled"] = False
-        else:
+        next_enabled = not enabled if desired is None else desired
+        if next_enabled:
             entry.pop("enabled", None)
+        else:
+            entry["enabled"] = False
 
         refusal = _preflight(ctx, data_dir)
         if refusal is not None:

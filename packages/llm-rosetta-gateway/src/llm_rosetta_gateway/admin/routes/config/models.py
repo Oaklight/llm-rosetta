@@ -9,6 +9,7 @@ from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 from llm_rosetta_gateway.admin_api import catalogue
 
 from .._shared import (
+    optional_enabled,
     retired_type_error,
     config_mutate,
     parse_json_body,
@@ -21,8 +22,15 @@ logger = logging.getLogger("llm-rosetta-gateway")
 
 
 async def toggle_model(request: Any, **kwargs: Any) -> Response:
-    """Toggle a model's enabled/disabled state."""
+    """Toggle a model's enabled/disabled state.
+
+    A body of ``{"enabled": bool}`` sets that state instead of flipping the
+    current one; an empty body keeps the original flip behaviour.
+    """
     name = request.path_params["name"]
+    desired, err = optional_enabled(request)
+    if err:
+        return err
 
     async with config_mutate(request) as ctx:
         if ctx.error:
@@ -37,7 +45,7 @@ async def toggle_model(request: Any, **kwargs: Any) -> Response:
         entry = document.model_entry(name)
         if isinstance(entry, dict):
             currently_enabled = entry.get("enabled", True)
-        new_enabled = not currently_enabled
+        new_enabled = not currently_enabled if desired is None else desired
         document.set_model_enabled(name, new_enabled)
 
         ctx.commit()

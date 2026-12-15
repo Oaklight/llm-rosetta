@@ -30,9 +30,11 @@ def _request(tmp_path, raw: dict) -> SimpleNamespace:
         rate_limit_state=None,
     )
     app.admin = GatewayAdminContext(app)
-    return SimpleNamespace(
-        app=app, path_params={"name": "p"}, method="POST", headers={}
+    request = SimpleNamespace(
+        app=app, path_params={"name": "p"}, method="POST", headers={}, body=b""
     )
+    request.json = lambda: json.loads(request.body)
+    return request
 
 
 def _on_disk(request) -> dict:
@@ -81,3 +83,40 @@ async def test_turning_on_a_still_invalid_provider_writes_nothing(tmp_path):
     assert response.status_code == 400
     assert b"base_url" in response.body
     assert _on_disk(request)["providers"]["p"]["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_desired_state_body_sets_the_state_instead_of_flipping(tmp_path):
+    """The panel coalesces a burst into one write carrying the final value."""
+    raw = {
+        "providers": {
+            "p": {
+                "type": "openai--chat_completions",
+                "base_url": "https://a.example/v1",
+            }
+        },
+        "models": {"m": {"providers": [{"name": "p"}]}},
+    }
+    request = _request(tmp_path, raw)
+    request.body = b'{"enabled": false}'
+
+    off = json.loads((await toggle_provider(request)).body)
+    assert off == {"ok": True, "provider": "p", "enabled": False}
+    assert _on_disk(request)["providers"]["p"]["enabled"] is False
+
+    # The same desired state is idempotent: it does not flip back on.
+    again = json.loads((await toggle_provider(request)).body)
+    assert again == {"ok": True, "provider": "p", "enabled": False}
+    assert _on_disk(request)["providers"]["p"]["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_bad_desired_state_body_is_refused(tmp_path):
+    raw = {"providers": {"p": {"type": "openai--chat_completions", "base_url": "x"}}}
+    request = _request(tmp_path, raw)
+    request.body = b'{"enabled": "no"}'
+
+    response = await toggle_provider(request)
+
+    assert response.status_code == 400
+    assert "enabled" in json.loads(response.body)["error"]

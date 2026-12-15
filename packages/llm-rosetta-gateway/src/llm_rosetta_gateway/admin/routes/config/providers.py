@@ -19,6 +19,7 @@ from .._shared import (
     _shim_ships_credential_command,
     _shim_ships_credential_exchange,
     config_mutate,
+    optional_enabled,
     parse_json_body,
 )
 from .payload import _get_gateway_config
@@ -482,8 +483,16 @@ async def delete_provider(request: Any, **kwargs: Any) -> Response:
 
 
 async def toggle_provider(request: Any, **kwargs: Any) -> Response:
-    """Toggle a provider's enabled/disabled state."""
+    """Toggle a provider's enabled/disabled state.
+
+    A body of ``{"enabled": bool}`` sets that state instead of flipping the
+    current one, so a client that coalesces rapid clicks can send the final
+    value once.  An empty body keeps the original flip behaviour.
+    """
     name = request.path_params["name"]
+    desired, err = optional_enabled(request)
+    if err:
+        return err
     current_config = _get_gateway_config(request)
     resolved_data_dir = getattr(current_config, "data_dir", None)
 
@@ -499,9 +508,10 @@ async def toggle_provider(request: Any, **kwargs: Any) -> Response:
                 {"error": f"Provider '{name}' not found"}, status_code=404
             )
 
-        # Toggle: if currently enabled (or unset → default True), disable; otherwise enable
+        # Toggle: if currently enabled (or unset → default True), disable;
+        # otherwise enable.  A desired state in the body sets it directly.
         currently_enabled = provider.get("enabled", True)
-        new_enabled = not currently_enabled
+        new_enabled = not currently_enabled if desired is None else desired
 
         if new_enabled:
             # Remove the key entirely when re-enabling (True is the default).

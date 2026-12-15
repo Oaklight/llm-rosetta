@@ -7,6 +7,7 @@
  */
 
 import { S, _CAP_ICONS, populateCapIcons } from '../core/state.js';
+import { optimisticToggle } from '../core/optimistic-toggle.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, showToastHtml, closeModal, esc, copyText, inlineConfirm, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton } from '../core/utils.js';
 import {
@@ -2961,7 +2962,7 @@ function _groupChannelRowHtml(groupId, channelId, channel) {
       <b class="pg-ch-name" title="${esc(compiled)}">${esc(channelId)}</b>
       ${format ? `<span class="tag is-square pg-ch-format" title="${esc(channel.shim || format)}">${esc(format)}</span>` : ''}
       <label class="toggle is-sm" title="${esc(enabled ? t('provider.enabled') : t('provider.disabled'))}">
-        <input type="checkbox" role="switch" ${enabled ? 'checked' : ''} aria-checked="${enabled}" aria-label="${esc(channelId)}" onchange="toggleGroupChannel(${g},${c},this)">
+        <input type="checkbox" role="switch" data-group-toggle="${esc(`${g}/${c}`)}" ${enabled ? 'checked' : ''} aria-checked="${enabled}" aria-label="${esc(channelId)}" onchange="toggleGroupChannel(${g},${c},this)">
         <span class="slider"></span>
       </label>
     </div>
@@ -3125,17 +3126,43 @@ async function saveGroupChannel() {
   await loadConfig();
 }
 
-async function toggleGroupChannel(groupId, channelId, input) {
-  const res = await api.post(
-    '/admin/api/config/provider-groups/'
-    + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/toggle`,
-  );
-  if (!res.ok) {
-    if (input) input.checked = !input.checked;
-    showToast(res.error || t('toast.error'), 'error');
-    return;
+let _providerRefresh = null;
+
+/** Re-read the config after a write settles, not while switches move. */
+function _refreshProvidersSoon() {
+  if (_providerRefresh) clearTimeout(_providerRefresh);
+  _providerRefresh = setTimeout(() => {
+    _providerRefresh = null;
+    loadConfig();
+  }, 400);
+}
+
+function _paintGroupChannel(input, enabled) {
+  if (input) {
+    input.checked = enabled;
+    input.setAttribute('aria-checked', String(enabled));
   }
-  await loadConfig();
+}
+
+function toggleGroupChannel(groupId, channelId, input) {
+  if (_providerRefresh) { clearTimeout(_providerRefresh); _providerRefresh = null; }
+  const desired = input ? input.checked : true;
+  const key = `group:${groupId}/${channelId}`;
+  optimisticToggle(key, desired, {
+    confirmed: !desired,
+    write: async (value) => {
+      const res = await api.post(
+        '/admin/api/config/provider-groups/'
+        + `${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/toggle`,
+        { enabled: value },
+      );
+      if (!res || res.ok === false) throw new Error(res?.error || t('toast.error'));
+      return res.enabled !== false;
+    },
+    apply: (value) => _paintGroupChannel(input, value),
+    fail: (error) => showToast(String(error.message || error), 'error'),
+    done: () => _refreshProvidersSoon(),
+  });
 }
 
 /** Fetch one channel's model list; the fetch modal owns the add flow. */
@@ -3551,7 +3578,7 @@ function renderProviders() {
     const modelCount = _countModelsForProvider(name);
     const nameTitle = isFree ? t('free.disclosure') : (baseUrl || shimBaseUrl || name);
     const toggleHtml = `<label class="pc-toggle toggle" title="${enabled ? t('provider.enabled') : t('provider.disabled')}">
-        <input type="checkbox" ${enabled ? 'checked' : ''} role="switch" aria-checked="${enabled}" aria-label="${esc(name)}" onchange="this.setAttribute('aria-checked',this.checked);toggleProvider(${jsArg(name)})">
+        <input type="checkbox" data-provider-toggle="${esc(name)}" ${enabled ? 'checked' : ''} role="switch" aria-checked="${enabled}" aria-label="${esc(name)}" onchange="this.setAttribute('aria-checked',this.checked);toggleProvider(${jsArg(name)}, this.checked)">
         <span class="slider"></span>
       </label>`;
     const actionsHtml = `<div class="pc-actions">
@@ -4082,21 +4109,46 @@ async function confirmDeleteProvider() {
   } else { showToast(res.error || t('toast.error'), 'error'); }
 }
 
-async function toggleProvider(name) {
+function _paintProviderSwitch(name, enabled) {
+  for (const input of document.querySelectorAll(
+    `#tab-providers input[data-provider-toggle="${CSS.escape(name)}"]`,
+  )) {
+    input.checked = enabled;
+    input.setAttribute('aria-checked', String(enabled));
+  }
+  const cfg = S.configData?.providers?.[name];
+  if (cfg && typeof cfg === 'object') cfg.enabled = enabled;
+}
+
+function toggleProvider(name, desired) {
+  if (_providerRefresh) { clearTimeout(_providerRefresh); _providerRefresh = null; }
+  const cfg = S.configData?.providers?.[name];
+  const confirmed = cfg && typeof cfg === 'object' ? cfg.enabled !== false : true;
+  const target = typeof desired === 'boolean' ? desired : !confirmed;
   // The order on screen when the switch was clicked.  Reading it after the
   // response would pin whatever a slow round trip left behind: an edited
   // search clears the pin and re-renders, and the response would then pin that
   // filtered subset past the query it came from.
-  const order = _currentProviderOrder();
-  const res = await api.post(`/admin/api/config/providers/${encodeURIComponent(name)}/toggle`);
-  if (res.ok) {
-    // Keep the row where the operator flipped it; the list re-sorts on the
-    // next visit or when a filter changes, not under the pointer.
-    _pinnedOrder = order;
-    const stateKey = res.enabled ? 'provider.enabled' : 'provider.disabled';
-    showToast(`${name}: ${t(stateKey)}`);
-    loadConfig();
-  } else { showToast(res.error || t('toast.error'), 'error'); }
+  _pinnedOrder = _currentProviderOrder();
+  if (cfg && typeof cfg === 'object') cfg.enabled = target;
+  _paintProviderSwitch(name, target);
+  optimisticToggle(`provider:${name}`, target, {
+    confirmed,
+    write: async (value) => {
+      const res = await api.post(
+        `/admin/api/config/providers/${encodeURIComponent(name)}/toggle`,
+        { enabled: value },
+      );
+      if (!res || res.ok === false) throw new Error(res?.error || t('toast.error'));
+      return res.enabled !== false;
+    },
+    apply: (value) => _paintProviderSwitch(name, value),
+    fail: (error) => showToast(String(error.message || error), 'error'),
+    done: (value) => {
+      showToast(`${name}: ${t(value ? 'provider.enabled' : 'provider.disabled')}`);
+      _refreshProvidersSoon();
+    },
+  });
 }
 
 function editProvider(name) {
