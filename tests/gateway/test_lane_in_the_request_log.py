@@ -37,9 +37,9 @@ def _ok() -> UpstreamResponse:
     return UpstreamResponse(status_code=200, body=_OK_BODY, raw_content=raw)
 
 
-def _server_error() -> UpstreamResponse:
+def _server_error(status_code: int = 500) -> UpstreamResponse:
     raw = b'{"error": {"message": "internal error", "type": "server_error"}}'
-    return UpstreamResponse(status_code=500, body=None, raw_content=raw)
+    return UpstreamResponse(status_code=status_code, body=None, raw_content=raw)
 
 
 class _StubTransport:
@@ -82,7 +82,7 @@ class Served:
         return int(status_line.split()[1]), json.loads(payload or b"{}")
 
 
-def _config(tmp_path: Any) -> GatewayConfig:
+def _config(tmp_path: Any, fallback: dict[str, str]) -> GatewayConfig:
     return GatewayConfig(
         {
             "providers": {
@@ -91,12 +91,17 @@ def _config(tmp_path: Any) -> GatewayConfig:
                     "api_key": "sk-a",
                     "base_url": "https://a.test",
                 },
+                "b": {
+                    "type": "chat_completions",
+                    "base_url": "https://b.test",
+                    "api_key": "sk-b",
+                },
             },
             "models": {
                 "m": {
                     "providers": [
                         {"name": "a", "upstream_model": "fast", "weight": 100},
-                        {"name": "a", "upstream_model": "eco"},
+                        fallback,
                     ]
                 }
             },
@@ -111,9 +116,13 @@ def serve(tmp_path):
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
-    async def _serve(*responses: UpstreamResponse):
+    async def _serve(
+        *responses: UpstreamResponse, fallback: dict[str, str] | None = None
+    ):
         pm = await PersistenceManager.create(str(tmp_path / "gateway.db"))
-        app = await create_app(_config(tmp_path))
+        app = await create_app(
+            _config(tmp_path, fallback or {"name": "a", "upstream_model": "eco"})
+        )
         request_log = RequestLog(persistence=pm)
         wired: Any = app
         wired.ops_ctx = OpsContext(request_log=request_log, persistence=pm)
@@ -159,3 +168,32 @@ async def test_the_row_follows_the_lane_a_failover_moved_to(serve):
         assert (row["target_provider_name"], row["upstream_model"]) == ("a", "eco")
         assert row["model"] == "m"
         assert row["profile"]["failover"]["scope"] == "lane"
+
+
+async def test_failover_to_unaliased_provider_clears_previous_lane(serve):
+    async with serve(_server_error(503), _ok(), fallback={"name": "b"}) as (
+        server,
+        transport,
+    ):
+        status, _payload = await server.post("/v1/chat/completions", _CHAT)
+
+        assert status == 200
+        assert transport.models == ["fast", "m"]
+        entries, _total = await server.pm.query_log_entries(limit=10)
+        (row,) = entries
+        assert (
+            row["target_provider_name"],
+            row["model"],
+            row.get("upstream_model"),
+        ) == (
+            "b",
+            "m",
+            None,
+        )
+        hop = row["profile"]["failover"]
+        assert (hop["from"], hop["from_lane"], hop["to"], hop["to_lane"]) == (
+            "a",
+            "fast",
+            "b",
+            None,
+        )
