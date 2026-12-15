@@ -29,6 +29,8 @@ import math
 import os
 import subprocess
 import time
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from weakref import WeakValueDictionary
 from datetime import datetime, timezone
@@ -120,6 +122,50 @@ def _get_lock(scope: str) -> asyncio.Lock:
     return lock
 
 
+_draining_mints: set[asyncio.Task] = set()
+
+
+class _MintLease:
+    """Hold a scope through exchange completion, even if the caller is cancelled."""
+
+    def __init__(self, lock: asyncio.Lock, pinfo: ProviderInfo) -> None:
+        self.lock = lock
+        self.pinfo = pinfo
+        self.task: asyncio.Task[str] | None = None
+
+    async def mint(self) -> str:
+        self.task = asyncio.create_task(mint_credential(self.pinfo))
+        return await asyncio.shield(self.task)
+
+    def release(self) -> None:
+        if self.task is None or self.task.done():
+            if self.task is not None and not self.task.cancelled():
+                self.task.exception()  # May have failed concurrently with cancellation.
+            self.lock.release()
+        else:
+            # to_thread (or a token command) can outlive the cancelled waiter.
+            # Let other scopes reload immediately, but not another mint here.
+            _draining_mints.add(self.task)
+            self.task.add_done_callback(self._drained)
+
+    def _drained(self, task: asyncio.Task) -> None:
+        _draining_mints.discard(task)
+        if not task.cancelled():
+            task.exception()
+        self.lock.release()
+
+
+@asynccontextmanager
+async def _mint_lease(pinfo: ProviderInfo) -> AsyncIterator[_MintLease]:
+    lock = _get_lock(pinfo.credential_scope)
+    await lock.acquire()
+    lease = _MintLease(lock, pinfo)
+    try:
+        yield lease
+    finally:
+        lease.release()
+
+
 def _status_keeping_enabled(prev: dict[str, Any], **fields: Any) -> dict[str, Any]:
     """A new status dict that keeps whatever ``enabled`` already said.
 
@@ -151,15 +197,14 @@ async def force_refresh(pinfo: ProviderInfo, *, debounce: bool = True) -> bool:
         return False
 
     state = pinfo.key_ring.refresh_state
-    lock = _get_lock(pinfo.credential_scope)
-    async with lock:
+    async with _mint_lease(pinfo) as lease:
         now = time.monotonic()
         last = state.last_debounced
         if debounce and last is not None and (now - last) < _REACTIVE_DEBOUNCE:
             return True
 
         try:
-            token = await mint_credential(pinfo)
+            token = await lease.mint()
             pinfo.key_ring.refresh(token)
             state.last_debounced = time.monotonic()
             pinfo.token_status = _status_keeping_enabled(
@@ -385,8 +430,8 @@ def _record_attempt(pinfo: ProviderInfo, *, failed: bool = False) -> None:
 
 async def seed_credential(pinfo: ProviderInfo) -> None:
     """Seed a new ring without racing a mint from the superseded config."""
-    async with _get_lock(pinfo.credential_scope):
-        pinfo.key_ring.refresh(await mint_credential(pinfo))
+    async with _mint_lease(pinfo) as lease:
+        pinfo.key_ring.refresh(await lease.mint())
         # Do not debounce the first 401 or delay an already overdue seed.
         state = pinfo.key_ring.refresh_state
         state.last_attempt = time.monotonic()
@@ -395,9 +440,9 @@ async def seed_credential(pinfo: ProviderInfo) -> None:
 
 async def reseed_credential(pinfo: ProviderInfo) -> str | None:
     """Reseed after an admin mutation, serialized with every other mint."""
-    async with _get_lock(pinfo.credential_scope):
+    async with _mint_lease(pinfo) as lease:
         try:
-            token = await mint_credential(pinfo)
+            token = await lease.mint()
         except Exception as exc:
             from .provider_info import TOKEN_PENDING_SENTINEL
 
@@ -411,10 +456,10 @@ async def reseed_credential(pinfo: ProviderInfo) -> str | None:
         return None
 
 
-async def _scheduled_mint(pinfo: ProviderInfo) -> None:
+async def _scheduled_mint(pinfo: ProviderInfo, lease: _MintLease) -> None:
     """Mint under the credential scope lock and update the refresh status."""
     try:
-        token = await mint_credential(pinfo)
+        token = await lease.mint()
         old_count = pinfo.key_ring.refresh(token)
         if old_count is not None:
             logger.warning(
@@ -521,7 +566,7 @@ async def _refresh_loop(pinfo: ProviderInfo) -> None:
             if not await _wait_for_refresh(event, delay):
                 continue
 
-            async with _get_lock(pinfo.credential_scope):
+            async with _mint_lease(pinfo) as lease:
                 if state.generation != generation:
                     continue
                 hint = _next_refresh_at(pinfo)
@@ -537,7 +582,7 @@ async def _refresh_loop(pinfo: ProviderInfo) -> None:
                     # interval from the time the reactive refresh woke it.
                     fixed_at = time.monotonic() + interval
                     continue
-                await _scheduled_mint(pinfo)
+                await _scheduled_mint(pinfo, lease)
                 fixed_at = time.monotonic() + interval
     finally:
         state.waiters.discard(event)

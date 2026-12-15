@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import sys
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -148,6 +149,71 @@ class TestRunTokenCommandAsync:
 # ---------------------------------------------------------------------------
 # start_token_refreshers
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_cancelled_token_command_finishes_before_replacement_mints(
+    tmp_path, monkeypatch
+):
+    """Hold a real child until released and observe its writes through a local file."""
+    from llm_rosetta_gateway.transport import token_refresh as refresh
+
+    # The child reports entry and waits for release over local files. Timeouts
+    # are watchdogs only: they never set the ordering of the two exchanges.
+    entered, release, order = (tmp_path / n for n in ("entered", "release", "order"))
+    script = """import pathlib, sys, time
+entered, release, order = map(pathlib.Path, sys.argv[2:])
+if sys.argv[1] == 'old':
+    entered.touch()
+    while not release.exists():
+        time.sleep(0.005)
+with order.open('a') as f:
+    print(sys.argv[1], file=f)
+print(sys.argv[1])
+"""
+
+    def provider(label):
+        return _make_provider_info(
+            token_command=[
+                sys.executable,
+                "-c",
+                script,
+                label,
+                str(entered),
+                str(release),
+                str(order),
+            ]
+        )
+
+    old, new = provider("old"), provider("new")
+    command = refresh.run_token_command
+    launched = []
+
+    async def run(argv, **kwargs):
+        launched.append(argv[3])
+        return await command(argv, **kwargs)
+
+    monkeypatch.setattr(refresh, "run_token_command", run)
+    first = asyncio.create_task(refresh.force_refresh(old))
+
+    async def started():
+        while not entered.exists():
+            await asyncio.sleep(0.005)
+
+    try:
+        await asyncio.wait_for(started(), 3)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(refresh.force_refresh(new))
+        await asyncio.sleep(0)
+        assert launched == ["old"]
+    finally:
+        release.touch()
+    assert await asyncio.wait_for(second, 3)
+    assert order.read_text().splitlines() == ["old", "new"]
+    assert old.key_ring.next() == "initial-key"
+    assert new.key_ring.next() == "new"
 
 
 class TestStartTokenRefreshers:
