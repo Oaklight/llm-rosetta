@@ -669,10 +669,4 @@ async def _reseed(pinfo: Any) -> str | None:
     """
     if not pinfo.mints_credential:
         return None
-    try:
-        token = await pinfo.auth_exchange.credential(pinfo.auth_context)
-    except Exception as exc:  # noqa: BLE001 - the ring is emptied below either way
-        pinfo.key_ring.refresh(catalogue().token_pending_sentinel())
-        return str(exc)
-    pinfo.key_ring.refresh(token)
-    return None
+    return await catalogue().reseed_credential(pinfo)

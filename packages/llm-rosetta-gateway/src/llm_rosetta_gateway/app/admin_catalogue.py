@@ -299,6 +299,12 @@ class GatewayCatalogue:
 
         return await force_refresh(pinfo, debounce=debounce)
 
+    async def reseed_credential(self, pinfo: Any) -> str | None:
+        """Reseed after an admin credential mutation and wake its refresher."""
+        from ..transport.token_refresh import reseed_credential
+
+        return await reseed_credential(pinfo)
+
     def token_pending_sentinel(self) -> str:
         """The key a credential-minting provider holds until its first mint."""
         from ..transport.provider_info import TOKEN_PENDING_SENTINEL
