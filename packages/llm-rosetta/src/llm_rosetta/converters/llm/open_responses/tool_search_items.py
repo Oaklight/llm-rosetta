@@ -38,6 +38,8 @@ from llm_rosetta.ir.context import ConversionContext
 from llm_rosetta.ir.tools.arguments import parse_tool_arguments
 from llm_rosetta.ir.tools.tool_search import synthetic_tool_search_name
 
+from .tool_items import _declared_child_names
+
 #: Prefixes the live API uses for the two item ids.
 CALL_ID_PREFIX = "tsc_"
 OUTPUT_ID_PREFIX = "tso_"
@@ -54,14 +56,12 @@ def new_call_id() -> str:
 
 def _names_in(declaration: Mapping[str, Any]) -> list[str]:
     """The names one top-level declaration can provide."""
-    if declaration.get("type") == "namespace":
-        return [
-            str(child.get("name"))
-            for child in declaration.get("tools") or []
-            if isinstance(child, Mapping) and child.get("name")
-        ]
-    name = declaration.get("name")
-    return [str(name)] if name else []
+    members = (
+        declaration.get("tools") or []
+        if declaration.get("type") == "namespace"
+        else [declaration]
+    )
+    return _declared_child_names(members)
 
 
 def _visible_tools(tools: list[Any]) -> list[Any]:

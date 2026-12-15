@@ -117,20 +117,29 @@ def test_the_client_returns_a_namespace_then_the_model_can_call_its_member(offer
     assert (loaded["namespace"], loaded["name"]) == ("shop", "list_orders")
 
 
-def test_a_real_function_named_tool_search_stays_a_function():
-    plain = {
-        "type": "function",
-        "name": "tool_search",
-        "parameters": {"type": "object"},
-    }
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "nested"])
+@pytest.mark.parametrize(
+    "is_search", [False, True], ids=["ordinary-call", "search-call"]
+)
+def test_a_real_function_named_tool_search_stays_a_function(nested, is_search):
+    function = {"name": "tool_search", "parameters": {"type": "object"}}
+    plain = {"type": "function", **({"function": function} if nested else function)}
     pipe = ConversionPipeline("open_responses", "chat_completions")
     chat = pipe.convert_request(_request(plain))
     assert [t["function"]["name"] for t in chat["tools"]] == [
         "tool_search_2",
         "tool_search",
     ]
-    (ordinary,) = pipe.convert_response(_reply("tool_search", {}))["output"]
-    assert ordinary["type"] == "function_call"
+    if is_search:
+        (call,) = pipe.convert_response(_reply("tool_search_2", ARGS))["output"]
+        assert (call["type"], call["execution"], call["arguments"]) == (
+            "tool_search_call",
+            "client",
+            ARGS,
+        )
+    else:
+        (call,) = pipe.convert_response(_reply("tool_search", {}))["output"]
+        assert (call["type"], call["name"]) == ("function_call", "tool_search")
 
 
 @pytest.mark.parametrize("late_name", [False, True])
