@@ -8,8 +8,8 @@ and that is this module.
 Two kinds of refusal reach here, and they exclude different things:
 
 - A **credential-level** refusal — a ``429``, a ``402``, a spent allowance — is
-  one key's state.  Every lane of that provider shares the key, so the
-  provider is excluded by **name** for the rest of the request
+  one key's state.  Every channel that shares the refused credential
+  owner is excluded for the rest of the request
   (:func:`reselect_after_credential_refusal`).
 - A **content-level** refusal — a transient upstream status, a first token
   that never came — is about the upstream model that answered, not the key.
@@ -54,13 +54,24 @@ def _resolve_or_none(
         return None
 
 
+def reselect_after_provider_denial(
+    selection: SelectionContext,
+    *,
+    exclude: str,
+    resolve: _Resolve,
+) -> tuple[ResolvedRoute, ProviderInfo] | None:
+    """Exclude one provider denied admission, not its credential siblings."""
+    selection.with_failover_excluded(selection.failover_excluded | {exclude})
+    return _resolve_or_none(selection, resolve)
+
+
 def reselect_after_credential_refusal(
     selection: SelectionContext,
     *,
     exclude: str,
     resolve: _Resolve,
 ) -> tuple[ResolvedRoute, ProviderInfo] | None:
-    """Run selection again with every lane of *exclude* out of the running.
+    """Run selection again without the channels of the refused credential owner.
 
     The provider that refused is excluded for the rest of the request, and the
     previous choice is voided with it, so a stage that finds nothing cannot
@@ -78,7 +89,16 @@ def reselect_after_credential_refusal(
         serve — in which case the caller reports the upstream's own refusal
         rather than inventing a different story.
     """
-    selection.with_failover_excluded(selection.failover_excluded | {exclude})
+    excluded = {exclude}
+    refused = selection.providers.get(exclude)
+    if refused is not None:
+        owner = refused.minting_owner()
+        excluded.update(
+            name
+            for name, info in selection.providers.items()
+            if info.minting_owner() is owner
+        )
+    selection.with_failover_excluded(selection.failover_excluded | excluded)
     return _resolve_or_none(selection, resolve)
 
 

@@ -1070,6 +1070,39 @@ class TestTheCredentialWalk:
         ]
         assert profile["failover"]["profile"]["failover"]["to"] == "c"
 
+    @pytest.mark.parametrize("first, sibling", [("one", "two"), ("two", "one")])
+    @pytest.mark.parametrize("credential_refusal", [True, False])
+    def test_group_refusal_excludes_only_its_scope(
+        self, first, sibling, credential_refusal
+    ):
+        def channel(name):
+            return {"type": "chat_completions", "base_url": f"https://{name}.test"}
+
+        # Identical placeholder strings do not make independent scopes one.
+        config = GatewayConfig(
+            {
+                "provider_groups": {
+                    "g": {
+                        "api_key": "placeholder",
+                        "channels": {name: channel(name) for name in ("one", "two")},
+                    }
+                },
+                "providers": {"third": {**channel("third"), "api_key": "placeholder"}},
+                "models": {"m": {"providers": [f"g/{first}", f"g/{sibling}", "third"]}},
+            }
+        )
+        refusal = _payment_required() if credential_refusal else _server_error()
+        transport = _Transport(refusal, _ok())
+
+        response, _ = _run(config, transport)
+
+        assert response.status_code == 200
+        next_provider = "third" if credential_refusal else sibling
+        assert transport.calls == [
+            f"https://{first}.test",
+            f"https://{next_provider}.test",
+        ]
+
     def test_every_account_refusing_still_reports_the_refusal(self):
         """The walk is bounded by the route: four lanes, four refusals, one answer."""
         config = _config(providers=("a", "b", "c", "d"), probe=False, opt_in=True)
