@@ -126,6 +126,22 @@ def serialized_error_body(error_text: str) -> str:
         return error_text
 
 
+def is_project_denial(error_text: str) -> bool:
+    """Whether Google ErrorInfo identifies the denied resource as a project."""
+    try:
+        body = json.loads(error_text)
+    except (TypeError, ValueError):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    return isinstance(details, list) and any(
+        isinstance(detail, dict)
+        and detail.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
+        and detail.get("reason") == "USER_PROJECT_DENIED"
+        for detail in details
+    )
+
+
 def match_error_class(
     status_code: int,
     error_text: str,
