@@ -217,17 +217,16 @@ class TestToolsDirectory:
         monkeypatch.setenv("LLM_ROSETTA_TOOLS_DIR", str(tmp_path / "t"))
         assert tools_dir() == tmp_path / "t"
 
-    def test_by_default_it_sits_beside_the_extensions_directory(
-        self, tmp_path, monkeypatch
+    def test_an_extensions_only_override_keeps_the_cli_on_the_gateway_path(
+        self, tools, tmp_path, monkeypatch, fake_npm
     ):
         monkeypatch.delenv("LLM_ROSETTA_TOOLS_DIR", raising=False)
-        monkeypatch.setenv(
-            "LLM_ROSETTA_EXTENSIONS_DIR", str(tmp_path / "config" / "extensions")
-        )
-        assert tools_dir() == tmp_path / "config" / "tools"
-        assert (
-            tool_bin_dir("claude") == tmp_path / "config" / "tools" / "claude" / "bin"
-        )
+        monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+        monkeypatch.setenv("LLM_ROSETTA_EXTENSIONS_DIR", str(tmp_path / "plugins"))
+        _install(_npm_program(), fake_npm=fake_npm)
+        expected = tmp_path / "root" / "tools"
+        assert tool_bin_dir("demo") == expected / "demo" / "bin"
+        assert (expected / "bin" / "claude").is_symlink()
 
 
 class TestPlatformKey:

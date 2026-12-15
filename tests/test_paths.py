@@ -129,9 +129,10 @@ def test_the_extension_directory_variable_still_wins(monkeypatch, tmp_path):
     assert paths.extensions() == tmp_path / "exts"
 
 
-def test_tools_follow_the_extension_directory(monkeypatch, tmp_path):
+def test_the_extension_override_does_not_move_tools(monkeypatch, tmp_path):
     monkeypatch.setenv(paths.EXTENSIONS_ENV, str(tmp_path / "exts"))
-    assert paths.tools() == tmp_path / "tools"
+    monkeypatch.setenv(paths.HOME_ENV, str(tmp_path / "root"))
+    assert paths.tools() == tmp_path / "root" / "tools"
 
 
 def test_the_tools_variable_still_wins(monkeypatch, tmp_path):

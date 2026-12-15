@@ -168,13 +168,10 @@ def extensions() -> Path:
 def tools() -> Path:
     """Return the external-program directory.
 
-    ``LLM_ROSETTA_TOOLS_DIR`` wins; otherwise ``tools`` beside
-    :func:`extensions` (the ROOT's ``tools`` in an ordinary install).
+    ``LLM_ROSETTA_TOOLS_DIR`` wins; otherwise ``<ROOT>/tools``.
     """
     configured = _env_path(TOOLS_ENV)
-    if configured is not None:
-        return configured
-    return extensions().parent / "tools"
+    return configured if configured is not None else root() / "tools"
 
 
 def data() -> Path:

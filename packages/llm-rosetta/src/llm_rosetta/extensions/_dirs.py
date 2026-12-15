@@ -70,26 +70,19 @@ def extensions_dir() -> Path:
         raise _unusable_home(str(exc)) from None
 
 
-#: The environment variable that names the directory external CLIs install into.
-TOOLS_ENV_VAR = paths.TOOLS_ENV
-
-
 def tools_dir() -> Path:
-    """Return the directory ``ext install-cli`` installs external programs into.
-
-    Returns:
-        ``$LLM_ROSETTA_TOOLS_DIR`` when set, else ``tools`` beside the
-        extensions directory (``/config/tools`` when that is
-        ``/config/extensions``).  The directory need not exist yet.
+    """Return the external-program directory used by ``ext install-cli``.
 
     Raises:
-        ExtensionsDirError: Nothing names it and no extensions directory can be
-            derived.
+        ExtensionsDirError: No tools override or usable ROOT was found.
     """
-    env = os.environ.get(TOOLS_ENV_VAR)
-    if env:
-        return Path(env).expanduser()
-    return extensions_dir().parent / "tools"
+    try:
+        return paths.tools()
+    except paths.HomeError as exc:
+        raise ExtensionsDirError(
+            f"cannot choose a default tools directory: {exc}. "
+            f"Set {paths.TOOLS_ENV} to a writable directory."
+        ) from None
 
 
 def tool_bin_dir(ext_id: str) -> Path:

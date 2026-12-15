@@ -7,7 +7,17 @@ mkdir -p "$CONFIG_DIR" 2>/dev/null || true
 # One ROOT: the volume holds config.jsonc, extensions, tools, data, state and
 # cache.  A command run with `docker exec` does not pass through this script,
 # so the image also sets LLM_ROSETTA_HOME=/config.
-LLM_ROSETTA_HOME=${LLM_ROSETTA_HOME:-$CONFIG_DIR}
+# Values from the environment are data, not shell expressions. Expand a
+# leading home shorthand and anchor relative paths before building PATH.
+absolute_path() {
+	case "$1" in
+	'~') printf '%s\n' "$HOME" ;;
+	'~/'*) printf '%s/%s\n' "${HOME%/}" "${1#\~/}" ;;
+	/*) printf '%s\n' "$1" ;;
+	*) printf '%s/%s\n' "${PWD%/}" "$1" ;;
+	esac
+}
+LLM_ROSETTA_HOME=$(absolute_path "${LLM_ROSETTA_HOME:-$CONFIG_DIR}")
 export LLM_ROSETTA_HOME
 
 # Create and check the default extensions directory under the resolved root.
@@ -17,11 +27,13 @@ if [ -z "${LLM_ROSETTA_EXTENSIONS_DIR:-}" ]; then
 		echo "error: cannot use $LLM_ROSETTA_EXTENSIONS_DIR for installed extensions as uid $(id -u); the mounted directory must be writable by that uid (chown it on the host, or set PUID/PGID to its owner), or set LLM_ROSETTA_EXTENSIONS_DIR" >&2
 		exit 1
 	fi
+else
+	LLM_ROSETTA_EXTENSIONS_DIR=$(absolute_path "$LLM_ROSETTA_EXTENSIONS_DIR")
 fi
 export LLM_ROSETTA_EXTENSIONS_DIR
 
 # Prepend the tool links so a CLI installed after startup is found on PATH.
-LLM_ROSETTA_TOOLS_DIR=${LLM_ROSETTA_TOOLS_DIR:-$LLM_ROSETTA_HOME/tools}
+LLM_ROSETTA_TOOLS_DIR=$(absolute_path "${LLM_ROSETTA_TOOLS_DIR:-$LLM_ROSETTA_HOME/tools}")
 export LLM_ROSETTA_TOOLS_DIR
 PATH=$LLM_ROSETTA_TOOLS_DIR/bin:$PATH
 export PATH
