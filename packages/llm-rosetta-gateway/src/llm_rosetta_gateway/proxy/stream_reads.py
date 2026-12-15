@@ -17,6 +17,9 @@ logger = get_logger()
 class FirstEventExpired(Exception):
     """This attempt exceeded its own first-event budget."""
 
+    def __init__(self, target_body: dict[str, Any] | None = None) -> None:
+        self.target_body = target_body if target_body is not None else {}
+
 
 @contextmanager
 def _transport_read() -> Iterator[None]:
@@ -28,7 +31,9 @@ def _transport_read() -> Iterator[None]:
 
 
 @contextmanager
-def _first_event_deadline(budget_ms: int | None) -> Iterator[None]:
+def _first_event_deadline(
+    budget_ms: int | None, target_body: dict[str, Any] | None = None
+) -> Iterator[None]:
     """Cancel the current upstream read without moving auth selection to a child task."""
     if budget_ms is None:
         yield
@@ -47,7 +52,7 @@ def _first_event_deadline(budget_ms: int | None) -> Iterator[None]:
         uncancel = getattr(task, "uncancel", None)  # Python 3.11+
         if uncancel is not None and uncancel():
             raise
-        raise FirstEventExpired from exc
+        raise FirstEventExpired(target_body) from exc
     finally:
         timer.cancel()
 
@@ -57,19 +62,25 @@ async def open_stream(
     *,
     profile: dict[str, Any],
     budget_ms: int | None = None,
+    target_body: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any] | None, AsyncIterator[dict[str, Any]] | None, str]:
     """Read the first event or the complete refusal before committing a response."""
     stream = None
     connected_at = None
     start = time.perf_counter()
     try:
-        with _first_event_deadline(budget_ms), _transport_read():
+        with _first_event_deadline(budget_ms, target_body), _transport_read():
             stream = await opening
             connected_at = time.perf_counter()
             if stream.is_error:
                 return stream, None, None, await stream.read_error()
             iterator = aiter(stream)
             return stream, await anext(iterator, None), iterator, ""
+    except FirstEventExpired:
+        if stream is not None:
+            _close_after_deadline(stream)
+            await asyncio.sleep(0)
+        raise
     except BaseException:
         if stream is not None:
             await close_quietly(stream)
@@ -78,6 +89,24 @@ async def open_stream(
         profile["stream_connect_ms"] = round(
             ((connected_at or time.perf_counter()) - start) * 1000, 2
         )
+
+
+_closing: set[asyncio.Task[None]] = set()
+
+
+def _close_after_deadline(stream: Any) -> None:
+    """Own the abandoned stream until close completes or its cleanup grace expires."""
+
+    task = asyncio.create_task(close_quietly(stream))
+
+    def expired() -> None:
+        logger.warning("Timed out closing an upstream after its first-event deadline")
+        task.cancel()
+
+    timer = asyncio.get_running_loop().call_later(5.0, expired)
+    task.add_done_callback(lambda _: timer.cancel())
+    _closing.add(task)
+    task.add_done_callback(_closing.discard)
 
 
 async def close_quietly(stream: Any) -> None:

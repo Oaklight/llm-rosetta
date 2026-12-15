@@ -294,6 +294,159 @@ class TestTheDeadline:
         assert failed.closed
         assert profile["failover"]["to"] == "b"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failover", [False, True])
+    async def test_first_mcp_stream_step_has_the_sse_deadline(
+        self, monkeypatch, failover
+    ):
+        from _mcp_world import _body, _World, install
+
+        install(monkeypatch, _World([]))
+        config = _config(budget=40, opt_in=failover)
+        for provider in config.providers.values():
+            provider.stream_required = True
+        transport = _Transport(_StalledStream(), _ChunkStream(_CHUNK))
+        selection = config.selection_context("m", "open_responses")
+        route, provider = config.resolve(selection)
+        response, profile = await asyncio.wait_for(
+            handle_streaming(
+                route,
+                provider,
+                _body(stream=True),
+                selection=selection,
+                config=config,
+                transport=transport,
+            ),
+            timeout=1,
+        )
+        if failover:
+            assert isinstance(response, StreamingResponse)
+            assert "hi" in str([part async for part in response._generator])
+            assert profile["failover"]["reason"] == "no first token within 40 ms"
+        else:
+            assert response.status_code == 504
+            assert profile["first_token_timeout_ms"] == 40
+
+    @pytest.mark.asyncio
+    async def test_json_mcp_step_has_no_first_event_deadline(self, monkeypatch):
+        from _mcp_world import _body, _World, install
+        from llm_rosetta_gateway.proxy import handle_non_streaming
+
+        install(monkeypatch, _World([]))
+        config = _config(providers=("a",), budget=40)
+        config.providers["a"].stream_required = True
+        selection = config.selection_context("m", "open_responses")
+        route, provider = config.resolve(selection)
+
+        class SlowStart(_Transport):
+            async def send_streaming(self, *args, **kwargs):
+                await asyncio.sleep(0.12)
+                return await super().send_streaming(*args, **kwargs)
+
+        response, profile = await handle_non_streaming(
+            route,
+            provider,
+            _body(stream=False),
+            selection=selection,
+            config=config,
+            transport=SlowStart(_ChunkStream(_CHUNK)),
+        )
+        assert response.status_code == 200
+        assert b"hi" in bytes(response.body)
+        assert "first_token_timeout_ms" not in profile
+
+    @pytest.mark.asyncio
+    async def test_client_cancellation_while_waiting_never_retries(self):
+        entered = asyncio.Event()
+
+        class Waiting(_StalledStream):
+            async def __anext__(self):
+                entered.set()
+                return await super().__anext__()
+
+        stream = Waiting()
+        transport = _Transport(stream)
+        config = _config(budget=None)
+        selection = config.selection_context("m", "chat_completions")
+        route, provider = config.resolve(selection)
+        task = asyncio.create_task(
+            handle_streaming(
+                route,
+                provider,
+                {**_REQUEST, "stream": True},
+                selection=selection,
+                config=config,
+                transport=transport,
+            )
+        )
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert stream.closed
+        assert transport.calls == ["https://a.test"]
+
+    @pytest.mark.asyncio
+    async def test_slow_cleanup_does_not_hold_the_next_lane(self):
+        release = asyncio.Event()
+        closed = asyncio.Event()
+
+        class SlowClose(_StalledStream):
+            async def close(self):
+                await release.wait()
+                closed.set()
+
+        config = _config(budget=40)
+        selection = config.selection_context("m", "chat_completions")
+        route, provider = config.resolve(selection)
+        try:
+            response, profile = await asyncio.wait_for(
+                handle_streaming(
+                    route,
+                    provider,
+                    {**_REQUEST, "stream": True},
+                    selection=selection,
+                    config=config,
+                    transport=_Transport(SlowClose(), _ChunkStream(_CHUNK)),
+                ),
+                timeout=0.8,
+            )
+            assert profile["failover"]["to"] == "b"
+            assert isinstance(response, StreamingResponse)
+            assert "hi" in str([part async for part in response._generator])
+        finally:
+            release.set()
+        await asyncio.wait_for(closed.wait(), timeout=1)
+
+    @pytest.mark.asyncio
+    async def test_stream_duration_includes_the_prefetched_event(self):
+        from unittest.mock import AsyncMock
+
+        class SlowFirst(_ChunkStream):
+            async def __anext__(self):
+                if self._chunks:
+                    await asyncio.sleep(0.1)
+                return await super().__anext__()
+
+        config = _config(budget=None)
+        selection = config.selection_context("m", "chat_completions")
+        route, provider = config.resolve(selection)
+        log = AsyncMock()
+        response, _ = await handle_streaming(
+            route,
+            provider,
+            {**_REQUEST, "stream": True},
+            selection=selection,
+            config=config,
+            transport=_Transport(SlowFirst(_CHUNK)),
+            entry_id="test",
+            request_log=log,
+        )
+        assert isinstance(response, StreamingResponse)
+        assert "hi" in str([part async for part in response._generator])
+        profile = log.update_profile.await_args.args[1]
+        assert profile["stream_duration_ms"] >= profile["stream_ttfb_ms"] >= 90
+
     def test_a_stalled_lane_answers_504(self):
         """No other lane: the client gets the deadline, not a dead stream."""
         config = _config(providers=("a",))

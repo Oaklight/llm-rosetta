@@ -312,7 +312,7 @@ async def _finish_stream_log(
         metrics: Optional metrics sink for the usage write-back.
         processor: The stream processor that accumulated the turn.
         reported_model: The model name to record.
-        t0: When the stream generator started.
+        t0: When the upstream request started.
         chunk_count: Upstream chunks seen.
         ttfb_ms: Milliseconds to the first chunk, or ``None`` if none came.
         stream_error: The in-band error, or ``None`` when the turn completed.
@@ -321,7 +321,7 @@ async def _finish_stream_log(
     if not (entry_id and request_log is not None):
         return
     stream_profile: dict[str, Any] = {
-        "stream_duration_ms": round((time.monotonic() - t0) * 1000, 2),
+        "stream_duration_ms": round((time.perf_counter() - t0) * 1000, 2),
         "stream_chunks": chunk_count,
         "stream_complete": stream_error is None,
     }
@@ -471,7 +471,6 @@ async def _stream_event_generator(
     """
     reported_model = reported_model or model
     progress = _StreamProgress()
-    t0 = time.monotonic()
     # The clock the first chunk is measured against: the moment the upstream
     # request was sent, so the reading spans connect, headers and the chunk,
     # the same way the deadline does.
@@ -508,7 +507,7 @@ async def _stream_event_generator(
 
         log_stream_summary(
             model=model,
-            duration_s=time.monotonic() - t0,
+            duration_s=time.perf_counter() - t_stream_open,
             chunk_count=progress.chunk_count,
         )
     except Exception as exc:
@@ -531,7 +530,7 @@ async def _stream_event_generator(
             metrics=metrics,
             processor=processor,
             reported_model=reported_model,
-            t0=t0,
+            t0=t_stream_open,
             chunk_count=progress.chunk_count,
             ttfb_ms=progress.ttfb_ms,
             stream_error=progress.stream_error,
@@ -811,6 +810,7 @@ async def _prepare_or_serve_mcp(
         selection=selection,
         config=config,
         tool_search_bridge=bridge,
+        first_event_ms=_first_token_budget(selection),
     )
     return None, served
 
@@ -865,6 +865,51 @@ def _note_preflight_usage(processor: Any, input_tokens: int | None) -> None:
             ctx.preflight_usage = {"prompt_tokens": input_tokens}
 
 
+async def _missed_first_event(
+    expired: FirstEventExpired,
+    route: ResolvedRoute,
+    provider_info: ProviderInfo,
+    body: dict[str, Any],
+    *,
+    config: Any,
+    selection: SelectionContext,
+    profile: dict[str, Any],
+    budget: FailoverBudget,
+    **options: Any,
+) -> tuple[Response | StreamingResponse, dict[str, Any]]:
+    """Settle a missed deadline before retrying or returning the terminal 504."""
+    budget_ms = _first_token_budget(selection)
+    assert budget_ms is not None
+    finish_attempt(504)
+    profile["first_token_timeout_ms"] = budget_ms
+    failed_over = await _failover_stream(
+        config,
+        selection,
+        route,
+        body,
+        decision=RefusalDecision(
+            RefusalAction.FAILOVER,
+            signal=FirstTokenDeadline(route.provider_name, budget_ms),
+            scope=RefusalScope.LANE,
+        ),
+        profile=profile,
+        budget=budget,
+        **options,
+    )
+    if failed_over is not None:
+        return failed_over
+    return await _first_token_timeout_response(
+        body=body,
+        target_body=expired.target_body,
+        route=route,
+        provider_info=provider_info,
+        persistence=options["persistence"],
+        entry_id=options["entry_id"],
+        capture_state=options["capture_state"],
+        budget_ms=budget_ms,
+    ), profile
+
+
 async def handle_streaming(  # noqa: C901
     route: ResolvedRoute,
     provider_info: ProviderInfo,
@@ -908,6 +953,19 @@ async def handle_streaming(  # noqa: C901
         duration, chunks) are written back to the request log entry
         after the stream completes.
     """
+    options: dict[str, Any] = dict(
+        reported_model=reported_model,
+        transport=transport,
+        resolver=resolver,
+        metadata_store=metadata_store,
+        extra_headers=extra_headers,
+        entry_id=entry_id,
+        request_log=request_log,
+        metrics=metrics,
+        persistence=persistence,
+        capture_state=capture_state,
+        preflight_token_count=preflight_token_count,
+    )
     store = metadata_store or _default_metadata_store
     budget = _failover_budget or FailoverBudget()
     profile: dict[str, Any] = {}
@@ -930,6 +988,18 @@ async def handle_streaming(  # noqa: C901
             selection=selection,
             profile=profile,
             config=config,
+        )
+    except FirstEventExpired as expired:
+        return await _missed_first_event(
+            expired,
+            route,
+            provider_info,
+            body,
+            config=config,
+            selection=selection,
+            profile=profile,
+            budget=budget,
+            **options,
         )
     except RequestRefused as refused:
         return refused.response, refused.profile
@@ -980,7 +1050,6 @@ async def handle_streaming(  # noqa: C901
         selection=selection,
     )
     budget_ms = _first_token_budget(selection)
-    timed_out = False
     first_chunk = None
     chunk_iterator = None
     for _attempt in range(2):
@@ -998,11 +1067,20 @@ async def handle_streaming(  # noqa: C901
                 ),
                 profile=profile,
                 budget_ms=budget_ms,
+                target_body=target_body,
             )
-        except FirstEventExpired:
-            stream_error_text = None
-            timed_out = True
-            break
+        except FirstEventExpired as expired:
+            return await _missed_first_event(
+                expired,
+                route,
+                provider_info,
+                body,
+                config=config,
+                selection=selection,
+                profile=profile,
+                budget=budget,
+                **options,
+            )
         except UpstreamConnectionError as exc:
             finish_attempt(502)
             return await _connection_failure_stream(
@@ -1108,58 +1186,6 @@ async def handle_streaming(  # noqa: C901
                 is_streaming=True,
                 tool_name_collisions=pipeline.tool_name_collisions,
                 tool_name_map=pipeline.tool_name_map,
-            ),
-            profile,
-        )
-
-    if timed_out:
-        assert budget_ms is not None  # only a budget can time out
-        finish_attempt(504)
-        profile["first_token_timeout_ms"] = budget_ms
-        logger.warning(
-            "First-token deadline of %d ms missed on %s for model %s",
-            budget_ms,
-            route.provider_name,
-            selection.model,
-        )
-        failed_over = await _failover_stream(
-            config,
-            selection,
-            route,
-            body,
-            reported_model=reported_model,
-            # A lane that accepted the stream and then went quiet is a
-            # content-level failure: its siblings may still answer.
-            decision=RefusalDecision(
-                RefusalAction.FAILOVER,
-                signal=FirstTokenDeadline(route.provider_name, budget_ms),
-                scope=RefusalScope.LANE,
-            ),
-            transport=lane_transport,
-            resolver=resolver,
-            metadata_store=store,
-            extra_headers=extra_headers,
-            entry_id=entry_id,
-            request_log=request_log,
-            metrics=metrics,
-            persistence=persistence,
-            capture_state=capture_state,
-            preflight_token_count=preflight_token_count,
-            profile=profile,
-            budget=budget,
-        )
-        if failed_over is not None:
-            return failed_over
-        return (
-            await _first_token_timeout_response(
-                body=body,
-                target_body=target_body,
-                route=route,
-                provider_info=provider_info,
-                persistence=persistence,
-                entry_id=entry_id,
-                capture_state=capture_state,
-                budget_ms=budget_ms,
             ),
             profile,
         )
