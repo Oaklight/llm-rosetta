@@ -10,9 +10,11 @@ tests run the scripts under ``sh`` with stub executables on ``PATH``; no Docker.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -302,30 +304,54 @@ def test_the_image_defaults_follow_a_config_volume_that_is_not_slash_config(tmp_
 
 
 @pytest.mark.parametrize(
-    "extension_override,tool_override", [(False, False), (True, False), (False, True)]
+    "root_setting,extension_override,tool_override",
+    [
+        (None, False, False),
+        (None, True, False),
+        (None, False, True),
+        ("~/rosetta", False, False),
+        ("~/$(id)", False, False),
+    ],
 )
-def test_binary_directories_follow_root_unless_individually_overridden(
-    tmp_path, extension_override, tool_override
+def test_binary_entrypoint_and_direct_cli_agree_on_paths(
+    tmp_path, monkeypatch, root_setting, extension_override, tool_override
 ):
-    root = tmp_path / "root"
+    home = tmp_path / "home"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    root_value = root_setting or str(tmp_path / "root")
+    root = Path(root_value).expanduser()
     extensions = tmp_path / "ext" if extension_override else root / "extensions"
     tools = tmp_path / "tools" if tool_override else root / "tools"
+    env = {
+        "LLM_ROSETTA_HOME": root_value,
+        "LLM_ROSETTA_EXTENSIONS_DIR": str(extensions) if extension_override else None,
+        "LLM_ROSETTA_TOOLS_DIR": str(tools) if tool_override else None,
+    }
     result, _ = _run(
-        "entrypoint-binary.sh",
-        ["llm-rosetta", "ext", "list"],
-        tmp_path,
-        env={
-            "LLM_ROSETTA_HOME": str(root),
-            "LLM_ROSETTA_EXTENSIONS_DIR": str(extensions)
-            if extension_override
-            else None,
-            "LLM_ROSETTA_TOOLS_DIR": str(tools) if tool_override else None,
-        },
+        "entrypoint-binary.sh", ["llm-rosetta", "ext", "list"], tmp_path, env=env
     )
     assert result.returncode == 0, result.stderr
     seen = _stub_env(tmp_path)
-    assert seen["EXT"] == str(extensions)
-    assert seen["TOOLS"] == str(tools)
+
+    # A docker exec process gets the container env, not the entrypoint exports.
+    for key, value in env.items():
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    direct = subprocess.run(
+        [sys.executable, "-m", "llm_rosetta", "gateway", "paths", "--json"],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    paths = json.loads(direct.stdout)["paths"]
+    assert paths["root"] == str(root)
+    assert paths["extensions"] == seen["EXT"] == str(extensions)
+    assert paths["tools"] == seen["TOOLS"] == str(tools)
     assert seen["PATHHEAD"] == str(tools / "bin")
     assert not (tmp_path / "config" / "extensions").exists()
     if not extension_override:
