@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from llm_rosetta_gateway.cli import config_cli
+from llm_rosetta_gateway.config.migrate.migrations import CURRENT_VERSION
 from llm_rosetta_gateway.config.patch import apply_patch
 
 PROVIDER = {
@@ -29,6 +30,17 @@ def _config(tmp_path: Path, document: dict) -> Path:
     path = tmp_path / "config.jsonc"
     path.write_text(json.dumps({"config_version": 6, **document}), encoding="utf-8")
     return path
+
+
+def _show(path: Path | str, *flags: str) -> tuple[int, dict]:
+    """Run ``config show --json`` in process and return ``(exit code, payload)``."""
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = config_cli.main(["show", "--config", str(path), "--json", *flags])
+    return code, json.loads(out.getvalue())
 
 
 def _apply(path: Path, patch: dict, *flags: str) -> tuple[int, dict]:
@@ -229,9 +241,215 @@ def test_reading_a_document_that_needs_migration_writes_nothing(tmp_path: Path):
         assert config_cli.main(["show", "--config", str(path), "--json"]) == 0
     payload = json.loads(out.getvalue())
     assert payload["migration_pending"] is True
+    assert payload["schema_version"] == CURRENT_VERSION
     assert "gateway migrate" in err.getvalue()
     assert path.read_bytes() == before
     assert not (tmp_path / "config.jsonc.pre-migration.bak").exists()
+
+
+def test_show_reports_the_schema_version_without_a_config_file(tmp_path: Path):
+    """The version is a gateway fact; probing it must not create a file."""
+    path = tmp_path / "absent" / "config.jsonc"
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["schema_version"] == CURRENT_VERSION
+    assert payload["migration_pending"] is False
+    assert payload["document"] == {"providers": {}, "models": {}, "server": {}}
+    assert payload["provider_state"] == {}
+    assert not path.exists()
+    assert not path.parent.exists()
+
+
+def test_show_references_carry_every_lane_and_routing_target(tmp_path: Path):
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"a": PROVIDER, "b": PROVIDER, "c": PROVIDER},
+            "models": {
+                "single": {"provider": "a", "upstream_model": "up-a"},
+                "lanes": {
+                    "providers": [
+                        {"name": "a", "upstream_model": "fast"},
+                        {"name": "a", "upstream_model": "slow"},
+                        {"name": "b", "upstream_model": "up-b"},
+                    ],
+                    "routing": {
+                        "rules": [
+                            {"when": {"images": True}, "use": "a"},
+                            {"when": {}, "pause": "b"},
+                        ]
+                    },
+                },
+                # A rule may only name a lane; an older or hand-edited
+                # document can still name a provider the lanes omit.
+                "orphan-rule": {
+                    "providers": ["a"],
+                    "routing": {"rules": [{"when": {}, "use": "c"}]},
+                },
+                "plain": "b",
+            },
+            "embeddings_models": {"embed": "a"},
+            "server": {},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    refs = payload["references"]
+    assert refs["model_lanes"] == {
+        "embed": [{"provider": "a", "upstream_model": None}],
+        "single": [{"provider": "a", "upstream_model": "up-a"}],
+        "lanes": [
+            {"provider": "a", "upstream_model": "fast"},
+            {"provider": "a", "upstream_model": "slow"},
+            {"provider": "b", "upstream_model": "up-b"},
+        ],
+        "orphan-rule": [{"provider": "a", "upstream_model": None}],
+        "plain": [{"provider": "b", "upstream_model": None}],
+    }
+    assert refs["routing_rules"] == {
+        "embed": [],
+        "single": [],
+        "lanes": [
+            {"action": "use", "provider": "a"},
+            {"action": "pause", "provider": "b"},
+        ],
+        "orphan-rule": [{"action": "use", "provider": "c"}],
+        "plain": [],
+    }
+    assert refs["model_to_providers"] == {
+        "embed": ["a"],
+        "single": ["a"],
+        "lanes": ["a", "b"],
+        "orphan-rule": ["a", "c"],
+        "plain": ["b"],
+    }
+    assert refs["provider_to_models"] == {
+        "a": ["embed", "single", "lanes", "orphan-rule"],
+        "b": ["lanes", "plain"],
+        "c": ["orphan-rule"],
+    }
+
+
+def test_show_filter_applies_to_references_and_provider_state(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"alcf-a": PROVIDER, "other": PROVIDER},
+            "models": {
+                "alcf/m": {
+                    "providers": [
+                        {"name": "alcf-a", "upstream_model": "up"},
+                        "other",
+                    ],
+                    "routing": {"rules": [{"when": {}, "pause": "other"}]},
+                },
+                "other/m": "other",
+            },
+            "server": {},
+        },
+    )
+
+    code, payload = _show(path, "--filter", "alcf")
+
+    assert code == 0
+    assert set(payload["providers"]) == {"alcf-a"}
+    assert set(payload["models"]) == {"alcf/m"}
+    assert set(payload["provider_state"]) == {"alcf-a"}
+    refs = payload["references"]
+    assert refs["model_to_providers"] == {"alcf/m": ["alcf-a", "other"]}
+    assert refs["provider_to_models"] == {"alcf-a": ["alcf/m"]}
+    assert refs["model_lanes"] == {
+        "alcf/m": [
+            {"provider": "alcf-a", "upstream_model": "up"},
+            {"provider": "other", "upstream_model": None},
+        ]
+    }
+    assert refs["routing_rules"] == {
+        "alcf/m": [{"action": "pause", "provider": "other"}]
+    }
+
+
+def test_show_provider_state_uses_the_default_data_dir(tmp_path: Path, monkeypatch):
+    root = tmp_path / "root"
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(root))
+    path = _config(
+        tmp_path,
+        {
+            "providers": {
+                "team/a": PROVIDER,
+                ".hidden": {**PROVIDER, "api_key": "${SECRET_TOKEN}"},
+                "a b": PROVIDER,
+            },
+            "models": {},
+            "server": {},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["provider_state"] == {
+        "team/a": {"auth_state_dir": str(root / "data" / "shim-auth" / "team_a")},
+        ".hidden": {"auth_state_dir": str(root / "data" / "shim-auth" / "hidden")},
+        "a b": {"auth_state_dir": str(root / "data" / "shim-auth" / "a_b")},
+    }
+    assert all(
+        set(entry) == {"auth_state_dir"} for entry in payload["provider_state"].values()
+    )
+
+
+def test_show_provider_state_follows_an_absolute_server_data_dir(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    data_dir = tmp_path / "custom-data"
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"provider/one": PROVIDER},
+            "models": {},
+            "server": {"data_dir": str(data_dir)},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["provider_state"] == {
+        "provider/one": {"auth_state_dir": str(data_dir / "shim-auth" / "provider_one")}
+    }
+
+
+def test_show_provider_state_anchors_a_relative_server_data_dir(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"provider/one": PROVIDER},
+            "models": {},
+            "server": {"data_dir": "relative-data"},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["provider_state"] == {
+        "provider/one": {
+            "auth_state_dir": str(
+                tmp_path / "relative-data" / "shim-auth" / "provider_one"
+            )
+        }
+    }
 
 
 def test_apply_refuses_a_document_that_needs_migration(tmp_path: Path):

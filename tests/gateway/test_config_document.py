@@ -13,7 +13,12 @@ from llm_rosetta_gateway.config import (
     GatewayConfig,
 )
 from llm_rosetta_gateway.config.edit import ConfigDraft
-from llm_rosetta_gateway.config.references import lanes_named, model_provider_names
+from llm_rosetta_gateway.config.references import (
+    document_references,
+    lanes_named,
+    model_provider_names,
+    routing_references,
+)
 
 PROVIDER = {
     "type": "chat_completions",
@@ -438,3 +443,101 @@ def test_set_model_routing_promotes_a_bare_provider_name():
     }
     config = GatewayConfig(data)
     assert config.models["m"].routing.strategy == "ordered"
+
+
+def test_routing_references_keeps_rule_order_and_skips_malformed_rules():
+    entry = {
+        "routing": {
+            "rules": [
+                {"when": {}, "use": "a"},
+                "not-a-rule",
+                {"when": {}, "pause": "b"},
+                {"when": {}, "use": 3},
+            ]
+        }
+    }
+
+    assert routing_references(entry) == [
+        {"action": "use", "provider": "a"},
+        {"action": "pause", "provider": "b"},
+    ]
+    assert routing_references({"routing": {"rules": "nope"}}) == []
+
+
+def test_document_references_keeps_lane_identities_and_routing_targets():
+    data: dict[str, Any] = {
+        "providers": {"a": dict(PROVIDER), "b": dict(PROVIDER)},
+        "models": {
+            "m": {
+                "providers": [
+                    {"name": "a", "upstream_model": "fast"},
+                    {"name": "a", "upstream_model": "slow"},
+                    {"name": "b"},
+                ],
+                "routing": {
+                    "rules": [
+                        {"when": {"images": True}, "pause": "b"},
+                        {"when": {}, "use": "a"},
+                    ]
+                },
+            },
+            "bare": "a",
+        },
+        "embeddings_models": {"embed": "b"},
+    }
+
+    refs = document_references(data)
+
+    assert refs["model_to_providers"] == {
+        "embed": ["b"],
+        "m": ["a", "b"],
+        "bare": ["a"],
+    }
+    assert refs["provider_to_models"] == {
+        "a": ["m", "bare"],
+        "b": ["embed", "m"],
+    }
+    assert refs["model_lanes"] == {
+        "embed": [{"provider": "b", "upstream_model": None}],
+        "m": [
+            {"provider": "a", "upstream_model": "fast"},
+            {"provider": "a", "upstream_model": "slow"},
+            {"provider": "b", "upstream_model": None},
+        ],
+        "bare": [{"provider": "a", "upstream_model": None}],
+    }
+    assert refs["routing_rules"]["m"] == [
+        {"action": "pause", "provider": "b"},
+        {"action": "use", "provider": "a"},
+    ]
+    assert refs["routing_rules"]["bare"] == []
+
+
+def test_document_references_filters_models_and_providers_but_not_their_detail():
+    data: dict[str, Any] = {
+        "providers": {"owned-a": dict(PROVIDER), "other": dict(PROVIDER)},
+        "models": {
+            "mixed": {
+                "providers": [
+                    {"name": "owned-a", "upstream_model": "up"},
+                    "other",
+                ],
+                "routing": {"rules": [{"when": {}, "pause": "other"}]},
+            },
+            "other-only": "other",
+        },
+    }
+
+    refs = document_references(data, prefix="owned")
+
+    assert refs["model_to_providers"] == {"mixed": ["owned-a", "other"]}
+    assert refs["provider_to_models"] == {"owned-a": ["mixed"]}
+    assert refs["model_lanes"] == {
+        "mixed": [
+            {"provider": "owned-a", "upstream_model": "up"},
+            {"provider": "other", "upstream_model": None},
+        ]
+    }
+    assert refs["routing_rules"] == {
+        "mixed": [{"action": "pause", "provider": "other"}]
+    }
