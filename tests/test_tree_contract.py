@@ -212,6 +212,17 @@ class TestCheckTree:
         assert len(findings) == 1
         assert "already ships its exchange" in findings[0].message
 
+    def test_a_private_helper_module_is_not_reported(self, tmp_path: Path):
+        """An ordinary private helper beside a leaf stays the package's business."""
+
+        self._manifest(tmp_path / "acme")
+        leaf = tmp_path / "acme" / "llm"
+        self._leaf(leaf, "acme--chat_completions")
+        (leaf / "_helpers.py").write_text("", encoding="utf-8")
+        (tmp_path / "acme" / "helpers.py").write_text("", encoding="utf-8")
+
+        assert check_tree(tmp_path) == []
+
     def test_a_model_utils_helper_at_the_vendor_root_is_not_reported(
         self, tmp_path: Path
     ):
@@ -238,7 +249,7 @@ class TestCheckTree:
         assert check_tree(tmp_path) == []
 
     def test_a_model_utils_helper_in_a_shim_directory_is_reported(self, tmp_path: Path):
-        """A shim leaf is not a package the extension can import the helper from."""
+        """A shim leaf is outside the extension package chain."""
 
         self._manifest(tmp_path / "acme")
         self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
@@ -250,10 +261,41 @@ class TestCheckTree:
         assert [finding.path for finding in findings] == [misplaced]
         assert "reserved model-list/id helper name" in findings[0].message
         assert "package root" in findings[0].message
-        assert "llm/" in findings[0].message
+        assert "llm/ has no __init__.py" in findings[0].message
+
+    def test_a_misplaced_model_utils_names_the_directory_missing_init(
+        self, tmp_path: Path
+    ):
+        """Name the directory that breaks the chain, not the file's parent.
+
+        A nested directory may carry ``__init__.py`` itself while an ancestor
+        is not a package; the finding has to point at that ancestor.
+        """
+
+        self._manifest(tmp_path / "acme")
+        self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
+        nested = tmp_path / "acme" / "llm" / "chat_completions"
+        nested.mkdir(parents=True)
+        (nested / "__init__.py").write_text("", encoding="utf-8")
+        misplaced = nested / "model_utils.py"
+        misplaced.write_text("", encoding="utf-8")
+
+        findings = check_tree(tmp_path)
+
+        assert [finding.path for finding in findings] == [misplaced]
+        assert "llm/ has no __init__.py" in findings[0].message
+        assert "llm/chat_completions/ has no __init__.py" not in findings[0].message
 
     @pytest.mark.parametrize(
-        "name", ["model_helpers.py", "model_list_utils.py", "model_utils_v2.py"]
+        "name",
+        [
+            "model_helpers.py",
+            "model_list_utils.py",
+            "model_utils_v2.py",
+            "model_util.py",
+            "modelutils.py",
+            "models_utils.py",
+        ],
     )
     def test_a_wrongly_named_model_helper_is_reported(self, tmp_path: Path, name: str):
         self._manifest(tmp_path / "acme")

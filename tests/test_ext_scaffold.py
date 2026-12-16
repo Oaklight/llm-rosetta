@@ -800,7 +800,15 @@ def test_ext_check_accepts_model_utils_at_the_package_root_and_in_transport(
 
 
 @pytest.mark.parametrize(
-    "name", ["model_helpers.py", "model_list_utils.py", "model_utils_v2.py"]
+    "name",
+    [
+        "model_helpers.py",
+        "model_list_utils.py",
+        "model_utils_v2.py",
+        "model_util.py",
+        "modelutils.py",
+        "models_utils.py",
+    ],
 )
 def test_ext_check_reports_a_wrongly_named_model_helper(tmp_path, name):
     folder = _make(tmp_path, "acme")
