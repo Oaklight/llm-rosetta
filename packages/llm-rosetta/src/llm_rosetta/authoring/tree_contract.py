@@ -11,7 +11,7 @@ disagree about the shape.
 An extension's model-list / model-id helper uses the reserved filename
 ``model_utils.py`` at the extension package root or inside one of its packages.
 :func:`check_tree` reports a helper with another name, and a ``model_utils.py``
-in a directory the package cannot import.
+outside the extension package chain.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ MODEL_UTILS_MODULE = "model_utils.py"
 #: ``model_list_utils.py``, ``model_ids.py`` and ``list_models.py``, but not
 #: the reserved filename itself (the caller handles that first).
 _MODEL_HELPER_NAME = re.compile(
-    r"(?:^|_)(?:model_utils|model_helpers?|model_list|model_lists|"
-    r"model_ids?|list_models)(?:_|$)"
+    r"(?:^|_)(?:model_utils?|modelutils?|models_utils?|model_helpers?|"
+    r"model_list|model_lists|model_ids?|list_models)(?:_|$)"
 )
 
 #: Keys that make a ``provider.yaml`` a shim rather than a vendor manifest.
@@ -261,21 +261,25 @@ def _skipped_helper_path(relative: Path) -> bool:
     )
 
 
-def _model_utils_in_package(vendor_dir: Path, path: Path) -> bool:
-    """Whether *path*'s directory is the package root or an importable package.
+def _model_utils_missing_package(vendor_dir: Path, path: Path) -> Path | None:
+    """Return the first directory above *path* that is not a Python package.
 
     The extension package root is the vendor directory.  A ``model_utils.py``
-    below it is importable as a helper only when every directory between the
-    root and the file is a Python package (it carries ``__init__.py``), as
-    ``transport/`` does.  A shim leaf is not one.
+    belongs at that root or inside one of the extension's own packages, so
+    every directory between the root and the file must carry ``__init__.py``,
+    as ``transport/`` does.  A shim leaf is not part of that package chain.
+
+    Returns:
+        The first directory in the chain without ``__init__.py``, or ``None``
+        when *path* sits at the root or inside an unbroken package chain.
     """
     relative = path.parent.relative_to(vendor_dir)
     current = vendor_dir
     for part in relative.parts:
         current = current / part
         if not (current / "__init__.py").is_file():
-            return False
-    return True
+            return current
+    return None
 
 
 def _model_utils_problems(root: Path, only: str | None = None) -> list[Finding]:
@@ -283,8 +287,8 @@ def _model_utils_problems(root: Path, only: str | None = None) -> list[Finding]:
 
     ``model_utils.py`` is the reserved filename for an extension's model-list /
     model-id helper.  It belongs at the extension package root or inside one of
-    its own packages.  A ``model_utils.py`` under a shim tree directory is not
-    importable as the package's helper, and a helper-looking module under any
+    its own packages.  A ``model_utils.py`` under a shim tree directory is
+    outside the extension package chain, and a helper-looking module under any
     other name means the reserved name is not used.
     """
     findings: list[Finding] = []
@@ -296,15 +300,16 @@ def _model_utils_problems(root: Path, only: str | None = None) -> list[Finding]:
             if _skipped_helper_path(relative):
                 continue
             if path.name == MODEL_UTILS_MODULE:
-                if not _model_utils_in_package(vendor_dir, path):
-                    location = path.parent.relative_to(vendor_dir).as_posix()
+                missing = _model_utils_missing_package(vendor_dir, path)
+                if missing is not None:
+                    location = missing.relative_to(vendor_dir).as_posix()
                     findings.append(
                         Finding(
                             path,
                             f"{MODEL_UTILS_MODULE} is the reserved model-list/id "
                             "helper name; it belongs at the extension package root "
                             "or inside one of its packages, and "
-                            f"{location}/ has no __init__.py to import it from",
+                            f"{location}/ has no __init__.py",
                         )
                     )
             elif _MODEL_HELPER_NAME.search(path.stem):
