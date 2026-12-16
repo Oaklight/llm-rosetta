@@ -7,11 +7,17 @@ here read a tree against that rule (:func:`check_tree`), plan the moves that put
 a tree on it (:func:`plan_migration`) and apply them (:func:`apply_migration`),
 so the scaffolder that writes a tree, the check and the migration cannot
 disagree about the shape.
+
+An extension's model-list / model-id helper uses the reserved filename
+``model_utils.py`` at the extension package root or inside one of its packages.
+:func:`check_tree` reports a helper with another name, and a ``model_utils.py``
+in a directory the package cannot import.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +27,18 @@ from llm_rosetta.model_vocabulary import MODEL_TYPES
 
 #: Directory names the loader reads as model types rather than vendors.
 TYPE_DIR_NAMES = frozenset(MODEL_TYPES)
+
+#: The reserved filename for an extension's model-list / model-id helper.
+MODEL_UTILS_MODULE = "model_utils.py"
+
+#: A filename that claims to be a model-list / model-id helper without the
+#: reserved name.  It matches ``model_helpers.py``, ``model_utils_v2.py``,
+#: ``model_list_utils.py``, ``model_ids.py`` and ``list_models.py``, but not
+#: the reserved filename itself (the caller handles that first).
+_MODEL_HELPER_NAME = re.compile(
+    r"(?:^|_)(?:model_utils|model_helpers?|model_list|model_lists|"
+    r"model_ids?|list_models)(?:_|$)"
+)
 
 #: Keys that make a ``provider.yaml`` a shim rather than a vendor manifest.
 _IDENTITY_KEYS = ("name", "format", "base")
@@ -235,6 +253,71 @@ def _module_problems(root: Path, only: str | None = None) -> list[Finding]:
     return findings
 
 
+def _skipped_helper_path(relative: Path) -> bool:
+    """Whether a path below a vendor is parked, a test or a build artifact."""
+    return any(
+        part in _NOT_TREE or part.endswith(".egg-info") or part.startswith(("_", "."))
+        for part in relative.parts[:-1]
+    )
+
+
+def _model_utils_in_package(vendor_dir: Path, path: Path) -> bool:
+    """Whether *path*'s directory is the package root or an importable package.
+
+    The extension package root is the vendor directory.  A ``model_utils.py``
+    below it is importable as a helper only when every directory between the
+    root and the file is a Python package (it carries ``__init__.py``), as
+    ``transport/`` does.  A shim leaf is not one.
+    """
+    relative = path.parent.relative_to(vendor_dir)
+    current = vendor_dir
+    for part in relative.parts:
+        current = current / part
+        if not (current / "__init__.py").is_file():
+            return False
+    return True
+
+
+def _model_utils_problems(root: Path, only: str | None = None) -> list[Finding]:
+    """Report a model helper that breaks the reserved filename rule.
+
+    ``model_utils.py`` is the reserved filename for an extension's model-list /
+    model-id helper.  It belongs at the extension package root or inside one of
+    its own packages.  A ``model_utils.py`` under a shim tree directory is not
+    importable as the package's helper, and a helper-looking module under any
+    other name means the reserved name is not used.
+    """
+    findings: list[Finding] = []
+    for vendor_dir in _vendor_dirs(root, only):
+        if not vendor_dir.is_dir() or vendor_dir.name.startswith(("_", ".")):
+            continue
+        for path in sorted(vendor_dir.rglob("*.py")):
+            relative = path.relative_to(vendor_dir)
+            if _skipped_helper_path(relative):
+                continue
+            if path.name == MODEL_UTILS_MODULE:
+                if not _model_utils_in_package(vendor_dir, path):
+                    location = path.parent.relative_to(vendor_dir).as_posix()
+                    findings.append(
+                        Finding(
+                            path,
+                            f"{MODEL_UTILS_MODULE} is the reserved model-list/id "
+                            "helper name; it belongs at the extension package root "
+                            "or inside one of its packages, and "
+                            f"{location}/ has no __init__.py to import it from",
+                        )
+                    )
+            elif _MODEL_HELPER_NAME.search(path.stem):
+                findings.append(
+                    Finding(
+                        path,
+                        "is named like a model-list/id helper; use the reserved "
+                        f"filename {MODEL_UTILS_MODULE}",
+                    )
+                )
+    return findings
+
+
 def _field_problems(root: Path, only: str | None = None) -> list[Finding]:
     """Report a ``fields:`` block the loader would refuse.
 
@@ -279,7 +362,11 @@ def check_tree(root: Path, *, only: str | None = None) -> list[Finding]:
     model-type directory, and the format level appears only when a type holds
     more than one lane.  Private helper modules are not reported: the loader
     opens none of them directly, and a module one of the five allowed files
-    imports — ``transforms.py`` may — is the package's own business.
+    imports — ``transforms.py`` may — is the package's own business.  The
+    reserved model-helper name is the one exception: a model-list/id helper
+    uses ``model_utils.py`` at the extension package root or inside one of its
+    packages, so a helper under another name or a misplaced ``model_utils.py``
+    is reported.
 
     Args:
         root: The directory a gateway scans.
@@ -327,6 +414,7 @@ def check_tree(root: Path, *, only: str | None = None) -> list[Finding]:
         if problem:
             findings.append(Finding(provider_yaml, problem))
     findings.extend(_module_problems(root, only))
+    findings.extend(_model_utils_problems(root, only))
     findings.extend(_token_command_problems(root, only))
     findings.extend(_field_problems(root, only))
     return sorted(findings, key=lambda f: str(f.path))

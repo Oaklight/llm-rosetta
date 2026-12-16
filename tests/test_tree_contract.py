@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from llm_rosetta.authoring.tree_contract import (
     apply_migration,
     check_tree,
@@ -211,11 +212,70 @@ class TestCheckTree:
         assert len(findings) == 1
         assert "already ships its exchange" in findings[0].message
 
-    def test_a_private_helper_module_is_not_reported(self, tmp_path: Path):
+    def test_a_model_utils_helper_at_the_vendor_root_is_not_reported(
+        self, tmp_path: Path
+    ):
+        """The extension package root is the reserved helper's home."""
 
         self._manifest(tmp_path / "acme")
         self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
         (tmp_path / "acme" / "model_utils.py").write_text("", encoding="utf-8")
+
+        assert check_tree(tmp_path) == []
+
+    def test_a_model_utils_helper_inside_a_package_is_not_reported(
+        self, tmp_path: Path
+    ):
+        """``transport/model_utils.py`` is importable when transport is a package."""
+
+        self._manifest(tmp_path / "acme")
+        self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
+        transport = tmp_path / "acme" / "transport"
+        transport.mkdir()
+        (transport / "__init__.py").write_text("", encoding="utf-8")
+        (transport / "model_utils.py").write_text("", encoding="utf-8")
+
+        assert check_tree(tmp_path) == []
+
+    def test_a_model_utils_helper_in_a_shim_directory_is_reported(self, tmp_path: Path):
+        """A shim leaf is not a package the extension can import the helper from."""
+
+        self._manifest(tmp_path / "acme")
+        self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
+        misplaced = tmp_path / "acme" / "llm" / "model_utils.py"
+        misplaced.write_text("", encoding="utf-8")
+
+        findings = check_tree(tmp_path)
+
+        assert [finding.path for finding in findings] == [misplaced]
+        assert "reserved model-list/id helper name" in findings[0].message
+        assert "package root" in findings[0].message
+        assert "llm/" in findings[0].message
+
+    @pytest.mark.parametrize(
+        "name", ["model_helpers.py", "model_list_utils.py", "model_utils_v2.py"]
+    )
+    def test_a_wrongly_named_model_helper_is_reported(self, tmp_path: Path, name: str):
+        self._manifest(tmp_path / "acme")
+        self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
+        wrong = tmp_path / "acme" / name
+        wrong.write_text("", encoding="utf-8")
+
+        findings = check_tree(tmp_path)
+
+        assert [finding.path for finding in findings] == [wrong]
+        assert "use the reserved filename model_utils.py" in findings[0].message
+
+    def test_model_helper_rules_skip_tests_and_parked_directories(self, tmp_path: Path):
+        self._manifest(tmp_path / "acme")
+        self._leaf(tmp_path / "acme" / "llm", "acme--chat_completions")
+        (tmp_path / "acme" / "tests").mkdir()
+        (tmp_path / "acme" / "tests" / "model_helpers.py").write_text(
+            "", encoding="utf-8"
+        )
+        parked = tmp_path / "acme" / "_old"
+        parked.mkdir()
+        (parked / "model_utils.py").write_text("", encoding="utf-8")
 
         assert check_tree(tmp_path) == []
 

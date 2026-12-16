@@ -790,6 +790,34 @@ def test_a_provider_yaml_under_tests_is_not_read_by_the_tree_contract(tmp_path):
     assert check_tree(tmp_path, only="acme") == []
 
 
+def test_ext_check_accepts_model_utils_at_the_package_root_and_in_transport(
+    tmp_path,
+):
+    folder = _make(tmp_path, "acme", "--provides", "shims,transports")
+    (folder / "model_utils.py").write_text("", encoding="utf-8")
+    (folder / "transport" / "model_utils.py").write_text("", encoding="utf-8")
+    assert _problems(folder) == []
+
+
+@pytest.mark.parametrize(
+    "name", ["model_helpers.py", "model_list_utils.py", "model_utils_v2.py"]
+)
+def test_ext_check_reports_a_wrongly_named_model_helper(tmp_path, name):
+    folder = _make(tmp_path, "acme")
+    (folder / name).write_text("", encoding="utf-8")
+    problems = _problems(folder)
+    assert _has(problems, name, "use the reserved filename model_utils.py")
+
+
+def test_ext_check_reports_a_misplaced_model_utils(tmp_path, capsys):
+    folder = _make(tmp_path, "acme")
+    (folder / "llm" / "model_utils.py").write_text("", encoding="utf-8")
+    assert ext_scaffold.run_ext_check(folder, build=False) == 1
+    out = capsys.readouterr().out
+    assert "problem acme: shim tree: llm/model_utils.py:" in out
+    assert "reserved model-list/id helper name" in out
+
+
 def test_every_kind_has_its_own_rules():
     from llm_rosetta.authoring.kinds import PROBLEMS
     from llm_rosetta.extensions import KINDS
