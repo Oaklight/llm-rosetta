@@ -27,6 +27,14 @@ helper 模块在被其中某个文件 import 之前是惰性的。`transforms.py
 （标准库总是可用）。`transforms.py` 可以用相对 import——loader 会为它注册
 包链——所以它旁边的 helper 模块能被导入。
 
+## 保留的模型 helper
+
+扩展的模型列表 / model-id helper 使用保留文件名 `model_utils.py`，放在扩展包的
+根目录或它自己的某个包内（带 `__init__.py` 的目录，例如 `transport/`）。
+`ext check` 会报出改了名字的模型 helper 模块（如 `model_helpers.py`、
+`model_list_utils.py`、`model_utils_v2.py`），也会报出放在非包目录（例如
+shim 叶子）里的 `model_utils.py`。
+
 ## 叶子放在哪里
 
 ```

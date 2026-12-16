@@ -31,6 +31,15 @@ relative imports and must be self-contained (the standard library is always
 available). `transforms.py` may use relative imports — the loader registers a
 package chain for it — so a helper module beside it works.
 
+## The reserved model helper
+
+An extension's model-list / model-id helper uses the reserved filename
+`model_utils.py`.  It sits at the extension package root or inside one of its
+own packages (a directory with `__init__.py`, such as `transport/`).  `ext check`
+reports a helper-looking module under another name (`model_helpers.py`,
+`model_list_utils.py`, `model_utils_v2.py`, ...), and a `model_utils.py` in a
+directory that is not a package, such as a shim leaf.
+
 ## Where a leaf lives
 
 ```

@@ -5,8 +5,9 @@ An extension is the installable unit of a shim or a transport: one folder
 ``llm_rosetta_ext.<id>``.  It holds ``plugin.yaml``, ``pyproject.toml``,
 ``README.md``, ``__init__.py``, the vendor manifest ``provider.yaml``, the
 ``llm/<format>/provider.yaml`` leaves, optional ``auth.py`` / ``quota.py`` /
-``transforms.py`` sidecars, an optional ``model_utils.py`` (model-list/id helper,
-kept only as a reserved name), an optional ``transport/`` package and ``tests/``.
+``transforms.py`` sidecars, an optional ``model_utils.py`` — the reserved
+filename for a model-list/id helper, at the extension package root or inside one
+of its own packages — an optional ``transport/`` package and ``tests/``.
 
 :func:`run_ext_new` writes that shape from the templates in ``_ext_template/``.
 :func:`run_ext_check` validates one folder, or every ``packages/*`` under a
