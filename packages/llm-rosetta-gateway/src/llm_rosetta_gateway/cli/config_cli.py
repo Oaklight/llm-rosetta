@@ -12,8 +12,11 @@ Two verbs under ``llm-rosetta gateway config``:
 ``show --json`` returns one object:
 
 * ``path`` — the resolved config path.
-* ``schema_version`` — the gateway's current config schema version.  It is
-  reported even when no config file exists, without creating one.
+* ``schema_version`` — the gateway's current config schema version (the
+  highest schema this release knows).  It is reported even when no config
+  file exists, without creating one; ``document.config_version`` carries the
+  document's own declaration, which may be newer when a future-version file
+  is served unchanged.
 * ``migration_pending`` — whether a load-time migration would rewrite the
   file on disk; the printed document is the migrated one either way.
 * ``document`` — the raw document.
@@ -25,11 +28,14 @@ Two verbs under ``llm-rosetta gateway config``:
   ``{"action": "use" | "pause", "provider": name}``).  With ``--filter`` a
   model stays when its name or a provider it references matches the prefix;
   its lanes and rules stay whole.
-* ``provider_state`` — per provider, the resolved ``auth_state_dir`` the
-  gateway owns for it (``config.providers.managed_auth_state_dir``), computed
-  from the document's ``server.data_dir`` and the resolved config path.  No
-  credential values are included.  With ``--filter`` only matching providers
-  are listed.
+* ``provider_state`` — per configured provider, the resolved ``auth_state_dir``
+  the gateway owns for it (``config.providers.managed_auth_state_dir``),
+  computed from the document's ``server.data_dir`` (with ``${ENV}``
+  placeholders expanded as the loader does) and the resolved config path.
+  Flat ``providers`` entries and the runtime ids compiled from
+  ``provider_groups`` are listed; every channel of a group shares the group's
+  directory (the group id is its credential scope).  No credential values are
+  included.  With ``--filter`` only matching providers are listed.
 
 Neither verb migrates a file on the side.  A document a load-time step would
 change is read with the migration write-back deferred, so reading never
@@ -51,6 +57,8 @@ from typing import Any
 from ._audit import commit_draft
 from ..config.audit import ConfigAuditError
 from ..config.edit import ConfigConflict, ConfigDraft, ConfigEditError
+from ..config.groups import parse_provider_groups
+from ..config.io import _substitute_env_vars
 from ..config.migrate.migrations import CURRENT_VERSION
 from ..config.patch import apply_patch
 from ..config.providers import managed_auth_state_dir
@@ -115,9 +123,12 @@ def _provider_state(
     """Return each configured provider's resolved auth state directory.
 
     The location follows ``config.providers.managed_auth_state_dir``: the
-    document's ``server.data_dir`` (anchored beside *config_path* when
-    relative, or the gateway default data directory when unset), then
-    ``shim-auth/<slug>``.  Only the path is exposed, never a credential.
+    document's ``server.data_dir`` (expanded the way the loader expands it,
+    anchored beside *config_path* when relative, or the gateway default data
+    directory when unset), then ``shim-auth/<scope>``.  A flat provider is its
+    own scope; the channels of a ``provider_groups`` entry share the group id
+    as their credential scope and directory.  Only the path is exposed, never
+    a credential.
     """
     providers = document.get("providers") or {}
     if not isinstance(providers, dict):
@@ -126,14 +137,28 @@ def _provider_state(
     if not isinstance(server, dict):
         server = {}
     configured = server.get("data_dir")
-    data_dir = resolve_data_dir(
-        configured if isinstance(configured, str) else None, config_path
-    )
+    if isinstance(configured, str) and configured:
+        configured = _substitute_env_vars(configured)
+    else:
+        configured = None
+    data_dir = resolve_data_dir(configured, config_path)
+    scopes: dict[str, str] = {name: name for name in providers}
+    try:
+        compilation = parse_provider_groups(document.get("provider_groups"), providers)
+    except ValueError:
+        # An invalid group is reported by validation; show still lists every
+        # flat provider it can resolve.
+        compilation = None
+    if compilation is not None:
+        for runtime_id in compilation.runtime_entries():
+            scopes.setdefault(
+                runtime_id, compilation.scope_of.get(runtime_id, runtime_id)
+            )
     state: dict[str, Any] = {}
-    for name in providers:
+    for name, scope in scopes.items():
         if prefix and not name.startswith(prefix):
             continue
-        state[name] = {"auth_state_dir": managed_auth_state_dir(name, data_dir)}
+        state[name] = {"auth_state_dir": managed_auth_state_dir(scope, data_dir)}
     return state
 
 

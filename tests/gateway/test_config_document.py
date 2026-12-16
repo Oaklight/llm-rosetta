@@ -490,11 +490,11 @@ def test_document_references_keeps_lane_identities_and_routing_targets():
 
     assert refs["model_to_providers"] == {
         "embed": ["b"],
-        "m": ["a", "b"],
+        "m": ["a", "a", "b"],
         "bare": ["a"],
     }
     assert refs["provider_to_models"] == {
-        "a": ["m", "bare"],
+        "a": ["m", "m", "bare"],
         "b": ["embed", "m"],
     }
     assert refs["model_lanes"] == {
@@ -541,3 +541,25 @@ def test_document_references_filters_models_and_providers_but_not_their_detail()
     assert refs["routing_rules"] == {
         "mixed": [{"action": "pause", "provider": "other"}]
     }
+
+
+def test_document_references_skips_lanes_without_a_provider_name():
+    data: dict[str, Any] = {
+        "models": {
+            "m": {
+                "providers": [
+                    "",
+                    {"name": ""},
+                    "a",
+                    {"upstream_model": "ignored"},
+                ]
+            }
+        }
+    }
+
+    refs = document_references(data)
+
+    assert refs["model_to_providers"] == {"m": ["a"]}
+    assert refs["provider_to_models"] == {"a": ["m"]}
+    assert refs["model_lanes"] == {"m": [{"provider": "a", "upstream_model": None}]}
+    assert refs["routing_rules"] == {"m": []}

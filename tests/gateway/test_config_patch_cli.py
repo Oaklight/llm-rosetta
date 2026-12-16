@@ -323,12 +323,12 @@ def test_show_references_carry_every_lane_and_routing_target(tmp_path: Path):
     assert refs["model_to_providers"] == {
         "embed": ["a"],
         "single": ["a"],
-        "lanes": ["a", "b"],
+        "lanes": ["a", "a", "b"],
         "orphan-rule": ["a", "c"],
         "plain": ["b"],
     }
     assert refs["provider_to_models"] == {
-        "a": ["embed", "single", "lanes", "orphan-rule"],
+        "a": ["embed", "single", "lanes", "lanes", "orphan-rule"],
         "b": ["lanes", "plain"],
         "c": ["orphan-rule"],
     }
@@ -450,6 +450,113 @@ def test_show_provider_state_anchors_a_relative_server_data_dir(
             )
         }
     }
+
+
+def test_show_provider_state_expands_env_in_server_data_dir(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    data_dir = tmp_path / "expanded"
+    monkeypatch.setenv("MY_DATA_DIR", str(data_dir))
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"provider/one": PROVIDER},
+            "models": {},
+            "server": {"data_dir": "${MY_DATA_DIR}"},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["provider_state"] == {
+        "provider/one": {"auth_state_dir": str(data_dir / "shim-auth" / "provider_one")}
+    }
+    assert payload["document"]["server"]["data_dir"] == "${MY_DATA_DIR}"
+
+
+def test_show_provider_state_includes_provider_groups(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    data_dir = tmp_path / "data"
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"flat": PROVIDER},
+            "provider_groups": {
+                "chatgpt": {
+                    "label": "ChatGPT",
+                    "api_key": "sk-group",
+                    "channels": {
+                        "a": {
+                            "shim": "openai--chat_completions",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                        "b": {
+                            "shim": "openai--chat_completions",
+                            "base_url": "https://api.openai.com/v1",
+                        },
+                    },
+                }
+            },
+            "models": {"m": {"providers": ["chatgpt/a", "chatgpt/b"]}},
+            "server": {"data_dir": str(data_dir)},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    group_dir = str(data_dir / "shim-auth" / "chatgpt")
+    assert payload["provider_state"] == {
+        "flat": {"auth_state_dir": str(data_dir / "shim-auth" / "flat")},
+        "chatgpt/a": {"auth_state_dir": group_dir},
+        "chatgpt/b": {"auth_state_dir": group_dir},
+    }
+
+    code, payload = _show(path, "--filter", "chatgpt")
+
+    assert code == 0
+    assert set(payload["provider_state"]) == {"chatgpt/a", "chatgpt/b"}
+
+
+def test_show_provider_state_tolerates_an_invalid_provider_group(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("LLM_ROSETTA_HOME", str(tmp_path / "root"))
+    path = _config(
+        tmp_path,
+        {
+            "providers": {"flat": PROVIDER},
+            "provider_groups": {"broken": {"channels": {}}},
+            "models": {},
+            "server": {},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert set(payload["provider_state"]) == {"flat"}
+
+
+def test_show_reports_gateway_schema_version_for_a_newer_document(tmp_path: Path):
+    path = _config(
+        tmp_path,
+        {
+            "config_version": CURRENT_VERSION + 1,
+            "providers": {"a": PROVIDER},
+            "models": {},
+            "server": {},
+        },
+    )
+
+    code, payload = _show(path)
+
+    assert code == 0
+    assert payload["schema_version"] == CURRENT_VERSION
+    assert payload["migration_pending"] is False
+    assert payload["document"]["config_version"] == CURRENT_VERSION + 1
 
 
 def test_apply_refuses_a_document_that_needs_migration(tmp_path: Path):

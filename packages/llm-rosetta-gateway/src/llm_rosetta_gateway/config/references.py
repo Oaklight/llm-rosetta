@@ -233,11 +233,13 @@ def _document_models(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ordered_providers(lanes: list[Lane], routing: list[dict[str, str]]) -> list[str]:
-    """Return the provider names a model references, first occurrence first."""
-    providers: list[str] = []
-    for name, _upstream in lanes:
-        if name not in providers:
-            providers.append(name)
+    """Return the provider names a model references, in declared lane order.
+
+    One entry is kept per declared lane, so the historical multiplicity of two
+    lanes naming the same provider survives.  Routing targets that no lane
+    names are appended after the lanes, in rule order.
+    """
+    providers = [name for name, _upstream in lanes]
     for ref in routing:
         if ref["provider"] not in providers:
             providers.append(ref["provider"])
@@ -257,8 +259,11 @@ def document_references(
     The graph is the machine-readable form of the reference rules this module
     owns: every lane's identity ``(provider, upstream_model)`` and every
     ``routing.rules`` action target.  ``model_to_providers`` and
-    ``provider_to_models`` keep their historical shape; ``model_lanes`` and
-    ``routing_rules`` carry the structured detail.
+    ``provider_to_models`` keep their historical shape: one entry per declared
+    lane, so a model with two lanes of one provider names it twice; a routing
+    target no lane names is appended once.  ``model_lanes`` and
+    ``routing_rules`` carry the structured detail.  A malformed lane with an
+    empty provider name is skipped.
 
     Args:
         document: The raw gateway config document.
@@ -278,7 +283,7 @@ def document_references(
     routing_rules: dict[str, list[dict[str, str]]] = {}
 
     for model_name, entry in _document_models(document).items():
-        lanes = entry_lanes(entry)
+        lanes = [lane for lane in entry_lanes(entry) if lane[0]]
         routing = routing_references(entry)
         model_to_providers[model_name] = _ordered_providers(lanes, routing)
         model_lanes[model_name] = _lanes_json(lanes)
@@ -286,9 +291,7 @@ def document_references(
 
     for model_name, providers in model_to_providers.items():
         for provider in providers:
-            models = provider_to_models.setdefault(provider, [])
-            if model_name not in models:
-                models.append(model_name)
+            provider_to_models.setdefault(provider, []).append(model_name)
 
     if not prefix:
         return {
