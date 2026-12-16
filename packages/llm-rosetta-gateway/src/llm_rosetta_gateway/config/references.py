@@ -183,6 +183,139 @@ def entry_lanes(entry: Any) -> list[Lane]:
     return [lane for lane in resolved if lane is not None]
 
 
+def routing_references(entry: Any) -> list[dict[str, str]]:
+    """Return the provider targets in a model entry's ``routing.rules``.
+
+    Each rule names one provider through a ``use`` or ``pause`` action; the
+    list preserves rule order and records which action named the provider.
+    Malformed entries are skipped here, as validation reports them at load.
+
+    Args:
+        entry: A model entry value, in any of its shapes.
+
+    Returns:
+        One ``{"action": "use" | "pause", "provider": name}`` mapping per
+        rule target.
+    """
+    if not isinstance(entry, dict):
+        return []
+    routing = entry.get("routing")
+    if not isinstance(routing, dict):
+        return []
+    rules = routing.get("rules")
+    if not isinstance(rules, list):
+        return []
+    refs: list[dict[str, str]] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        for action in ("use", "pause"):
+            target = rule.get(action)
+            if isinstance(target, str) and target:
+                refs.append({"action": action, "provider": target})
+    return refs
+
+
+def _document_models(document: dict[str, Any]) -> dict[str, Any]:
+    """Return every model entry a raw document declares, unified keys last."""
+    models: dict[str, Any] = {}
+    for key, section in document.items():
+        if (
+            isinstance(key, str)
+            and key.endswith("_models")
+            and isinstance(section, dict)
+        ):
+            models.update(section)
+    unified = document.get("models")
+    if isinstance(unified, dict):
+        models.update(unified)
+    return models
+
+
+def _ordered_providers(lanes: list[Lane], routing: list[dict[str, str]]) -> list[str]:
+    """Return the provider names a model references, first occurrence first."""
+    providers: list[str] = []
+    for name, _upstream in lanes:
+        if name not in providers:
+            providers.append(name)
+    for ref in routing:
+        if ref["provider"] not in providers:
+            providers.append(ref["provider"])
+    return providers
+
+
+def _lanes_json(lanes: list[Lane]) -> list[dict[str, Any]]:
+    """Return the JSON shape of one model's declared lanes."""
+    return [{"provider": name, "upstream_model": upstream} for name, upstream in lanes]
+
+
+def document_references(
+    document: dict[str, Any], prefix: str | None = None
+) -> dict[str, Any]:
+    """Build the complete model/provider reference graph of a raw document.
+
+    The graph is the machine-readable form of the reference rules this module
+    owns: every lane's identity ``(provider, upstream_model)`` and every
+    ``routing.rules`` action target.  ``model_to_providers`` and
+    ``provider_to_models`` keep their historical shape; ``model_lanes`` and
+    ``routing_rules`` carry the structured detail.
+
+    Args:
+        document: The raw gateway config document.
+        prefix: When given, keep a model when its name or any provider it
+            references starts with *prefix*, and keep a provider mapping row
+            only when the provider name starts with *prefix*.  The model's own
+            lanes and rules stay whole so a caller still sees every provider a
+            selected model references.
+
+    Returns:
+        A mapping with keys ``model_to_providers``, ``provider_to_models``,
+        ``model_lanes`` and ``routing_rules``.
+    """
+    model_to_providers: dict[str, list[str]] = {}
+    provider_to_models: dict[str, list[str]] = {}
+    model_lanes: dict[str, list[dict[str, Any]]] = {}
+    routing_rules: dict[str, list[dict[str, str]]] = {}
+
+    for model_name, entry in _document_models(document).items():
+        lanes = entry_lanes(entry)
+        routing = routing_references(entry)
+        model_to_providers[model_name] = _ordered_providers(lanes, routing)
+        model_lanes[model_name] = _lanes_json(lanes)
+        routing_rules[model_name] = routing
+
+    for model_name, providers in model_to_providers.items():
+        for provider in providers:
+            models = provider_to_models.setdefault(provider, [])
+            if model_name not in models:
+                models.append(model_name)
+
+    if not prefix:
+        return {
+            "model_to_providers": model_to_providers,
+            "provider_to_models": provider_to_models,
+            "model_lanes": model_lanes,
+            "routing_rules": routing_rules,
+        }
+
+    selected = [
+        model_name
+        for model_name, providers in model_to_providers.items()
+        if model_name.startswith(prefix)
+        or any(provider.startswith(prefix) for provider in providers)
+    ]
+    return {
+        "model_to_providers": {name: model_to_providers[name] for name in selected},
+        "provider_to_models": {
+            provider: models
+            for provider, models in provider_to_models.items()
+            if provider.startswith(prefix)
+        },
+        "model_lanes": {name: model_lanes[name] for name in selected},
+        "routing_rules": {name: routing_rules[name] for name in selected},
+    }
+
+
 def lane_outcome(entry: Any, lane: Lane) -> str:
     """Say what adding *lane* to a model entry would do, without mutating it.
 

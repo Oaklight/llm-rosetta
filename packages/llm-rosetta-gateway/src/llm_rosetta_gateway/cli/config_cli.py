@@ -3,10 +3,33 @@
 Two verbs under ``llm-rosetta gateway config``:
 
 * ``show`` — read the on-disk document (raw, with migrations applied but
-  without env expansion) plus a derived ``references`` block.
+  without env expansion) plus a derived ``references`` block and provider
+  state paths.
 * ``apply`` — merge a JSON patch into the document, validate, acquire the
   config lock and atomically write.  One writer; admin and ``configure``
   share the same lock, so ext and the panel cannot race.
+
+``show --json`` returns one object:
+
+* ``path`` — the resolved config path.
+* ``schema_version`` — the gateway's current config schema version.  It is
+  reported even when no config file exists, without creating one.
+* ``migration_pending`` — whether a load-time migration would rewrite the
+  file on disk; the printed document is the migrated one either way.
+* ``document`` — the raw document.
+* ``providers`` / ``models`` — the top-level sections, filtered by ``--filter``.
+* ``references`` — the model/provider graph from ``config.references``:
+  ``model_to_providers`` and ``provider_to_models`` (provider names),
+  ``model_lanes`` (each lane's ``provider`` and ``upstream_model``) and
+  ``routing_rules`` (each ``routing.rules`` target as
+  ``{"action": "use" | "pause", "provider": name}``).  With ``--filter`` a
+  model stays when its name or a provider it references matches the prefix;
+  its lanes and rules stay whole.
+* ``provider_state`` — per provider, the resolved ``auth_state_dir`` the
+  gateway owns for it (``config.providers.managed_auth_state_dir``), computed
+  from the document's ``server.data_dir`` and the resolved config path.  No
+  credential values are included.  With ``--filter`` only matching providers
+  are listed.
 
 Neither verb migrates a file on the side.  A document a load-time step would
 change is read with the migration write-back deferred, so reading never
@@ -28,8 +51,11 @@ from typing import Any
 from ._audit import commit_draft
 from ..config.audit import ConfigAuditError
 from ..config.edit import ConfigConflict, ConfigDraft, ConfigEditError
+from ..config.migrate.migrations import CURRENT_VERSION
 from ..config.patch import apply_patch
-from ..config.references import model_provider_names
+from ..config.providers import managed_auth_state_dir
+from ..config.references import document_references
+from ..config.settings import resolve_data_dir
 
 
 def _lang() -> str:
@@ -83,51 +109,32 @@ def _filter_keys(mapping: dict[str, Any], prefix: str | None) -> dict[str, Any]:
     return {k: v for k, v in mapping.items() if k.startswith(prefix)}
 
 
-def _references(document: dict[str, Any], prefix: str | None) -> dict[str, Any]:
-    models = document.get("models") or {}
-    if not isinstance(models, dict):
-        models = {}
+def _provider_state(
+    document: dict[str, Any], config_path: str, prefix: str | None
+) -> dict[str, Any]:
+    """Return each configured provider's resolved auth state directory.
+
+    The location follows ``config.providers.managed_auth_state_dir``: the
+    document's ``server.data_dir`` (anchored beside *config_path* when
+    relative, or the gateway default data directory when unset), then
+    ``shim-auth/<slug>``.  Only the path is exposed, never a credential.
+    """
     providers = document.get("providers") or {}
     if not isinstance(providers, dict):
         providers = {}
-    # include legacy typed models as well
-    all_models: dict[str, Any] = {}
-    for k, v in document.items():
-        if k.endswith("_models") and isinstance(v, dict):
-            all_models.update(v)
-    all_models.update(models)
-
-    model_to_providers: dict[str, list[str]] = {}
-    provider_to_models: dict[str, list[str]] = {}
-    for m, val in all_models.items():
-        if (
-            prefix
-            and not m.startswith(prefix)
-            and not any(p.startswith(prefix) for p in model_provider_names(val))
-        ):
-            # keep filtering cheap; full filter is applied on output side
-            pass
-        provs = model_provider_names(val)
-        if not provs and isinstance(val, str) and val:
-            provs = [val]
-        model_to_providers[m] = provs
-        for p in provs:
-            provider_to_models.setdefault(p, []).append(m)
-
-    if prefix:
-        model_to_providers = {
-            k: v
-            for k, v in model_to_providers.items()
-            if k.startswith(prefix) or any(p.startswith(prefix) for p in v)
-        }
-        provider_to_models = {
-            k: v for k, v in provider_to_models.items() if k.startswith(prefix)
-        }
-
-    return {
-        "model_to_providers": model_to_providers,
-        "provider_to_models": provider_to_models,
-    }
+    server = document.get("server") or {}
+    if not isinstance(server, dict):
+        server = {}
+    configured = server.get("data_dir")
+    data_dir = resolve_data_dir(
+        configured if isinstance(configured, str) else None, config_path
+    )
+    state: dict[str, Any] = {}
+    for name in providers:
+        if prefix and not name.startswith(prefix):
+            continue
+        state[name] = {"auth_state_dir": managed_auth_state_dir(name, data_dir)}
+    return state
 
 
 def _load(path: str | None, *, as_json: bool = False) -> ConfigDraft | None:
@@ -208,7 +215,8 @@ def _do_show(args: argparse.Namespace) -> int:
     if draft is None:
         return 2
     doc = draft.data
-    refs = _references(doc, args.filter)
+    refs = document_references(doc, args.filter)
+    provider_state = _provider_state(doc, draft.path, args.filter)
     pending = draft.migration_pending
     if pending:
         # The document printed is the migrated one; the file is not touched.
@@ -223,11 +231,13 @@ def _do_show(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "path": draft.path,
+                    "schema_version": CURRENT_VERSION,
                     "migration_pending": pending,
                     "document": doc,
                     "providers": provs,
                     "models": models,
                     "references": refs,
+                    "provider_state": provider_state,
                 },
                 indent=2,
                 ensure_ascii=False,
