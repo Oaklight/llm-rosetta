@@ -71,7 +71,7 @@ async function _mustWrite(request) {
 
 export async function loadShimsPage() {
   try {
-    const cfg = S.configData || await api.get('/admin/api/config');
+    const cfg = await api.get('/admin/api/config');
     S.configData = cfg;
     const inventory = await api.get('/admin/api/config/shims');
     _shims = Array.isArray(inventory.shims) ? inventory.shims : [];

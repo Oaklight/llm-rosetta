@@ -29,8 +29,8 @@ import {
   vendorFacts, vendorMatches, vendorStateKey, vendorTier,
 } from '../core/shim-sources.js';
 import {
-  extensionSection, mode as adapterMode, readExtensionState, readSourceCatalog,
-  writeExtensionConfig,
+  cachedSourceCatalog, extensionSection, mode as adapterMode, readExtensionState,
+  readSourceCatalog, writeExtensionConfig,
 } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
@@ -39,7 +39,6 @@ let _view = 'installed';
 let _extensions = [];
 let _shims = [];
 let _shimMeta = {};
-let _catalog = null;
 let _updates = {};
 let _loaded = false;
 let _focusExt = null;
@@ -57,8 +56,12 @@ function _vendorMeta(vendor) {
   return _shimMeta[vendor] || {};
 }
 
+function _catalog() {
+  return cachedSourceCatalog();
+}
+
 function _catalogueOf(vendor) {
-  for (const src of (_catalog && _catalog.sources) || []) {
+  for (const src of (_catalog() && _catalog().sources) || []) {
     const hit = (src.vendors || []).find((v) => v.vendor === vendor);
     if (hit) return hit;
   }
@@ -83,7 +86,7 @@ function _mustWrite(request) {
 }
 
 async function _readInventory() {
-  const cfg = S.configData || await api.get('/admin/api/config');
+  const cfg = await api.get('/admin/api/config');
   S.configData = cfg;
   const inventory = await api.get('/admin/api/config/shims');
   _shims = Array.isArray(inventory.shims) ? inventory.shims : [];
@@ -106,9 +109,8 @@ async function _readInventory() {
 export async function loadExtensionsPage() {
   try {
     await _readInventory();
-    const state = await readExtensionState();
-    _catalog = state.catalog && Array.isArray(state.catalog.sources) ? state.catalog : null;
-    for (const src of (_catalog && _catalog.sources) || []) {
+    await readExtensionState();
+    for (const src of (_catalog() && _catalog().sources) || []) {
       for (const vendor of src.vendors || []) {
         const known = _shimMeta[vendor.vendor] || {};
         if (vendor.logo && !known.logo) _shimMeta[vendor.vendor] = { ...known, logo: vendor.logo };
@@ -231,7 +233,7 @@ function _extensionCard(ext) {
   const usedNote = usedByHtml(usedValues);
   const blockedTitle = blocked ? t('usedBy.blockedHint', { detail: usedByText(usedValues) }) : '';
   const line = updateLine(ext, update);
-  const skipped = skippedDeclaration(_catalog, ext.id);
+  const skipped = skippedDeclaration(_catalog(), ext.id);
   const shims = ext.shims || ext.provides_shims || [];
   const programs = (ext.external || []).map((p) => _programHtml(ext.id, p)).join('');
   const notes = [
@@ -277,10 +279,7 @@ export async function checkExtensionUpdates(btn, id) {
     const outcome = writeOutcome(await api.post(url, body));
     if (!outcome.ok) { showToast(outcome.error, 'error'); return; }
     for (const row of outcome.result.updates || []) _updates[row.id] = row;
-    try {
-      const catalog = await readSourceCatalog();
-      if (catalog && Array.isArray(catalog.sources)) _catalog = catalog;
-    } catch { /* the rows still say what the check found */ }
+    try { await readSourceCatalog(); } catch { /* the rows still say what the check found */ }
     renderExtensionsPage();
   });
 }
@@ -593,8 +592,9 @@ function _sourceHead(src, shown) {
 
 function _sourceSections() {
   let vendors = 0;
-  const html = ((_catalog && _catalog.sources) || []).map((src) => {
-    const shown = (src.vendors || []).filter((vendor) => vendor.state !== 'installed' && !vendor.installed);
+  const html = ((_catalog() && _catalog().sources) || []).map((src) => {
+    const shown = (src.vendors || []).filter((vendor) => vendor.state !== 'installed'
+      && !vendor.installed && !extensionForVendor(_extensions, vendor.vendor));
     vendors += shown.length;
     if (!shown.length && src.ok) return '';
     const body = !src.ok
@@ -614,16 +614,28 @@ export function toggleExtSourceVendor(key) {
 }
 
 function _sourceForVendor(vendor) {
-  for (const src of (_catalog && _catalog.sources) || []) {
+  for (const src of (_catalog() && _catalog().sources) || []) {
     if ((src.vendors || []).some((v) => v.vendor === vendor)) return src.id;
   }
   return null;
 }
 
 function _sourceVendor(sourceId, vendor) {
-  const src = ((_catalog && _catalog.sources) || []).find((s) => s.id === sourceId);
+  const src = ((_catalog() && _catalog().sources) || []).find((s) => s.id === sourceId);
   const row = src && (src.vendors || []).find((v) => v.vendor === vendor);
   return { src, v: row };
+}
+
+/** Re-read every manifest and refresh both extension views. */
+export async function reloadExtensionCatalog(btn) {
+  await withBusyButton(btn, async () => {
+    try {
+      await readSourceCatalog(true);
+      await loadExtensionsPage();
+    } catch (error) {
+      showToast(String(error.message || error), 'error');
+    }
+  });
 }
 
 async function _writeSources(body) {
@@ -745,7 +757,7 @@ export function renderExtensionsPage() {
     count.textContent = !_loaded ? ''
       : t('extPage.count', {
         n: _extensions.length,
-        m: ((_catalog && _catalog.sources) || []).length,
+        m: ((_catalog() && _catalog().sources) || []).length,
       });
   }
   if (_view === 'installed') {
@@ -777,6 +789,7 @@ Object.assign(window, {
   askRemoveExtension, confirmRemoveExtension,
   selectShimSourceVendor, deselectShimSourceVendor,
   pinShimSourceVendor, followShimSourceVendor, toggleExtSourceVendor,
+  reloadExtensionCatalog,
   repaintExtensionCatalog: () => { if (_view === 'available') renderExtensionsPage(); },
 });
 

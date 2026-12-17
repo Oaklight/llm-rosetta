@@ -21,11 +21,11 @@ import {
   shownSources, sourceEntryKey, sourceSelection, sourceTags, withSourceSelection,
 } from '../core/shim-sources.js';
 import {
-  extensionSection, readExtensionState, readSourceCatalog, writeExtensionConfig,
+  cachedSourceCatalog, clearSourceCatalog, extensionSection, readExtensionState,
+  readSourceCatalog, writeExtensionConfig,
 } from '../core/extension-config.js';
 
-/** The last source catalogue read, and the unsaved edit. */
-let _cat = null;
+/** The unsaved edit; the catalogue is shared in extension-config.js. */
 let _draft = null;
 
 function _section() {
@@ -41,7 +41,8 @@ function _saved() {
 /** The catalogue source a `shims.sources` entry names, if it was read. */
 function _catalogueFor(entry) {
   const key = sourceEntryKey(entry);
-  return ((_cat && _cat.sources) || []).find((src) => key === src.key || key === src.url
+  const cat = cachedSourceCatalog();
+  return ((cat && cat.sources) || []).find((src) => key === src.key || key === src.url
     || (src.entry != null && key === sourceEntryKey(src.entry))) || null;
 }
 
@@ -103,7 +104,8 @@ function _paint() {
   const host = document.getElementById('shimManifestEditor');
   if (!host) return;
   const shared = sharedSelectors(_draft.install);
-  const core = _cat && _cat.core;
+  const cat = cachedSourceCatalog();
+  const core = cat && cat.core;
   const known = DEFAULT_SOURCES.map((k) => `<option value="${esc(k)}"></option>`).join('');
   const blocks = _draft.sources.map(_blockHtml).join('');
   const sharedHtml = shared.length
@@ -141,22 +143,21 @@ export async function renderShimManifestEditor(refresh = false) {
   if (!document.getElementById('shimManifestEditor')) return;
   if (!_draft) {
     try {
-      const state = await readExtensionState();
-      _cat = state.catalog && Array.isArray(state.catalog.sources) ? state.catalog : null;
+      await readExtensionState();
     } catch {
-      _cat = null;
+      clearSourceCatalog();
     }
     _draft = _saved();
   }
-  if (!_cat || refresh) {
+  if (!cachedSourceCatalog() || refresh) {
     try {
-      const catalog = await readSourceCatalog(refresh);
-      _cat = catalog && Array.isArray(catalog.sources) ? catalog : null;
+      await readSourceCatalog(refresh);
     } catch {
-      _cat = null;
+      clearSourceCatalog();
     }
   }
   _paint();
+  if (refresh) window.repaintExtensionCatalog?.();
 }
 
 /**
@@ -165,7 +166,7 @@ export async function renderShimManifestEditor(refresh = false) {
  */
 export function resetShimManifestEditor({ keepDraft = false } = {}) {
   if (!keepDraft) _draft = null;
-  _cat = null;
+  clearSourceCatalog();
 }
 
 /** A checkbox in a source block changed. */

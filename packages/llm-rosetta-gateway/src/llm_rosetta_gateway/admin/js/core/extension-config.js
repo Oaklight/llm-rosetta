@@ -29,6 +29,7 @@ export const ROUTES = Object.freeze({
 let _configMode = 'new';
 let _catalogMode = 'new';
 let _section = { sources: [], install: [], disabled: [] };
+let _catalogCache = null;
 
 /** The endpoint pair that answered the last read. */
 export function modes() {
@@ -43,6 +44,16 @@ export function mode() {
 /** The normalized sources/install/disabled section the pages edit. */
 export function extensionSection() {
   return _section;
+}
+
+/** The source catalogue from the last successful read, shared by every view. */
+export function cachedSourceCatalog() {
+  return _catalogCache;
+}
+
+/** Forget the shared catalogue so the next reader fetches it again. */
+export function clearSourceCatalog() {
+  _catalogCache = null;
 }
 
 async function _get(url) {
@@ -113,12 +124,14 @@ export async function readSourceCatalog(refresh = false) {
   const primary = await _get(ROUTES.catalog + suffix);
   if (primary.ok && primary.body) {
     _catalogMode = 'new';
+    _catalogCache = primary.body;
     return primary.body;
   }
   if (primary.status !== 404) throw new Error(_message(primary, 'source catalogue'));
   const legacy = await _get(ROUTES.catalogLegacy + suffix);
   if (!legacy.ok || !legacy.body) throw new Error(_message(legacy, 'legacy source catalogue'));
   _catalogMode = 'legacy';
+  _catalogCache = legacy.body;
   return legacy.body;
 }
 
