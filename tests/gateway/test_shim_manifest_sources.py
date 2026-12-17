@@ -329,6 +329,70 @@ class TestWheelInstall:
         assert [item.id for item in installed_extensions()] == ["acme"]
         assert report.total_shims == len(list_shims())
 
+    def test_an_installed_extension_is_not_skipped_on_the_next_start(self, tmp_path):
+        """A fresh process loads the extensions directory before the plan runs.
+
+        The process-local ``_source_shims`` set is empty then, so the vendor's
+        own shims look like "already provided" unless the installed extension
+        owns them.
+        """
+        from llm_rosetta.extensions import load_extensions
+        from llm_rosetta_gateway.shims import sources as sources_mod
+
+        snapshot = snapshot_registry()
+        http = FakeHttp()
+        http.publish("acme", "0.1.0", ["acme--chat_completions"])
+        assert _vendor_status(_apply(tmp_path, _url_section("acme"), http), "acme").ok
+
+        # Emulate the next process start: built-ins only, then the imported
+        # composition root loads the extensions directory, with no memory of
+        # what an earlier process installed from a source.
+        restore_registry(snapshot)
+        sources_mod._source_shims.clear()
+        sources_mod._ever_source_shims.clear()
+        load_extensions()
+        assert get_shim("acme--chat_completions") is not None
+
+        report = _apply(tmp_path, _url_section("acme"), http)
+
+        status = _vendor_status(report, "acme")
+        assert status.skipped is None
+        assert status.ok and status.state == "loaded"
+        assert status.extension == "acme"
+        assert status.release["version"] == "0.1.0"
+        assert status.shim_names == ("acme--chat_completions",)
+
+        # The admin source catalogue reads the same report: the card is
+        # installed, not skipped with installed=None.
+        from llm_rosetta_gateway.shims.manifest_sources.plan import ManifestSourceSpec
+        from llm_rosetta_gateway.shims.source_view import source_catalogue
+
+        out = source_catalogue(
+            [ManifestSourceSpec(key=None, url=MANIFEST)],
+            raw_sources=[MANIFEST],
+            selectors=[parse_selector("acme")],
+            statuses=report.sources,
+            cache_root=tmp_path,
+            ttl=3600,
+            http_get=http,
+        )
+
+        view = out[0]["vendors"][0]
+        assert view["state"] == "installed"
+        assert view["installed"] == "0.1.0"
+        assert view["skipped"] is None
+
+    def test_provided_by_names_an_installed_extension_not_a_plugin(self, tmp_path):
+        from llm_rosetta_gateway.shims.manifest_sources.selection import _provided_by
+
+        http = FakeHttp()
+        http.publish("acme", "0.1.0", ["acme--chat_completions"])
+        _apply(tmp_path, _url_section("acme"), http)
+
+        assert (
+            _provided_by(["acme--chat_completions"]) == "installed extension acme 0.1.0"
+        )
+
     def test_the_root_is_where_it_installs(self, tmp_path, monkeypatch):
         from llm_rosetta_gateway.config.settings import configure_extensions
 
