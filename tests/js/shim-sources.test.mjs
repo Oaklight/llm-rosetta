@@ -948,3 +948,95 @@ test('a record with no label or logo falls back to the key titled and the initia
   assert.match(card, /<span class="shim-logo-fallback"[^>]*>Gr<\/span>/);
   assert.doesNotMatch(card, /<img/);
 });
+
+// ── Refresh and status sync across the Extensions page ────────────────
+
+test('loading the extensions page refreshes the config so a new shim reaches the drawer', async () => {
+  const fx = legacyFixture();
+  fx.config.registered_shims = [{
+    name: 'fresh--chat_completions', model_type: 'llm', base: 'chat_completions',
+    format: 'chat_completions',
+  }];
+  installPage(fx);
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await loadPanels();
+  // The panel's copy still holds the pre-install shim list.
+  S.configData = { ...fx.config, registered_shims: [] };
+  await page.loadExtensionsPage();
+  assert.deepEqual(S.configData.registered_shims.map((s) => s.name), ['fresh--chat_completions']);
+});
+
+test('a vendor whose extension is installed is hidden from Installable even when skipped', async () => {
+  const fx = legacyFixture();
+  const groq = fx.catalogue.sources[0].vendors[2];
+  Object.assign(groq, {
+    state: 'skipped',
+    skipped: 'already provided by installed extension groq 0.1.0: groq--chat_completions',
+    core_provides: ['groq--chat_completions'],
+  });
+  installPage({
+    ...fx,
+    extensions: [{
+      id: 'groq', version: '0.1.0', origin: 'directory', provenance: 'directory',
+      removable: true, disabled: false, state: 'loaded', reason: null,
+      shims: ['groq--chat_completions'], provides_shims: ['groq--chat_completions'],
+      transports: [], requires: [], external: [], missing_dependencies: [],
+    }],
+  });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await loadPanels();
+  S.configData = null;
+  await page.loadExtensionsPage();
+  page.setExtensionsView('available');
+  const html = elements.get('extAvailableGrid').innerHTML;
+  assert.doesNotMatch(html, /data-srcvendor="contrib:groq"/);
+  assert.match(html, /data-srcvendor="contrib:kilo_free"/);
+});
+
+test('Re-read manifests updates Installable without a page refresh', async () => {
+  const fx = legacyFixture();
+  installPage(fx);
+  const fresh = structuredClone(fx.catalogue);
+  fresh.sources[0].vendors.push({
+    vendor: 'fresh', label: 'Fresh', versions: ['1.0.0'], newest: '1.0.0', installable: '1.0.0',
+    installed: null, requires_ok: null, maturity: 'beta', tags: [],
+    shims: ['fresh--chat_completions'], installed_shims: [], core_provides: [],
+    selected_by: null, state: 'available',
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    if (String(url).startsWith('/admin/api/extensions/source-catalog')) {
+      const body = String(url).includes('refresh=1') ? fresh : fx.catalogue;
+      return {
+        ok: true, status: 200, headers: { get: () => 'application/json' },
+        json: async () => body, text: async () => JSON.stringify(body),
+      };
+    }
+    return realFetch(url, opts);
+  };
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const editor = await import(`${ADMIN}/tabs/shim-sources-editor.js`);
+  const page = await loadPanels();
+  S.configData = null;
+  globalThis.loadConfig = async () => {};
+  await page.loadExtensionsPage();
+  page.setExtensionsView('available');
+  assert.doesNotMatch(elements.get('extAvailableGrid').innerHTML, /data-srcvendor="contrib:fresh"/);
+
+  // The Sources view's button forces a refetch into the shared catalogue.
+  editor.resetShimManifestEditor();
+  await editor.renderShimManifestEditor(true);
+  page.setExtensionsView('available');
+  assert.match(elements.get('extAvailableGrid').innerHTML, /data-srcvendor="contrib:fresh"/);
+});
+
+test('the Installable view offers its own reload control that refetches the manifests', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(
+    new URL('../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html', import.meta.url),
+    'utf8',
+  );
+  assert.match(html, /id="extPageReloadBtn"[^>]*onclick="reloadExtensionCatalog\(this\)"/);
+  assert.match(html, /id="extPageReloadBtn"[^>]*data-i18n="extPage\.reload"/);
+  assert.match(html, /<div id="extPageAvailable"[\s\S]*id="extPageReloadBtn"[\s\S]*<div id="extAvailableGrid">/);
+});

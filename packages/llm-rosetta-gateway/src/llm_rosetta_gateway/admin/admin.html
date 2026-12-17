@@ -898,7 +898,9 @@
     </div>
 
     <div id="extPageAvailable" class="shims-installed" hidden>
-      <div class="shim-section-head"><span data-i18n="extPage.availableIntro">Offered by configured sources</span></div>
+      <div class="shim-section-head"><span data-i18n="extPage.availableIntro">Offered by configured sources</span>
+        <button type="button" class="btn btn-sm shim-page-links" id="extPageReloadBtn" onclick="reloadExtensionCatalog(this)" data-i18n="extPage.reload">Reload manifests</button>
+      </div>
       <div id="extAvailableGrid"></div>
     </div>
 
