@@ -3660,6 +3660,7 @@ function renderProviders() {
       <td class="pc-col-num">${p.modelCount > 0
         ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelCount + ' ' + t('col.models'))}">${p.modelCount}</span>`
         : ''}</td>
+      <td class="pc-col-quota" data-quota="${esc(name)}"></td>
       <td class="pc-col-actions">${p.actionsHtml}</td>
     </tr>`;
   };

@@ -637,12 +637,27 @@ tr:hover td { background: var(--surface-2); }
 #keysTableEl td.key-id-cell code { font-family: var(--mono); }
 #keysTableEl th:last-child, #keysTableEl td.key-actions-cell { text-align: right; padding-right: 8px; }
 #providerTable col.pc-w-cap { width: 150px; }
-#providerTable col.pc-w-toggle { width: 92px; }
-#providerTable col.pc-w-num { width: 88px; }
-#providerTable col.pc-w-actions { width: 200px; }
-#providerTable th, #providerTable td { padding: 7px 12px; vertical-align: middle; }
-#providerTable th:first-child, #providerTable td:first-child { padding-left: 16px; }
+#providerTable col.pc-w-quota { width: 110px; }
+#providerTable col.pc-w-toggle { width: 72px; }
+#providerTable col.pc-w-num { width: 40px; }
+#providerTable col.pc-w-actions { width: 160px; }
+#providerTable th, #providerTable td { padding: 5px 8px; vertical-align: middle; }
+#providerTable th:first-child, #providerTable td:first-child { padding-left: 12px; }
 #providerTable .pc-col-cap, #providerTable .pc-col-toggle { text-align: center; }
+#providerTable .pc-col-quota { text-align: left; }
+#providerTable .pc-col-quota { font-size: 11px; color: var(--text-dim); }
+
+#providerTable .pc-col-quota .pc-quota-compact{font-size:9px;color:var(--text-dim);cursor:default}
+#providerTable .pc-col-quota .pc-quota-bars .q-row span:first-child{width:20px; font-size:9px}
+#providerTable .pc-col-quota .pc-quota-bars{margin:0}
+#providerTable .pc-col-quota .pc-quota-bars .q-row{display:flex;align-items:center;gap:4px;margin:0;font-size:9px;line-height:1.2;color:var(--text-dim)}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar{flex:1;height:2px;background:var(--hairline);border-radius:99px;overflow:hidden;position:relative}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar i{position:absolute;inset:0;transform-origin:left}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar.green i{background:#1a7f37}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar.gold i{background:#c79c2a}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar.blue i{background:#2b6ef2}
+#providerTable .pc-col-quota .pc-quota-bars .q-bar.red i{background:#d33}
+
 #providerTable .pc-col-num {
   /* The count starts on the heading's line, like every other column in this
      table: right-aligning it left a gap the heading never explains. */
@@ -650,7 +665,7 @@ tr:hover td { background: var(--surface-2); }
 }
 #providerTable .pc-badges { justify-content: center; flex-wrap: nowrap; }
 #providerTable .pc-toggle { position: relative; }
-#providerTable .pc-actions { display: flex; justify-content: flex-end; gap: 6px; }
+#providerTable .pc-actions { display: flex; justify-content: center; gap: 4px; flex-wrap: nowrap; white-space: nowrap; }
 /* A disabled row is dimmed, except its actions cell: the more-menu lives
    inside it and an ancestor's opacity is inherited by the floating panel
    (position: fixed does not escape it), so dimming the cell would make the
@@ -905,6 +920,7 @@ code.copyable:hover { background: var(--surface-2); }
 .toast.show { opacity: 0.95; }
 .toast.success { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .toast.error { background: var(--surface); color: var(--text); border: 1px solid var(--neg); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+.toast.info { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .log-pause-btn { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
 .log-pause-btn.is-paused { color:var(--accent); border-color:var(--accent); }
 .log-pause-btn.is-paused:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
