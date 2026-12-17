@@ -218,15 +218,30 @@ def _pinned_release(
     return release, None
 
 
-def _provided_by(names: Collection[str], orphan_names: Collection[str] = ()) -> str:
-    """Name who already registers *names*: core, a plugin, an orphan, or both.
+def _extension_labels(labels: Collection[str]) -> set[str]:
+    """Which plugin-source labels belong to extensions in the extensions directory.
 
-    A plugin shim is registered before the manifest install, so it looks like
-    a core name to the catalog.  Naming the plugin keeps a skipped vendor from
-    being reported as a core feature the operator cannot find in the tree.  An
-    orphan is no owner at all: it is a shim left in the process after its
-    folder went away, and calling it core sends the operator to the wrong
-    place.
+    ``plugin_source`` records ``"<id> <version>"`` for both an extension loaded
+    from the extensions directory and one an entry-point distribution installed.
+    Only the first is an *installed extension*; the second is a plugin package.
+    """
+    from llm_rosetta.api import list_extensions
+
+    directory_ids = {
+        item.id for item in list_extensions() if item.source == "namespace"
+    }
+    return {label for label in labels if label.partition(" ")[0] in directory_ids}
+
+
+def _provided_by(names: Collection[str], orphan_names: Collection[str] = ()) -> str:
+    """Name who already registers *names*: core, a plugin, an orphan, or more.
+
+    A shim registered before the manifest install — by core, a plugin package or
+    an extension in the extensions directory — looks like a core name to the
+    catalog.  Naming the owner keeps a skipped vendor from being reported as a
+    core feature the operator cannot find in the tree.  An orphan is no owner
+    at all: it is a shim left in the process after its folder went away, and
+    calling it core sends the operator to the wrong place.
     """
     from llm_rosetta.api import plugin_source
 
@@ -234,7 +249,10 @@ def _provided_by(names: Collection[str], orphan_names: Collection[str] = ()) -> 
     orphans = owners & set(orphan_names)
     real = owners - orphans
     sources = {plugin_source(name) for name in real}
-    plugins = sorted(source for source in sources if source)
+    owned = sorted(source for source in sources if source)
+    extensions = _extension_labels(owned)
+    plugins = [label for label in owned if label not in extensions]
+    extension_labels = sorted(extensions)
     labels: list[str] = []
     if orphans:
         labels.append(
@@ -252,6 +270,14 @@ def _provided_by(names: Collection[str], orphan_names: Collection[str] = ()) -> 
             labels.append(f"installed plugin {joined}")
         else:
             labels.append(f"installed plugins {joined}")
+    if extension_labels:
+        joined = ", ".join(extension_labels)
+        if None in sources:
+            labels.append(f"installed extension(s) {joined}")
+        elif len(extension_labels) == 1:
+            labels.append(f"installed extension {joined}")
+        else:
+            labels.append(f"installed extensions {joined}")
     if not labels:
         return "core"
     if len(labels) == 1:
@@ -266,17 +292,23 @@ def _skip_reason(
     core_names: Collection[str],
     *,
     orphan_names: Collection[str] = (),
+    owned_names: Collection[str] = (),
 ) -> str | None:
     """Why the chosen release is not installed at all, or ``None``.
 
-    A release every shim of which core or an installed plugin already
-    registers.  A *partial* clash is not a reason: the vendor installs
-    and the extension loader decides: it refuses an extension whose declared
-    shim names another owner holds (the holder wins), and the status says so.
+    A release every shim of which another owner already registers is skipped.
+    A *partial* clash is not a reason: the vendor installs and the extension
+    loader decides: it refuses an extension whose declared shim names another
+    owner holds (the holder wins), and the status says so.
     An orphan is not an owner: it is dropped from the clash so a deleted
     extension's leftover process state cannot block its own reinstall.
+    *owned_names* are the shim names the vendor's already-installed extension
+    declares: they are the vendor's own, never another owner, even on a fresh
+    process where the registry loaded them before the manifest plan ran.
     """
-    clash = sorted((set(chosen.shims) & set(core_names)) - set(orphan_names))
+    clash = sorted(
+        (set(chosen.shims) & set(core_names)) - set(orphan_names) - set(owned_names)
+    )
     if clash and set(clash) == set(chosen.shims):
         reason = f"already provided by {_provided_by(clash)}: " + ", ".join(clash)
         logger.warning(

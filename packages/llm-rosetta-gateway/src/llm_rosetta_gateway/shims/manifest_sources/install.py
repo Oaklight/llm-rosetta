@@ -207,10 +207,24 @@ def _install_vendor(
     chosen, passed_over, pin_problem = _choose_release(
         releases, selector, source_id, vendor
     )
+    # The vendor's own installed extension may already be loaded (the process
+    # loaded extensions before this plan ran).  Its declared shims are the
+    # vendor's, not another owner's, so they never make the vendor skipped.
+    present = have.get(vendor)
+    owned_names = (
+        set(present.manifest.shims)
+        if present is not None and present.manifest is not None
+        else set()
+    )
 
     if chosen is not None:
         skip = _skip_reason(
-            chosen, selector, source_id, core_names, orphan_names=orphan_names
+            chosen,
+            selector,
+            source_id,
+            core_names,
+            orphan_names=orphan_names,
+            owned_names=owned_names,
         )
         if skip:
             return replace(base, skipped=skip)
@@ -219,7 +233,6 @@ def _install_vendor(
     stamp = _read_stamp(stamp_path)
     # Installed means: the stamp records a release and the extensions
     # directory really holds that version of the extension.
-    present = have.get(vendor)
     installed = (
         _installed_release(stamp, vendor)
         if present is not None and present.version == stamp.get("version")
