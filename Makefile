@@ -242,6 +242,7 @@ NUITKA_FLAGS = \
 	--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
 	--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css=llm_rosetta_gateway/admin/css \
 	--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js=llm_rosetta_gateway/admin/js \
+	--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/pc-quota.js=llm_rosetta_gateway/admin/pc-quota.js \
 	--include-data-dir=packages/llm-rosetta/src/llm_rosetta/shims/builtin=llm_rosetta/shims/builtin \
 	--include-data-dir=packages/llm-rosetta/src/llm_rosetta/authoring/_ext_template=llm_rosetta/authoring/_ext_template \
 	--include-data-dir=packages/llm-rosetta/src/llm_rosetta/authoring/_shim_template=llm_rosetta/authoring/_shim_template \
@@ -299,6 +300,8 @@ build-binary-musl:
 				--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
 				--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css=llm_rosetta_gateway/admin/css \
 				--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js=llm_rosetta_gateway/admin/js \
+				--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/pc-quota.js=llm_rosetta_gateway/admin/pc-quota.js \
+	--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/pc-quota.js=llm_rosetta_gateway/admin/pc-quota.js \
 				--include-data-dir=packages/llm-rosetta/src/llm_rosetta/shims/builtin=llm_rosetta/shims/builtin \
 				--include-data-dir=packages/llm-rosetta/src/llm_rosetta/authoring/_ext_template=llm_rosetta/authoring/_ext_template \
 				--include-data-dir=packages/llm-rosetta/src/llm_rosetta/authoring/_shim_template=llm_rosetta/authoring/_shim_template \

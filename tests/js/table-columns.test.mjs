@@ -39,12 +39,12 @@ const HTML = readFileSync(
     a tab builds without one. */
 const COLUMNS = {
   // 4 = "Models", a count — `.pc-col-num` on the header and the cell.
-  providerTable: { count: 5, aligned: { 4: 'Models' } },
+  providerTable: { count: 6, aligned: { 4: 'Models' } },
   modelTable: { count: 4, aligned: {} },
   // 5–8 = "Requests", "Input", "Output", "Total" — `.key-*-cell`.
   keysTableEl: {
-    count: 9,
-    aligned: { 5: 'Requests', 6: 'Input', 7: 'Output', 8: 'Total' },
+    count: 10,
+    aligned: { 6: 'Requests', 7: 'Input', 8: 'Output', 9: 'Total' },
   },
   // 8 = "Tokens", 9 = "Duration" — `.log-tokens`, `.log-duration`.
   requestLogTable: { count: 9, aligned: { 8: 'Tokens', 9: 'Duration' } },
