@@ -3,6 +3,7 @@ import { filteredEmptyRowHtml } from '../core/empty.js';
 import { t } from '../core/i18n.js';
 import { api, showToast, closeModal, openModal, esc, fmtTokens, inlineConfirm, withBusyButton } from '../core/utils.js';
 import { syncAriaSort, sortByKey } from '../core/sort.js';
+import { createPager } from '../core/pager.js';
 import { jsArg, html, raw, render } from '../core/html.js';
 import { keysEmptyMessageKey } from '../core/posture.js';
 import { badModelName, keyLimitsMarkHtml, modelTokens, modelsForSave } from '../core/key-limits.js';
@@ -85,6 +86,7 @@ function renderKeyUsageControl() {
 function setKeyUsageWindow(win) {
   if (!usageWindows().includes(win)) return;
   S.keyUsageWindow = win;
+  S.keysOffset = 0;
   renderKeyUsageControl();
   renderKeys();
 }
@@ -95,7 +97,9 @@ function attributedUsageRow(label, win, tip, counts) {
   const w = counts || {};
   const title = tip;
   return html`<tr style="color:var(--text-dim)" role="row">
+    <td class="col-check" role="cell"></td>
     <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel" title="${title}">${label}</td>
+    <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)">—</td>
     <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}">—</td>
     <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}">—</td>
     <td class="key-requests-cell" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${title}">${(w.request_count || 0).toLocaleString()}</td>
@@ -138,6 +142,7 @@ function sortKeys(key) {
   } else {
     S._keysSortKey = key;
     S._keysSortDir = 'asc';
+    S.keysOffset = 0;
   }
   renderKeys();
 }
@@ -191,6 +196,7 @@ function _syncKeySortHeaders() {
 
 /** The reset the filtered-empty message offers. */
 function clearKeySearch() {
+  S.keysOffset = 0;
   const input = document.getElementById('keySearch');
   if (input) input.value = '';
   renderKeys();
@@ -241,6 +247,14 @@ function renderKeys() {
   }
   // Unattributed rows carry no label, so they cannot match a search.
   const extraRows = query ? [] : renderUnattributedRows(win);
+  const limit = S.keysPageSize || 20;
+  S.keysTotal = keys.length + extraRows.length;
+  if (S.keysOffset >= S.keysTotal && S.keysTotal > 0) {
+    S.keysOffset = Math.max(0, Math.floor((S.keysTotal - 1) / limit) * limit);
+  }
+  const pageKeys = keys.slice(S.keysOffset, S.keysOffset + limit);
+  const pageExtra = S.keysOffset === 0 ? extraRows : [];
+
   const countEl = document.getElementById('keyCount');
   if (countEl) {
     countEl.textContent = query
@@ -252,7 +266,7 @@ function renderKeys() {
     // carries the value the gateway resolved, so the page and the startup
     // warning cannot disagree (#1502 §2.2).
     const openOnNoKeys = !!(S.configData && S.configData.server && S.configData.server.open_on_no_keys);
-    render(tbody, html`<tr><td colspan="9" style="color:var(--text-dim)">${t(keysEmptyMessageKey(openOnNoKeys))}</td></tr>`);
+    render(tbody, html`<tr><td colspan="10" style="color:var(--text-dim)">${t(keysEmptyMessageKey(openOnNoKeys))}</td></tr>`);
     return;
   }
   if (keys.length === 0 && extraRows.length === 0) {
@@ -262,7 +276,7 @@ function renderKeys() {
   }
   const usageKeys = (S.keyUsage && S.keyUsage.keys) || {};
   const usageTip = t('keys.rotateBucketHint');
-  render(tbody, html`${keys.map(k => {
+  render(tbody, html`${pageKeys.map(k => {
     const created = k.created ? new Date(k.created).toLocaleDateString() : '—';
     const createdFull = k.created ? new Date(k.created).toLocaleString(undefined, {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'shortOffset'}) : '';
     const lastUsed = k.last_used ? new Date(k.last_used).toLocaleDateString() : '—';
@@ -279,15 +293,18 @@ function renderKeys() {
       <td class="col-check" role="cell"><input type="checkbox" class="row-check key-check" data-key="${k.id}" onchange="updateKeyBulk()"${raw((S._selectedKeyIds || new Set()).has(String(k.id)) ? ' checked' : '')}></td>
       <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel"><span class="key-label-text" id="label-${k.id}">${k.label || '—'}</span>${raw(_keyLimitsMark(k))}
         <button class="icon-btn" style="margin-left:4px" onclick="editKeyLabel(${raw(jsArg(k.id))})" title="${t('btn.edit')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>${sharedMark}</td>
+      <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)" title="${k.id}"><code style="font-size:12px">rsk-…${k.id.slice(-4)}</code></td>
       <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}" title="${createdFull}">${created}</td>
       <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}" title="${lastUsedFull}">${lastUsed}</td>
       <td class="key-requests-cell" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${usageTip}">${reqs}</td>
       <td class="key-input-cell" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${usageTip}">${fmtTokens(w.input_tokens || 0)}</td>
       <td class="key-output-cell" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${usageTip}">${fmtTokens(w.output_tokens || 0)}</td>
       <td class="key-total-cell" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${usageTip}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
-      <td class="key-actions-cell" role="cell" style="white-space:nowrap"><button class="btn btn-sm" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)">${t('btn.rotate')}</button> <button class="btn btn-sm btn-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)">${t('btn.delete')}</button></td>
+      <td class="key-actions-cell" role="cell" style="white-space:nowrap"><button class="icon-btn" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.rotate')}" aria-label="${t('btn.rotate')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button> <button class="icon-btn is-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.delete')}" aria-label="${t('btn.delete')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button></td>
     </tr>`;
   })}${extraRows}`);
+  // Pagination (pager.js shared helper).
+  _syncKeysPager();
   // The rows are new; the selection is not. Keep the bar honest about it.
   updateKeyBulk();
 }
@@ -334,6 +351,7 @@ function clearKeySelection() {
   updateKeyBulk();
 }
 window.clearKeySelection = clearKeySelection;
+window.onKeysPageSizeChange = onKeysPageSizeChange;
 
 async function bulkDeleteKeys() {
   const ids = [...S._selectedKeyIds];
@@ -624,5 +642,60 @@ Object.assign(window, {
   toggleKeyModelMenu, pickKeyModel,
   backfillKeysLastUsed, setKeyUsageWindow, sortKeys, setKeySortKey, toggleKeySortDir, clearKeySearch,
 });
+
+let _keysPager = null;
+
+function _ensureKeysPager() {
+  if (_keysPager) return _keysPager;
+  _keysPager = createPager({
+    ids: { prev: 'keysPrevPage', next: 'keysNextPage', info: 'keysPageInfo', jump: 'keysPageJump', go: null, pageSize: 'keysPageSize' },
+    getState: () => ({ total: S.keysTotal || 0, limit: S.keysPageSize || 20, offset: S.keysOffset || 0 }),
+    setOffset: (offset) => { S.keysOffset = offset; },
+    onLoad: () => renderKeys(),
+  });
+  return _keysPager;
+}
+
+function _syncKeysPager() {
+  _ensureKeysPager().sync();
+}
+
+export function changeKeysPage(dir) {
+  const limit = S.keysPageSize || 20;
+  S.keysOffset = Math.max(0, (S.keysOffset || 0) + dir * limit);
+  renderKeys();
+}
+
+export function jumpToKeysPage() {
+  const input = document.getElementById('keysPageJump');
+  if (!input) return;
+  // Delegate to pager helper when available for clamp/page math
+  const p = _ensureKeysPager();
+  // Use direct logic to avoid double-sync
+  const { pageCount, clampPage, offsetForPage } = { pageCount: (t,l)=>Math.ceil(t/l)||1, clampPage: (v,tp)=>{const n=parseInt(v,10); return Number.isFinite(n)&&n>=1&&n<=tp?n:null}, offsetForPage: (p,l)=>(p-1)*l };
+  // Lazy import real helpers if available
+  try {
+    const total = S.keysTotal || 0;
+    const limit = S.keysPageSize || 20;
+    const totalPages = Math.ceil(total / limit) || 1;
+    const page = parseInt(input.value, 10);
+    if (!Number.isFinite(page) || page < 1 || page > totalPages) {
+      p.sync();
+      return;
+    }
+    S.keysOffset = (page - 1) * limit;
+    renderKeys();
+  } catch (_) { p.sync(); }
+}
+
+export function onKeysPageSizeChange() {
+  const sel = document.getElementById('keysPageSize');
+  if (!sel) return;
+  const v = parseInt(sel.value, 10);
+  if (!Number.isFinite(v) || v <= 0) return;
+  S.keysPageSize = v;
+  S.keysOffset = 0;
+  renderKeys();
+}
 
 export { loadKeys, loadLogKeyLabels, renderKeys, setKeyUsageWindow };
