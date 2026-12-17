@@ -124,13 +124,21 @@ tr:hover td { background: var(--surface-2); }
 
 /* Provider cards */
 .provider-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
 }
+/* Grid: relaxed rhythm (300px min + 14px gap) to reduce visual crowding. */
 .provider-card {
   background: var(--surface); border: 1px solid var(--hairline);
-  border-radius: var(--radius); padding: 16px;
+  border-radius: 10px; padding: 16px 16px 14px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04); min-height: 169px;
 }
+.provider-card:hover { border-color: var(--border-strong, var(--hairline)); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+/* Grid-only: slightly larger logo/text (list keeps original 14px/16px). */
+.provider-grid:not(.list-view) .pc-name { gap: 7px; font-size: 15px; }
+.provider-grid:not(.list-view) .pc-logo { width: 21px; height: 21px; }
+.provider-grid:not(.list-view) .provider-card .pc-head { margin-bottom: 6px; }
+.provider-grid:not(.list-view) .provider-card .pc-badges { margin-bottom: 12px; }
 /* A disabled provider keeps its text readable: the muted name and the status
    pill say it is off, and the switch is the control that changes it.  Dimming
    the whole card to 50% made 28 cards unreadable at once. */
@@ -537,7 +545,8 @@ tr:hover td { background: var(--surface-2); }
 .provider-card > .pc-toggle { position: absolute; top: 10px; right: 12px; }
 .provider-card > .pc-head { padding-right: 52px; }
 /* Bottom band of a card: the row actions, then the model count pushed right. */
-.pc-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; }
+.pc-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 8px; }
+.provider-card:has(.pc-quota-bars) .pc-foot, .provider-card:has(.pc-quota-compact) .pc-foot { margin-top: 0; padding-top: 2px; }
 .pc-foot .pc-actions { flex-wrap: wrap; }
 .pc-foot .pc-models { margin-left: auto; }
 .pc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
@@ -573,7 +582,7 @@ tr:hover td { background: var(--surface-2); }
 .provider-card .pc-badges { margin-bottom: 8px; }
 /* The card's meta block is key/value: the widest label sets the column, so
    every value starts at the same x instead of following its own label. */
-.provider-card .pc-meta { display: grid; gap: 4px; }
+.provider-card .pc-meta { display: grid; gap: 6px; margin-top: 8px; }
 .provider-card .pc-field {
   display: grid; grid-template-columns: max-content minmax(0, 1fr);
   gap: 10px; align-items: baseline; margin: 0;
