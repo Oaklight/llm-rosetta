@@ -376,19 +376,40 @@
         </div>
       </div>
       <div class="table-scroll"><table id="keysTableEl">
+        <!-- Keys: check 28px / actions 72px fixed ends, middle by % (label 20%, dates 11%, nums 8%).
+               Trade-off: fixed ends prevent stretch on wide viewports; resizable/fold deferred (≤9 cols). -->
         <thead><tr>
-          <th style="width:3%"><input type="checkbox" class="row-check" onchange="selectAllKeys(this)"></th>
-          <th class="sortable" id="keySortLabel" onclick="sortKeys('label')" style="width:28%" data-i18n="col.label">Label</th>
-          <th class="sortable" id="keySortCreated" onclick="sortKeys('created')" style="width:11%" data-i18n="col.created">Created</th>
-          <th class="sortable" id="keySortLastUsed" onclick="sortKeys('last_used')" style="width:11%" data-i18n="col.lastUsed">Last Used</th>
+          <th style="width:28px; min-width:28px; max-width:28px"><input type="checkbox" class="row-check" onchange="selectAllKeys(this)"></th>
+          <th class="sortable" id="keySortLabel" onclick="sortKeys('label')" style="width:16%" data-i18n="col.label">Label</th>
+          <th data-i18n="col.apiKey" style="width:14%">Key</th>
+          <th class="sortable" id="keySortCreated" onclick="sortKeys('created')" style="width:10%" data-i18n="col.created">Created</th>
+          <th class="sortable" id="keySortLastUsed" onclick="sortKeys('last_used')" style="width:10%" data-i18n="col.lastUsed">Last Used</th>
           <th class="sortable" id="keySortRequests" onclick="sortKeys('requests')" style="width:8%;text-align:right" data-i18n="col.requests">Requests</th>
           <th class="sortable" id="keySortInput" onclick="sortKeys('input')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.input">Input</th>
           <th class="sortable" id="keySortOutput" onclick="sortKeys('output')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.output">Output</th>
           <th class="sortable" id="keySortTotal" onclick="sortKeys('total')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.total">Total</th>
-          <th style="text-align:right"></th>
+          <th style="text-align:right; width:72px" data-i18n="col.actions">Actions</th>
         </tr></thead>
         <tbody id="keysTable"></tbody>
       </table></div>
+      <div class="pagination">
+        <button class="btn btn-sm" id="keysPrevPage" onclick="changeKeysPage(-1)" data-i18n="btn.prev">Prev</button>
+        <span class="info" id="keysPageInfo"></span>
+        <button class="btn btn-sm" id="keysNextPage" onclick="changeKeysPage(1)" data-i18n="btn.next">Next</button>
+        <span class="page-jump-group">
+          <input type="number" id="keysPageJump" class="page-jump" min="1" step="1" inputmode="numeric" disabled
+                 data-i18n-placeholder="page.number" data-i18n-aria-label="page.number" placeholder="Page"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();jumpToKeysPage();}">
+          <button class="btn btn-sm" onclick="jumpToKeysPage()" data-i18n="btn.go">Go</button>
+        </span>
+        <label class="info" for="keysPageSize" data-i18n="page.rows">Rows/page</label>
+        <select id="keysPageSize" onchange="onKeysPageSizeChange()">
+          <option value="20">20</option>
+          <option value="30">30</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
       </div>
     </div>
 

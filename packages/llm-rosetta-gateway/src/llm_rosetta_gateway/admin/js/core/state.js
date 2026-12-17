@@ -9,6 +9,7 @@
 
 export const LOG_LIMIT = 30;
 export const OPS_LOG_LIMIT = 30;
+export const KEYS_LIMIT = 20;
 export const DUMP_PAGE_SIZE = 20;
 export const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // fallback: 30 minutes
 export const _TEST_TIMEOUT_MS = 120_000;
@@ -61,6 +62,10 @@ export const S = {
   logPageSize: LOG_LIMIT,
   // Total rows behind the current Request Log page; the jump box clamps to it.
   logTotal: 0,
+  keysOffset: 0,
+  keysPageSize: KEYS_LIMIT,
+  // Total filtered keys (before slice); drives the keys pager.
+  keysTotal: 0,
   dashboardTimer: null,
   logTimer: null,
   healthTimer: null,
