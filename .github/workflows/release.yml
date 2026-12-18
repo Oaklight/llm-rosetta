@@ -42,8 +42,8 @@ jobs:
         run: |
           VERSION="${{ inputs.version }}"
           TAG="v$VERSION"
-          # The two distributions are versioned independently from 0.15.0 on,
-          # so the release takes one number for each.  The tag, the binaries
+          # The two distributions are versioned independently, so the
+          # release takes one number for each.  The tag, the binaries
           # and the image are the gateway's, so `version` is the gateway's and
           # an omitted `core_version` means both carry that number.
           CORE_VERSION="${{ inputs.core_version }}"

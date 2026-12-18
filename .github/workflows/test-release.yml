@@ -47,8 +47,8 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_CORE_VERSION: ${{ inputs.core_version }}
         run: |
-          # The two distributions are versioned independently from 0.15.0 on;
-          # an omitted core version means it carries the gateway's.
+          # The two distributions are versioned independently; an omitted
+          # core version means it carries the gateway's.
           CORE_VERSION="${INPUT_CORE_VERSION:-$INPUT_VERSION}"
           PKG_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta/src/llm_rosetta/__init__.py)
           GW_VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' packages/llm-rosetta-gateway/src/llm_rosetta_gateway/__init__.py)

@@ -1,8 +1,8 @@
 """The gateway reports both versions it runs (#1127).
 
-The gateway and the core were released together at first and are versioned
-independently from 0.15.0 on.  `--version`, `/health` and the admin payload
-therefore name both, so an operator can confirm the pair.
+The gateway and the core were released together at first and now carry
+independent versions.  `--version`, `/health` and the admin payload therefore
+name both, so an operator can confirm the pair.
 """
 
 from __future__ import annotations

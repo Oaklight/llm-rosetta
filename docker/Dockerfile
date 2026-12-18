@@ -9,8 +9,8 @@ ARG PYPI_MIRROR
 ARG EXTRA_INDEX_URL
 ARG LOCAL_WHEEL
 ARG PACKAGE_VERSION
-# The core is versioned independently from 0.15.0 on; an empty value means it
-# carries the gateway's version.
+# The core is versioned independently; an empty value means it carries the
+# gateway's version.
 ARG CORE_PACKAGE_VERSION
 
 ENV PYTHONDONTWRITEBYTECODE=1
