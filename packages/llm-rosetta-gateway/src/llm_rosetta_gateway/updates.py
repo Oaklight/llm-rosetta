@@ -316,8 +316,8 @@ def binary_url(version: str) -> str:
 
 
 #: The two distributions by their payload key.  They are released
-#: independently from 0.15.0 on, so every answer is per distribution: a
-#: version is never assumed to be the same for both.
+#: independently, so every answer is per distribution: a version is never
+#: assumed to be the same for both.
 DISTS: dict[str, str] = {"core": CORE_DIST, "gateway": GATEWAY_DIST}
 
 
