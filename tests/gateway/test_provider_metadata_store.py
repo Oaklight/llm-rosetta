@@ -46,6 +46,22 @@ def _make_ir_request(tool_call_ids: list[str]) -> dict:
 
 
 class TestCacheAndInjectRoundtrip:
+    def test_same_call_id_on_two_models(self):
+        store = ProviderMetadataStore()
+        for model in ("first", "second"):
+            metadata = {"google": {"thought_signature": model}}
+            store.cache_from_response(
+                _make_ir_response("call", metadata), ("argo", model)
+            )
+        for model in ("first", "second", "third"):
+            request = _make_ir_request(["call"])
+            store.inject_into_request(request, ("argo", model))
+            part = request["messages"][0]["content"][0]
+            if model == "third":
+                assert "provider_metadata" not in part
+            else:
+                assert part["provider_metadata"]["google"]["thought_signature"] == model
+
     def test_basic_roundtrip(self):
         store = ProviderMetadataStore()
         metadata = {"thought_signature": "abc123"}
