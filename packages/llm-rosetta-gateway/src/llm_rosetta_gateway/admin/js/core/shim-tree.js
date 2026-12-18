@@ -213,6 +213,26 @@ export function buildTypeModel(registeredShims, baseFormats) {
   return { roots, rootOf: (v) => valueRoot.get(v) };
 }
 
+/** The picker tree for the Provider preset: every registered shim, across
+ *  all model types (LLM, embeddings, rerank, decisions).  A service that only
+ *  ships a non-LLM shim (a decisions-only vendor like Drex) is still a preset
+ *  the operator can pick; its vendor group must not be filtered out.
+ */
+export function buildPresetTypeModel(registeredShims, baseFormats) {
+  return buildTypeModel(registeredShims || [], baseFormats || []);
+}
+
+/** The picker tree for the LLM capability's own face picker.  Only LLM shims
+ *  belong here: the preset may name a decisions or embedding vendor, but the
+ *  LLM face must choose a shim that actually serves chat.
+ */
+export function buildLlmFaceTypeModel(registeredShims, baseFormats) {
+  const llmShims = (registeredShims || []).filter(
+    (s) => (s.model_type || 'llm') === 'llm',
+  );
+  return buildTypeModel(llmShims, baseFormats || []);
+}
+
 /**
  * Build the picker tree for one typed (non-LLM) endpoint.
  *

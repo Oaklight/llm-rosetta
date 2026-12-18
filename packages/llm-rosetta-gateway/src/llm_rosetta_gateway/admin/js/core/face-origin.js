@@ -24,7 +24,14 @@ import { shimGroupKey } from './shim-tree.js';
  *  @param {string} preset the entry's preset (a shim or bare-format name)
  */
 export function presetShimFor(shims, desc, preset) {
-  if (desc.is_llm) return preset || null;
+  if (desc.is_llm) {
+    if (!preset) return null;
+    const base = shims.find((s) => s.name === preset);
+    // A preset may name a typed-only vendor's shim (Drex, ...).  That shim
+    // offers nothing to the LLM face; a bare format (not a shim) still does.
+    if (base && (base.model_type || 'llm') !== 'llm') return null;
+    return preset;
+  }
   const base = shims.find((s) => s.name === preset);
   if (!base) return null;
   const vendor = shimGroupKey(base);
