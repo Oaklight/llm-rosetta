@@ -316,6 +316,7 @@ function clearToast() {
 // to an overlay-modal: the `open` class, the element lookup and the trigger
 // to give focus back to.
 const _modalTriggers = new Map();
+const _modalOnClose = new Map();
 
 /** The dialog panel inside an overlay: the thing that carries
  *  `role="dialog"` and `tabindex="-1"`. */
@@ -324,11 +325,12 @@ function _modalPanel(id) {
   return overlay ? overlay.querySelector(':scope > .modal') : null;
 }
 
-function openModal(id) {
+function openModal(id, opts = {}) {
   const overlay = document.getElementById(id);
   const panel = _modalPanel(id);
   if (!overlay || !panel || overlay.classList.contains('open')) return;
   _modalTriggers.set(id, document.activeElement);
+  if (typeof opts.onClose === 'function') _modalOnClose.set(id, opts.onClose);
   overlay.classList.add('open');
   openDialog(panel, { onEscape: overlay.dataset.dismiss === 'explicit' ? undefined : () => closeModal(id) });
 }
@@ -344,24 +346,50 @@ function closeModal(id) {
   if (id === 'providerModal') window.clearProviderExpiryTimer?.();
   const trigger = _modalTriggers.get(id);
   _modalTriggers.delete(id);
+  const onClose = _modalOnClose.get(id);
+  _modalOnClose.delete(id);
+  if (onClose) onClose();
   if (trigger && typeof trigger.focus === 'function') trigger.focus();
 }
 
-// ===================== Inline Confirm =====================
-// Inline two-step delete confirmation — replaces native confirm()
-function inlineConfirm(btn, action) {
-  if (btn.dataset.confirming) return;
-  btn.dataset.confirming = '1';
-  const orig = btn.innerHTML;
-  const origClass = btn.className;
-  const origOnclick = btn.onclick;
-  btn.innerHTML = `${t('confirm.sure')} <span style="text-decoration:underline;cursor:pointer">${t('confirm.yes')}</span>`;
-  btn.className = btn.className.replace('btn-danger', 'btn-warning');
-  btn.style.minWidth = btn.offsetWidth + 'px';
-  const revert = () => { btn.innerHTML = orig; btn.className = origClass; btn.style.minWidth = ''; btn.onclick = origOnclick; delete btn.dataset.confirming; };
-  const timer = setTimeout(revert, 3000);
-  btn.querySelector('span').onclick = (e) => { e.stopPropagation(); clearTimeout(timer); revert(); action(); };
-  btn.onclick = (e) => { e.stopPropagation(); clearTimeout(timer); revert(); };
+/**
+ * Ask the operator to confirm an action with the panel's own dialog.
+ *
+ * Replaces the browser's native confirm(): same promise-shaped answer, the
+ * theme's dialog frame, the shared Escape/scrim/focus rules, and no native
+ * chrome.  Resolves true only on the confirm button; Cancel, Escape, a scrim
+ * click and the close button all resolve false.
+ *
+ * @param {string} message text shown in the dialog body
+ * @param {{title?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean}} [opts]
+ * @returns {Promise<boolean>}
+ */
+function confirmDialog(message, opts = {}) {
+  return new Promise((resolve) => {
+    const overlay = document.getElementById('confirmDialogModal');
+    const title = document.getElementById('confirmDialogTitle');
+    const msg = document.getElementById('confirmDialogMessage');
+    const ok = document.getElementById('confirmDialogOk');
+    const cancel = document.getElementById('confirmDialogCancel');
+    if (!overlay || !title || !msg || !ok || !cancel) { resolve(false); return; }
+    title.textContent = opts.title || t('modal.confirm');
+    msg.textContent = message || '';
+    ok.textContent = opts.confirmLabel || t('btn.confirm');
+    cancel.textContent = opts.cancelLabel || t('btn.cancel');
+    ok.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      ok.onclick = null;
+      cancel.onclick = null;
+      if (overlay.classList.contains('open')) closeModal('confirmDialogModal');
+      resolve(value);
+    };
+    ok.onclick = () => finish(true);
+    cancel.onclick = () => finish(false);
+    openModal('confirmDialogModal', { onClose: () => finish(false) });
+  });
 }
 
 // ===================== Dropdown menus =====================
@@ -534,6 +562,23 @@ export function freeEntryLabel(providers, shims, name, suffix) {
  * @param {KeyboardEvent} event
  * @param {HTMLElement} row
  */
+/** Rewrite a switch's Enabled/Disabled label from its checkbox state.
+ *
+ *  The label carries `data-enabled-label`; its `data-i18n` key is kept in
+ *  step so a later language switch repaints it with the same state.
+ *
+ *  @param {HTMLInputElement} input
+ */
+export function syncEnabledLabel(input) {
+  if (!input) return;
+  const holder = input.closest?.('.toggle-label, .endpoint-enabled');
+  const label = holder?.querySelector('[data-enabled-label]');
+  if (!label) return;
+  const key = input.checked ? 'label.enabled' : 'label.disabled';
+  label.textContent = t(key);
+  label.setAttribute('data-i18n', key);
+}
+
 function rowToggleKey(event, row) {
   if (event.target !== row) return;
   if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
@@ -543,7 +588,8 @@ function rowToggleKey(event, row) {
 
 Object.assign(window, {
   setScheme, setMode, setTheme, api, doLogout, copyText, copyProviderEntry,
-  showToast, showToastHtml, clearToast, openModal, closeModal, inlineConfirm, esc, formatDuration, rowToggleKey,
+  showToast, showToastHtml, clearToast, openModal, closeModal, confirmDialog, esc, formatDuration, rowToggleKey,
+  syncEnabledLabel,
   fmtBytesShort, fmtBytesLong, fmtTokens, closeMenus,
   _startInactivityTracking, _stopInactivityTracking,
 });
@@ -552,6 +598,6 @@ export {
   setScheme, setMode, setTheme, _adminHeaders, api, showToast, showToastHtml, clearToast, openModal, closeModal,
   copyText, copyProviderEntry, esc, formatDuration,
   fmtBytesShort, fmtBytesLong, fmtTokens,
-  inlineConfirm, closeMenus, openMenu, positionMenu, doLogout, withBusyButton,
+  confirmDialog, closeMenus, openMenu, positionMenu, doLogout, withBusyButton,
   _startInactivityTracking, _stopInactivityTracking,
 };

@@ -3,7 +3,7 @@ import { S, _CAP_ICONS } from '../core/state.js';
 import { filteredEmptyRowHtml } from '../core/empty.js';
 import { parseHash, buildHash } from '../core/route.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, closeModal, esc, inlineConfirm, closeMenus, openMenu, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton } from '../core/utils.js';
+import { api, showToast, openModal, closeModal, esc, confirmDialog, closeMenus, openMenu, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton } from '../core/utils.js';
 import { syncAriaSort } from '../core/sort.js';
 import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
@@ -12,7 +12,7 @@ import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from '
 import { providerGroupLabel, splitChannelId, runtimeProviderNames, providerIsDisabled } from '../core/provider-groups.js';
 import { laneGripHtml, laneSwitchHtml, laneWeightInputHtml } from '../components/provider-row.js';
 import { entryHasLane, findLane, laneBody, laneKey, laneLabel } from '../core/lanes.js';
-import { jsArg, logoUrl } from '../core/html.js';
+import { jsArg, logoUrl, raw } from '../core/html.js';
 import {
   openDialog, closeDialog, isDialogPristine,
 } from '../core/dialog.js';
@@ -92,6 +92,7 @@ function _syncFilterTypeSeg(seg, typeNames) {
     items.forEach((el, i) => {
       const domain = domains[i];
       const active = S._modelDomain === domain;
+      if (domain !== 'all') el.classList.add('model-type-option', _typeBadgeClass(domain));
       el.classList.toggle('active', active);
       el.setAttribute('aria-checked', active ? 'true' : 'false');
       el.setAttribute('tabindex', active ? '0' : '-1');
@@ -110,7 +111,9 @@ function _syncFilterTypeSeg(seg, typeNames) {
     const attrs = domain === 'all' ? 'data-i18n="filter.all"' : `data-type-name="${esc(domain)}"`;
     const label = domain === 'all' ? t('filter.all') : typeLabel(domain);
     const mark = domain === 'all' ? '' : typeMark(domain);
-    return `<div${active ? ' class="active"' : ''} role="radio" data-domain="${esc(domain)}"`
+    const ink = domain === 'all' ? '' : ' model-type-option ' + _typeBadgeClass(domain);
+    const cls = ((active ? 'active' : '') + ink).trim();
+    return `<div class="${esc(cls)}" role="radio" data-domain="${esc(domain)}"`
       + ` aria-checked="${active}" tabindex="${active ? '0' : '-1'}"`
       + ` onclick="switchModelDomain(this,${jsArg(domain)})">${mark}`
       + `<span ${attrs}>${esc(label)}</span></div>`;
@@ -165,6 +168,7 @@ function _syncModalTypeSeg(seg, typeNames) {
     // The radios own the selection (openModelModal sets it), so only refresh
     // the labels, which is what a language switch needs.
     items.forEach((el, i) => {
+      el.classList.add('model-type-option', _typeBadgeClass(typeNames[i]));
       const span = el.querySelector('span:not(.seg-icon)');
       if (span) span.textContent = typeLabel(typeNames[i]);
     });
@@ -176,6 +180,9 @@ function _syncModalTypeSeg(seg, typeNames) {
     divAttrs: `onclick="segModelType(this,${jsArg(name)})"`,
     inputAttrs: 'onchange="segModelType(this)"',
   })).join('');
+  seg.querySelectorAll(':scope > *').forEach((el, i) => {
+    el.classList.add('model-type-option', _typeBadgeClass(typeNames[i]));
+  });
 }
 
 // ── Model modal ──
@@ -237,8 +244,85 @@ function selectModelProvider(name) {
   document.getElementById('modelProvider').value = name;
   _syncModelProviderBtn(name);
   closeMenus();
+  _refreshModelTransformHints();
 }
 window.selectModelProvider = selectModelProvider;
+
+/** Show the chosen provider on the lane editor's picker trigger. */
+function _syncLaneProviderBtn(name) {
+  syncPickerBtn(
+    document.getElementById('laneEditProviderBtn'), name, t('label.selectOne'), currentGroups(),
+  );
+}
+
+/** Pick the provider for one lane from the same roster menu as the model form. */
+function selectLaneProvider(name) {
+  document.getElementById('laneEditProvider').value = name;
+  _syncLaneProviderBtn(name);
+  closeMenus();
+}
+window.selectLaneProvider = selectLaneProvider;
+
+function toggleLaneProviderPicker(btn) {
+  const menu = document.getElementById('laneEditProviderMenu');
+  if (menu.classList.contains('open')) { closeMenus(); return; }
+  openPickerMenu(menu, btn, openMenu, closeMenus);
+}
+window.toggleLaneProviderPicker = toggleLaneProviderPicker;
+
+/** The shim that supplies a provider's defaults, when it is loaded. */
+function _modelProviderShim(name) {
+  const cfg = (S.configData && S.configData.providers && S.configData.providers[name]) || {};
+  const shimName = cfg.shim || cfg.type || name;
+  const all = [
+    ...((S.configData && S.configData.base_formats) || []),
+    ...((S.configData && S.configData.registered_shims) || []),
+  ];
+  return all.find(s => s.name === shimName) || null;
+}
+
+/** The value a model transform inherits from its provider (or its shim). */
+function _inheritedTransform(provider, key, fallback) {
+  const cfg = (S.configData && S.configData.providers && S.configData.providers[provider]) || {};
+  if (Object.prototype.hasOwnProperty.call(cfg, key)) return cfg[key];
+  const shim = _modelProviderShim(provider);
+  if (shim && shim[key] !== null && shim[key] !== undefined) return shim[key];
+  return fallback;
+}
+
+/** State one tri-state select as inherit/on/off and label its inherit row. */
+function _setTransformSelect(id, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.value = value === null || value === undefined ? '' : (value ? 'true' : 'false');
+}
+
+/** Refresh the inherited placeholders and option labels for the chosen provider. */
+function _refreshModelTransformHints() {
+  const provider = document.getElementById('modelProvider')?.value || '';
+  const onOff = (v) => (v ? t('label.on') : t('label.off'));
+  const markInherit = (id, value) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const opt = el.querySelector('option[value=""]');
+    if (opt) opt.textContent = `${t('label.inheritProvider')} · ${onOff(value)}`;
+  };
+  const custom = _inheritedTransform(provider, 'supports_custom_tools', false);
+  const hoist = _inheritedTransform(provider, 'hoist_system_messages', true);
+  const preflight = _inheritedTransform(provider, 'preflight_token_count', false);
+  markInherit('modelSupportsCustomTools', custom);
+  markInherit('modelHoistSystemMessages', hoist);
+  markInherit('modelPreflightTokenCount', preflight);
+  const mtdl = _inheritedTransform(provider, 'max_tool_description_length', null);
+  const mtdlInput = document.getElementById('modelMaxToolDescLength');
+  if (mtdlInput) mtdlInput.placeholder = mtdl != null ? `(${mtdl})` : '(inherit)';
+  const timeout = document.getElementById('modelTimeout');
+  if (timeout) {
+    const providerTimeout = (S.configData && S.configData.providers && S.configData.providers[provider]?.timeout);
+    const fallback = (S.configData && S.configData.server && S.configData.server.upstream_timeout) || 300;
+    timeout.placeholder = String(providerTimeout != null ? providerTimeout : fallback);
+  }
+}
 
 function toggleModelProviderPicker(btn) {
   const menu = document.getElementById('modelProviderMenu');
@@ -343,6 +427,18 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
   const fsAuto = model && /gemini/i.test(model);
   const modelCfg = model && S.configData.models[model];
   document.getElementById('modelTimeout').value = (typeof modelCfg === 'object' && modelCfg && modelCfg.timeout != null) ? modelCfg.timeout : '';
+  const transformKeys = ['supports_custom_tools', 'hoist_system_messages', 'preflight_token_count'];
+  for (const key of transformKeys) {
+    _setTransformSelect(
+      'model' + key.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(''),
+      (typeof modelCfg === 'object' && modelCfg && Object.prototype.hasOwnProperty.call(modelCfg, key))
+        ? modelCfg[key] : undefined,
+    );
+  }
+  document.getElementById('modelMaxToolDescLength').value =
+    (typeof modelCfg === 'object' && modelCfg && modelCfg.max_tool_description_length != null)
+      ? modelCfg.max_tool_description_length : '';
+  _refreshModelTransformHints();
   document.getElementById('flattenSystem').checked = fsCfg != null ? !!fsCfg : !!fsAuto;
   // failover_on_error — on by default; an explicit false in either spelling
   // opts the model out.
@@ -909,6 +1005,7 @@ function _providerMenuRows(name, info, disabledProviders) {
       <div class="pm-actions">
         ${laneWeightInputHtml({ model: name, provider: p.name, upstream, weight: w, title: t('label.weight') })}
         ${_testGroup(name, modelType, opts, p.name)}
+        <button class="btn btn-sm pd-edit" title="${t('btn.edit')}" aria-label="${t('btn.edit')} ${esc(label)}" onclick="openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✎</button>
         <button class="btn btn-sm pd-remove" title="${t('btn.remove')}" aria-label="${t('btn.remove')} ${esc(label)}" onclick="removeProviderFromModel(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✕</button>
       </div>
     </div>`;
@@ -1116,6 +1213,7 @@ function _detailProviderRows(name, info, disabledProviders) {
         <span class="pm-upstream">${p.upstream_model ? `→ ${esc(p.upstream_model)}` : ''}${note}${accountNote}</span>
       </span>
       ${_testGroup(name, modelType, opts, p.name)}
+      ${lanes ? `<button class="btn btn-sm pd-edit" title="${t('btn.edit')}" aria-label="${t('btn.edit')} ${esc(laneLabel(p.name, upstream))}" onclick="openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✎</button>` : ''}
     </div>`;
 }
 
@@ -1177,7 +1275,7 @@ async function clearModelUpstreamFallback(name) {
   const info = S.configData?.models?.[name];
   const fallback = _upstreamFallback(info);
   if (!fallback) return;
-  if (!confirm(t('confirm.clearUpstreamFallback', { upstream: fallback, model: name }))) return;
+  if (!await confirmDialog(t('confirm.clearUpstreamFallback', { upstream: fallback, model: name }), { danger: true })) return;
   const provider = _getProviderDetails(info)[0]?.name || '';
   const res = await api.put(
     `/admin/api/config/models/${encodeURIComponent(name)}`,
@@ -1390,7 +1488,7 @@ window.toggleModelProvider = toggleModelProvider;
 
 async function removeProviderFromModel(modelName, providerName, upstream = '') {
   const lane = laneLabel(providerName, upstream);
-  if (!confirm(t('confirm.removeLane', {lane, model: modelName}))) return;
+  if (!await confirmDialog(t('confirm.removeLane', {lane, model: modelName}), { danger: true })) return;
   const res = await api.post(`/admin/api/config/models/${encodeURIComponent(modelName)}/remove-provider`, laneBody(providerName, upstream));
   if (res.ok) {
     showToast(t('toast.providerRemovedFromModel', {provider: lane, model: modelName}));
@@ -1444,6 +1542,137 @@ async function updateProviderWeight(modelName, providerName, upstream, input) {
  *
  *  The list is comma-separated in the row, which is the whole edit surface:
  *  the kernel vocabulary is small (text, vision, tools, reasoning). */
+
+function _upstreamModelsUrl(provider) {
+  const split = splitChannelId(provider);
+  if (!split) {
+    return `/admin/api/config/providers/${encodeURIComponent(provider)}/models`;
+  }
+  return '/admin/api/config/provider-groups/'
+    + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
+}
+
+/** Fetch one provider's model ids and show them in a menu anchored at *btn*. */
+async function _openModelIdMenu(menu, btn, provider, onPick) {
+  if (!provider) { showToast(t('fetch.selectProviderFirst'), 'error'); return; }
+  if (menu.classList.contains('open')) { closeMenus(); return; }
+  try {
+    const data = await api.get(_upstreamModelsUrl(provider));
+    if (data.error) throw new Error(data.error);
+    const models = data.models || [];
+    if (!models.length) { showToast(t('fetch.noModels'), 'error'); return; }
+    const map = data.upstream_map || {};
+    menu.innerHTML = models.map((m) => {
+      const upstream = map[m] || m;
+      const mapped = map[m] ? ` <span class="fetch-upstream">→ ${esc(map[m])}</span>` : '';
+      return `<div class="menu-item" role="option" onclick="${raw(onPick)}(${jsArg(upstream)})">${esc(m)}${raw(mapped)}</div>`;
+    }).join('');
+    openMenu(menu, btn);
+  } catch (e) {
+    showToast(e.message || String(e), 'error');
+  }
+}
+window._openModelIdMenu = _openModelIdMenu;
+
+function toggleUpstreamModelMenu(btn) {
+  const menu = document.getElementById('modelUpstreamMenu');
+  const provider = document.getElementById('modelProvider').value || '';
+  _openModelIdMenu(menu, btn, provider, 'selectUpstreamModel');
+}
+function selectUpstreamModel(upstream) {
+  document.getElementById('modelUpstream').value = upstream || '';
+  closeMenus();
+}
+window.toggleUpstreamModelMenu = toggleUpstreamModelMenu;
+window.selectUpstreamModel = selectUpstreamModel;
+
+/** Open the editor for one lane of a multi-provider model entry. */
+function openLaneEdit(model, provider, upstream = '') {
+  const info = S.configData?.models?.[model];
+  if (!info) return;
+  const detail = findLane(_getProviderDetails(info), provider, upstream);
+  const providers = (S.configData && S.configData.providers) || {};
+  const groups = currentGroups();
+  const names = runtimeProviderNames(providers, groups);
+  const muted = new Set(
+    names.filter((name) => providerIsDisabled(name, providers, groups)),
+  );
+  document.getElementById('laneEditProviderMenu').innerHTML = providerRowsHtml(
+    names,
+    n => `selectLaneProvider(${jsArg(n)})`,
+    muted,
+    groups,
+  );
+  document.getElementById('laneEditProvider').value = provider;
+  _syncLaneProviderBtn(provider);
+  document.getElementById('laneEditModel').value = model;
+  document.getElementById('laneEditOldProvider').value = provider;
+  document.getElementById('laneEditOldUpstream').value = upstream || '';
+  document.getElementById('laneEditUpstream').value = (detail && detail.upstream_model) || '';
+  document.getElementById('laneEditWeight').value = (detail && detail.weight) || 1;
+  const type = _getModelType(info);
+  const capsGroup = document.getElementById('laneEditCapsGroup');
+  const capsWrap = document.getElementById('laneEditCaps');
+  capsGroup.style.display = type === 'llm' ? '' : 'none';
+  if (type === 'llm') {
+    const own = detail && Array.isArray(detail.capabilities) ? detail.capabilities : null;
+    const base = own || (typeof info === 'string' ? ['text'] : (info.capabilities || ['text']));
+    capsWrap.innerHTML = ['text', 'vision', 'tools', 'reasoning'].map((c) =>
+      `<label class="chip cap-chip cap-badge-${esc(c)}${raw(base.includes(c) ? ' active' : '')}">` +
+      `<input type="checkbox" data-cap="${esc(c)}"${raw(base.includes(c) ? ' checked' : '')} ` +
+      `onchange="this.closest('.chip').classList.toggle('active',this.checked)">` +
+      `<span class="cap-chip-icon" aria-hidden="true">${raw(_capIcons[c] || '')}</span>` +
+      `<span>${esc(capLabel(c))}</span></label>`
+    ).join('');
+    capsWrap.dataset.initial = JSON.stringify(base.slice().sort());
+  }
+  openModal('laneEditModal');
+}
+window.openLaneEdit = openLaneEdit;
+
+function fetchLaneModels(btn) {
+  const provider = document.getElementById('laneEditProvider').value || '';
+  const menu = document.getElementById('laneEditModelsMenu');
+  const anchor = btn || document.querySelector('#laneEditModal .lane-upstream-row .btn');
+  _openModelIdMenu(menu, anchor, provider, 'selectLaneModel');
+}
+function selectLaneModel(upstream) {
+  document.getElementById('laneEditUpstream').value = upstream || '';
+  closeMenus();
+}
+window.fetchLaneModels = fetchLaneModels;
+window.selectLaneModel = selectLaneModel;
+
+async function saveLaneEdit() {
+  const model = document.getElementById('laneEditModel').value;
+  const oldProvider = document.getElementById('laneEditOldProvider').value;
+  const oldUpstream = document.getElementById('laneEditOldUpstream').value || '';
+  const newProvider = document.getElementById('laneEditProvider').value;
+  const newUpstream = document.getElementById('laneEditUpstream').value.trim();
+  const weight = parseInt(document.getElementById('laneEditWeight').value, 10);
+  const body = { provider: oldProvider, upstream_model: oldUpstream };
+  if (newProvider && newProvider !== oldProvider) body.new_provider = newProvider;
+  if (newUpstream !== oldUpstream) body.new_upstream_model = newUpstream;
+  if (!Number.isNaN(weight)) body.weight = Math.max(1, Math.min(100, weight));
+  const capsGroup = document.getElementById('laneEditCapsGroup');
+  if (capsGroup.style.display !== 'none') {
+    const caps = [...document.querySelectorAll('#laneEditCaps input:checked')]
+      .map((cb) => cb.dataset.cap);
+    const initial = JSON.parse(document.getElementById('laneEditCaps').dataset.initial || '[]');
+    if (JSON.stringify(caps.slice().sort()) !== JSON.stringify(initial)) {
+      body.capabilities = caps;
+    }
+  }
+  const res = await api.post(
+    `/admin/api/config/models/${encodeURIComponent(model)}/update-provider`, body,
+  );
+  if (!res.ok) { showToast(res.error || t('toast.error'), 'error'); return; }
+  showToast(t('toast.laneSaved', { lane: laneLabel(oldProvider, oldUpstream) }));
+  closeModal('laneEditModal');
+  await window.loadConfig();
+  _syncModelDrawer();
+}
+window.saveLaneEdit = saveLaneEdit;
 
 /** Open the editor to add one more lane to an existing model.
  *
@@ -1676,7 +1905,6 @@ function renderModels() {
         <button class="icon-btn more-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${t('btn.more')} ${esc(name)}" onclick="toggleMoreMenu(this)">⋯</button>
         <div class="menu more-menu" role="menu">
           <div class="menu-item" role="menuitem" aria-label="${t('btn.edit')} ${esc(name)}" onclick="closeMenus();editModel(${jsArg(name)},${jsArg(prov)})">${t('btn.edit')}</div>
-          <div class="menu-item" role="menuitem" aria-label="${t('btn.copy')} ${esc(name)}" onclick="closeMenus();copyText(${jsArg(name)})">${t('btn.copy')}</div>
           <div class="menu-item" role="menuitem" aria-label="${t('btn.clone')} ${esc(name)}" onclick="closeMenus();cloneModel(${jsArg(name)})">${t('btn.clone')}</div>
           <div class="menu-sep" role="separator"></div>
           <div class="menu-item is-danger" role="menuitem" aria-label="${t('btn.delete')} ${esc(name)}" onclick="deleteModel(${jsArg(name)}, this)">${t('btn.delete')}</div>
@@ -1760,6 +1988,15 @@ async function _saveModel() {
   // flatten_system
   const modelTimeoutVal = document.getElementById('modelTimeout').value.trim();
   if (modelTimeoutVal) body.timeout = parseFloat(modelTimeoutVal);
+  const triState = (id) => {
+    const value = document.getElementById(id).value;
+    return value === '' ? null : value === 'true';
+  };
+  body.supports_custom_tools = triState('modelSupportsCustomTools');
+  body.hoist_system_messages = triState('modelHoistSystemMessages');
+  body.preflight_token_count = triState('modelPreflightTokenCount');
+  const mtdlValue = document.getElementById('modelMaxToolDescLength').value.trim();
+  body.max_tool_description_length = mtdlValue === '' ? null : parseInt(mtdlValue, 10);
   body.flatten_system = document.getElementById('flattenSystem').checked;
   body.failover_on_error = document.getElementById('failoverOnError').checked;
   const originalName = document.getElementById('modelName').dataset.originalName;
@@ -1786,7 +2023,7 @@ async function _saveModel() {
     closeModelDrawer();
     window.loadConfig();
   } else if (res.merge_possible && res.existing_provider) {
-    if (confirm(t('confirm.mergeModel', {name, provider: res.existing_provider}))) {
+    if (await confirmDialog(t('confirm.mergeModel', {name, provider: res.existing_provider}))) {
       body.merge = true;
       const res2 = await api.put(`/admin/api/config/models/${encodeURIComponent(name)}`, body);
       if (res2.ok) { showToast(t('toast.modelMerged', {name, provider: body.provider})); closeModelDrawer(); window.loadConfig(); }
@@ -1801,15 +2038,12 @@ async function _doDeleteModel(name) {
   else { showToast(res.error || t('toast.error'), 'error'); }
 }
 
-/** Delete a model after an inline confirmation.
- *
- * `btn` is the "⋯" menu item.  The menu stays open while confirming — the
- * confirmation replaces the item's own label, so hiding the menu here would
- * hide the confirmation with it.
- */
-function deleteModel(name, btn) {
-  if (!btn) { _doDeleteModel(name); return; }
-  inlineConfirm(btn, () => _doDeleteModel(name));
+/** Delete a model after the shared confirmation dialog. */
+async function deleteModel(name) {
+  if (!await confirmDialog(t('confirm.deleteModel', {name}), {
+    danger: true, confirmLabel: t('btn.delete'),
+  })) return;
+  await _doDeleteModel(name);
 }
 
 let _modelRefresh = null;
@@ -1909,7 +2143,7 @@ async function bulkModels(action) {
   const checked = document.querySelectorAll('#modelTable .row-check:checked');
   const names = [...checked].map(cb => cb.dataset.model);
   if (!names.length) return;
-  if (action === 'delete' && !confirm(t('confirm.bulkDelete', {count: names.length}))) return;
+  if (action === 'delete' && !await confirmDialog(t('confirm.bulkDelete', {count: names.length}), { danger: true })) return;
   const res = await api.post('/admin/api/config/models/bulk', {action, models: names});
   if (res.ok) {
     showToast(t('toast.bulkDone', {action, count: res.affected.length}));

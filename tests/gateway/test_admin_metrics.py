@@ -42,6 +42,19 @@ class TestMetricsCollector:
         assert m.by_target_provider["anthropic"] == 1
         assert m.by_status_code[200] == 1
 
+    def test_record_request_without_target_uses_unknown_bucket(self):
+        m = MetricsCollector()
+        m.record_request(
+            model="gpt-4o",
+            source="openai_chat",
+            target="",
+            status_code=400,
+            duration_ms=10.0,
+            is_stream=False,
+        )
+        assert m.by_target_provider == {"unknown": 1}
+        assert "" not in m.by_target_provider
+
     def test_record_error(self):
         m = MetricsCollector()
         m.record_request(

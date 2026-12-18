@@ -4,7 +4,7 @@ import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, closeModal, esc, openMenu, closeMenus } from '../core/utils.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from './provider-picker.js';
 import { splitChannelId } from '../core/provider-groups.js';
-import { jsArg } from '../core/html.js';
+import { jsArg, raw } from '../core/html.js';
 import {
   bulkAddOutcome,
   bulkAddResult,
@@ -98,6 +98,7 @@ function openFetchModelsModal(presetProvider) {
   _clearFetchSelection();
   S._fetchedModels = [];
   S._fetchUpstreamMap = {};
+  S._fetchRowMeta = {};
   S._fetchProvider = '';
   document.getElementById('fetchModelsContent').style.display = 'none';
   document.getElementById('fetchModelsLoading').style.display = 'none';
@@ -122,6 +123,65 @@ function openFetchModelsModal(presetProvider) {
 function onFetchTypeChange() {
   const isLLM = document.querySelector('input[name="fetchModelType"]:checked').value === 'llm';
   document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
+  if (document.getElementById('fetchModelsContent').style.display !== 'none') {
+    renderFetchedModels();
+  }
+}
+
+function onFetchGlobalCapsChange() {
+  const caps = _getFetchCapabilities();
+  document.querySelectorAll('#fetchModelsList .fetch-row').forEach((row) => {
+    const meta = _fetchRowMeta(row.dataset.model);
+    if (meta.capsEdited) return;
+    row.querySelectorAll('.fetch-row-cap').forEach((cb) => {
+      cb.checked = caps.includes(cb.dataset.cap);
+      cb.closest('.fetch-cap')?.classList.toggle('active', cb.checked);
+    });
+  });
+}
+function onFetchPrefixChange() {
+  // A prefix changes displayName, so it can turn a name collision into a fresh
+  // model (or back again); rebuild the rows to keep the mode and tags honest.
+  const list = document.getElementById('fetchModelsList');
+  const top = list ? list.scrollTop : 0;
+  renderFetchedModels();
+  if (list) list.scrollTop = top;
+}
+function onFetchModelToggle(cb) {
+  _setFetchRowMeta(cb.value, { checked: cb.checked });
+  updateFetchCount();
+}
+function onFetchAliasInput(input) {
+  _setFetchRowMeta(input.dataset.model, { alias: input.value, aliasEdited: true });
+  updateFetchCount();
+}
+function onFetchModeChange(radio) {
+  const row = radio.closest('.fetch-row');
+  const modelId = row?.dataset.model || radio.dataset.model || '';
+  if (!modelId) return;
+  const mode = radio.value === 'new' ? 'new' : 'append';
+  const meta = _fetchRowMeta(modelId);
+  const checked = row?.querySelector('.fetch-row-check')?.checked ?? meta.checked;
+  // New-model mode starts with an empty alias: the user must name it, and it
+  // must differ from the existing model key.  Join mode locks the name back
+  // to the existing model.
+  _setFetchRowMeta(modelId, {
+    mode,
+    alias: '',
+    aliasEdited: mode === 'new',
+    checked: !!checked,
+  });
+  renderFetchedModels();
+}
+function onFetchRowCap(input) {
+  const row = input.closest('.fetch-row');
+  const caps = [...row.querySelectorAll('.fetch-row-cap:checked')].map((cb) => cb.dataset.cap);
+  input.closest('.fetch-cap')?.classList.toggle('active', input.checked);
+  _setFetchRowMeta(row.dataset.model, {
+    capabilities: caps.length ? caps : ['text'],
+    capsEdited: true,
+  });
+  updateFetchCount();
 }
 
 function _getFetchCapabilities() {
@@ -189,43 +249,102 @@ function _getExistingProviders(entry) {
   return [];
 }
 
+function _fetchRowMeta(modelId) {
+  return (S._fetchRowMeta && S._fetchRowMeta[modelId]) || {};
+}
+
+function _setFetchRowMeta(modelId, patch) {
+  if (!S._fetchRowMeta) S._fetchRowMeta = {};
+  S._fetchRowMeta[modelId] = { ...(S._fetchRowMeta[modelId] || {}), ...patch };
+}
+
+function _fetchRowCaps(meta) {
+  return Array.isArray(meta.capabilities) ? meta.capabilities : _getFetchCapabilities();
+}
+
+function _fetchCapHtml(cap, on) {
+  return '<label class="fetch-cap' + (on ? ' active' : '') + '">' +
+    '<input type="checkbox" class="fetch-row-cap" data-cap="' + esc(cap) + '"' +
+    (on ? ' checked' : '') + ' onchange="onFetchRowCap(this)">' +
+    '<span>' + esc(t('cap.' + cap)) + '</span></label>';
+}
+
 function renderFetchedModels() {
   const list = document.getElementById('fetchModelsList');
   const query = (document.getElementById('fetchModelSearch').value || '').trim().toLowerCase();
-  const existingModels = S.configData.models || {};
-  const prefix = document.getElementById('fetchPrefix').value || '';
+  const existingModels = (S.configData && S.configData.models) || {};
+  const prefix = document.getElementById('fetchPrefix')?.value || '';
 
   let models = S._fetchedModels;
   if (query) {
     models = models.filter(m => m.toLowerCase().includes(query));
   }
 
+  const rowType = _getFetchModelType();
   list.innerHTML = models.map(m => {
     const displayName = prefix ? prefix + m : m;
     const entry = existingModels[displayName];
     const existingProviders = _getExistingProviders(entry);
     const providerAlreadyPresent = existingProviders.includes(S._fetchProvider);
-    const canAddProvider = entry && !providerAlreadyPresent;
-    const exists = entry && providerAlreadyPresent;
+    const canAddProvider = !!entry && !providerAlreadyPresent;
+    const exists = !!entry && providerAlreadyPresent;
     const upstreamId = S._fetchUpstreamMap ? S._fetchUpstreamMap[m] : '';
-    const upstreamHint = upstreamId ? ` <span style="font-size:11px;color:var(--text-dim)">→ ${esc(upstreamId)}</span>` : '';
+    const upstreamHint = upstreamId ? ` <span class="fetch-upstream">→ ${esc(upstreamId)}</span>` : '';
+    const meta = _fetchRowMeta(m);
+    const choice = canAddProvider && meta.mode === 'new' ? 'new' : 'append';
+    const checked = Object.prototype.hasOwnProperty.call(meta, 'checked') ? !!meta.checked : exists;
+    const alias = (exists || (canAddProvider && choice === 'append'))
+      ? displayName
+      : (meta.aliasEdited ? (meta.alias || '') : displayName);
+    const caps = _fetchRowCaps(meta);
+    const locked = exists || (canAddProvider && choice === 'append');
 
     let attrs = '';
     let tag = '';
     let style = '';
     if (exists) {
-      attrs = ' checked data-exists="true"';
-      tag = ` <span class="exists-tag" style="font-size:11px;color:var(--text-dim)">${t('fetch.exists')}</span>`;
+      attrs = (checked ? ' checked' : '') + ' data-exists="true"';
+      tag = ` <span class="exists-tag">${t('fetch.exists')}</span>`;
       style = ' style="opacity:0.6"';
     } else if (canAddProvider) {
-      attrs = ' data-can-add="true"';
-      tag = ` <span class="add-provider-tag" style="font-size:11px;color:var(--info)">${esc(t('fetch.addProvider'))}</span>`;
+      attrs = (checked ? ' checked' : '') + ' data-can-add="true"' +
+        ` data-mode="${esc(choice)}"`;
+      tag = choice === 'new'
+        ? ` <span class="new-model-tag">${esc(t('fetch.newModel'))}</span>`
+        : ` <span class="add-provider-tag">${esc(t('fetch.addProvider'))}</span>`;
+    } else if (checked) {
+      attrs = ' checked';
     }
-
-    return `<label${style}>
-      <input type="checkbox" value="${esc(m)}" onchange="updateFetchCount()"${attrs}>
-      <span>${esc(m)}</span>${upstreamHint}${tag}
-    </label>`;
+    const modeHtml = canAddProvider
+      ? '<span class="fetch-mode" role="radiogroup">' +
+        '<label><input type="radio" name="fetch-mode-' + esc(m) + '" value="append"' +
+        (choice === 'append' ? ' checked' : '') +
+        ' onchange="onFetchModeChange(this)"> ' + esc(t('fetch.mode.append')) + '</label>' +
+        '<label><input type="radio" name="fetch-mode-' + esc(m) + '" value="new"' +
+        (choice === 'new' ? ' checked' : '') +
+        ' onchange="onFetchModeChange(this)"> ' + esc(t('fetch.mode.new')) + '</label>' +
+        '</span>'
+      : '';
+    const capsHtml = rowType === 'llm'
+      ? '<div class="fetch-row-caps">' +
+        ['text', 'vision', 'tools', 'reasoning'].map(c => _fetchCapHtml(c, caps.includes(c))).join('') +
+        '</div>'
+      : '';
+    const placeholder = canAddProvider ? t('fetch.newAliasPlaceholder') : displayName;
+    const aliasField = locked
+      ? `<span class="fetch-alias-fixed">${esc(alias)}</span>`
+      : `<input class="fetch-alias-input" data-model="${esc(m)}" value="${esc(alias)}" placeholder="${esc(placeholder)}" oninput="onFetchAliasInput(this)">`;
+    return `<div class="fetch-row" data-model="${esc(m)}"${style}>
+      <label class="fetch-row-head">
+        <input type="checkbox" class="fetch-row-check" value="${esc(m)}" onchange="onFetchModelToggle(this)"${attrs}>
+        <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${tag}
+      </label>
+      <div class="fetch-row-options">
+        ${raw(modeHtml)}
+        <label class="fetch-alias-wrap"><span>${esc(t('fetch.alias'))}</span>${raw(aliasField)}<span class="fetch-alias-error" data-alias-error></span></label>
+        ${raw(capsHtml)}
+      </div>
+    </div>`;
   }).join('');
 
   updateFetchCount();
@@ -236,23 +355,77 @@ function filterFetchedModels() {
 }
 
 function toggleAllFetched(checked) {
-  const boxes = document.querySelectorAll('#fetchModelsList input[type="checkbox"]');
+  const boxes = document.querySelectorAll('#fetchModelsList .fetch-row-check');
   boxes.forEach(cb => {
-    if (!cb.dataset.exists) cb.checked = checked;
+    if (cb.dataset.exists) return;
+    cb.checked = checked;
+    _setFetchRowMeta(cb.value, { checked });
   });
   updateFetchCount();
 }
 
 function updateFetchCount() {
-  const all = document.querySelectorAll('#fetchModelsList input[type="checkbox"]');
-  const checked = document.querySelectorAll('#fetchModelsList input[type="checkbox"]:checked');
-  const uncheckedExists = document.querySelectorAll('#fetchModelsList input[type="checkbox"][data-exists="true"]:not(:checked)');
-  const checkedNew = document.querySelectorAll('#fetchModelsList input[type="checkbox"]:checked:not([data-exists="true"]):not([data-can-add="true"])');
-  const checkedCanAdd = document.querySelectorAll('#fetchModelsList input[type="checkbox"][data-can-add="true"]:checked');
-  const hasChanges = uncheckedExists.length > 0 || checkedNew.length > 0 || checkedCanAdd.length > 0;
+  const all = [...document.querySelectorAll('#fetchModelsList .fetch-row-check')];
+  const checked = all.filter(cb => cb.checked);
+  const uncheckedExists = all.filter(cb => cb.dataset.exists === 'true' && !cb.checked);
+  all.forEach(cb => _setFetchRowMeta(cb.value, { checked: cb.checked }));
+  const existingModels = (S.configData && S.configData.models) || {};
+  const prefix = document.getElementById('fetchPrefix')?.value || '';
+  const invalid = new Map();
+  const newRows = [];
+  let addCount = 0;
+  let appendCount = 0;
+  for (const cb of checked) {
+    if (cb.dataset.exists === 'true') continue;
+    const m = cb.value;
+    const meta = _fetchRowMeta(m);
+    const collision = cb.dataset.canAdd === 'true';
+    const mode = collision && meta.mode === 'new' ? 'new' : 'append';
+    if (collision && mode === 'append') {
+      appendCount++;
+      continue;
+    }
+    addCount++;
+    const displayName = prefix ? prefix + m : m;
+    const alias = meta.aliasEdited ? String(meta.alias || '').trim() : displayName;
+    let error = '';
+    if (!alias) {
+      error = t('fetch.aliasRequired');
+    } else if (Object.prototype.hasOwnProperty.call(existingModels, alias)) {
+      error = collision && alias === displayName
+        ? t('fetch.aliasRequired')
+        : t('fetch.aliasExists');
+    }
+    newRows.push({ m, alias, error });
+  }
+  const byAlias = new Map();
+  for (const item of newRows) {
+    if (item.error || !item.alias) continue;
+    const list = byAlias.get(item.alias) || [];
+    list.push(item);
+    byAlias.set(item.alias, list);
+  }
+  for (const list of byAlias.values()) {
+    if (list.length < 2) continue;
+    for (const item of list) item.error = t('fetch.aliasExists');
+  }
+  for (const item of newRows) {
+    if (item.error) invalid.set(item.m, item.error);
+  }
+  all.forEach((cb) => {
+    const row = typeof cb.closest === 'function' ? cb.closest('.fetch-row') : null;
+    if (!row) return;
+    const error = cb.checked && !cb.dataset.exists ? (invalid.get(cb.value) || '') : '';
+    const errorEl = row.querySelector('[data-alias-error]');
+    if (errorEl) errorEl.textContent = error;
+    row.classList.toggle('is-invalid', !!error);
+    const aliasInput = row.querySelector('.fetch-alias-input');
+    if (aliasInput) aliasInput.classList.toggle('is-invalid', !!error);
+  });
+  const hasChanges = uncheckedExists.length > 0 || addCount > 0 || appendCount > 0;
   document.getElementById('fetchCount').textContent = t('fetch.count', {checked: checked.length, total: all.length});
   const btn = document.getElementById('fetchAddBtn');
-  btn.disabled = !hasChanges;
+  btn.disabled = !hasChanges || invalid.size > 0;
   btn.textContent = t('btn.applyChanges');
 }
 
@@ -263,11 +436,34 @@ async function bulkAddFetchedModels() {
   btn.textContent = '...';
 
   try {
-    const toAdd = [...document.querySelectorAll('#fetchModelsList input[type="checkbox"]:checked:not([data-exists="true"]):not([data-can-add="true"])')].map(cb => cb.value);
-    const toAppend = [...document.querySelectorAll('#fetchModelsList input[type="checkbox"][data-can-add="true"]:checked')].map(cb => cb.value);
-    const toRemove = [...document.querySelectorAll('#fetchModelsList input[type="checkbox"][data-exists="true"]:not(:checked)')].map(cb => {
+    // A colliding name defaults to joining the existing model.  The row's
+    // mode chooses between appending this provider there (models_append) and
+    // creating a separately named model (models, with metadata.alias).
+    const checkedBoxes = [...document.querySelectorAll('#fetchModelsList .fetch-row-check:checked:not([data-exists="true"])')];
+    const toAddBoxes = checkedBoxes.filter(cb =>
+      cb.dataset.canAdd !== 'true' || _fetchRowMeta(cb.value).mode === 'new'
+    );
+    const toAppendBoxes = checkedBoxes.filter(cb =>
+      cb.dataset.canAdd === 'true' && _fetchRowMeta(cb.value).mode !== 'new'
+    );
+    const toRemove = [...document.querySelectorAll('#fetchModelsList .fetch-row-check[data-exists="true"]:not(:checked)')].map(cb => {
       return prefix ? prefix + cb.value : cb.value;
     });
+    const toAdd = toAddBoxes.map(cb => cb.value);
+    const toAppend = toAppendBoxes.map(cb => cb.value);
+    const metadata = {};
+    const recordMeta = (cb) => {
+      const m = cb.value;
+      const meta = _fetchRowMeta(m);
+      const row = cb.closest('.fetch-row');
+      const caps = [...(row?.querySelectorAll('.fetch-row-cap:checked') || [])].map(x => x.dataset.cap);
+      const entry = { type: _getFetchModelType() };
+      if (meta.aliasEdited && (meta.alias || '').trim()) entry.alias = meta.alias.trim();
+      if (caps.length) entry.capabilities = caps;
+      metadata[m] = entry;
+    };
+    toAddBoxes.forEach(recordMeta);
+    toAppendBoxes.forEach(recordMeta);
 
     let outcome = bulkAddOutcome(null);
     let removedCount = 0;
@@ -281,6 +477,7 @@ async function bulkAddFetchedModels() {
         type: modelType,
         capabilities: _getFetchCapabilities(),
         upstream_map: S._fetchUpstreamMap,
+        metadata,
       };
       if (toAppend.length > 0) {
         body.models_append = toAppend;
@@ -319,7 +516,9 @@ async function bulkAddFetchedModels() {
 }
 
 Object.assign(window, {
-  openFetchModelsModal, onFetchTypeChange, doFetchModels,
+  openFetchModelsModal, onFetchTypeChange, onFetchGlobalCapsChange,
+  onFetchPrefixChange, onFetchModelToggle, onFetchAliasInput,
+  onFetchRowCap, onFetchModeChange, doFetchModels,
   filterFetchedModels, toggleAllFetched, updateFetchCount,
   bulkAddFetchedModels,
 });

@@ -520,6 +520,81 @@ class TestLaneAdminEndpoints:
         assert entry["upstream_model"] == "fast"
 
 
+class TestLaneIdentityAndSingleProviderSwitches:
+    """A lane can be re-addressed, and a single-provider entry still switches."""
+
+    @pytest.mark.asyncio
+    async def test_a_single_provider_entry_switch_writes_the_model_flag(
+        self, tmp_path: Path
+    ):
+        raw = _single("fast")
+        raw["models"][MODEL] = {"provider": "p", "upstream_model": "fast"}
+        request = _post_request(
+            tmp_path,
+            raw,
+            name=MODEL,
+            body={"provider": "p", "upstream_model": "fast", "enabled": False},
+        )
+
+        payload = json.loads((await update_model_provider(request)).body)
+
+        assert payload["ok"] is True
+        entry = _on_disk(request)["models"][MODEL]
+        assert entry["enabled"] is False
+        assert entry["provider"] == "p"
+        assert "providers" not in entry
+
+    @pytest.mark.asyncio
+    async def test_a_lane_can_change_its_upstream_alias_in_place(self, tmp_path: Path):
+        raw = _raw()
+        raw["models"][MODEL]["providers"] = [
+            {"name": "p", "upstream_model": "fast", "weight": 2},
+            {"name": "p", "upstream_model": "eco", "enabled": False},
+        ]
+        request = _post_request(
+            tmp_path,
+            raw,
+            name=MODEL,
+            body={
+                "provider": "p",
+                "upstream_model": "eco",
+                "new_upstream_model": "turbo",
+            },
+        )
+
+        payload = json.loads((await update_model_provider(request)).body)
+
+        assert payload["ok"] is True
+        lanes = _on_disk(request)["models"][MODEL]["providers"]
+        assert [lane["upstream_model"] for lane in lanes] == ["fast", "turbo"]
+        assert lanes[1]["enabled"] is False
+
+    @pytest.mark.asyncio
+    async def test_changing_a_lane_onto_an_existing_lane_is_refused(
+        self, tmp_path: Path
+    ):
+        raw = _raw()
+        raw["models"][MODEL]["providers"] = [
+            {"name": "p", "upstream_model": "fast"},
+            {"name": "p", "upstream_model": "eco"},
+        ]
+        request = _post_request(
+            tmp_path,
+            raw,
+            name=MODEL,
+            body={
+                "provider": "p",
+                "upstream_model": "eco",
+                "new_upstream_model": "fast",
+            },
+        )
+
+        response = await update_model_provider(request)
+
+        assert response.status_code == 409
+        assert _on_disk(request)["models"] == raw["models"]
+
+
 class TestATopLevelUpstreamIsTheLaneFallback:
     """An entry with ``providers[]`` and a top-level ``upstream_model`` is known.
 
@@ -821,3 +896,32 @@ class TestTheAddLaneButton:
         entry = _on_disk(request)["models"][MODEL]
         assert entry["providers"] == raw["models"][MODEL]["providers"]
         assert entry["capabilities"] == ["text", "vision"]
+
+    @pytest.mark.asyncio
+    async def test_renaming_an_alias_moves_all_lanes_to_the_new_name(
+        self, tmp_path: Path
+    ):
+        """A new alias detaches the model from its old name as a whole."""
+        raw = _raw()
+        request = _request(
+            tmp_path,
+            raw,
+            name="fast-alias",
+            body={
+                "rename_from": MODEL,
+                "provider": "p",
+                "upstream_model": "fast",
+                "capabilities": ["text"],
+            },
+        )
+
+        payload = json.loads((await put_model(request)).body)
+
+        assert payload["ok"] is True
+        models = _on_disk(request)["models"]
+        assert MODEL not in models
+        assert "fast-alias" in models
+        assert models["fast-alias"]["providers"] == [
+            {"name": "p", "upstream_model": "fast"},
+            {"name": "p", "upstream_model": "eco"},
+        ]

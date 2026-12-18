@@ -11,6 +11,7 @@ import { t } from '../core/i18n.js';
 import { api, esc, showToast, withBusyButton } from '../core/utils.js';
 import { ROUTING_PRESETS, matchPreset, presetBlock } from '../core/routing-presets.js';
 import { laneGripHtml, laneSwitchHtml } from '../components/provider-row.js';
+import { laneKey, laneLabel } from '../core/lanes.js';
 import { providerLogoHtml } from '../components/provider-picker.js';
 import { providerGroupLabel } from '../core/provider-groups.js';
 import { loadConfig } from './providers.js';
@@ -279,9 +280,9 @@ function _stateTone(provider) {
 function _laneSub(provider) {
   if (provider.excluded) {
     if (provider.reason_kind === 'auto' && provider.reason) return provider.reason;
-    return t(provider.reason_kind === 'entry'
-      ? 'routing.reason.entry'
-      : 'routing.reason.off');
+    if (provider.reason_kind === 'entry') return t('routing.reason.entry');
+    if (provider.reason_kind === 'model') return t('routing.reason.model');
+    return t('routing.reason.off');
   }
   const parts = [provider.format, provider.shim || provider.upstream_model].filter(Boolean);
   return parts.join(' · ');
@@ -337,7 +338,9 @@ function _statePill(provider) {
 function _withPinnedLane(lanes) {
   const items = lanes.slice();
   if (!_pinnedLane) return items;
-  const from = items.findIndex((entry) => entry.name === _pinnedLane.name);
+  const from = items.findIndex(
+    (entry) => laneKey(entry.name, entry.upstream_model) === _pinnedLane.key,
+  );
   if (from === -1) return items;
   const [row] = items.splice(from, 1);
   items.splice(Math.min(_pinnedLane.index, items.length), 0, row);
@@ -413,12 +416,25 @@ function _renderBoard() {
       ? '<small class="routing-sub routing-sub-muted">—</small>'
       : allowance;
     const allowanceTitle = excluded
-      ? t('routing.reason.off')
+      ? _laneSub(provider)
       : (headroom === null
         ? t('routing.allowance.hint') + (windowTitle ? '\n' + windowTitle : '')
         : (windowTitle ? windowTitle + '\n' : '') + t('routing.allowance.cycleHint'));
+    // The switch is the lane's own flag.  A lane excluded because the model
+    // or provider is off still shows its lane flag, matching the Models page.
+    const laneOff = excluded && provider.reason_kind === 'entry';
+    // A provider switched off on the Providers page still leaves this lane
+    // flag on, but the switch reads dimmed so it does not look like it can
+    // serve; the same applies to the fallback "off" wording, both being
+    // reported as routing.reason.off.  The input stays live and edits only
+    // this model's lane flag.
+    const providerOff = excluded && provider.reason_kind !== 'entry'
+      && provider.reason_kind !== 'model'
+      && !(provider.reason_kind === 'auto' && provider.reason);
+    const upstream = provider.upstream_model || '';
     return (
       '<div class="routing-route-row' + (excluded ? ' is-excluded' : '') +
+      (providerOff ? ' is-provider-off' : '') +
       (!excluded && editable ? ' is-draggable' : '') + '"' +
       (!excluded && editable ? ' draggable="true" data-lane="' + esc(provider.name) + '"' : '') + '>' +
       '<span class="routing-pos">' +
@@ -428,27 +444,32 @@ function _renderBoard() {
       (excluded ? '—' : index + 1) + '</span>' +
       '<span class="routing-who">' +
       laneSwitchHtml({
-        name: provider.name,
-        on: !excluded,
-        title: excluded ? t('routing.enableLane') : t('routing.disableLane'),
-        data: 'data-lane="' + esc(provider.name) + '"',
+        name: laneLabel(provider.name, upstream),
+        on: !laneOff,
+        title: laneOff ? t('routing.enableLane') : t('routing.disableLane'),
+        data: 'data-lane="' + esc(provider.name) +
+          '" data-upstream="' + esc(upstream) + '"',
         extraClass: 'routing-switch',
       }) +
       '<span class="routing-lane-id"><span class="routing-lane-name">' +
       providerLogoHtml(provider.name, 'pm-logo') +
-      '<b title="' + esc(provider.name) + '">' +
+      '<button type="button" class="provider-link routing-lane-link"' +
+      ' data-provider-jump="' + esc(provider.name) + '"' +
+      ' title="' + esc(provider.name) + '">' +
       esc(providerGroupLabel(provider.name, S.configData?.provider_groups)) +
-      '</b></span>' +
+      '</button></span>' +
       '<small title="' + esc(_laneSub(provider)) + '">' + esc(_laneSub(provider)) + '</small></span></span>' +
       '<span class="routing-stepper">' +
       // A weight only means something between lanes: a model with one
       // provider always serves 100%, and the config refuses the edit.
       (!excluded && editable
         ? '<button type="button" aria-label="' + esc(t('routing.weightLower')) + '"' +
-          ' data-weight="-1" data-provider="' + esc(provider.name) + '">−</button>' +
+          ' data-weight="-1" data-provider="' + esc(provider.name) +
+          '" data-upstream="' + esc(upstream) + '">−</button>' +
           '<span>' + esc(String(provider.weight)) + '</span>' +
           '<button type="button" aria-label="' + esc(t('routing.weightRaise')) + '"' +
-          ' data-weight="1" data-provider="' + esc(provider.name) + '">+</button>'
+          ' data-weight="1" data-provider="' + esc(provider.name) +
+          '" data-upstream="' + esc(upstream) + '">+</button>'
         : '<span class="routing-weight-static">' + esc(String(provider.weight)) + '</span>') +
       '</span>' +
       '<span class="routing-allowance' + (headroom === null ? ' is-empty' : '') +
@@ -481,10 +502,21 @@ function _renderBoard() {
       '</div>'
     : '';
   el.innerHTML = banner + '<div class="routing-route">' + head + rows.join('') + '</div>';
-  // The switch writes the provider's own entry; a lane switched off here
-  // leaves the route the same way it would from the Providers page.
+  // A provider name is the same jump the Models page offers: it lands on the
+  // provider's own card or list row, with a channel group resolved to its
+  // channel.  The handler is bound here rather than in an inline onclick so
+  // the name is not compiled into markup.
+  el.querySelectorAll('.routing-lane-link').forEach((button) => {
+    button.addEventListener('click', () => {
+      window.goToProviderFromModel?.(button.dataset.providerJump);
+    });
+  });
+  // The switch writes this model's lane entry, the same call the Models page
+  // makes; the provider-wide switch stays on the Providers page.
   el.querySelectorAll('.routing-switch input').forEach((input) => {
-    input.addEventListener('change', () => _toggleLane(input.dataset.lane));
+    input.addEventListener('change', () =>
+      _toggleLane(input.dataset.lane, input.dataset.upstream || '')
+    );
   });
   // A model name is arbitrary text, so the weight buttons carry their
   // provider in a data attribute and a listener reads it.
@@ -500,7 +532,11 @@ function _renderBoard() {
   });
   el.querySelectorAll('.routing-stepper button').forEach((button) => {
     button.addEventListener('click', () =>
-      _stepWeight(button.dataset.provider, Number(button.dataset.weight))
+      _stepWeight(
+        button.dataset.provider,
+        button.dataset.upstream || '',
+        Number(button.dataset.weight)
+      )
     );
   });
   _wireDrag(el);
@@ -605,50 +641,63 @@ function _renderLegend() {
     '<span class="routing-legend-formula">' + esc(_shareFormula()) + '</span>';
 }
 
-/** Flip one provider's switch and repaint the board from the new config.
+/** Flip one lane's switch for this model and repaint the board.
  *
- *  The write goes to the provider's entry, the same call the Providers page
- *  makes, so the two pages cannot disagree about what "off" means. */
-async function _toggleLane(name) {
+ *  The write goes to this model's lane entry, the same call the Models page
+ *  makes, so closing a lane here cannot switch the provider off everywhere. */
+async function _toggleLane(name, upstream = '') {
+  const key = laneKey(name, upstream);
   // The row the switch sits on, read before the write: the payload that comes
   // back sorts an off lane after the candidates, and the row must not move.
   const index = _data
-    ? _withPinnedLane(_data.providers).findIndex((entry) => entry.name === name)
-    : -1;
-  const lane = _data ? (_data.providers || []).find((entry) => entry.name === name) : null;
-  // A lane can be off through the model's own entry, which the provider
-  // switch does not touch: write the entry when that is the switch that is off.
-  const entryOff = !!(lane && lane.excluded && lane.reason_kind === 'entry');
-  const res = entryOff
-    ? await api.post(
-        '/admin/api/config/models/' + encodeURIComponent(_model) + '/update-provider',
-        { provider: name, enabled: true }
+    ? _withPinnedLane(_data.providers).findIndex(
+        (entry) => laneKey(entry.name, entry.upstream_model) === key
       )
-    : await api.post(
-        '/admin/api/config/providers/' + encodeURIComponent(name) + '/toggle'
-      );
+    : -1;
+  const lane = _data
+    ? (_data.providers || []).find(
+        (entry) => laneKey(entry.name, entry.upstream_model) === key
+      )
+    : null;
+  // The lane is off through its own entry switch; anything else (a model or
+  // provider switch off) leaves the lane flag on, matching the Models page.
+  const laneOff = !!(lane && lane.excluded && lane.reason_kind === 'entry');
+  const next = laneOff;
+  const res = await api.post(
+    '/admin/api/config/models/' + encodeURIComponent(_model) + '/update-provider',
+    {
+      provider: name,
+      upstream_model: upstream || '',
+      enabled: next,
+    }
+  );
   if (!res.ok) {
     showToast(res.error || t('toast.error'), 'error');
     return;
   }
-  const on = entryOff || !!res.enabled;
-  showToast(name + ': ' + t(on ? 'provider.enabled' : 'provider.disabled'));
+  showToast(
+    laneLabel(name, upstream) + ': ' +
+    t(next ? 'model.enabled' : 'model.disabled')
+  );
   await loadConfig();
-  _pinnedLane = index === -1 ? null : { name, index };
+  _pinnedLane = index === -1 ? null : { key, index };
   if (_model) await loadRouting(_model);
 }
 
 /** Raise or lower one lane's weight, then show what the config accepted. */
-async function _stepWeight(provider, delta) {
+async function _stepWeight(provider, upstream, delta) {
   const model = _currentModel();
   if (!model || !provider) return;
-  const lane = (_data.providers || []).find((entry) => entry.name === provider);
+  const key = laneKey(provider, upstream);
+  const lane = (_data.providers || []).find(
+    (entry) => laneKey(entry.name, entry.upstream_model) === key
+  );
   const next = Math.max(1, Math.min(100, Number(lane ? lane.weight : 1) + delta));
   if (lane && next === lane.weight) return;
   try {
     const res = await api.post(
       '/admin/api/config/models/' + encodeURIComponent(model) + '/update-provider',
-      { provider, weight: next }
+      { provider, upstream_model: upstream || '', weight: next }
     );
     // `api.post` resolves on a refusal too; without this the step looked
     // applied until the board reloaded it away.

@@ -313,7 +313,10 @@ class MetricsCollector:
         self.by_source_provider[source] = self.by_source_provider.get(source, 0) + 1
         # Use provider_name (e.g. "Argo Claude") when available,
         # fall back to API type (e.g. "messages") for backward compat.
-        target_key = provider_name or target
+        # A request that ended before a target was chosen (an early refusal or
+        # conversion error) has neither; keep it under one readable bucket
+        # instead of an empty key that would print as a nameless row.
+        target_key = provider_name or target or "unknown"
         self.by_target_provider[target_key] = (
             self.by_target_provider.get(target_key, 0) + 1
         )

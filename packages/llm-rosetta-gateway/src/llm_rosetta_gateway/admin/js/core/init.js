@@ -670,6 +670,17 @@ document.querySelectorAll('.modal-overlay').forEach(m => bindScrimDismiss(m, clo
   }
 })();
 
+// Pointer vs keyboard focus modality: the global :focus-visible ring is for
+// keyboard navigation, but Chromium matches it on a text input clicked with
+// the mouse too (the input needs its caret).  Mark pointer focus so that ring
+// is suppressed until the next key press (see base.css).
+document.addEventListener('pointerdown', () => {
+  document.documentElement.classList.add('pointer-focus');
+}, true);
+document.addEventListener('keydown', () => {
+  document.documentElement.classList.remove('pointer-focus');
+}, true);
+
 // Global click handler for the row dropdowns — close on outside click.  The
 // toggles and the menus themselves are excluded so the click that opens a
 // menu, or lands inside it, does not immediately close it again.  A toggle is
@@ -682,11 +693,33 @@ document.addEventListener('click', function(e) {
       || e.target.closest('.menu-filter-input')
       || e.target.closest('[aria-haspopup="true"]') || e.target.closest('.btn-caret')
       || e.target.closest('.provider-multi-btn') || e.target.closest('#fetchProviderBtn')
+      || e.target.closest('.provider-picker-btn')
       || e.target.closest('#modelProviderBtn') || e.target.closest('#logProviderBtn')
       || e.target.closest('.cap-menu-toggle')) return;
   closeMenus();
 });
 
+// Scrollbars fade while idle: mark the element that just moved (the root for
+// page scroll), then drop the mark after a short quiet period.  Capture phase
+// catches inner scroll containers too, since their scroll events do not bubble.
+const _scrollIdleTimers = new WeakMap();
+const _SCROLLBAR_IDLE_MS = 800;
+function _markScrolling(el) {
+  if (!el || el.nodeType !== 1) return;
+  el.classList.add('is-scrolling');
+  const timer = _scrollIdleTimers.get(el);
+  if (timer) clearTimeout(timer);
+  _scrollIdleTimers.set(el, setTimeout(() => {
+    el.classList.remove('is-scrolling');
+    _scrollIdleTimers.delete(el);
+  }, _SCROLLBAR_IDLE_MS));
+}
+window.addEventListener('scroll', (e) => {
+  const target = e.target;
+  _markScrolling(
+    target === document || target === window ? document.documentElement : target
+  );
+}, true);
 // The menus are position:fixed, so close them on scroll rather than let them
 // drift away from the row they belong to.  Capture phase: the table has its
 // own scroll container, whose scroll events do not bubble.

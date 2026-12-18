@@ -288,8 +288,11 @@ class GatewayConfig:
     model_capabilities: Any
     model_failover: Any
     model_flatten_system: Any
+    model_hoist_system_messages: Any
     model_max_tool_description_length: Any
     model_max_output_tokens: Any
+    model_preflight_token_count: Any
+    model_supports_custom_tools: Any
     provider_models_paths: dict[str, str]
     model_context_windows: Any
     model_reasoning_overrides: Any
@@ -510,6 +513,9 @@ class GatewayConfig:
             self.model_flatten_system,
             self.model_timeouts,
             self.model_max_tool_description_length,
+            self.model_supports_custom_tools,
+            self.model_hoist_system_messages,
+            self.model_preflight_token_count,
         ) = parse_model_overrides(raw_models)
         self.model_context_windows, self.model_max_output_tokens = resolve_model_limits(
             raw_models, raw.get("model_defaults"), self.models

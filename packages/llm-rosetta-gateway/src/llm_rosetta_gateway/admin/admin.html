@@ -185,7 +185,7 @@
             <th class="pc-col-cap" data-i18n="col.capabilities">Capabilities</th>
             <th class="pc-col-toggle" data-i18n="label.enabled">Enabled</th>
             <th class="pc-col-num" data-i18n="col.models">Models</th>
-            <th class="pc-col-quota" style="text-align:center">Quota</th>
+            <th class="pc-col-quota" style="text-align:center" data-i18n="label.quota">Quota</th>
             <th style="text-align:center" data-i18n="col.actions">Actions</th>
           </tr></thead>
           <tbody id="providerTableBody"></tbody>
@@ -936,8 +936,8 @@
           <div class="settings-popup-item">
             <label data-i18n="label.shimStrict">Fail startup on a bad source</label>
             <label class="toggle-label">
-              <span class="toggle"><input type="checkbox" id="shimStrictInput" role="switch"><span class="slider"></span></span>
-              <span data-i18n="label.enabled">Enabled</span>
+              <span class="toggle"><input type="checkbox" id="shimStrictInput" role="switch" onchange="this.setAttribute('aria-checked',this.checked);syncEnabledLabel(this)"><span class="slider"></span></span>
+              <span data-enabled-label data-i18n="label.disabled">Disabled</span>
             </label>
           </div>
         </div>
@@ -1086,8 +1086,8 @@
         <div class="settings-popup-item">
           <label data-i18n="label.errorDumps">Error Detail Log</label>
           <label class="toggle-label">
-            <span class="toggle"><input type="checkbox" id="settingsErrorDumps" role="switch" aria-checked="false" onchange="this.setAttribute('aria-checked',this.checked);saveSettingsField('errorDumps',this.checked)"><span class="slider"></span></span>
-            <span data-i18n="label.enabled">Enabled</span>
+            <span class="toggle"><input type="checkbox" id="settingsErrorDumps" role="switch" aria-checked="false" onchange="this.setAttribute('aria-checked',this.checked);syncEnabledLabel(this);saveSettingsField('errorDumps',this.checked)"><span class="slider"></span></span>
+            <span data-enabled-label data-i18n="label.disabled">Disabled</span>
           </label>
         </div>
         <div class="settings-popup-item">
@@ -1575,8 +1575,8 @@
       <div class="endpoint-section" id="provLlmSection">
         <div class="section-label"><span class="dot dot-llm"></span> <span data-i18n="label.llmEndpoint">LLM Endpoint</span>
           <label class="endpoint-enabled" data-i18n-title="hint.providerEnabled">
-            <input type="checkbox" id="provLlmEnabled" checked>
-            <span data-i18n="label.enabled">Enabled</span>
+            <input type="checkbox" id="provLlmEnabled" checked onchange="syncEnabledLabel(this)">
+            <span data-enabled-label data-i18n="label.enabled">Enabled</span>
           </label>
           <span class="face-origin" id="provFaceOrigin_llm" hidden></span>
           <button type="button" class="btn btn-sm face-reset" id="provFaceReset_llm" data-i18n="btn.faceResetPreset" hidden>Use the preset</button>
@@ -1597,7 +1597,7 @@
           <input type="hidden" id="provShim_llm">
         </div>
         <div class="form-group">
-          <label data-i18n="label.urlTemplate">URL Template <span style="font-weight:normal;color:var(--text-dim)">(optional)</span></label>
+          <label><span data-i18n="label.urlTemplate">URL Template</span> <span style="font-weight:normal;color:var(--text-dim)">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.urlTemplate">Override the endpoint path. Placeholders: {base_url}, {model}. A model value takes precedence over the provider.</span></span></label>
           <input id="provUrlTemplate" placeholder="{base_url}/v1/chat/completions">
           <div style="font-size:0.8em;color:var(--text-dim);margin-top:2px" data-i18n="label.urlTemplateHint">Override the endpoint path. Placeholders: {base_url}, {model}</div>
         </div>
@@ -1809,7 +1809,7 @@
     <div class="model-tab-content active" id="modelTab-general">
       <div class="form-row">
         <div class="form-group">
-          <label data-i18n="label.modelName">Model Name</label>
+          <label><span data-i18n="label.modelName">Model Name</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.modelAlias">The client-facing model name. Renaming moves this entry to the new alias; if that name exists you will be asked to merge.</span></span></label>
           <input id="modelName" placeholder="e.g. gpt-4o, claude-sonnet-4-20250514" data-i18n-placeholder="placeholder.modelName">
         </div>
         <div class="form-group">
@@ -1825,8 +1825,12 @@
         </div>
       </div>
       <div class="form-group">
-        <label data-i18n="label.upstreamModel">Upstream Model <span style="font-weight:normal;color:var(--text-dim)">(optional)</span></label>
-        <input id="modelUpstream" placeholder="e.g. claudeopus45 (leave blank if same as model name)" data-i18n-placeholder="placeholder.upstreamModel">
+        <label><span data-i18n="label.upstreamModel">Upstream Model</span> <span style="font-weight:normal;color:var(--text-dim)">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.upstreamModel">The model id the provider receives. Leave blank when it equals the model alias; pick one from the provider's model list with Fetch.</span></span></label>
+        <div class="lane-upstream-row">
+          <input id="modelUpstream" placeholder="e.g. claudeopus45 (leave blank if same as model name)" data-i18n-placeholder="placeholder.upstreamModel">
+          <button type="button" class="btn btn-sm" id="modelUpstreamFetchBtn" onclick="toggleUpstreamModelMenu(this)" data-i18n="btn.fetchModels">&#x2B07; Fetch from Provider</button>
+        </div>
+        <div class="menu more-menu lane-model-menu" id="modelUpstreamMenu" role="listbox"></div>
       </div>
       <div class="form-group">
         <label data-i18n="label.modelType">Type</label>
@@ -1838,7 +1842,7 @@
         <label data-i18n="label.capabilities">Capabilities</label>
         <div class="chip-group">
           <span class="cap-item">
-            <label class="chip active" onclick="syncCapChip(this,'capText')"><input type="checkbox" id="capText" checked>text</label>
+            <label class="chip cap-chip cap-badge-text active" onclick="syncCapChip(this,'capText')"><input type="checkbox" id="capText" checked><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M12 4v16"/><path d="M8 20h8"/></svg></span><span data-i18n="cap.text">text</span></label>
             <button type="button" class="icon-btn cap-probe" onclick="probeCapability('text',this)"
                     title="Probe text capability" data-i18n-title="probe.title.text"
                     aria-label="Probe text capability" data-i18n-aria-label="probe.title.text">
@@ -1846,7 +1850,7 @@
             </button>
           </span>
           <span class="cap-item">
-            <label class="chip" onclick="syncCapChip(this,'capVision')"><input type="checkbox" id="capVision">vision</label>
+            <label class="chip cap-chip cap-badge-vision" onclick="syncCapChip(this,'capVision')"><input type="checkbox" id="capVision"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span><span data-i18n="cap.vision">vision</span></label>
             <button type="button" class="icon-btn cap-probe" onclick="probeCapability('vision',this)"
                     title="Probe vision capability" data-i18n-title="probe.title.vision"
                     aria-label="Probe vision capability" data-i18n-aria-label="probe.title.vision">
@@ -1854,7 +1858,7 @@
             </button>
           </span>
           <span class="cap-item">
-            <label class="chip active" onclick="syncCapChip(this,'capTools')"><input type="checkbox" id="capTools" checked>tools</label>
+            <label class="chip cap-chip cap-badge-tools active" onclick="syncCapChip(this,'capTools')"><input type="checkbox" id="capTools" checked><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg></span><span data-i18n="cap.tools">tools</span></label>
             <button type="button" class="icon-btn cap-probe" onclick="probeCapability('tools',this)"
                     title="Probe tools capability" data-i18n-title="probe.title.tools"
                     aria-label="Probe tools capability" data-i18n-aria-label="probe.title.tools">
@@ -1862,7 +1866,7 @@
             </button>
           </span>
           <span class="cap-item">
-            <label class="chip" onclick="syncCapChip(this,'capReasoning')"><input type="checkbox" id="capReasoning">reasoning</label>
+            <label class="chip cap-chip cap-badge-reasoning" onclick="syncCapChip(this,'capReasoning')"><input type="checkbox" id="capReasoning"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg></span><span data-i18n="cap.reasoning">reasoning</span></label>
             <button type="button" class="icon-btn cap-probe" onclick="probeCapability('reasoning',this)"
                     title="Probe reasoning capability" data-i18n-title="probe.title.reasoning"
                     aria-label="Probe reasoning capability" data-i18n-aria-label="probe.title.reasoning">
@@ -1885,7 +1889,7 @@
       </div>
       <div id="modelStreamUrlGroup" style="display:none">
         <div class="form-group">
-          <label data-i18n="label.streamUrlTemplate">Stream URL Template</label>
+          <label><span data-i18n="label.streamUrlTemplate">Stream URL Template</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.urlTemplate">Override the endpoint path. Placeholders: {base_url}, {model}. A model value takes precedence over the provider.</span></span></label>
           <input id="modelStreamUrlTemplate" placeholder="{base_url}/v1/chat/completions?stream=true">
         </div>
       </div>
@@ -1895,7 +1899,7 @@
     <!-- Tab: Transforms -->
     <div class="model-tab-content" id="modelTab-transforms">
       <div class="form-group">
-        <label data-i18n="label.modelTimeout">Upstream Timeout (seconds)</label>
+        <label><span data-i18n="label.modelTimeout">Upstream Timeout (seconds)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.modelTimeout">Leave blank to use the provider or global timeout.</span></span></label>
         <input id="modelTimeout" type="number" min="1" step="1" placeholder="">
         <div style="font-size:0.8em;color:var(--text-dim);margin-top:2px" data-i18n="label.modelTimeoutHint">Overrides provider and global timeout for this model. Leave blank to inherit.</div>
       </div>
@@ -1915,13 +1919,47 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
         </div>
       </div>
       <hr style="border:none;border-top:1px solid var(--hairline);margin:16px 0">
+      <div class="form-group" id="modelTransformsOverrideGroup">
+        <label><span data-i18n="label.modelTransforms">Provider overrides</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.modelTransforms">Defaults come from the provider or its shim. A value chosen here overrides them for this model only; Inherit removes the override.</span></span></label>
+        <div class="transform-grid">
+          <div class="transform-row">
+            <label><span data-i18n="label.supportsCustomTools">Supports custom tool definitions</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:340px;text-align:left" data-i18n-html="hint.customTools">Whether this provider's API natively accepts <code>{type: &quot;custom&quot;}</code> tool definitions.</span></span></label>
+            <select id="modelSupportsCustomTools">
+              <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
+              <option value="true" data-i18n="label.on">ON</option>
+              <option value="false" data-i18n="label.off">OFF</option>
+            </select>
+          </div>
+          <div class="transform-row">
+            <label><span data-i18n="label.hoistSystemMessages">Hoist late system messages</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:340px;text-align:left" data-i18n-html="hint.hoistSystem">Rewrite mid-conversation system/developer messages as user-role envelopes to preserve the prompt cache prefix.</span></span></label>
+            <select id="modelHoistSystemMessages">
+              <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
+              <option value="true" data-i18n="label.on">ON</option>
+              <option value="false" data-i18n="label.off">OFF</option>
+            </select>
+          </div>
+          <div class="transform-row">
+            <label><span data-i18n="label.preflightTokenCount">Preflight token count</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:340px;text-align:left" data-i18n-html="hint.preflightTokens">Send a cheap non-streaming request before each streaming request to get exact input_tokens in message_start.</span></span></label>
+            <select id="modelPreflightTokenCount">
+              <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
+              <option value="true" data-i18n="label.on">ON</option>
+              <option value="false" data-i18n="label.off">OFF</option>
+            </select>
+          </div>
+          <div class="transform-row">
+            <label><span data-i18n="label.maxToolDescLen">Max Tool Desc Length</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.maxToolDescLen">Maximum length of a tool description after conversion. Leave blank to inherit the provider or shim limit.</span></span></label>
+            <input id="modelMaxToolDescLength" type="number" min="0" step="1" placeholder="">
+          </div>
+        </div>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--hairline);margin:16px 0">
       <div class="form-group" id="modelReasoningGroup" style="display:none">
         <label><span data-i18n="label.reasoningConfig">Reasoning</span>
           <span class="tag is-pill" id="reasoningSourceBadge" style="margin-left:6px"></span>
         </label>
         <div style="display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.thinkingType">Thinking Type</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.thinkingType">Thinking Type</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningThinkingType">How the upstream expresses reasoning being enabled. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningThinkingType" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
               <option value="enabled">enabled</option>
@@ -1929,11 +1967,11 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.budgetRatio">Budget Tokens Ratio</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.budgetRatio">Budget Tokens Ratio</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningBudgetRatio">Share of the output token budget spent on reasoning (0-1). Inherit uses the provider or shim value.</span></span></label>
             <input id="reasoningBudgetRatio" type="number" step="0.1" min="0" max="1" placeholder="(inherit)" style="flex:1">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.disabledStrategy">Disabled Strategy</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.disabledStrategy">Disabled Strategy</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningDisabled">How to express reasoning turned off. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningDisabled" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
               <option value="omit">omit</option>
@@ -1942,7 +1980,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.replayMissing">Replayed Reasoning</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.replayMissing">Replayed Reasoning</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningReplayMissing">How to handle assistant reasoning blocks that are missing on replay. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningReplayMissing" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
               <option value="as_is">as_is</option>
@@ -1950,16 +1988,16 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.effortField">Effort Field</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.effortField">Effort Field</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningEffortField">Request field that carries the reasoning effort. Inherit uses the provider or shim value.</span></span></label>
             <input id="reasoningEffortField" type="text" placeholder="(inherit)" style="flex:1">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.effortRange">Effort Range</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.effortRange">Effort Range</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningEffortRange">Allowed minimum and maximum effort values, as a pair. Both blank to inherit.</span></span></label>
             <input id="reasoningEffortMin" type="text" placeholder="(min)" style="width:110px">
             <input id="reasoningEffortMax" type="text" placeholder="(max)" style="width:110px">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.unsignedBlocks">Unsigned Blocks</label>
+            <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.unsignedBlocks">Unsigned Blocks</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningUnsignedBlocks">Whether to preserve or strip unsigned reasoning blocks. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningUnsignedBlocks" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
               <option value="preserve">preserve</option>
@@ -1967,7 +2005,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
             </select>
           </div>
           <div class="form-group" style="margin:0">
-            <label style="margin:0 0 4px;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0" data-i18n="label.visibilityModes">Visibility Modes</label>
+            <label style="margin:0 0 4px;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.visibilityModes">Visibility Modes</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningVisibility">Visibility mapping for each effort mode. Inherit uses the provider or shim value.</span></span></label>
             <div class="vis-grid">
               <label>auto<select id="reasoningVisAuto"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
               <label>concise<select id="reasoningVisConcise"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
@@ -1986,6 +2024,21 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     </div>
   </div>
 </aside>
+
+<!-- Shared confirmation dialog: every destructive/irreversible action asks
+     through this panel instead of the browser's native confirm(). -->
+<div class="modal-overlay" id="confirmDialogModal">
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="confirmDialogTitle" aria-describedby="confirmDialogMessage" style="max-width:420px">
+    <div class="panel-head">
+      <h3 id="confirmDialogTitle" data-i18n="modal.confirm">Confirm</h3>
+    </div>
+    <p id="confirmDialogMessage" style="margin:0 0 16px;color:var(--text-dim);font-size:13px;line-height:1.5"></p>
+    <div class="panel-foot">
+      <button type="button" class="btn" id="confirmDialogCancel" data-i18n="btn.cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirmDialogOk" data-i18n="btn.confirm">Confirm</button>
+    </div>
+  </div>
+</div>
 
 <!-- Fetch Models Modal -->
 <div class="modal-overlay" id="fetchModelsModal">
@@ -2017,7 +2070,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
       <div class="fetch-models-list" id="fetchModelsList" data-dialog-edits="selection"></div>
       <div class="prefix-group">
         <label data-i18n="label.modelPrefix">Prefix:</label>
-        <input id="fetchPrefix" placeholder="e.g. myprefix/">
+        <input id="fetchPrefix" placeholder="e.g. myprefix/" oninput="onFetchPrefixChange()">
       </div>
       <div class="fetch-type-group">
         <label data-i18n="label.modelType">Model Type</label>
@@ -2027,10 +2080,10 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
       </div>
       <div class="fetch-caps-row" id="fetchCapsRow">
         <label data-i18n="label.capabilities">Capabilities</label>
-        <label><input type="checkbox" id="fetchCapText" checked> <span data-i18n="cap.text">text</span></label>
-        <label><input type="checkbox" id="fetchCapVision"> <span data-i18n="cap.vision">vision</span></label>
-        <label><input type="checkbox" id="fetchCapTools" checked> <span data-i18n="cap.tools">tools</span></label>
-        <label><input type="checkbox" id="fetchCapReasoning"> <span data-i18n="cap.reasoning">reasoning</span></label>
+        <label><input type="checkbox" id="fetchCapText" checked onchange="onFetchGlobalCapsChange()"> <span data-i18n="cap.text">text</span></label>
+        <label><input type="checkbox" id="fetchCapVision" onchange="onFetchGlobalCapsChange()"> <span data-i18n="cap.vision">vision</span></label>
+        <label><input type="checkbox" id="fetchCapTools" checked onchange="onFetchGlobalCapsChange()"> <span data-i18n="cap.tools">tools</span></label>
+        <label><input type="checkbox" id="fetchCapReasoning" onchange="onFetchGlobalCapsChange()"> <span data-i18n="cap.reasoning">reasoning</span></label>
       </div>
     </div>
     <div id="fetchModelsLoading" style="display:none;text-align:center;padding:20px;color:var(--text-dim)">
@@ -2040,6 +2093,49 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     <div class="panel-foot">
       <button class="btn" onclick="closeModal('fetchModelsModal')" data-i18n="btn.cancel">Cancel</button>
       <button class="btn btn-primary" id="fetchAddBtn" onclick="bulkAddFetchedModels()" disabled data-i18n="btn.applyChanges">Apply Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit one lane of a model -->
+<div class="modal-overlay" id="laneEditModal">
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="laneEditTitle">
+    <div class="panel-head">
+      <h3 id="laneEditTitle" data-i18n="modal.editLane">Edit lane</h3>
+      <button type="button" class="icon-btn" aria-label="Close" data-i18n-aria-label="btn.close" onclick="closeModal('laneEditModal')">&#10005;</button>
+    </div>
+    <input type="hidden" id="laneEditModel">
+    <input type="hidden" id="laneEditOldProvider">
+    <input type="hidden" id="laneEditOldUpstream">
+    <div class="form-group">
+      <label data-i18n="label.provider">Provider</label>
+      <input type="hidden" id="laneEditProvider">
+      <button type="button" class="btn provider-picker-btn" id="laneEditProviderBtn"
+              aria-haspopup="listbox" aria-expanded="false"
+              onclick="toggleLaneProviderPicker(this)">
+        <span class="pp-value"></span><span aria-hidden="true">&#9662;</span>
+      </button>
+      <div class="menu more-menu provider-picker-menu" id="laneEditProviderMenu" role="listbox"></div>
+    </div>
+    <div class="form-group">
+      <label><span data-i18n="label.upstreamModel">Upstream Model</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.upstreamModel">The model id the provider receives. Leave blank when it equals the model alias; pick one from the provider's model list with Fetch.</span></span></label>
+      <div class="lane-upstream-row">
+        <input id="laneEditUpstream" placeholder="e.g. claudeopus45" data-i18n-placeholder="placeholder.upstreamModel">
+        <button type="button" class="btn btn-sm" onclick="fetchLaneModels()" data-i18n="btn.fetchModels">&#x2B07; Fetch from Provider</button>
+      </div>
+      <div class="menu more-menu lane-model-menu" id="laneEditModelsMenu" role="listbox"></div>
+    </div>
+    <div class="form-group">
+      <label><span data-i18n="label.weight">Weight</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:300px;text-align:left" data-i18n-html="hint.laneWeight">Relative share among the lanes that can serve this model. Ignored by ordered, rotate and least-used strategies.</span></span></label>
+      <input id="laneEditWeight" type="number" min="1" max="100">
+    </div>
+    <div class="form-group" id="laneEditCapsGroup">
+      <label><span data-i18n="label.providerCaps">Capabilities for this model</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.providerCaps">What this provider serves for this model, comma-separated. Blank inherits the provider. A request whose needs are not covered skips this entry.</span></span></label>
+      <div class="chip-group" id="laneEditCaps"></div>
+    </div>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('laneEditModal')" data-i18n="btn.cancel">Cancel</button>
+      <button class="btn btn-primary" onclick="saveLaneEdit()" data-i18n="btn.save">Save</button>
     </div>
   </div>
 </div>

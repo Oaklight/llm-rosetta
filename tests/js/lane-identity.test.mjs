@@ -181,7 +181,7 @@ test('the entry-level fallback is reported, not edited in place', () => {
 test('clearing the fallback is an explicit request with its own flag', () => {
   const body = bodyOf(MODELS, 'async function clearModelUpstreamFallback(');
   assert.match(body, /clear_upstream_fallback: true/);
-  assert.match(body, /confirm\(/, 'deleting changes what those lanes request');
+  assert.match(body, /confirmDialog\(/, 'deleting changes what those lanes request');
   assert.doesNotMatch(
     body,
     /upstream_model:/,

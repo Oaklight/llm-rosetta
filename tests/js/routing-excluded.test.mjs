@@ -46,11 +46,12 @@ test('a reorder posts to the route that takes an order', () => {
   assert.doesNotMatch(body, /\/models\/[^`']*\/providers`/, 'not the update-provider route');
 });
 
-test('the switch writes whichever switch is off', () => {
+test('the switch writes this model\'s lane, never the provider switch', () => {
   const body = bodyOf(ROUTING, 'async function _toggleLane(');
   assert.match(body, /reason_kind === 'entry'/, 'an entry-off lane is recognised');
   assert.match(body, /update-provider/, 'it writes the model entry');
-  assert.match(body, /\/toggle/, 'every other lane writes the provider switch');
+  assert.match(body, /upstream_model/, 'the lane is addressed by upstream too');
+  assert.doesNotMatch(body, /\/toggle/, 'the provider switch is never written here');
 });
 
 test('the board excludes an off lane from drag and weight', () => {
@@ -64,8 +65,8 @@ test('the board excludes an off lane from drag and weight', () => {
   assert.match(body, /routing-switch/, 'every lane still carries its switch');
   assert.match(
     body,
-    /_toggleLane\(input\.dataset\.lane\)/,
-    'the switch writes the provider entry',
+    /_toggleLane\(input\.dataset\.lane, input\.dataset\.upstream \|\| ''\)/,
+    'the switch addresses this model\'s lane',
   );
 });
 
@@ -74,9 +75,10 @@ test('a reorder names only the lanes the route carries', () => {
   assert.match(body, /filter\(\(entry\) => !entry\.excluded\)/);
 });
 
-test('the switch writes through the provider toggle endpoint', () => {
+test('the switch writes through the model lane endpoint', () => {
   const body = bodyOf(ROUTING, 'async function _toggleLane(');
-  assert.match(body, /\/toggle/);
+  assert.match(body, /\/update-provider/, 'the model lane endpoint');
+  assert.doesNotMatch(body, /\/toggle/, 'not the provider switch');
   assert.match(body, /loadRouting\(_model\)/, 'the board repaints after the write');
 });
 
@@ -97,7 +99,7 @@ test('a toggled lane keeps the row it was clicked on', () => {
   assert.ok(read < request, 'the index is read before the write, not after');
   assert.match(
     toggle,
-    /_pinnedLane = index === -1 \? null : \{ name, index \}/,
+    /_pinnedLane = index === -1 \? null : \{ key, index \}/,
     'a successful flip pins that row',
   );
 });
@@ -109,4 +111,31 @@ test('the pin is dropped when the tab opens or the model changes', () => {
     /if \(!model \|\| asked !== _model\) _pinnedLane = null;/,
     'a fresh visit or another model re-sorts the board',
   );
+});
+
+test('a lane off on the Providers page dims its switch without disabling it', () => {
+  const board = bodyOf(ROUTING, 'function _renderBoard(');
+  assert.match(board, /provider\.reason_kind !== 'entry'/);
+  assert.match(board, /provider\.reason_kind !== 'model'/);
+  assert.match(board, /is-provider-off/);
+  const css = readFileSync(
+    join(
+      HERE,
+      '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css/components.css',
+    ),
+    'utf8',
+  );
+  const rule = /\.routing-route-row\.is-provider-off \.routing-switch input:checked \+ \.slider \{([^}]*)\}/.exec(css);
+  assert.ok(rule, 'the provider-off rule exists');
+  assert.match(rule[1], /filter:\s*grayscale\(1\)/);
+  assert.doesNotMatch(rule[1], /pointer-events:\s*none|cursor:\s*not-allowed/,
+    'the switch still owns the lane flag and stays clickable');
+});
+
+test('a routing lane provider name jumps to that provider page entry', () => {
+  const board = bodyOf(ROUTING, 'function _renderBoard(');
+  assert.match(board, /class="provider-link routing-lane-link"/);
+  assert.match(board, /data-provider-jump="' \+ esc\(provider\.name\)/);
+  assert.match(board, /el\.querySelectorAll\('\.routing-lane-link'\)/);
+  assert.match(board, /window\.goToProviderFromModel\?\.\(button\.dataset\.providerJump\)/);
 });

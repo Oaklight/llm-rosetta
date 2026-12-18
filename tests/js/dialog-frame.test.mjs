@@ -166,13 +166,13 @@ test('the model side panel takes the same frame and the same role', () => {
 test('the role is on the panel, the overlay is presentational', () => {
   const html = readFileSync(join(ADMIN, 'admin.html'), 'utf8');
   const overlays = [...html.matchAll(/<div class="modal-overlay"([^>]*)>/g)];
-  assert.equal(overlays.length, 18, `expected the 18 overlays, found ${overlays.length}`);
+  assert.equal(overlays.length, 20, `expected the 20 overlays, found ${overlays.length}`);
   for (const [, attrs] of overlays) {
     assert.ok(!/role=|aria-modal/.test(attrs),
       `overlay "${attrs.trim()}" carries dialog semantics; they belong on the panel`);
   }
   const panels = [...html.matchAll(/<div class="modal(?: modal-(?:wide|yaml))?(?: is-drawer)?"([^>]*)>/g)];
-  assert.equal(panels.length, 18, 'expected one panel per overlay');
+  assert.equal(panels.length, 20, 'expected one panel per overlay');
   for (const [, attrs] of panels) {
     assert.match(attrs, /role="dialog"/);
     assert.match(attrs, /aria-modal="true"/);
@@ -189,6 +189,6 @@ test('the role is on the panel, the overlay is presentational', () => {
   // provider-group dialogs), plus the model side panel, its own element.
   const sidePanels = [...html.matchAll(/<aside class="model-drawer"[^>]*>/g)];
   assert.equal(sidePanels.length, 1, 'expected the one model side panel');
-  assert.equal(overlays.length + sidePanels.length, 19,
-    '19 dialog surfaces: 18 overlays and the model side panel');
+  assert.equal(overlays.length + sidePanels.length, 21,
+    '21 dialog surfaces: 20 overlays and the model side panel');
 });

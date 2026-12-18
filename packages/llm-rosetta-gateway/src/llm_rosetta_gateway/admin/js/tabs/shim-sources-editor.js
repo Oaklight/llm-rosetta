@@ -17,7 +17,7 @@ import { S } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { api, esc, showToast, withBusyButton } from '../core/utils.js';
 import {
-  DEFAULT_SOURCES, addSource, parseSelector, sameList, sharedSelectors,
+  addSource, parseSelector, sameList, sharedSelectors,
   shownSources, sourceEntryKey, sourceSelection, sourceTags, withSourceSelection,
 } from '../core/shim-sources.js';
 import {
@@ -106,17 +106,17 @@ function _paint() {
   const shared = sharedSelectors(_draft.install);
   const cat = cachedSourceCatalog();
   const core = cat && cat.core;
-  const known = DEFAULT_SOURCES.map((k) => `<option value="${esc(k)}"></option>`).join('');
   const blocks = _draft.sources.map(_blockHtml).join('');
   const sharedHtml = shared.length
     ? `<p class="field-hint">${esc(t('shimSrc.shared', {list: shared.join(', ')}))}</p>` : '';
   const coreHtml = core
     ? `<p class="field-hint">${esc(t('shimSrc.core', {surface: core.surface, ir: core.ir}))}</p>` : '';
+  // Free text (a source id or a manifest URL): the placeholder names the two
+  // built-in ids, so the browser's native datalist popup is not used here.
   const addHtml = `<div class="shim-src-add">`
-    + `<input type="text" id="shimSourceAddInput" class="input is-sm" list="shimSourceKnown" spellcheck="false"`
+    + `<input type="text" id="shimSourceAddInput" class="input is-sm" spellcheck="false"`
     + ` autocomplete="off" placeholder="${esc(t('shimSrc.addPlaceholder'))}" aria-label="${esc(t('shimSrc.addSource'))}"`
     + ` onkeydown="if(event.key==='Enter'){event.preventDefault();shimSourceDraftAdd();}">`
-    + `<datalist id="shimSourceKnown">${known}</datalist>`
     + `<button type="button" class="btn btn-sm" onclick="shimSourceDraftAdd()">${esc(t('shimSrc.addSource'))}</button></div>`;
   // A save goes through the config writer, which rewrites the whole file.
   const noteHtml = `<p class="field-hint shim-src-rewrite">${esc(t('shimSrc.rewriteNote'))}</p>`;

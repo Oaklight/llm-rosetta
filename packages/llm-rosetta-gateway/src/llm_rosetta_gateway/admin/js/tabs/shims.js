@@ -5,7 +5,7 @@
 // badges belong to shims-page.js.
 import { S } from '../core/state.js';
 import { t } from '../core/i18n.js';
-import { api, showToast, copyText } from '../core/utils.js';
+import { api, showToast, copyText, syncEnabledLabel } from '../core/utils.js';
 import { renderShimManifestEditor, resetShimManifestEditor } from './shim-sources-editor.js';
 
 function _section() {
@@ -22,7 +22,11 @@ function renderShimSources() {
   const ttlEl = document.getElementById('shimTtlInput');
   if (ttlEl) ttlEl.value = sec.remote_ttl != null ? sec.remote_ttl : '';
   const strictEl = document.getElementById('shimStrictInput');
-  if (strictEl) strictEl.checked = sec.strict === true;
+  if (strictEl) {
+    strictEl.checked = sec.strict === true;
+    strictEl.setAttribute('aria-checked', strictEl.checked);
+    syncEnabledLabel(strictEl);
+  }
   const err = document.getElementById('shimSourcesError');
   if (err) err.textContent = '';
   // Last: every field above must be filled before the form is compared with
