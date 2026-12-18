@@ -1604,7 +1604,13 @@ input.is-host-mismatch { border-color: var(--neg); }
    that needs a different grid (the shims panel) overrides `display` at its
    own id; the spacing stays here. */
 .toolbar { display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
-.toolbar.is-stacked { flex-direction:column; align-items:stretch; gap:4px; margin-bottom:10px; }
+/* The stacked blocks never wrap their rows: `.toolbar` wraps by default, and
+   in Firefox a column-wrap toolbar sizes each `.mt-row` (itself a wrapping
+   flex row) as if its facet label wrapped onto a second line — 53px instead
+   of 28px for the three labelled rows — while still drawing the items on one
+   centred line.  The rows wrap their own children; the container must not
+   wrap its rows. */
+.toolbar.is-stacked { flex-direction:column; flex-wrap:nowrap; align-items:stretch; gap:4px; margin-bottom:10px; }
 /* A stacked filter block is four thin rows of small controls; 8 px between
    them read as a gap per row.  4 px keeps the rows distinct — the labels do
    the separating — without the block growing a blank line apiece. */
@@ -1616,9 +1622,12 @@ input.is-host-mismatch { border-color: var(--neg); }
    auto minimum is its content, and a five-option switch is wider than a
    phone. */
 .toolbar > .mt-row { flex: 1 1 100%; min-width: 0; }
+/* An explicit line-height: `normal` follows the CJK fallback font, which
+   gives this 11px label a 17px line box in Firefox and a shorter one in
+   Chromium — a wrapped narrow row then came out 5px taller in Firefox. */
 .facet-label {
   font-size:11px; text-transform:uppercase; letter-spacing:.04em;
-  color:var(--text-dim); margin-right:2px;
+  color:var(--text-dim); margin-right:2px; line-height:1.2;
 }
 /* One label column, so the controls start at the same x in every row — the
    alignment the observability filters get from equal-width Chinese labels. */
