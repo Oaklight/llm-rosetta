@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?color=green" alt="PyPI"></a>
+  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=TestPyPI&color=blue" alt="TestPyPI"></a>
   <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/pyversions/llm-rosetta-gateway" alt="Python"></a>
   <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=Docker&color=blue" alt="Docker"></a>
 </p>
