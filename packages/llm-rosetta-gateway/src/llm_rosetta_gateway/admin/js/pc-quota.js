@@ -1,3 +1,5 @@
+import { cssValue } from './core/html.js';
+
 
 (function(){
   const cache = {};
@@ -34,7 +36,7 @@
       const isList = !!document.getElementById('providerTable')?.offsetParent;
     // list bars: minimal label
       const label=isList?winShort(w.name):w.name;
-      return `<div class="q-row"><span>${label}</span><div class="q-bar ${cls}"><i style="transform:scaleX(${w.used_percent/100})"></i></div><span>${used}%</span></div>`;
+      return `<div class="q-row"><span>${label}</span><div class="q-bar ${cls}"><i style="transform:scaleX(${cssValue(w.used_percent/100)})"></i></div><span>${used}%</span></div>`;
     }).join('');
     return `<div class="pc-quota-compact" title="${tip.replace(/"/g,'&quot;')}"><div class="pc-quota-bars">${detail}</div></div>`;
   }
