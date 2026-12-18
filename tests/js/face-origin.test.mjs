@@ -110,3 +110,17 @@ test('after a reset the face reads Preset whether or not the picker moved', () =
   assert.equal(faceOrigin({ preset, value: target, target, manual: true }), 'manual');
   assert.equal(faceOrigin({ preset, value: target, target, manual: false }), 'preset');
 });
+
+test('a preset shim from a typed-only vendor does not claim the LLM face', () => {
+  const shims = [
+    ...SHIMS,
+    { name: 'drex--systemone', model_type: 'decisions' },
+  ];
+  const DEC = { name: 'decisions' };
+  // The decisions face is the preset's own shim.
+  assert.equal(presetShimFor(shims, DEC, 'drex--systemone'), 'drex--systemone');
+  // The LLM face has no shim from this vendor, so the preset offers it nothing.
+  assert.equal(presetShimFor(shims, LLM, 'drex--systemone'), null);
+  // A bare base format is still an LLM preset.
+  assert.equal(presetShimFor(shims, LLM, 'messages'), 'messages');
+});

@@ -21,7 +21,7 @@ import {
 import { initLogoPicker, setLogoPickerValue, getLogoPickerValue } from '../components/logo-picker.js';
 import { setTypeTree, getSelectedValue, selectValue, onTypeSelect, createTypePicker } from '../components/type-picker.js';
 import { presetShimFor, initialManual, faceOrigin, afterPresetChange } from '../core/face-origin.js';
-import { buildTypeModel, buildEndpointTypeModel, endpointChoiceConfig, shimBrand, shimGroupKey } from '../core/shim-tree.js';
+import { buildPresetTypeModel, buildLlmFaceTypeModel, buildEndpointTypeModel, endpointChoiceConfig, shimBrand, shimGroupKey } from '../core/shim-tree.js';
 import { suggestedProviderName, pickDestination } from '../core/provider-pick.js';
 import { degradedEndpoints, categoryKey, endpointState, degradedMarker, providerStatus, orderedProviders, nonLlmFormatType } from '../core/provider-endpoints.js';
 import { routingRows, blockRow } from '../core/quota-lines.js';
@@ -1667,10 +1667,11 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     [...baseFormats, ...registeredShims].map(s => [s.name, s])
   );
 
-  // The top-level picker is the LLM picker.  Non-LLM shims belong in their
-  // endpoint section, which filters by the same model_type.
-  const llmShims = registeredShims.filter(s => (s.model_type || 'llm') === 'llm');
-  const typeModel = buildTypeModel(llmShims, baseFormats);
+  // The preset is a service, so its tree keeps every registered shim — a
+  // decisions-only vendor can be a preset too.  The LLM face picker stays
+  // LLM-only: a typed shim is chosen in its own endpoint section.
+  const typeModel = buildPresetTypeModel(registeredShims, baseFormats);
+  const llmTypeModel = buildLlmFaceTypeModel(registeredShims, baseFormats);
 
   // Sync the Base type dropdown to the shims reachable under *root*.
   function _syncBaseTypeDropdown(root, value) {
@@ -1850,7 +1851,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   const llmDesc = (S.configData?.model_types || []).find(d => d.is_llm);
   if (llmDesc) {
     const llmPicker = _ensureLlmFacePicker(llmDesc);
-    llmPicker.setTree(typeModel.roots, provType || '');
+    llmPicker.setTree(llmTypeModel.roots, provType || '');
     _endpointPickers.set(llmDesc.name, llmPicker);
     _initFaceOrigin(llmDesc);
   }
