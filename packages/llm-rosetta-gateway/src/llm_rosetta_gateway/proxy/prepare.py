@@ -293,7 +293,10 @@ async def prepare_request(
     # Phase 1+2: Source → IR → Target
     try:
         ir_request = pipeline.read_request(
-            body, on_ir_ready=metadata_store.inject_into_request
+            body,
+            on_ir_ready=lambda ir: metadata_store.inject_into_request(
+                ir, (route.provider_name, route.upstream_model or model)
+            ),
         )
         if tool_search_bridge is not None:
             tool_search_bridge.apply_request(ir_request)

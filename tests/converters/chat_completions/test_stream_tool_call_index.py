@@ -33,6 +33,29 @@ class TestToolCallIndexFromContext:
     def setup_method(self):
         self.converter = ChatCompletionsConverter()
 
+    def test_late_signature_without_arguments_follows_its_call(self):
+        extra = {"google": {"thought_signature": "+/sig=="}}
+        context = StreamContext()
+        events = []
+        for calls in (
+            [
+                {"index": 3, "id": "a", "function": {"name": "read"}},
+                {"index": 7, "id": "b", "function": {"name": "read"}},
+            ],
+            [{"index": 7, "extra_content": extra}],
+        ):
+            events.extend(
+                self.converter.stream_response_from_provider(
+                    {"choices": [{"index": 0, "delta": {"tool_calls": calls}}]}, context
+                )
+            )
+        entries = _entries(self.converter, events)
+        assert [(e["index"], e.get("extra_content")) for e in entries] == [
+            (0, None),
+            (1, None),
+            (1, extra),
+        ]
+
     def test_events_without_index_use_the_call_position(self):
         entries = _entries(
             self.converter,

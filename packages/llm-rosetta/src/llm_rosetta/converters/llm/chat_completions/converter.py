@@ -46,6 +46,7 @@ from ...base.helpers.citations import (
     report_dropped_citation,
 )
 from ...base.helpers.extensions import wire_extensions
+from ...base.helpers.opaque import set_google_thought_signature
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from llm_rosetta.ir.tools.intrinsic import intrinsic_kind_of
 from ...base.tools import (
@@ -55,7 +56,7 @@ from ._constants import OPENAI_CHAT_REASON_FROM_PROVIDER, OPENAI_CHAT_REASON_TO_
 from .config_ops import ChatCompletionsConfigOps
 from .content_ops import ChatCompletionsContentOps
 from .message_ops import ChatCompletionsMessageOps, restore_reasoning_details
-from .tool_ops import ChatCompletionsToolOps
+from .tool_ops import ChatCompletionsToolOps, chat_signature, write_chat_signature
 
 logger = logging.getLogger(__name__)
 
@@ -969,6 +970,7 @@ class ChatCompletionsConverter(BaseConverter):
         is_new_call = bool(effective_tc_id) and (
             context is None or context.get_tool_call_index(effective_tc_id) is None
         )
+        signature = chat_signature(tc)
         if (
             is_new_call
             and context is not None
@@ -977,12 +979,16 @@ class ChatCompletionsConverter(BaseConverter):
             # The source writes different item types for ordinary functions and
             # search. The first id/index fragment cannot yet distinguish them.
             pending = context.metadata.setdefault("_pending_tool_arguments", {})
+            signatures = context.metadata.setdefault("_pending_tool_signatures", {})
             if not tc_name:
+                if signature:
+                    signatures[effective_tc_id] = signature
                 pending[effective_tc_id] = pending.get(effective_tc_id, "") + (
                     tc_input or ""
                 )
                 return
             tc_input = pending.pop(effective_tc_id, "") + (tc_input or "")
+            signature = signatures.pop(effective_tc_id, None) or signature
         if is_new_call and (tc_id or tc_name or tc_input):
             start_event_tc = ToolCallStartEvent(
                 type="tool_call_start",
@@ -994,6 +1000,8 @@ class ChatCompletionsConverter(BaseConverter):
                 start_event_tc["tool_type"] = "custom"
             if tc_index is not None:
                 start_event_tc["tool_call_index"] = tc_index
+            set_google_thought_signature(start_event_tc, signature)
+            signature = None
             events.append(start_event_tc)
             if context is not None:
                 context.register_tool_call(
@@ -1003,7 +1011,7 @@ class ChatCompletionsConverter(BaseConverter):
                 )
                 self._accept_tool_choice(context, choice_index)
 
-        if tc_input and not effective_tc_id:
+        if (tc_input or signature) and not effective_tc_id:
             # Nothing the client was told identifies this fragment; writing it
             # would ask the target to open a tool block with no identity.
             report_loss(
@@ -1012,17 +1020,18 @@ class ChatCompletionsConverter(BaseConverter):
                 f"tool_call_index={provider_index})",
                 warnings=getattr(context, "warnings", None),
             )
-        elif tc_input:
+        elif tc_input or signature:
             delta_event = ToolCallDeltaEvent(
                 type="tool_call_delta",
                 tool_call_id=effective_tc_id or "",
-                arguments_delta=tc_input,
+                arguments_delta=tc_input or "",
                 choice_index=choice_index,
             )
             if tc_index is not None:
                 delta_event["tool_call_index"] = tc_index
+            set_google_thought_signature(delta_event, signature)
             events.append(delta_event)
-            if context is not None and effective_tc_id:
+            if context is not None and effective_tc_id and tc_input:
                 context.append_tool_call_args(effective_tc_id, tc_input)
 
     def _handle_p_tool_calls_to_ir(
@@ -1460,6 +1469,7 @@ class ChatCompletionsConverter(BaseConverter):
                 },
             }
 
+        write_chat_signature(tc_entry, event)
         chunk = {
             "choices": [
                 {
@@ -1508,6 +1518,7 @@ class ChatCompletionsConverter(BaseConverter):
                 "function": {"arguments": event["arguments_delta"]},
             }
 
+        write_chat_signature(tc_delta_entry, event)
         return {
             "choices": [
                 {

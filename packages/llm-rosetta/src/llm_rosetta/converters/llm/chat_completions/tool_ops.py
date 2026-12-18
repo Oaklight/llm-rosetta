@@ -21,7 +21,11 @@ from llm_rosetta.ir.model import (
 from llm_rosetta.ir.model.tools import ToolCallConfig
 from ...base import BaseToolOps
 from llm_rosetta.conversion_warnings import WIDENED, report_loss
-from ...base.helpers.opaque import CARRIER_KEY
+from ...base.helpers.opaque import (
+    CARRIER_KEY,
+    google_thought_signature,
+    set_google_thought_signature,
+)
 from llm_rosetta.ir.tools.arguments import (
     arguments_text,
     parse_tool_arguments,
@@ -105,6 +109,18 @@ def _custom_format_to_ir(fmt: Any) -> Any:
 
 
 # ==================== Orphaned Tool Call Fix ====================
+
+
+def chat_signature(call: dict) -> str | None:
+    extra = call.get("extra_content")
+    google = extra.get("google") if isinstance(extra, dict) else None
+    signature = google.get("thought_signature") if isinstance(google, dict) else None
+    return signature if isinstance(signature, str) and signature else None
+
+
+def write_chat_signature(call: dict, part: Any) -> None:
+    if signature := google_thought_signature(part):
+        call["extra_content"] = {"google": {"thought_signature": signature}}
 
 
 class ChatCompletionsToolOps(BaseToolOps):
@@ -470,6 +486,7 @@ class ChatCompletionsToolOps(BaseToolOps):
         }
         if "provider_metadata" in ir_tool_call:
             result[CARRIER_KEY] = ir_tool_call["provider_metadata"]
+        write_chat_signature(result, ir_tool_call)
         return result
 
     @staticmethod
@@ -517,6 +534,7 @@ class ChatCompletionsToolOps(BaseToolOps):
         pm = provider_tool_call.get(CARRIER_KEY)
         if pm:
             part["provider_metadata"] = pm
+        set_google_thought_signature(part, chat_signature(provider_tool_call))
         return part
 
     # ==================== Tool Result ====================

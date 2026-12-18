@@ -34,7 +34,7 @@ class ProviderMetadataStore:
     """
 
     def __init__(self, *, ttl: float = 1800.0, max_size: int = 10_000) -> None:
-        self._store: dict[str, _CacheEntry] = {}
+        self._store: dict[tuple[tuple[str, str], str], _CacheEntry] = {}
         self._ttl = ttl
         self._max_size = max_size
 
@@ -59,36 +59,46 @@ class ProviderMetadataStore:
             oldest_key = next(iter(self._store))
             del self._store[oldest_key]
 
-    def cache_from_response(self, ir_response: dict[str, Any]) -> None:
+    def _remember_call(
+        self, call: dict[str, Any], scope: tuple[str, str], *, delta: bool = False
+    ) -> None:
+        call_id = call.get("tool_call_id")
+        metadata = call.get("provider_metadata")
+        if not call_id or (delta and not metadata):
+            return
+        key = (scope, call_id)
+        previous = self._store.pop(key, None)
+        if metadata:
+            data = dict(previous.data) if previous and delta else {}
+            data.update(metadata)
+            self._evict_oldest()
+            self._store[key] = _CacheEntry(data=data)
+
+    def cache_from_response(
+        self, ir_response: dict[str, Any], scope: tuple[str, str] = ("", "")
+    ) -> None:
         """Extract and cache provider_metadata from tool calls in an IR response."""
         self._evict_expired()
         for choice in ir_response.get("choices", []):
             msg = choice.get("message", {})
             for part in msg.get("content", []):
-                if part.get("type") == "tool_call" and "provider_metadata" in part:
-                    tool_call_id = part.get("tool_call_id")
-                    if tool_call_id:
-                        self._evict_oldest()
-                        self._store[tool_call_id] = _CacheEntry(
-                            data=part["provider_metadata"],
-                        )
-                        logger.debug(
-                            "Cached provider_metadata for tool_call %s", tool_call_id
-                        )
+                if part.get("type") == "tool_call":
+                    self._remember_call(part, scope)
 
-    def cache_from_stream_event(self, ir_event: dict[str, Any]) -> None:
-        """Cache provider_metadata from a tool_call_start stream event."""
-        if (
-            ir_event.get("type") == "tool_call_start"
-            and "provider_metadata" in ir_event
+    def cache_from_stream_event(
+        self, ir_event: dict[str, Any], scope: tuple[str, str] = ("", "")
+    ) -> None:
+        """A signature can arrive on the opening event or a later fragment."""
+        kind = ir_event.get("type")
+        if kind == "tool_call_start" or (
+            kind == "tool_call_delta" and ir_event.get("provider_metadata")
         ):
             self._evict_expired()
-            self._evict_oldest()
-            self._store[ir_event["tool_call_id"]] = _CacheEntry(
-                data=ir_event["provider_metadata"],
-            )
+            self._remember_call(ir_event, scope, delta=kind == "tool_call_delta")
 
-    def inject_into_request(self, ir_request: dict[str, Any]) -> None:
+    def inject_into_request(
+        self, ir_request: dict[str, Any], scope: tuple[str, str] = ("", "")
+    ) -> None:
         """Inject cached provider_metadata into tool call parts in an IR request.
 
         Clients send the full conversation history on every request, so the
@@ -105,8 +115,22 @@ class ProviderMetadataStore:
             for part in msg.get("content", []):
                 if part.get("type") == "tool_call":
                     tool_call_id = part.get("tool_call_id")
-                    if tool_call_id and tool_call_id in self._store:
-                        part["provider_metadata"] = self._store[tool_call_id].data
+                    entry = self._store.get((scope, tool_call_id))
+                    if entry is not None:
+                        part["provider_metadata"] = entry.data
+                        continue
+                    # Chat history does not name the issuing model. Accept an
+                    # explicit signature on a cold cache, but never replay one
+                    # we know was issued on another route for this call.
+                    google = (part.get("provider_metadata") or {}).get("google") or {}
+                    signature = google.get("thought_signature")
+                    if signature and any(
+                        call_id == tool_call_id
+                        and (cached.data.get("google") or {}).get("thought_signature")
+                        == signature
+                        for (_, call_id), cached in self._store.items()
+                    ):
+                        google.pop("thought_signature")
 
     def clear(self) -> None:
         """Remove all entries."""

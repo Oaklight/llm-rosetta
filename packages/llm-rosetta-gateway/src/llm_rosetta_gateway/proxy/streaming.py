@@ -908,7 +908,7 @@ async def handle_streaming(  # noqa: C901
         capture_state=capture_state,
         preflight_token_count=preflight_token_count,
     )
-    store = metadata_store or _default_metadata_store
+    store = metadata_store if metadata_store is not None else _default_metadata_store
     budget = _failover_budget or FailoverBudget(
         first_event_ms=_first_token_budget(selection)
     )
@@ -1127,7 +1127,9 @@ async def handle_streaming(  # noqa: C901
     assert stream is not None
     # Phase 4: No error — create stream processor and return SSE response
     processor = pipeline.create_stream_processor(
-        on_ir_event=store.cache_from_stream_event,
+        on_ir_event=lambda event: store.cache_from_stream_event(
+            event, (route.provider_name, route.upstream_model or model)
+        ),
     )
 
     _note_preflight_usage(processor, _preflight_input_tokens)
