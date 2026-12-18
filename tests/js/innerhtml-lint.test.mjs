@@ -185,6 +185,7 @@ test('admin js: the style and URL census sees every site it saw when the lint wa
     'components/test-runner.js::url': 1,
     'components/type-picker.js::url': 1,
     'core/updates.js::url': 1,
+    'pc-quota.js::style': 1,
     'tabs/extensions-page.js::style': 2,
     'tabs/extensions-page.js::url': 2,
     'tabs/jobs.js::style': 1,
