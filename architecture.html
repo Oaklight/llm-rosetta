@@ -150,7 +150,7 @@
     <span><i class="orange"></i>lane / 可选能力</span>
   </div>
 </header>
-<nav class="toc"><a href="#overview">01 系统总览:两个发行版、分层与扩展</a><a href="#core">02 core 库:格式、转换器、IR 与 shim</a><a href="#capabilities">03 能力、变换与 IR 分层</a><a href="#tools">04 工具设计:声明、MCP 与 tool call</a><a href="#gateway">05 gateway:请求生命周期与路由</a><a href="#lanes">06 lanes:统一 TransportResolver 与可选能力</a><a href="#capability-matrix">07 能力矩阵:transport 支持什么</a><a href="#config-admin">08 配置、admin 与可观测</a><a href="#supporting-services">09 支撑服务:routing、quota、keystore、jobs</a><a href="#ext-gateway">10 扩展与 gateway 的边界:现状与目标</a><a href="#diagram-index">11 图源索引与维护</a></nav>
+<nav class="toc"><a href="#overview">01 系统总览:两个发行版、分层与扩展</a><a href="#core">02 core 库:格式、转换器、IR 与 shim</a><a href="#capabilities">03 能力、变换与 IR 分层</a><a href="#tools">04 工具设计:声明、MCP 与 tool call</a><a href="#gateway">05 gateway:请求生命周期与路由</a><a href="#lanes">06 lanes:统一 TransportResolver 与可选能力</a><a href="#capability-matrix">07 能力矩阵:transport 支持什么</a><a href="#config-admin">08 配置、admin 与可观测</a><a href="#supporting-services">09 支撑服务:routing、quota、keystore、jobs</a><a href="#ext-gateway">10 扩展与 gateway 的边界</a><a href="#diagram-index">11 图源索引与维护</a></nav>
 
 <section id="overview">
   <h2><span class="num">01</span>系统总览:两个发行版、分层与扩展</h2>
@@ -1596,129 +1596,79 @@ jobs / maintenance(异步、管理动作)</pre>
 
 </section>
 <section id="ext-gateway">
-  <h2><span class="num">10</span>扩展与 gateway 的边界:现状与目标</h2>
-  <p>本节记录扩展(<code>llm_rosetta_ext.&lt;id&gt;</code>)与 gateway 之间的边界:现状是扩展直接读写宿主状态,目标是一切宿主状态只经 gateway 的机器可读 CLI 出口变更。左右两页共用同一批节点,可以逐个对照。gateway 侧出口(<code>config show/apply --json</code>、<code>credential --json</code>)与 ext-argonne 三个扩展的迁移都已在各自分支落地:<code>feat/ext-gw-config-apply</code>(llm-rosetta)与 <code>feat/ext-gw-thin-wrapper</code>(ext-argonne);ext-contrib 侧的 claude OAuth 收紧与 <code>model_utils.py</code> 保留名仍待办。</p>
+  <h2><span class="num">10</span>扩展与 gateway 的边界</h2>
+  <p>本节记录扩展(<code>llm_rosetta_ext.&lt;id&gt;</code>)与 gateway 之间的边界:宿主状态只有 gateway 一个写者,扩展只经 <code>llm-rosetta gateway … --json</code> 子进程读写。2026-12-16 收口:gateway 侧出口在 <code>llm-rosetta</code> master(PR #2114/#2115/#2116,<code>0.14.1.dev2</code> / <code>0.15.0.dev2</code>);ext-argonne 的 alcf / argo / asksage 迁移在 main(PR #42–#45);ext-contrib 的 claude 薄包装与 repo 级文档已在 main(PR #36/#37,旧 PR #35 被取代关闭)。扩展 CI 目前安装 TestPyPI 上的开发版对;正式版发布后再切回 PyPI。</p>
 
-<div class="compare">
-    <div class="half"><h3>现状</h3><div class="panel" id="diagram-ext_gw_actual">
-    <span class="tag now">现状 · 2026-12-12</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="ext_gw_actual"> <span id="z-ext_gw_actual">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-ext_gw_actual"><pre class="mmd-src" id="m-ext_gw_actual">flowchart TB
-  subgraph EXT["扩展进程(argonne shims: argo · alcf · asksage)"]
-    CMD["commands.py&lt;br/&gt;init · config · login · migrate"]
-    CFG["config.py / migrate.py&lt;br/&gt;手写 JSONC 解析 · 无锁直写 · 无校验"]
-    AUTH["auth.py / _auth_state_dir&lt;br/&gt;重实现 shim-auth/&amp;lt;slug&amp;gt; 与 slug 规则"]
-    REFL["_model_providers 等&lt;br/&gt;重实现 models↔providers 引用解析"]
-    ROOT["_root()&lt;br/&gt;复制 paths.root 的 stdlib fallback"]
-    TU["tunnel.py · model_utils.py · transforms.py&lt;br/&gt;(这部分是扩展本职,不算越界)"]
+<div class="panel" id="diagram-ext_gw_boundary">
+    <span class="tag now">现状 · 2026-12-16</span>
+    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="ext_gw_boundary"> <span id="z-ext_gw_boundary">100%</span></label></div>
+    <div class="scroll"><div class="stage" id="stage-ext_gw_boundary"><pre class="mmd-src" id="m-ext_gw_boundary">flowchart TB
+  subgraph EXT["扩展进程(argonne shims · ext-contrib claude)"]
+    CMD["commands.py&lt;br/&gt;llm-rosetta &amp;lt;id&amp;gt; &amp;lt;verb&amp;gt;"]
+    WRAP["config/init/migrate.py · gateway.py&lt;br/&gt;组装本扩展补丁 · 调 gateway CLI"]
+    KEEP["shim 树 · transforms.py · model_utils.py · tunnel.py&lt;br/&gt;tunnel 保留独立 ROOT 表"]
   end
 
-  subgraph GW["gateway(另一个进程 / admin 面板)"]
-    IO["config/io.py&lt;br/&gt;JsoncConfigIO · config_lock · 原子写 + .prev"]
-    EDIT["config/edit.py ConfigDraft&lt;br/&gt;校验 + diff + 入锁写"]
-    REF["config/references.py&lt;br/&gt;model_provider_names · entry_lanes · routing.rules"]
-    AUTHD["config/providers.py&lt;br/&gt;managed_auth_state_dir(shim-auth)"]
-    CRED["gateway credential&lt;br/&gt;shim 交互式登录(自己不写盘)"]
+  GWCLI["core dispatcher · 公共通道&lt;br/&gt;llm-rosetta gateway … --json"]
+
+  subgraph GW["gateway(master · 0.15.0.dev2):宿主状态唯一写者"]
+    APPLY["config apply --json&lt;br/&gt;段级 merge · 校验 · config_lock · 原子写 + .prev"]
+    SHOW["config show --json&lt;br/&gt;references(含 model_lanes/routing_rules)&lt;br/&gt;schema_version · provider_state"]
+    PATHS["paths --json&lt;br/&gt;root · config · data · state · cache"]
+    CRED["credential --json&lt;br/&gt;调用 shim EXCHANGE · 打印 record"]
     FILE[("config.jsonc")]
-    LOGIN[("data/shim-auth/&amp;lt;provider&amp;gt;&lt;br/&gt;登录记录")]
   end
 
-  subgraph CORE["core"]
-    PATHS["llm_rosetta.api.paths&lt;br/&gt;root / data / slug_of / lock"]
-    DISP["dispatcher&lt;br/&gt;llm-rosetta &amp;lt;id&amp;gt; &amp;lt;verb&amp;gt;(ext 自己的命令也走这里)"]
-  end
-
-  CMD --&gt; CFG
-  CMD --&gt; AUTH
-  CMD --&gt; REFL
-  CFG --&gt;|直写 · 无锁 · 与 admin 面板竞争| FILE
-  CFG -. "手写 JSONC,重复 parse" .-&gt; IO
-  AUTH -. 重实现 .-&gt; AUTHD
-  AUTH --&gt;|直写登录记录| LOGIN
-  REFL -. 重实现 .-&gt; REF
-  ROOT -. 复制 .-&gt; PATHS
-  CMD --&gt;|调 gateway credential 也行,但被绕过| CRED
-  CMD --&gt; DISP
-  TU --&gt; DISP
-  classDef dup fill:#f6d5d5,stroke:#c0392b,color:#4a0d0d
-  class CFG,AUTH,REFL,ROOT dup
-</pre></div></div>
-  </div></div>
-    <div class="half"><h3>目标 · 设计</h3><div class="panel" id="diagram-ext_gw_ideal">
-    <span class="tag target">目标 · 设计</span>
-    <div class="zoom"><label>缩放 <input type="range" min="40" max="200" value="100" step="5" data-target="ext_gw_ideal"> <span id="z-ext_gw_ideal">100%</span></label></div>
-    <div class="scroll"><div class="stage" id="stage-ext_gw_ideal"><pre class="mmd-src" id="m-ext_gw_ideal">flowchart TB
-  subgraph EXT["扩展进程(只做扩展的事)"]
-    CMD["commands.py&lt;br/&gt;交互式收集输入,组装一个配置补丁(JSON),其余不管"]
-    KEEP["shim 树 · transforms.py · auth.py(EXCHANGE)&lt;br/&gt;model_utils.py(保留名:模型列表/id 解析)&lt;br/&gt;tunnel.py(argo 专用,本职)"]
-    SHIM["llm_rosetta_ext.&amp;lt;id&amp;gt;.transport(可选)&lt;br/&gt;TRANSPORTS = {...}"]
-  end
-
-  subgraph CLI["公共通道:llm-rosetta dispatcher(core)"]
-    EXTCLI["llm-rosetta &amp;lt;id&amp;gt; &amp;lt;verb&amp;gt;&lt;br/&gt;ext 命令(既有路径)"]
-    GWCLI["llm-rosetta gateway … --json&lt;br/&gt;gateway 的机器可读出口"]
-  end
-
-  subgraph GW["gateway(唯一有权碰宿主状态的进程)"]
-    APPLY["gateway config apply --json&lt;br/&gt;收补丁 → 合并 → 校验(schema + 交叉引用)&lt;br/&gt;→ config_lock → 原子写 + .prev → 返回 diff/错误"]
-    SHOW["gateway config show --json&lt;br/&gt;解析后的视图:provider↔model 引用图&lt;br/&gt;(单一事实源 config/references.py)"]
-    CRED["gateway credential &amp;lt;provider&amp;gt;&lt;br/&gt;shim 登录唯一入口;OAuth 刷新也在此"]
-    FILE[("config.jsonc")]
+  subgraph SIDE["扩展 auth.py sidecar"]
+    AUTH["EXCHANGE&lt;br/&gt;vendor_managed 登录&lt;br/&gt;写 ctx.state_dir / vendor store"]
     LOGIN[("data/shim-auth/&amp;lt;provider&amp;gt;")]
   end
 
-  CMD --&gt;|1. 生成补丁| GWCLI
-  CMD --&gt;|2. 读状态/引用图| GWCLI
-  CMD --&gt;|3. 登录| GWCLI
-  KEEP --&gt;|shim 加载/transform| SHIM
+  subgraph CORE["core(master · 0.14.1.dev2)"]
+    CONTRACTS["llm_rosetta.contracts.*&lt;br/&gt;extension · auth · transform · quota · yaml"]
+    CHECK["ext check&lt;br/&gt;model_utils.py 保留名&lt;br/&gt;_check_host_state 提示"]
+  end
+
+  CMD --&gt; WRAP
+  CMD --&gt;|login| GWCLI
+  WRAP --&gt;|config · credential · paths| GWCLI
   GWCLI --&gt; APPLY
   GWCLI --&gt; SHOW
+  GWCLI --&gt; PATHS
   GWCLI --&gt; CRED
-  APPLY --&gt;|校验+锁+原子写| FILE
+  APPLY --&gt; FILE
   SHOW --&gt; FILE
-  CRED --&gt; LOGIN
-  EXTCLI --- GWCLI
+  CRED --&gt;|EXCHANGE| AUTH
+  AUTH --&gt; LOGIN
+  KEEP -. "import contracts.*" .-&gt; CONTRACTS
+  KEEP -. "由 ext check 校验" .-&gt; CHECK
+
   classDef ok fill:#d5f0dc,stroke:#2e8b57,color:#12331f
-  class APPLY,SHOW,CRED ok
-  classDef forbidden fill:#f5f5f5,stroke:#999,stroke-dasharray: 4 3,color:#555
+  classDef role fill:#eef1ff,stroke:#5a67d8,color:#1a2255
+  class APPLY,SHOW,PATHS,CRED,CHECK ok
+  class WRAP,AUTH,KEEP role
 </pre></div></div>
-  </div></div>
   </div>
 
-<h3>现状:扩展私自承担了 gateway 的职责</h3>
+<h3>机器可读通道(已落地)</h3>
 <table>
-  <thead><tr><th>扩展里的代码</th><th>重复/越界的对象</th><th>后果</th></tr></thead>
+  <thead><tr><th>通道</th><th>职责与关键行为</th></tr></thead>
   <tbody>
-    <tr><td><code>argo|asksage|alcf/config.py · migrate.py</code> 自带 JSONC 剥离与直写</td><td><code>config/io.py</code>(<code>JsoncConfigIO</code>、<code>config_lock</code>、原子写 + <code>.prev</code> 备份)、<code>config/parse.py</code></td><td>无锁写、无校验;与 admin 面板或 <code>gateway configure</code> 并发时丢更新;坏文档写进去后 gateway 无法启动</td></tr>
-    <tr><td><code>migrate.py</code> / <code>init.py</code> 手写整个 <code>config.jsonc</code>(providers + models + <code>extensions</code> 段)</td><td><code>gateway init</code> / <code>configure.py</code> / <code>config/edit.py</code>(<code>ConfigDraft</code>)</td><td>gateway 的 schema 演进(新必填字段、extensions 段格式)静默漂移,扩展先于 gateway 自己知道的格式</td></tr>
-    <tr><td><code>argo/config.py::_model_providers</code> 及 alcf 同款</td><td><code>config/references.py</code>(<code>model_provider_names</code>、<code>entry_lanes</code>、<code>routing.rules</code> 引用)</td><td>漏掉 <code>routing.rules</code> 目标和带 <code>upstream_model</code> 的 lane;两份实现必然漂移</td></tr>
-    <tr><td><code>alcf/commands.py::_auth_state_dir</code> 与 slug 正则</td><td><code>config/providers.py::managed_auth_state_dir</code>、core 的 <code>paths.slug_of</code></td><td>登录记录写到 gateway 找不到的位置;slug 规则改一次就断</td></tr>
-    <tr><td>各扩展内 <code>_root()</code> 的 stdlib fallback</td><td>core 的 <code>llm_rosetta.api.paths</code></td><td>同一 ROOT 规则两份实现;0.14.0 之后 core 已有 <code>paths</code>,fallback 是纯冗余</td></tr>
-    <tr><td>alcf <code>login</code> 自行完成 Globus 交互式登录并直写 <code>shim-auth/</code></td><td><code>gateway credential</code>(shim 登录的 gateway 侧入口)</td><td>登录态唯一写者原则被打破;<code>gateway credential</code> 与扩展 <code>login</code> 行为可能分叉</td></tr>
-    <tr><td><code>llm-rosetta argo tunnel</code>、<code>model_utils.py</code>、<code>transforms.py</code></td><td>无——扩展本职</td><td>不越界,保留</td></tr>
+    <tr><td><code>gateway config apply --json</code></td><td>段内 key 级 merge(未提及段不动,<code>null</code> 删该 key);整批校验原子拒绝,失败返回 <code>ok:false</code> + 结构化 <code>errors</code> 与中英提示(<code>LANG</code>);<code>--dry-run</code> 保留,<code>--replace</code> 供 <code>--force</code> 整份替换;成功经 <code>config_lock</code> 原子写 + <code>.prev</code>。文档落后于当前结构(<code>migration_pending</code>)时拒绝写并提示先迁移。</td></tr>
+    <tr><td><code>gateway config show --json</code></td><td>只读:输出 <code>document</code>、<code>references</code>(<code>model_to_providers</code>、<code>provider_to_models</code>、<code>model_lanes</code>(含 <code>upstream_model</code>)、<code>routing_rules</code>(<code>use</code>/<code>pause</code> 目标),来自 <code>config/references.py</code>)、<code>schema_version</code>、<code>provider_state</code>(按文档 <code>server.data_dir</code>/分组作用域解析的 <code>auth_state_dir</code>)、<code>migration_pending</code>、<code>path</code>;不写文件。</td></tr>
+    <tr><td><code>gateway credential &lt;provider&gt; --json</code></td><td>shim 交互式登录的唯一入口:gateway 调用 shim 的 <code>auth.py</code> EXCHANGE,打印凭据 record(或 <code>--out</code> 写 0600 文件);交互提示走 stderr,错误经 stderr JSON,不把 token 回显到错误信息。扩展的 <code>login</code> 只做参数解析与退出码透传。</td></tr>
+    <tr><td><code>gateway paths --json</code></td><td>输出 <code>root</code>、<code>config</code>、<code>data</code>、<code>state</code>、<code>cache</code> 等解析路径;扩展用它取默认配置路径,不再复制 core 的 ROOT 表或 import <code>llm_rosetta.api</code>。</td></tr>
   </tbody>
 </table>
 
-<h3>目标:宿主状态只有 gateway 一个写者,扩展只有一条通道</h3>
+<h3>扩展与 core 的现状</h3>
 <ul>
-  <li><strong>所有对 gateway 宿主状态的读写都经 <code>llm-rosetta gateway … --json</code> 子进程。</strong>这和扩展自己注册 <code>llm-rosetta &lt;id&gt; &lt;verb&gt;</code> 走同一条 core dispatcher 通道,不新增机制、不加特权 IPC。</li>
-  <li><strong>写只有一条路</strong>:<code>gateway config apply --json</code>。扩展(以及未来的 <code>init</code> / <code>migrate</code> / <code>init</code> 型命令)提交一个补丁(JSON;段级 merge、键级替换、不删未提及的键),gateway 负责:schema + 交叉引用校验 → <code>config_lock</code> → 原子写 + <code>.prev</code> → 返回 diff 或结构化错误(非零退出)。注释丢失是 <code>.prev</code> 已兜底的已知代价,与 <code>gateway configure</code> 一致。</li>
-  <li><strong>读只有一条路</strong>:<code>gateway config show --json</code>(或等价查询子命令)输出解析后的视图,含 models↔providers 引用图(含 <code>routing.rules</code> 与带 <code>upstream_model</code> 的 lane)。扩展不再解析 JSONC、不再重实现引用规则;core 不携带 gateway schema,<code>references.py</code> 留在 gateway。</li>
-  <li><strong>登录态只有 gateway 一个写者</strong>:<code>gateway credential &lt;provider&gt;</code> 是 shim 交互式登录的唯一入口,OAuth 刷新也在 gateway 内完成;扩展的 <code>login</code> 退化为薄包装(解析参数 → 调 gateway → 透传退出码)。claude shim 一侧的 OAuth 收紧与此同源。</li>
-  <li><strong><code>init</code> 不是写文件,是提交一份配置块</strong>:扩展向 gateway 提交它那部分 providers/models/<code>extensions</code> 声明,由 <code>config apply</code> 合并。扩展永远不直接产出整个 <code>config.jsonc</code>。</li>
-  <li><strong>core 只保留宿主无关的部分</strong>:<code>paths</code>(已泄漏给扩展的只能是它)、契约、dispatcher。<code>model_utils.py</code> 作为保留文件名登记在案(模型列表 / 模型 id 解析专用),但不进契约 API——先登记,观察一轮再决定是否硬化成 <code>contracts</code> 成员。</li>
-  <li><strong>扩展的目录。</strong>扩展进程内只允许:shim 树(<code>provider.yaml</code> 等)、<code>commands.py</code>(内容不限,固定文件名)、<code>transport/</code>、<code>model_utils.py</code>、自身资产。任何“读/写 gateway 状态”的代码要么可以删除,要么是对 <code>gateway … --json</code> 的一次调用。</li>
+  <li><strong>边界</strong>:扩展的 <code>init</code>/<code>migrate</code>/<code>config</code>/<code>login</code> 只组装本扩展的 providers / models / <code>extensions</code> 补丁或读取 gateway 返回的视图;生产模块不解析 JSONC、不直接写 <code>config.jsonc</code>,只 import 标准库与 <code>llm_rosetta.contracts.*</code>。</li>
+  <li><strong>argonne</strong>:<code>alcf</code>/<code>argo</code>/<code>asksage</code> 的 subset 视图使用 gateway <code>references</code>(含 lane <code>upstream_model</code> 与 <code>routing_rules</code>);<code>alcf</code> 的 <code>models</code>/登录目录用 <code>provider_state.auth_state_dir</code>,<code>config_version</code> 用 <code>schema_version</code>,不再写临时 <code>config.jsonc</code> 探测(<code>ext check</code> 对 <code>alcf</code> 的 advisory note 已消失)。<code>argo tunnel</code> 因可作独立脚本运行,保留自带 stdlib ROOT 表解析自身锁/套接字目录,不 import core。</li>
+  <li><strong>ext-contrib</strong>:<code>claude</code> 的 <code>init</code>/<code>config</code>/<code>login</code> 已注册为 gateway CLI 薄包装,<code>auth.py</code> 保留为 vendor-managed EXCHANGE(驱动 Claude CLI 自己的登录,不持久化 token);repo 文档(<code>AGENTS.md</code>、<code>CONTRIBUTING.md</code>、<code>skills/</code>)与 <code>ext new</code> 流程同步。</li>
+  <li><strong>core 检查</strong>:<code>model_utils.py</code> 作为扩展模型列表/模型 id 辅助模块的保留名已进入树契约与 <code>ext check</code>(允许扩展包根或包链内,错误命名/位置会报问题);<code>_check_host_state</code> 启发式继续提示自行写/剥离 <code>config.jsonc</code> 的扩展。</li>
+  <li><strong>待办</strong>:随正式版发布把 ext-argonne / ext-contrib 的 CI pin 从 TestPyPI dev 对切回 PyPI,并同步 release 文档(当前 dev 对:<code>llm-rosetta==0.14.1.dev2</code>、<code>llm-rosetta-gateway==0.15.0.dev2</code>)。</li>
 </ul>
-
-<h3>分阶段落地</h3>
-<ol>
-  <li><s>gateway 增加 <code>gateway config show --json</code> 与 <code>gateway config apply --json</code></s> 已完成(<code>feat/ext-gw-config-apply</code>):补丁为段内 key 级 merge(未提及段不动,值为 <code>null</code> 删该 key),校验整批原子拒绝,失败返回 <code>ok:false</code> 与结构化 <code>errors</code> 及中英提示(<code>LANG</code>),<code>--dry-run</code> 保留,成功经 <code>config_lock</code> 原子写 + <code>.prev</code>。校验复用 <code>ConfigDraft</code>;<code>gateway credential</code> 输出可选 <code>--json</code> 待补。</li>
-  <li><s>ext-argonne 三个扩展:删 <code>config.py</code>/<code>migrate.py</code> 的手写 JSONC 与直写</s> 已完成(<code>feat/ext-gw-thin-wrapper</code>):<code>init</code>/<code>migrate</code> 生成只含本扩展条目的补丁 → <code>gateway config apply --json</code>(<code>--force</code> 走 <code>--replace</code>);<code>alcf login</code> 委派 <code>gateway credential --json</code>;<code>write</code>/<code>strip_jsonc</code>/<code>render</code> 已从扩展删除,扩展不再解析或写 <code>config.jsonc</code>;<code>shim-auth</code> 路径改用 core 的 <code>paths.slug_of</code>/<code>paths.data()</code>。</li>
-  <li><s>core:<code>model_utils.py</code> 保留名登记</s> 已完成(仅登记,不进契约);<s><code>ext check</code> 的“扩展不得自行处理 <code>config.jsonc</code>”提示</s> 已完成:启发式检查扩展自己的 Python——只出现路径(当作 <code>--config</code> 参数)不算,路径旁出现写入或 JSONC 剥离才报一行问题。</li>
-  <li>本页目标图升格为现状后,删掉“现状”列,只余一张图。</li>
-</ol>
-
-<p>已决:校验失败整批拒绝(<code>ok:false</code> + <code>errors</code> + 中英提示,ext 按模板展示并给重试命令);<code>--dry-run</code> 保留。未决:login 薄包装对“gateway 未安装”场景的报错文案。</p>
 
 </section>
 <section id="diagram-index">
@@ -1726,7 +1676,7 @@ jobs / maintenance(异步、管理动作)</pre>
   <h3>图源索引</h3>
 <p>每张图仍是独立 <code>.mmd</code>,HTML 只嵌入源并在浏览器里渲染。改图只改对应源;改正文只改对应 <code>sections/*.html</code>。下表由 <code>build.py</code> 从同一份图元数据生成,新增图只需在 <code>DIAGRAMS</code> 里加一项。</p>
 
-<table><thead><tr><th>图</th><th>源文件</th><th>内容</th></tr></thead><tbody><tr><td><a href="#diagram-system"><code>system</code></a></td><td><code>system.mmd</code></td><td>core 与 gateway 两个发行版、host surface、扩展模型</td></tr><tr><td><a href="#diagram-core"><code>core</code></a></td><td><code>core.mmd</code></td><td>core 的包与导入边;实线是模块顶层导入,虚线是懒加载</td></tr><tr><td><a href="#diagram-caps_actual"><code>caps_actual</code></a></td><td><code>caps_actual.mmd</code></td><td>capability 声明、解析、策略层、原语层与运行顺序</td></tr><tr><td><a href="#diagram-tools_actual"><code>tools_actual</code></a></td><td><code>tools_actual.mmd</code></td><td>工具声明读进 IR、MCP 解析、规划组、写出、审批</td></tr><tr><td><a href="#diagram-acp_tools"><code>acp_tools</code></a></td><td><code>acp_tools.mmd</code></td><td>ACP loopback MCP bridge 与 tool-call turn 恢复</td></tr><tr><td><a href="#diagram-gateway"><code>gateway</code></a></td><td><code>gateway.mmd</code></td><td>gateway 分层、数据面与到 core 的边界</td></tr><tr><td><a href="#diagram-request-lifecycle"><code>request-lifecycle</code></a></td><td><code>request-lifecycle.mmd</code></td><td>中间件 → resolver → prepare → 发送 → failover 的请求路径</td></tr><tr><td><a href="#diagram-lanes"><code>lanes</code></a></td><td><code>lanes.mmd</code></td><td>TransportResolver、lane 存储、可选能力与 failover 重解析</td></tr><tr><td><a href="#diagram-admin"><code>admin</code></a></td><td><code>admin.mmd</code></td><td>admin 页面、脚本、/admin/api 分组与后端</td></tr><tr><td><a href="#diagram-ext_gw_actual"><code>ext_gw_actual</code></a></td><td><code>ext_gw_actual.mmd</code></td><td>扩展直读直写 gateway 的 config.jsonc、重实现 shim-auth 与引用解析</td></tr><tr><td><a href="#diagram-ext_gw_ideal"><code>ext_gw_ideal</code></a></td><td><code>ext_gw_ideal.mmd</code></td><td>扩展只经 llm-rosetta gateway 的机器可读出口读写宿主状态</td></tr><tr><td><a href="#diagram-calls_actual"><code>calls_actual</code></a></td><td><code>calls_actual.mmd</code></td><td>五种格式的 tool call / result 映射(现状)</td></tr><tr><td><a href="#diagram-calls_ideal"><code>calls_ideal</code></a></td><td><code>calls_ideal.mmd</code></td><td>统一调用与结果对象(目标 · 草案)</td></tr></tbody></table>
+<table><thead><tr><th>图</th><th>源文件</th><th>内容</th></tr></thead><tbody><tr><td><a href="#diagram-system"><code>system</code></a></td><td><code>system.mmd</code></td><td>core 与 gateway 两个发行版、host surface、扩展模型</td></tr><tr><td><a href="#diagram-core"><code>core</code></a></td><td><code>core.mmd</code></td><td>core 的包与导入边;实线是模块顶层导入,虚线是懒加载</td></tr><tr><td><a href="#diagram-caps_actual"><code>caps_actual</code></a></td><td><code>caps_actual.mmd</code></td><td>capability 声明、解析、策略层、原语层与运行顺序</td></tr><tr><td><a href="#diagram-tools_actual"><code>tools_actual</code></a></td><td><code>tools_actual.mmd</code></td><td>工具声明读进 IR、MCP 解析、规划组、写出、审批</td></tr><tr><td><a href="#diagram-acp_tools"><code>acp_tools</code></a></td><td><code>acp_tools.mmd</code></td><td>ACP loopback MCP bridge 与 tool-call turn 恢复</td></tr><tr><td><a href="#diagram-gateway"><code>gateway</code></a></td><td><code>gateway.mmd</code></td><td>gateway 分层、数据面与到 core 的边界</td></tr><tr><td><a href="#diagram-request-lifecycle"><code>request-lifecycle</code></a></td><td><code>request-lifecycle.mmd</code></td><td>中间件 → resolver → prepare → 发送 → failover 的请求路径</td></tr><tr><td><a href="#diagram-lanes"><code>lanes</code></a></td><td><code>lanes.mmd</code></td><td>TransportResolver、lane 存储、可选能力与 failover 重解析</td></tr><tr><td><a href="#diagram-admin"><code>admin</code></a></td><td><code>admin.mmd</code></td><td>admin 页面、脚本、/admin/api 分组与后端</td></tr><tr><td><a href="#diagram-ext_gw_boundary"><code>ext_gw_boundary</code></a></td><td><code>ext_gw_boundary.mmd</code></td><td>扩展只经 llm-rosetta gateway CLI(config/credential/paths)读写宿主状态;references/schema_version/provider_state 与 core 保留名校验已落地</td></tr><tr><td><a href="#diagram-calls_actual"><code>calls_actual</code></a></td><td><code>calls_actual.mmd</code></td><td>五种格式的 tool call / result 映射(现状)</td></tr><tr><td><a href="#diagram-calls_ideal"><code>calls_ideal</code></a></td><td><code>calls_ideal.mmd</code></td><td>统一调用与结果对象(目标 · 草案)</td></tr></tbody></table>
 
 <h3>本页怎样生成</h3>
 <pre class="code">architecture.html

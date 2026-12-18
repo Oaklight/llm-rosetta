@@ -1,0 +1,45 @@
+flowchart TB
+  subgraph EXT["扩展进程(argonne shims · ext-contrib claude)"]
+    CMD["commands.py<br/>llm-rosetta &lt;id&gt; &lt;verb&gt;"]
+    WRAP["config/init/migrate.py · gateway.py<br/>组装本扩展补丁 · 调 gateway CLI"]
+    KEEP["shim 树 · transforms.py · model_utils.py · tunnel.py<br/>tunnel 保留独立 ROOT 表"]
+  end
+
+  GWCLI["core dispatcher · 公共通道<br/>llm-rosetta gateway … --json"]
+
+  subgraph GW["gateway(master · 0.15.0.dev2):宿主状态唯一写者"]
+    APPLY["config apply --json<br/>段级 merge · 校验 · config_lock · 原子写 + .prev"]
+    SHOW["config show --json<br/>references(含 model_lanes/routing_rules)<br/>schema_version · provider_state"]
+    PATHS["paths --json<br/>root · config · data · state · cache"]
+    CRED["credential --json<br/>调用 shim EXCHANGE · 打印 record"]
+    FILE[("config.jsonc")]
+  end
+
+  subgraph SIDE["扩展 auth.py sidecar"]
+    AUTH["EXCHANGE<br/>vendor_managed 登录<br/>写 ctx.state_dir / vendor store"]
+    LOGIN[("data/shim-auth/&lt;provider&gt;")]
+  end
+
+  subgraph CORE["core(master · 0.14.1.dev2)"]
+    CONTRACTS["llm_rosetta.contracts.*<br/>extension · auth · transform · quota · yaml"]
+    CHECK["ext check<br/>model_utils.py 保留名<br/>_check_host_state 提示"]
+  end
+
+  CMD --> WRAP
+  CMD -->|login| GWCLI
+  WRAP -->|config · credential · paths| GWCLI
+  GWCLI --> APPLY
+  GWCLI --> SHOW
+  GWCLI --> PATHS
+  GWCLI --> CRED
+  APPLY --> FILE
+  SHOW --> FILE
+  CRED -->|EXCHANGE| AUTH
+  AUTH --> LOGIN
+  KEEP -. "import contracts.*" .-> CONTRACTS
+  KEEP -. "由 ext check 校验" .-> CHECK
+
+  classDef ok fill:#d5f0dc,stroke:#2e8b57,color:#12331f
+  classDef role fill:#eef1ff,stroke:#5a67d8,color:#1a2255
+  class APPLY,SHOW,PATHS,CRED,CHECK ok
+  class WRAP,AUTH,KEEP role
