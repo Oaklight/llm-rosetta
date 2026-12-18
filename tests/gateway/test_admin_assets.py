@@ -232,3 +232,18 @@ async def test_a_proxied_logo_cannot_run_anything(
         "default-src 'none'" in answer.headers["Content-Security-Policy"]
     )
     assert answer.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.asyncio
+async def test_every_static_asset_the_page_references_is_servable() -> None:
+    """A script or stylesheet path in the markup must pass the static route's
+    prefix allow-list, not 404 silently (the quota-bar script sat at the admin
+    root, outside ``css/`` and ``js/``)."""
+    import re
+
+    html = (await serve_admin_html(_Request())).body.decode("utf-8")
+    paths = re.findall(r'(?:src|href)="(?:/admin/static/)([^"]+)"', html)
+    assert paths
+    for path in sorted(set(paths)):
+        response = await serve_admin_static(_Request(path_params={"path": path}))
+        assert response.status_code == 200, path
