@@ -249,6 +249,18 @@ def _normalize_model_entry(value: Any, name: str | None = None) -> dict[str, Any
     for key in echo_keys:
         if value.get(key):
             entry[key] = value[key]
+    # Transform overrides keep a falsy written value (`false`, `0`): the
+    # editor needs the difference between "explicitly off" and "inherit".
+    for key in (
+        "timeout",
+        "max_tool_description_length",
+        "supports_custom_tools",
+        "hoist_system_messages",
+        "preflight_token_count",
+        "flatten_system",
+    ):
+        if key in value and key not in entry:
+            entry[key] = value[key]
     # On is the default, so the editor gets the effective value rather than
     # inferring it from the key's absence.
     entry["failover_on_error"] = not (

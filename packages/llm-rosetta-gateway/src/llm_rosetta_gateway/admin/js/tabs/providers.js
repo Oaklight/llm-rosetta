@@ -9,7 +9,7 @@
 import { S, _CAP_ICONS, populateCapIcons } from '../core/state.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, showToastHtml, closeModal, esc, copyText, inlineConfirm, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton } from '../core/utils.js';
+import { api, showToast, showToastHtml, closeModal, esc, copyText, confirmDialog, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, syncEnabledLabel } from '../core/utils.js';
 import {
   safeLinkUrl, parseRecord, credentialSource, credentialNeedsKey,
   formatCredentialExpiry, formatCountdown, shortAccount,
@@ -1522,8 +1522,8 @@ async function installProviderCredential() {
 async function signOutProviderCredential() {
   const name = _credentialFor;
   if (!name) return;
-  if (!confirm(_credentialText('label.confirmSignOut',
-    'Sign out of this account? Requests will fail until a new record is installed.'))) return;
+  if (!await confirmDialog(_credentialText('label.confirmSignOut',
+    'Sign out of this account? Requests will fail until a new record is installed.'), { danger: true })) return;
   try {
     const res = await api.del(`/admin/api/config/providers/${encodeURIComponent(name)}/credential`);
     await loadProviderCredential(name);
@@ -1889,6 +1889,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     const enabledEl = document.getElementById(`provTypeEnabled_${desc.name}`);
     if (enabledEl) {
       enabledEl.checked = !(provCfg && _faceValue(provCfg, desc, 'enabled') === false);
+      syncEnabledLabel(enabledEl);
     }
     // The face's own host.  Empty means "inherit the provider's base_url", so
     // the placeholder shows what that is: an endpoint on another vendor has to
@@ -1923,6 +1924,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     const auto = provCfg && provCfg._auto_disabled &&
       typeof provCfg._auto_disabled === 'object';
     llmEnabledEl.checked = auto ? true : !(provCfg && provCfg.enabled === false);
+    syncEnabledLabel(llmEnabledEl);
   }
   toggleProvCapSection();
   // Reveal the key field for a free provider that already carries a key.
@@ -2091,8 +2093,8 @@ function _buildProvEndpointSections() {
     section.innerHTML = `
       <div class="section-label"><span class="dot" style="background:${cssValue(dotColor)}"></span> <span>${esc(endpointLabel)}</span>
         <label class="endpoint-enabled" title="${esc(t('hint.typeEnabled'))}">
-          <input type="checkbox" id="provTypeEnabled_${desc.name}">
-          <span>${esc(t('label.enabled'))}</span>
+          <input type="checkbox" id="provTypeEnabled_${desc.name}" onchange="syncEnabledLabel(this)">
+          <span data-enabled-label>${esc(t('label.enabled'))}</span>
         </label>
         <span class="face-origin" id="provFaceOrigin_${esc(desc.name)}" hidden></span>
         <button type="button" class="btn btn-sm face-reset" id="provFaceReset_${esc(desc.name)}" hidden>${esc(t('btn.faceResetPreset'))}</button>
@@ -2483,6 +2485,8 @@ function _buildProviderSegControls() {
       label: esc(typeLabel(desc.name)),
     });
     const div = holder.firstElementChild;
+    // Same type ink as the Models filter and the model drawer's type switch.
+    div.classList.add('model-type-option', desc.badge_class || `cap-badge-${desc.name}`);
     div.addEventListener('click', () => switchProviderFilter(div, desc.name));
     seg.appendChild(div);
   }

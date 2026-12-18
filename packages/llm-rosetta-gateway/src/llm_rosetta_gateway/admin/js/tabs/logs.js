@@ -6,7 +6,7 @@
 import { S, LOG_LIMIT } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { pageCount, clampPage, offsetForPage, shouldResync } from '../core/pagination.js';
-import { api, esc, formatDuration, inlineConfirm, showToast } from '../core/utils.js';
+import { api, esc, formatDuration, confirmDialog, showToast } from '../core/utils.js';
 import { closeMenus, openMenu } from '../core/utils.js';
 import { providerRowsHtml, providerLogoHtml, openPickerMenu } from '../components/provider-picker.js';
 import { jsArg, raw } from '../core/html.js';
@@ -323,9 +323,11 @@ function onLogTimeRangeChange(fromDateInput = false) {
   loadLogs();
 }
 
-function deleteModel(name, btn) {
-  if (!btn) { _doDeleteModel(name); return; }
-  inlineConfirm(btn, () => _doDeleteModel(name));
+async function deleteModel(name) {
+  if (!await confirmDialog(t('confirm.deleteModel', {name}), {
+    danger: true, confirmLabel: t('btn.delete'),
+  })) return;
+  await _doDeleteModel(name);
 }
 
 async function _doDeleteModel(name) {

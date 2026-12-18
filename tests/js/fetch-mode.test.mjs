@@ -1,0 +1,93 @@
+/**
+ * Fetching a model whose name already exists offers an explicit choice:
+ * append this provider to that model (alias fixed), or create a separate
+ * model under a new alias (alias required and must differ).
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ADMIN = join(
+  HERE,
+  '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin',
+);
+const read = (rel) => readFileSync(join(ADMIN, rel), 'utf8');
+
+const FETCH = read('js/components/fetch-models.js');
+const CSS = read('css/components.css');
+const I18N = read('js/core/i18n.js');
+
+function bodyOf(text, signature) {
+  const start = text.indexOf(signature);
+  assert.notEqual(start, -1, `${signature} exists`);
+  const end = text.indexOf('\n}\n', start);
+  assert.notEqual(end, -1, `${signature} closes at the top level`);
+  return text.slice(start, end);
+}
+
+test('a colliding fetched model offers join and new-model modes', () => {
+  const render = bodyOf(FETCH, 'function renderFetchedModels()');
+  assert.match(render, /meta\.mode === 'new' \? 'new' : 'append'/);
+  assert.match(render, /data-can-add="true"/);
+  assert.match(render, /data-mode="\$\{esc\(choice\)\}"/);
+  assert.match(render, /value="append"/);
+  assert.match(render, /value="new"/);
+  assert.match(render, /onchange="onFetchModeChange\(this\)"/);
+  assert.match(render, /choice === 'new'/);
+  assert.match(render, /fetch\.newModel/);
+  assert.match(render, /fetch\.mode\.append/);
+  assert.match(render, /fetch\.mode\.new/);
+  assert.match(render, /const locked = exists \|\| \(canAddProvider && choice === 'append'\)/,
+    'joining locks the alias; creating keeps the field editable');
+});
+
+test('choosing new model clears the alias and requires a different one', () => {
+  const mode = bodyOf(FETCH, 'function onFetchModeChange(');
+  assert.match(mode, /radio\.value === 'new' \? 'new' : 'append'/);
+  assert.match(mode, /alias: '',/);
+  assert.match(mode, /aliasEdited: mode === 'new'/);
+  assert.match(mode, /renderFetchedModels\(\)/);
+  const count = bodyOf(FETCH, 'function updateFetchCount()');
+  assert.match(count, /fetch\.aliasRequired/);
+  assert.match(count, /fetch\.aliasExists/);
+  assert.match(count, /hasOwnProperty\.call\(existingModels, alias\)/);
+  assert.match(count, /invalid\.size > 0/);
+  assert.match(count, /btn\.disabled = !hasChanges \|\| invalid\.size > 0/);
+});
+
+test('join rows append the provider; new-model rows add under their alias', () => {
+  const bulk = bodyOf(FETCH, 'async function bulkAddFetchedModels()');
+  assert.match(bulk, /toAddBoxes = checkedBoxes\.filter\(cb =>/);
+  assert.match(bulk, /_fetchRowMeta\(cb\.value\)\.mode === 'new'/);
+  assert.match(bulk, /toAppendBoxes = checkedBoxes\.filter\(cb =>/);
+  assert.match(bulk, /cb\.dataset\.canAdd === 'true' && _fetchRowMeta\(cb\.value\)\.mode !== 'new'/);
+  assert.match(bulk, /entry\.alias = meta\.alias\.trim\(\)/);
+});
+
+test('every fetch inline handler is exposed for inline attributes', () => {
+  const bind = FETCH.slice(FETCH.indexOf('Object.assign(window, {'));
+  for (const name of [
+    'onFetchTypeChange', 'onFetchGlobalCapsChange', 'onFetchPrefixChange',
+    'onFetchModelToggle', 'onFetchAliasInput', 'onFetchRowCap',
+    'onFetchModeChange', 'openFetchModelsModal', 'bulkAddFetchedModels',
+  ]) {
+    assert.match(bind, new RegExp(`\\b${name}\\b`), `${name} is bound to window`);
+  }
+});
+
+test('the mode control and alias error have styles and both languages', () => {
+  assert.match(CSS, /\.fetch-mode\s*\{/);
+  assert.match(CSS, /\.fetch-alias-error\s*\{/);
+  assert.match(CSS, /\.fetch-row\.is-invalid \.fetch-alias-input\s*\{/);
+  for (const key of [
+    'fetch.mode.append', 'fetch.mode.new', 'fetch.newModel',
+    'fetch.newAliasPlaceholder', 'fetch.aliasRequired', 'fetch.aliasExists',
+  ]) {
+    const occurrences = I18N.split(`'${key}':`).length - 1;
+    assert.ok(occurrences >= 2, `${key} is in both dictionaries`);
+  }
+});

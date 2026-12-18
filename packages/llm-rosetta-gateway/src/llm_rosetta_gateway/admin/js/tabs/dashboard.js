@@ -7,8 +7,8 @@ import { S, DUMP_PAGE_SIZE, LOG_LIMIT } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { pageCount, clampPage, shouldResync } from '../core/pagination.js';
 import { dumpQuery, dumpStatusValue } from '../core/dump-query.js';
-import { jsArg } from '../core/html.js';
-import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeModal, fmtBytesShort, fmtBytesLong, fmtTokens, copyText, openMenu, closeMenus } from '../core/utils.js';
+import { jsArg, raw } from '../core/html.js';
+import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeModal, confirmDialog, fmtBytesShort, fmtBytesLong, fmtTokens, copyText, openMenu, closeMenus } from '../core/utils.js';
 import { capClass } from '../core/status-ink.js';
 
 // ===================== Metrics =====================
@@ -1278,13 +1278,29 @@ function renderStats(d) {
 
 function renderProviderBreakdown(d) {
   const grid = document.getElementById('providerBreakdownGrid');
-  const entries = Object.entries(d.by_target_provider || {}).sort((a,b) => b[1]-a[1]);
+  // Counters persisted before the unknown bucket was named carry an empty
+  // key; merge it with ``unknown`` and give the bucket a readable label so
+  // the breakdown never draws a row whose name is blank.
+  const totals = {};
+  for (const [key, count] of Object.entries(d.by_target_provider || {})) {
+    const bucket = key || 'unknown';
+    totals[bucket] = (totals[bucket] || 0) + count;
+  }
+  const entries = Object.entries(totals).sort((a,b) => b[1]-a[1]);
   if (entries.length === 0) {
     grid.innerHTML = `<div style="color:var(--text-dim);padding:10px">${t('empty.data')}</div>`;
     return;
   }
   grid.style.columnCount = 2;
-  grid.innerHTML = entries.map(([p,c], i) => `<div class="pb-item"><span class="pb-rank">${i+1}</span><span class="pb-name">${esc(p)}</span><span class="pb-count">${c}</span></div>`).join('');
+  grid.innerHTML = entries.map(([p,c], i) => {
+    const name = p === 'unknown'
+      ? esc(t('stat.unknownProvider')) +
+        '<span class="hint-icon">i<span class="menu hint-popup" style="width:300px;text-align:left"'
+        + ' data-i18n="hint.stat.unknownProvider">'
+        + esc(t('hint.stat.unknownProvider')) + '</span></span>'
+      : esc(p);
+    return `<div class="pb-item"><span class="pb-rank">${i+1}</span><span class="pb-name">${raw(name)}</span><span class="pb-count">${c}</span></div>`;
+  }).join('');
 }
 
 async function rebuildMetrics() {
@@ -1747,7 +1763,7 @@ async function bulkDownloadDumps() {
 async function bulkDeleteDumps() {
   if (!S._selectedDumpIds.size) return;
   const ids = [...S._selectedDumpIds];
-  if (!confirm(t('confirm.deleteDumps', {count: String(ids.length)}))) return;
+  if (!await confirmDialog(t('confirm.deleteDumps', {count: String(ids.length)}), { danger: true })) return;
   // One job, one request: a selection is arbitrary rows, and deleting them
   // inline was one round-trip (and one body sweep) per dump.
   const res = await api.post('/admin/api/error-dumps/delete', { ids });

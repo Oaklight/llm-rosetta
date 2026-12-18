@@ -637,6 +637,10 @@ def declared_model_lanes(
         raw_list = (
             value.get(MODEL_PROVIDER_KEYS[1]) if isinstance(value, dict) else None
         )
+        # A single-provider entry has no lane list: its entry-level `enabled`
+        # is the only switch the lane has, so it is reported as the lane's own.
+        shorthand = not isinstance(raw_list, list)
+        model_off = isinstance(value, dict) and value.get("enabled") is False
         if isinstance(raw_list, list):
             for item in raw_list:
                 if isinstance(item, dict) and isinstance(item.get("name"), str):
@@ -646,16 +650,24 @@ def declared_model_lanes(
                     # model entry turns off is a different state from a
                     # provider that is off everywhere.
                     enabled.setdefault(key, item.get("enabled", True) is not False)
-        lanes[str(model)] = [
-            {
+        for name, upstream in _declared_lane_pairs(value):
+            if name not in providers:
+                continue
+            row: dict[str, Any] = {
                 "name": name,
                 "upstream_model": upstream,
                 "weight": _lane_weight(weights.get((name, upstream), 1)),
-                "enabled": enabled.get((name, upstream), True),
+                "enabled": enabled.get((name, upstream), True)
+                and not (model_off and shorthand),
             }
-            for name, upstream in _declared_lane_pairs(value)
-            if name in providers
-        ]
+            if model_off and not shorthand:
+                # The model-wide switch is a different switch from the lane's;
+                # the board shows it as the reason instead of flipping the
+                # lane switch, matching the Models page.
+                row["model_enabled"] = False
+            lanes.setdefault(str(model), []).append(row)
+        if str(model) not in lanes:
+            lanes[str(model)] = []
     return lanes
 
 
@@ -846,6 +858,9 @@ def _apply_model_override_entry(
     flatten_system: dict[str, bool],
     timeouts: dict[str, float],
     max_tool_desc_lengths: dict[str, int],
+    supports_custom_tools: dict[str, bool],
+    hoist_system_messages: dict[str, bool],
+    preflight_token_count: dict[str, bool],
 ) -> None:
     """Fold one model's override keys into the accumulator dicts."""
     if "url_template" in value:
@@ -861,6 +876,13 @@ def _apply_model_override_entry(
     mtdl = value.get("max_tool_description_length")
     if mtdl is not None:
         max_tool_desc_lengths[model_name] = int(mtdl)
+    for key, target in (
+        ("supports_custom_tools", supports_custom_tools),
+        ("hoist_system_messages", hoist_system_messages),
+        ("preflight_token_count", preflight_token_count),
+    ):
+        if key in value and value[key] is not None:
+            target[model_name] = bool(value[key])
 
 
 def parse_model_overrides(
@@ -872,14 +894,25 @@ def parse_model_overrides(
     dict[str, bool],
     dict[str, float],
     dict[str, int],
+    dict[str, bool],
+    dict[str, bool],
+    dict[str, bool],
 ]:
-    """Extract per-model URL templates, reasoning overrides, flatten_system, timeouts, and max_tool_description_length."""
+    """Extract per-model transform overrides and limits.
+
+    The provider-level switches (supports_custom_tools, hoist_system_messages,
+    preflight_token_count) are model-overridable too; an entry that omits one
+    inherits the provider's value, so it only appears here when written.
+    """
     url_templates: dict[str, str] = {}
     stream_url_templates: dict[str, str] = {}
     reasoning_overrides: dict[str, dict[str, Any]] = {}
     flatten_system: dict[str, bool] = {}
     timeouts: dict[str, float] = {}
     max_tool_desc_lengths: dict[str, int] = {}
+    supports_custom_tools: dict[str, bool] = {}
+    hoist_system_messages: dict[str, bool] = {}
+    preflight_token_count: dict[str, bool] = {}
     for model_name, value in raw_models.items():
         if isinstance(value, dict):
             _apply_model_override_entry(
@@ -891,6 +924,9 @@ def parse_model_overrides(
                 flatten_system,
                 timeouts,
                 max_tool_desc_lengths,
+                supports_custom_tools,
+                hoist_system_messages,
+                preflight_token_count,
             )
         if model_name not in flatten_system and re.search(
             r"gemini", model_name, re.IGNORECASE
@@ -903,6 +939,9 @@ def parse_model_overrides(
         flatten_system,
         timeouts,
         max_tool_desc_lengths,
+        supports_custom_tools,
+        hoist_system_messages,
+        preflight_token_count,
     )
 
 

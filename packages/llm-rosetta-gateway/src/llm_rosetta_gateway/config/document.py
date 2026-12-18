@@ -231,6 +231,24 @@ class ConfigDocument:
             entry["enabled"] = False
         return True
 
+    def rename_model(self, old: str, new: str) -> bool:
+        """Move a model entry from *old* to *new*, keeping its lanes intact.
+
+        Unlike a delete plus a fresh write, the entry moves whole: a
+        multi-lane model keeps every lane when its alias changes.  Document
+        order is preserved by rebuilding the mapping in place.
+
+        Returns:
+            ``False`` when the model is not defined or *new* already exists.
+        """
+        models = self._existing_section("models")
+        if models is None or old not in models or new in models:
+            return False
+        items = [(new if key == old else key, value) for key, value in models.items()]
+        models.clear()
+        models.update(items)
+        return True
+
     def delete_model(self, name: str) -> bool:
         """Remove model *name*, returning whether it was there."""
         models = self._existing_section("models")
@@ -421,6 +439,60 @@ class ConfigDocument:
                     item["capabilities"] = list(capabilities)
                 else:
                     item.pop("capabilities", None)
+            return True
+        return False
+
+    def set_lane_identity(
+        self,
+        model: str,
+        provider: str,
+        upstream: str | None,
+        *,
+        new_provider: str,
+        new_upstream: str | None,
+    ) -> bool:
+        """Change one lane's provider or upstream alias in place.
+
+        The lane keeps its weight, switch and capability override: only the
+        pair that identifies it changes.  A target pair another lane already
+        holds is refused rather than merged — two rows would become one.
+
+        Returns:
+            ``True`` when the lane was found, ``False`` otherwise.
+
+        Raises:
+            ConfigDocumentError: The entry has no lane list, or the target
+                lane already exists.
+        """
+        entry = self.model_entry(model)
+        if not isinstance(entry, dict) or not isinstance(entry.get("providers"), list):
+            raise ConfigDocumentError(
+                "Lanes are only supported for multi-provider models",
+                kind="not_multi_provider",
+            )
+        old = lane_key(provider, upstream)
+        target = lane_key(new_provider, new_upstream)
+        lanes = entry["providers"]
+        if not any(lane_of(item) == old for item in lanes):
+            return False
+        if target != old and any(lane_of(item) == target for item in lanes):
+            raise ConfigDocumentError(
+                f"Lane '{new_provider}"
+                f"{' → ' + new_upstream if new_upstream else ''}' already exists "
+                f"on model '{model}'",
+                kind="duplicate_lane",
+            )
+        for index, item in enumerate(entry["providers"]):
+            if lane_of(item) != old:
+                continue
+            if isinstance(item, str):
+                item = make_lane(item)
+                entry["providers"][index] = item
+            item["name"] = new_provider
+            if new_upstream:
+                item["upstream_model"] = new_upstream
+            else:
+                item.pop("upstream_model", None)
             return True
         return False
 
@@ -1166,6 +1238,9 @@ class ConfigDocument:
             "url_template",
             "stream_url_template",
             "max_tool_description_length",
+            "supports_custom_tools",
+            "hoist_system_messages",
+            "preflight_token_count",
             # The limits are entry-level fields, not the lane's: dropping
             # them would silently remove a cap from a model that lost one lane.
             *CONTEXT_WINDOW_KEYS,

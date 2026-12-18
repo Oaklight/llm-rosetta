@@ -2,7 +2,7 @@
 import { S } from './state.js';
 import { t, applyI18n, typeNamesMode } from './i18n.js';
 import { showsNoPasswordBanner, isStaleBuild } from './posture.js';
-import { api, _adminHeaders, showToast, closeModal, fmtBytesLong, _startInactivityTracking, _stopInactivityTracking, paintThemeButton } from './utils.js';
+import { api, _adminHeaders, showToast, closeModal, fmtBytesLong, _startInactivityTracking, _stopInactivityTracking, paintThemeButton , syncEnabledLabel } from './utils.js';
 import { renderShimSources } from '../tabs/shims.js';
 import { parseQuota, splitQuotas, quotaToDisplay, quotaToPayload } from './quota.js';
 
@@ -44,7 +44,11 @@ function openSettings() {
   const ar = document.getElementById('settingsAutoRefresh');
   if (ar) ar.value = localStorage.getItem('dashboardRefreshMs') || '3000';
   const ed = document.getElementById('settingsErrorDumps');
-  if (ed) { ed.checked = S.configData?.debug?.error_dumps !== false; ed.setAttribute('aria-checked', ed.checked); }
+  if (ed) {
+    ed.checked = S.configData?.debug?.error_dumps !== false;
+    ed.setAttribute('aria-checked', ed.checked);
+    syncEnabledLabel(ed);
+  }
   // Sync log retention
   if (S.configData?.server?.request_log) {
     const sm = document.getElementById('settingsSuccessMax');

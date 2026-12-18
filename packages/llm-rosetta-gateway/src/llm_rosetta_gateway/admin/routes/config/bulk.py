@@ -13,6 +13,22 @@ from .._shared import (
 )
 
 
+def _entry_meta(metadata: Any, model_id: str) -> dict[str, Any]:
+    """The per-model overrides row *model_id* sent, or an empty mapping."""
+    if not isinstance(metadata, dict):
+        return {}
+    value = metadata.get(model_id)
+    return value if isinstance(value, dict) else {}
+
+
+def _meta_capabilities(meta: dict[str, Any], default: Any) -> Any:
+    """The row's capabilities when valid, otherwise the batch default."""
+    caps = meta.get("capabilities")
+    if isinstance(caps, list) and caps and all(isinstance(c, str) for c in caps):
+        return caps
+    return default
+
+
 def _add_new_models(
     document: Any,
     models_to_add: list[str],
@@ -20,6 +36,7 @@ def _add_new_models(
     prefix: str,
     upstream_map: dict[str, str],
     body: dict[str, Any],
+    metadata: dict[str, Any] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Add new model entries through the document layer.
 
@@ -28,20 +45,34 @@ def _add_new_models(
     added: list[str] = []
     skipped: list[str] = []
     for model_id in models_to_add:
-        display_name = f"{prefix}{model_id}" if prefix else model_id
+        meta = _entry_meta(metadata, model_id)
+        default_name = f"{prefix}{model_id}" if prefix else model_id
+        alias = meta.get("alias")
+        display_name = (
+            alias.strip() if isinstance(alias, str) and alias.strip() else default_name
+        )
         if document.has_model(display_name):
             skipped.append(display_name)
             continue
-        model_type = body.get("type", "llm")
+        model_type = meta.get("type") or body.get("type", "llm")
         fields: dict[str, Any] = {
-            "capabilities": body.get("capabilities", ["text", "vision", "tools"]),
+            "capabilities": _meta_capabilities(
+                meta, body.get("capabilities", ["text", "vision", "tools"])
+            ),
         }
         if model_type != "llm":
             fields["type"] = model_type
+        upstream = meta.get("upstream_model")
+        if not isinstance(upstream, str) or not upstream:
+            upstream = _lane_upstream(model_id, prefix, upstream_map)
+        if not upstream and display_name != model_id:
+            # A custom alias is the client-facing name; the provider still
+            # expects the fetched model id unless the caller named another.
+            upstream = model_id
         document.set_model(
             display_name,
             provider,
-            upstream_model=_lane_upstream(model_id, prefix, upstream_map),
+            upstream_model=upstream,
             fields=fields,
         )
         added.append(display_name)
@@ -143,6 +174,7 @@ async def bulk_add_models(request: Any) -> Response:
     models_to_append: list[str] = body.get("models_append", [])
     prefix = body.get("prefix", "")
     upstream_map: dict[str, str] = body.get("upstream_map", {})
+    metadata: dict[str, Any] = body.get("metadata") or {}
 
     if not provider or (not models_to_add and not models_to_append):
         return JSONResponse(
@@ -173,13 +205,21 @@ async def bulk_add_models(request: Any) -> Response:
             prefix,
             upstream_map,
             body,
+            metadata,
         )
 
         # Append provider to existing models (multi-provider support)
         appended: list[str] = []
         ignored: list[str] = []
         for model_id in models_to_append:
-            display_name = f"{prefix}{model_id}" if prefix else model_id
+            meta = _entry_meta(metadata, model_id)
+            default_name = f"{prefix}{model_id}" if prefix else model_id
+            alias = meta.get("alias")
+            display_name = (
+                alias.strip()
+                if isinstance(alias, str) and alias.strip()
+                else default_name
+            )
             if not document.has_model(display_name):
                 continue
             result = _append_provider_to_model(
@@ -189,7 +229,10 @@ async def bulk_add_models(request: Any) -> Response:
                 model_id,
                 prefix,
                 upstream_map,
-                body.get("capabilities", ["text", "vision", "tools"]),
+                _meta_capabilities(
+                    meta, body.get("capabilities", ["text", "vision", "tools"])
+                ),
+                upstream=meta.get("upstream_model") or None,
             )
             if result == "appended":
                 appended.append(display_name)

@@ -185,6 +185,17 @@ tr:hover td { background: var(--surface-2); }
 .model-tab.active { font-weight:600;color:var(--accent);border-bottom-color:var(--accent); }
 .model-tab-content { display:none; }
 .model-tab-content.active { display:block; }
+.transform-grid { display:flex;flex-direction:column;gap:8px; }
+.transform-row { display:flex;align-items:center;gap:10px; }
+.transform-row > label { flex:1;min-width:0;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0;display:flex;align-items:center;gap:5px; }
+.transform-row > select, .transform-row > input { flex:0 0 170px;min-width:0; }
+.lane-upstream-row { display:flex;align-items:center;gap:6px; }
+.lane-upstream-row > input { flex:1;min-width:0; }
+.lane-model-menu { max-height:260px;overflow-y:auto; }
+.pd-edit { padding:4px 7px; }
+.cap-probe { border:1px solid transparent;border-radius:var(--radius-control);color:var(--text-dim); }
+.cap-probe:not(:disabled):hover { border-color:var(--accent);color:var(--accent);background:transparent; }
+
 .seg-count {
   margin-left:6px; font-size:10px; font-variant-numeric:tabular-nums;
   color:var(--text-dim); opacity:.75;
@@ -193,11 +204,17 @@ tr:hover td { background: var(--surface-2); }
 /* 106 rows: the column names must stay visible while the body scrolls. */
 @media (min-width: 769px) {
   #tab-models .table-scroll, #tab-keys .table-scroll {
-    max-height: calc(100vh - 200px); overflow-y: auto;
+    max-height: calc(100vh - 200px); overflow-y: auto; scrollbar-gutter: stable;
   }
   #tab-models thead th, #tab-keys thead th {
     position: sticky; top: 0; z-index: 3; background: var(--surface);
   }
+  /* Overlay scrollbars paint inside the container's right edge, over the
+     sticky header's last cell.  Keep that column clear of the bar on the
+     header and the body alike so the two stay aligned. */
+  #tab-models thead th:last-child, #tab-models tbody td:last-child,
+  #tab-keys #keysTableEl thead th:last-child,
+  #tab-keys #keysTableEl tbody td:last-child { padding-right: 22px; }
 }
 .seg-control { display:inline-flex;border:1px solid var(--hairline);border-radius:var(--radius-control);overflow:hidden; }
 /* An option owns no box of its own: a <button>, a <label> and a role="radio"
@@ -497,6 +514,28 @@ tr:hover td { background: var(--surface-2); }
 .chip { display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid var(--hairline);border-radius:var(--radius-control);font-size:var(--fs-xs);font-weight:500;cursor:pointer;user-select:none;transition:background .15s,color .15s,border-color .15s;background:var(--surface);color:var(--text-dim); }
 .chip:hover { border-color:var(--accent);color:var(--accent); }
 .chip.active { background:var(--accent);border-color:var(--accent);color:var(--accent-on); }
+/* Capability chips wear the same square-tag icon and ink as the model rows.
+   Off is neutral; on takes the capability's own hue, never the accent. */
+.chip.cap-chip { background:var(--surface);border-color:var(--hairline);color:var(--text-dim);--cap-ink:var(--text-dim); }
+.chip.cap-chip.cap-badge-vision { --cap-ink:var(--tag-magenta); }
+.chip.cap-chip.cap-badge-tools { --cap-ink:var(--tag-tools); }
+.chip.cap-chip.cap-badge-reasoning { --cap-ink:var(--tag-lime); }
+.chip.cap-chip.cap-badge-embedding { --cap-ink:var(--tag-info); }
+.chip.cap-chip.cap-badge-rerank { --cap-ink:var(--tag-warn); }
+.chip.cap-chip.cap-badge-decision { --cap-ink:var(--tag-decision); }
+.chip.cap-chip:hover { border-color:var(--cap-ink);color:var(--cap-ink); }
+.chip.cap-chip.active { color:var(--cap-ink);background:color-mix(in srgb, var(--cap-ink) 12%, transparent);border-color:color-mix(in srgb, var(--cap-ink) 35%, transparent); }
+.cap-chip-icon { display:inline-flex;align-items:center; }
+.cap-chip-icon svg { width:12px;height:12px;display:block; }
+/* The model-type switch is the same kind of control: neutral until selected,
+   then the type's own tag ink and icon. */
+.seg-control > *.model-type-option { color:var(--text-dim); }
+.seg-control > *.model-type-option.active { background:color-mix(in srgb, var(--type-ink, currentColor) 12%, transparent);color:var(--type-ink, var(--text)); }
+.seg-control > *.model-type-option.cap-badge-llm { --type-ink:var(--tag-pos); }
+.seg-control > *.model-type-option.cap-badge-embedding { --type-ink:var(--tag-info); }
+.seg-control > *.model-type-option.cap-badge-rerank { --type-ink:var(--tag-warn); }
+.seg-control > *.model-type-option.cap-badge-decision,
+.seg-control > *.model-type-option.cap-badge-decisions { --type-ink:var(--tag-decision); }
 /* Type-qualified so the `.modal input { width:100% }` rule cannot stretch the
    hidden checkbox across the dialog. */
 .chip input[type="checkbox"] { position:absolute;opacity:0;width:0;height:0;pointer-events:auto; }
@@ -659,9 +698,8 @@ tr:hover td { background: var(--surface-2); }
 #providerTable .pc-col-quota .pc-quota-bars .q-bar.red i{background:#d33}
 
 #providerTable .pc-col-num {
-  /* The count starts on the heading's line, like every other column in this
-     table: right-aligning it left a gap the heading never explains. */
-  text-align: left; font-variant-numeric: tabular-nums; color: var(--text);
+  /* The heading and the count share one centred axis in this narrow column. */
+  text-align: center; font-variant-numeric: tabular-nums; color: var(--text);
 }
 #providerTable .pc-badges { justify-content: center; flex-wrap: nowrap; }
 #providerTable .pc-toggle { position: relative; }
@@ -856,6 +894,16 @@ code.copyable:hover { background: var(--surface-2); }
   border-right: 0; border-top: 0; border-bottom: 0;
   transform: translateX(100%); transition: transform .18s ease;
 }
+/* The fetch drawer uses its full height: the provider/options rows keep
+   their height and the model list takes the remaining space, instead of
+   capping at 400px and leaving a blank band above the footer. */
+#fetchModelsModal > .modal { display: flex; flex-direction: column; overflow: hidden; }
+#fetchModelsModal > .modal > .panel-head,
+#fetchModelsModal > .modal > .panel-foot { flex: 0 0 auto; }
+#fetchModelsModal > .modal > .form-group { flex: 0 0 auto; }
+#fetchModelsModal #fetchModelsContent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#fetchModelsModal #fetchModelsContent > * { flex: 0 0 auto; }
+#fetchModelsModal #fetchModelsContent > .fetch-models-list { flex: 1 1 auto; min-height: 0; }
 #providerModal.open > .modal,
 #fetchModelsModal.open > .modal { transform: translateX(0); }
 /* ── The panel head and foot ──────────────────────────────────────────
@@ -1129,7 +1177,12 @@ canvas { width: 100%; height: 160px; }
 .search-select-menu .search-select-input, .menu-filter-input, .date-range-menu input {
   flex:0 0 auto !important; width:100%; height:28px;
 }
-.menu-filter-input { padding:5px 8px; border-bottom:1px solid var(--hairline); }
+.menu-filter-input {
+  padding:5px 8px; border-bottom:1px solid var(--hairline);
+  /* Keep the filter above the rows while a long menu scrolls. */
+  position:sticky; top:0; z-index:1; background:var(--surface);
+}
+.provider-picker-menu .menu-filter-input { margin-bottom:0; }
 .search-select-list { overflow-y:auto; min-height:0; }
 .search-select-list .menu-item { border-radius:var(--radius-control); }
 .search-select-list .menu-item.active { background:var(--surface-2); color:var(--text); }
@@ -1208,10 +1261,17 @@ canvas { width: 100%; height: 160px; }
   z-index: 60; background: var(--surface); border-left: 1px solid var(--hairline);
   border-radius: var(--card-radius) 0 0 var(--card-radius);
   --panel-pad-y: 16px; --panel-pad-x: 20px;
-  padding: var(--panel-pad-y) var(--panel-pad-x); overflow-y: auto;
+  padding: 0; overflow: hidden;
+  /* Header and tabs stay put; the active pane owns the one vertical scroll. */
+  display: flex; flex-direction: column;
   transform: translateX(100%); transition: transform .18s ease;
 }
-.model-drawer.open { transform: translateX(0); }
+/* The open drawer must drop its transform: any transform makes it the
+   containing block for position:fixed children, so the shared hint popups
+   (fixed to the viewport) landed a drawer-width off-screen and widened the
+   drawer into a horizontal scrollbar.  `none` still animates from the closed
+   translateX(100%), which interpolates against the identity. */
+.model-drawer.open { transform: none; }
 .model-drawer:focus-visible { outline: none; }
 .drawer-scrim { position: fixed; inset: 0; z-index: 59; background: var(--overlay); }
 @media (max-width: 700px) {
@@ -1227,6 +1287,21 @@ canvas { width: 100%; height: 160px; }
 #tab-models tbody tr.model-row-active { background: var(--surface-2); }
 #tab-models tbody tr.model-row-active > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .md-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+/* The pane fills the drawer under its fixed head/tabs and scrolls itself.
+   Padding belongs to the parts, not the drawer: the fixed head/tabs run
+   edge to edge, while the pane's negative-margin footer still reaches the
+   drawer edge inside its own padding box. */
+.model-drawer > .panel-head {
+  flex: 0 0 auto; position: static; margin: 0 0 16px;
+  padding: var(--panel-pad-y) var(--panel-pad-x) 12px;
+}
+.model-drawer > .md-tabs {
+  flex: 0 0 auto; margin: 0 0 14px; padding: 0 var(--panel-pad-x);
+}
+.model-drawer > .md-pane {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 0 var(--panel-pad-x) var(--panel-pad-y);
+}
 .md-pane[hidden] { display: none; }
 .md-tabs { display:flex; gap:2px; border-bottom:1px solid var(--hairline); margin:-4px 0 14px; }
 .md-tabs[hidden] { display:none; }
@@ -1257,6 +1332,15 @@ canvas { width: 100%; height: 160px; }
 }
 /* The panel's own header already names the form; the pane keeps the fields. */
 #modelDrawer .model-form > h3 { display: none; }
+/* The edit form is a fixed two-level head (form tabs and Save/Cancel) around
+   one scrolling tab pane, so switching tabs never requires scrolling back. */
+#modelDrawer .model-form:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+#modelDrawer .model-form > .model-tab-bar,
+#modelDrawer .model-form > .panel-foot { flex: 0 0 auto; }
+#modelDrawer .model-form > .model-tab-content {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+}
+#modelDrawer .model-form > .model-tab-content.active { display: block; }
 /* 480px of field is a stacked form, not a two-column one. */
 #modelDrawer .form-row { flex-direction: column; }
 .provider-menu { min-width: 480px; }
@@ -1285,7 +1369,7 @@ canvas { width: 100%; height: 160px; }
 /* The identity line shrinks and its name truncates: an inline-flex line kept
    its content width, so a long provider name ran over the switch beside it. */
 .provider-menu-row .pm-idline { display: flex; min-width: 0; max-width: 100%; }
-.provider-menu-row .pm-name { flex: 1 1 auto; min-width: 0; }
+.provider-menu-row .pm-name { flex: 0 1 auto; min-width: 0; }
 /* A single-provider row has no weight or remove: the test button takes the
    right edge, where it sits in a multi-provider row too.  The switch cell is
    reserved so a row that has one (`providers: [x]`) and one that does not
@@ -1643,6 +1727,20 @@ input.is-host-mismatch { border-color: var(--neg); }
 .facet-chips > div.active {
   background:var(--surface); color:var(--text); border-color:var(--hairline);
 }
+/* The Models page type filter wears the same type ink as the Providers
+   switch: selected takes the model type's own hue; All stays neutral. */
+.facet-chips > div.model-type-option { color:var(--text-dim); }
+.facet-chips > div.model-type-option:hover { color:var(--type-ink, var(--text)); }
+.facet-chips > div.model-type-option.active {
+  background:color-mix(in srgb, var(--type-ink, currentColor) 12%, transparent);
+  color:var(--type-ink, var(--text));
+  border-color:color-mix(in srgb, var(--type-ink, currentColor) 35%, transparent);
+}
+.facet-chips > div.model-type-option.cap-badge-llm { --type-ink:var(--tag-pos); }
+.facet-chips > div.model-type-option.cap-badge-embedding { --type-ink:var(--tag-info); }
+.facet-chips > div.model-type-option.cap-badge-rerank { --type-ink:var(--tag-warn); }
+.facet-chips > div.model-type-option.cap-badge-decision,
+.facet-chips > div.model-type-option.cap-badge-decisions { --type-ink:var(--tag-decision); }
 /* The dump filters are a row of selects, not the model panel's two-row form. */
 #dumpToolbar input { flex:1;min-width:120px;font-family:var(--mono); }
 /* The id box is a lookup, not a filter over the list: it keeps its size. */
@@ -1820,11 +1918,40 @@ input.is-host-mismatch { border-color: var(--neg); }
 .model-count, .provider-count { font-size:12px;color:var(--text-dim);margin-left:auto; }
 
 /* Fetch models modal */
-.fetch-models-list { max-height:400px;overflow-y:auto;border:1px solid var(--hairline);border-radius:var(--radius);margin:8px 0; }
-.fetch-models-list label { display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--hairline);font-size:13px;font-family:var(--mono);cursor:pointer; }
-.fetch-models-list label:hover { background:var(--surface-2); }
-.fetch-models-list label:last-child { border-bottom:none; }
+.fetch-models-list { flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;border:1px solid var(--hairline);border-radius:var(--radius);margin:8px 0; }
+/* A legacy plain-row label; the structured row's inner labels are controls,
+   not whole-row rows, so they must not inherit row padding or borders. */
+.fetch-models-list > label { display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--hairline);font-size:13px;font-family:var(--mono);cursor:pointer; }
+.fetch-models-list > label:hover { background:var(--surface-2); }
+.fetch-models-list > label:last-child { border-bottom:none; }
 .fetch-models-list input[type="checkbox"] { flex-shrink:0; }
+.fetch-row { padding:4px 8px;border-bottom:1px solid var(--hairline); }
+.fetch-row:last-child { border-bottom:none; }
+.fetch-row:hover { background:var(--surface-2); }
+.fetch-row-head { display:flex;align-items:center;gap:6px;min-height:22px;font-size:12px;font-family:var(--mono);cursor:pointer; }
+.fetch-row-head input[type="checkbox"] { flex-shrink:0;width:15px;height:15px; }
+.fetch-row-id { font-family:var(--mono); }
+.fetch-upstream { font-size:11px;color:var(--text-dim); }
+.existing-tag,.add-provider-tag,.new-model-tag { font-size:11px;color:var(--text-dim); }
+.add-provider-tag { color:var(--info); }
+.new-model-tag { color:var(--accent); }
+.fetch-mode { display:inline-flex;align-items:center;gap:6px; }
+.fetch-mode label { display:inline-flex;align-items:center;gap:3px;white-space:nowrap;cursor:pointer;font-size:11px; }
+.fetch-mode input { margin:0; }
+.fetch-alias-error { color:var(--neg);font-size:10px;white-space:nowrap; }
+.fetch-row.is-invalid .fetch-alias-input { border-color:var(--neg); }
+/* Alias and per-row capabilities belong to a selected row: show them only
+   while its checkbox is checked so an unchecked entry is one compact line. */
+.fetch-row-options { display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 0 21px;font-size:11px;color:var(--text-dim); }
+.fetch-row:has(.fetch-row-check:checked) .fetch-row-options { display:flex; }
+.fetch-alias-wrap { display:flex;align-items:center;gap:4px;margin:0;padding:0;border:0;font-size:11px;text-transform:none;letter-spacing:0;white-space:nowrap; }
+.fetch-alias-input { width:150px;padding:2px 4px;font-size:11px;font-family:var(--mono); }
+.fetch-alias-fixed { font-family:var(--mono);color:var(--text); }
+.fetch-row-caps { display:flex;align-items:center;gap:2px;flex-wrap:wrap; }
+.fetch-cap { display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 5px;border:1px solid var(--hairline);border-radius:var(--radius-control);font-size:10px;line-height:1;cursor:pointer;color:var(--text-dim);white-space:nowrap; }
+.fetch-cap input[type="checkbox"] { width:11px;height:11px;margin:0;accent-color:var(--accent); }
+.fetch-cap.active { border-color:color-mix(in srgb, var(--accent) 45%, var(--hairline));color:var(--text);background:color-mix(in srgb, var(--accent) 8%, transparent); }
+
 /* The fetch dialog's row is the shared toolbar; only the field's own width
    is local to it (#1535). */
 #fetchModelsContent .toolbar input { flex:1;min-width:120px;max-width:200px;font-family:var(--mono); }
@@ -2742,14 +2869,24 @@ button.shim-update.unknown { color: var(--tag-warn); }
    figures that no longer apply are dimmed — a whole-row fade makes the switch
    itself look unusable. */
 .routing-route-row.is-excluded { background: var(--surface); }
-.routing-route-row.is-excluded .routing-lane-id b { color: var(--text-muted); }
+.routing-route-row.is-excluded .routing-lane-id b,
+.routing-route-row.is-excluded .routing-lane-link { color: var(--text-muted); }
+/* A lane switched off on the Providers page is shown with a dimmed switch even
+   when the lane's own flag is on: its checked colour would otherwise promise
+   traffic the provider cannot serve.  The input stays live: flipping it edits
+   the model's lane flag, which takes effect when the provider returns. */
+.routing-route-row.is-provider-off .routing-switch input:checked + .slider {
+  filter: grayscale(1); opacity: .55;
+}
 .routing-route-row.is-excluded .routing-stepper,
 .routing-route-row.is-excluded .routing-allowance,
 .routing-route-row.is-excluded .routing-share { color: var(--text-dim); }
 .routing-switch { flex: none; }
-.routing-who b {
+.routing-who b,
+.routing-lane-link {
   display: block; font-weight: 500; font-size: 13px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; max-width: 100%;
 }
 .routing-who small {
   display: block; font-family: var(--mono); font-size: 11px; color: var(--text-muted);

@@ -8,6 +8,32 @@
  * of them stretched its neighbours open, the other did not.
  */
 
+/** Configs by root+card+attr, so an outside click can close every open card. */
+const _configs = new Map();
+let _outsideBound = false;
+
+function _bindOutsideDismiss() {
+  if (_outsideBound || typeof document === 'undefined') return;
+  _outsideBound = true;
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    for (const cfg of _configs.values()) {
+      for (const el of document.querySelectorAll(
+        `${cfg.root} ${cfg.card}.${cfg.openClass}`,
+      )) {
+        if (el.contains(target)) continue;
+        const key = el.dataset[cfg.attr];
+        if (key !== undefined) cfg.open.delete(key);
+        el.classList.remove(cfg.openClass);
+        el.querySelector(cfg.head)?.setAttribute('aria-expanded', 'false');
+        const body = el.querySelector(cfg.body);
+        if (body) body.hidden = true;
+      }
+    }
+  });
+}
+
 /**
  * Toggle one card and remember the choice for the next repaint.
  *
@@ -31,6 +57,10 @@ export function toggleCard({
 }) {
   const el = [...document.querySelectorAll(`${root} ${card}`)]
     .find((c) => c.dataset[attr] === key);
+  _configs.set(`${root}|${card}|${attr}`, {
+    root, card, attr, open, head, body, openClass,
+  });
+  _bindOutsideDismiss();
   const next = !open.has(key);
   if (next) open.add(key); else open.delete(key);
   if (!el) return next;

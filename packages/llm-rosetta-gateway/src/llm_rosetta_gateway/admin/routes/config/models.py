@@ -102,6 +102,15 @@ async def bulk_update_models(request: Any) -> Response:
     )
 
 
+#: Provider-level transform switches a model entry may override.  ``None`` in
+#: a request body means "inherit from the provider" and removes the key.
+_MODEL_TRANSFORM_FLAGS = (
+    "supports_custom_tools",
+    "hoist_system_messages",
+    "preflight_token_count",
+)
+
+
 def _model_fields(
     body: dict[str, Any],
     existing: dict[str, Any] | None = None,
@@ -134,6 +143,11 @@ def _model_fields(
         fields["flatten_system"] = bool(body["flatten_system"])
     if body.get("timeout") not in (None, ""):
         fields["timeout"] = float(body["timeout"])
+    for flag_key in _MODEL_TRANSFORM_FLAGS:
+        if body.get(flag_key) is not None:
+            fields[flag_key] = bool(body[flag_key])
+    if body.get("max_tool_description_length") not in (None, ""):
+        fields["max_tool_description_length"] = int(body["max_tool_description_length"])
     reasoning_override = body.get("reasoning_override")
     if isinstance(reasoning_override, dict):
         cleaned = {k: v for k, v in reasoning_override.items() if v is not None}
@@ -277,6 +291,21 @@ def _apply_model_overrides(entry: dict[str, Any], body: dict[str, Any]) -> None:
         entry["timeout"] = float(body["timeout"])
     elif "timeout" in entry and "timeout" in body:
         del entry["timeout"]
+    # The tri-state switches: an explicit null clears the override so the
+    # model inherits the provider's value again.
+    for flag_key in _MODEL_TRANSFORM_FLAGS:
+        if flag_key not in body:
+            continue
+        if body[flag_key] is None:
+            entry.pop(flag_key, None)
+        else:
+            entry[flag_key] = bool(body[flag_key])
+    if "max_tool_description_length" in body:
+        raw_mtdl = body["max_tool_description_length"]
+        if raw_mtdl in (None, ""):
+            entry.pop("max_tool_description_length", None)
+        else:
+            entry["max_tool_description_length"] = int(raw_mtdl)
     reasoning_override = body.get("reasoning_override")
     if isinstance(reasoning_override, dict):
         cleaned = {k: v for k, v in reasoning_override.items() if v is not None}
@@ -462,7 +491,10 @@ async def put_model(request: Any, **kwargs: Any) -> Response:
                 merged = True
                 ctx.commit()
             else:
-                document.delete_model(rename_from)
+                # Move the entry whole: a delete plus a fresh write would
+                # rebuild it from the single lane the editor named and lose
+                # every other lane on a multi-provider model.
+                document.rename_model(rename_from, name)
 
         if not merged:
             err, merged = _write_model_entry(document, name, provider, body)

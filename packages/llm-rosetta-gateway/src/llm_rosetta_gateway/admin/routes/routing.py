@@ -369,7 +369,32 @@ async def list_routable_models(request: Any, **kwargs: Any) -> Response:
     )
 
 
-def _lane_row(config: Any, entry: Any, answer: Any, share: float) -> dict[str, Any]:
+def _lane_upstream(config: Any, model: str, entry: Any) -> str | None:
+    """The lane identity the model entry stores for one candidate.
+
+    A single-provider entry keeps its upstream at the entry level, which the
+    route candidate does not carry; the document's declared lanes do.  The
+    board needs it to address the lane on writes, so a lane without its own
+    upstream falls back to the matching declared lane when the provider is
+    named only once.
+    """
+    upstream = entry.upstream_model
+    if upstream:
+        return upstream
+    lanes = (getattr(config, "declared_model_lanes", {}) or {}).get(model) or []
+    named = [lane for lane in lanes if lane.get("name") == entry.name]
+    if len(named) == 1:
+        return named[0].get("upstream_model")
+    return upstream
+
+
+def _lane_row(
+    config: Any,
+    entry: Any,
+    answer: Any,
+    share: float,
+    upstream_model: str | None = None,
+) -> dict[str, Any]:
     """One candidate as the board draws it: what the selector will do with it."""
     pinfo = config.providers.get(entry.name)
     allowance = catalogue().provider_allowance(pinfo) if pinfo is not None else None
@@ -395,7 +420,9 @@ def _lane_row(config: Any, entry: Any, answer: Any, share: float) -> dict[str, A
         # can say where a provider actually goes.
         "format": getattr(config, "provider_types", {}).get(entry.name),
         "shim": getattr(config, "provider_shim_names", {}).get(entry.name),
-        "upstream_model": entry.upstream_model,
+        "upstream_model": (
+            upstream_model if upstream_model is not None else entry.upstream_model
+        ),
         # Whether this lane can report an allowance at all: a probe that has
         # not answered yet and a lane with no probe are both ``headroom:
         # None``, and the panel words them differently.
@@ -409,14 +436,17 @@ def _lane_row(config: Any, entry: Any, answer: Any, share: float) -> dict[str, A
 def _excluded_lane_row(config: Any, lane: dict[str, Any]) -> dict[str, Any]:
     """One declared lane the selector cannot offer, and why.
 
-    A lane leaves the route in three ways, and the row has to say which one:
+    A lane leaves the route in four ways, and the row has to say which one:
+    this lane's own switch is off; the model entry itself is switched off;
     the provider is switched off everywhere; the gateway disabled it itself on
-    a load-time fault (the marker says what it saw); or this model's own entry
-    turns it off, which is not the provider's switch at all.
+    a load-time fault (the marker says what it saw); or the provider is not
+    declared.  The lane's switch is only its own flag; a model-level or
+    provider-level off is reported beside it, the way the Models page does.
 
     Args:
         config: The gateway config, for the provider's own entry.
-        lane: ``{"name", "weight", "enabled"}`` from ``declared_model_lanes``.
+        lane: ``{"name", "upstream_model", "weight", "enabled"}`` from
+            ``declared_model_lanes``.
 
     Returns:
         A row shaped like :func:`_lane_row`, with no traffic figures.
@@ -426,6 +456,8 @@ def _excluded_lane_row(config: Any, lane: dict[str, Any]) -> dict[str, Any]:
     marker = cfg.get("_auto_disabled")
     if lane.get("enabled") is False:
         kind, reason = "entry", "switched off on this model"
+    elif lane.get("model_enabled") is False:
+        kind, reason = "model", "switched off in the model list"
     elif isinstance(marker, dict) and marker.get("reason"):
         kind, reason = "auto", str(marker["reason"])
     elif cfg.get("enabled", True) is False:
@@ -448,7 +480,7 @@ def _excluded_lane_row(config: Any, lane: dict[str, Any]) -> dict[str, Any]:
         "windows": [],
         "format": cfg.get("type"),
         "shim": cfg.get("shim"),
-        "upstream_model": None,
+        "upstream_model": lane.get("upstream_model"),
         "probe": False,
         "excluded": True,
     }
@@ -493,7 +525,13 @@ async def get_model_routing(request: Any, **kwargs: Any) -> Response:
     shares = _expected_shares(route, lanes)
 
     providers = [
-        _lane_row(config, entry, answer, shares[index])
+        _lane_row(
+            config,
+            entry,
+            answer,
+            shares[index],
+            upstream_model=_lane_upstream(config, model, entry),
+        )
         for index, (entry, answer, _factor, _eligible) in enumerate(lanes)
     ]
     # A lane the document declares but the route does not carry is still the

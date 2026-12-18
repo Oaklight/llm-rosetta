@@ -393,21 +393,36 @@ def resolve(
         # must see the field under test.  This lives in resolution rather than
         # on the returned route so a failover re-resolution keeps it too.
         caps = ["text", "vision", "tools", "reasoning"]
-    custom_tools = config.provider_supports_custom_tools.get(
-        provider_name, _shim.tools.custom_tools if _shim else False
+    _model_custom_tools = getattr(config, "model_supports_custom_tools", {}).get(model)
+    custom_tools = (
+        _model_custom_tools
+        if _model_custom_tools is not None
+        else config.provider_supports_custom_tools.get(
+            provider_name, _shim.tools.custom_tools if _shim else False
+        )
     )
     allow_widening = config.provider_allow_permission_widening.get(provider_name, False)
-    hoist_system = config.provider_hoist_system_messages.get(
-        provider_name, _shim.hoist_system_messages if _shim else True
+    _model_hoist = getattr(config, "model_hoist_system_messages", {}).get(model)
+    hoist_system = (
+        _model_hoist
+        if _model_hoist is not None
+        else config.provider_hoist_system_messages.get(
+            provider_name, _shim.hoist_system_messages if _shim else True
+        )
     )
     # A format whose wire has no inline system role cannot honour an off
     # switch: the system message would be dropped.  Its requirement outranks
-    # the shim and the per-provider override, and the admin panel shows the
-    # switch locked on for such a provider.
+    # the shim, the per-provider and the per-model override, and the admin
+    # panel shows the switch locked on for such a provider.
     _target_spec = spec_for("llm", resolve_format(provider_type))
     if _target_spec is not None and _target_spec.requires_system_hoist:
         hoist_system = True
-    preflight = config.provider_preflight_token_count.get(provider_name, False)
+    _model_preflight = getattr(config, "model_preflight_token_count", {}).get(model)
+    preflight = (
+        _model_preflight
+        if _model_preflight is not None
+        else config.provider_preflight_token_count.get(provider_name, False)
+    )
 
     _mtdl_model = config.model_max_tool_description_length.get(model)
     _mtdl_prov = config.provider_max_tool_description_length.get(provider_name)

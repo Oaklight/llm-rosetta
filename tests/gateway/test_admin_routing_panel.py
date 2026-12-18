@@ -645,6 +645,76 @@ class TestGetModelRouting:
         assert response.status_code == 200
         assert json.loads(response.body)["decisions"] == []
 
+    @pytest.mark.asyncio
+    async def test_an_excluded_lane_keeps_its_upstream_alias(self):
+        route = _route(ProviderEntry(name="a"))
+        request = _request(models={"m": route}, providers={"a": _provider("a")})
+        request.app.gateway_config.declared_model_lanes = {
+            "m": [
+                {"name": "a", "upstream_model": None, "weight": 1, "enabled": True},
+                {
+                    "name": "off",
+                    "upstream_model": "vendor/x",
+                    "weight": 1,
+                    "enabled": False,
+                },
+            ]
+        }
+        request.app.gateway_config.raw_providers = {
+            "off": {"type": "chat_completions", "enabled": True}
+        }
+
+        payload = json.loads((await get_model_routing(request)).body)
+        rows = {row["name"]: row for row in payload["providers"]}
+
+        assert rows["off"]["upstream_model"] == "vendor/x"
+        assert rows["off"]["reason_kind"] == "entry"
+
+    @pytest.mark.asyncio
+    async def test_a_model_level_off_is_named_apart_from_the_lane_switch(self):
+        request = _request(models={}, providers={"a": _provider("a")})
+        request.app.gateway_config.declared_model_lanes = {
+            "m": [
+                {
+                    "name": "a",
+                    "upstream_model": "vendor/x",
+                    "weight": 1,
+                    "enabled": True,
+                    "model_enabled": False,
+                }
+            ]
+        }
+        request.app.gateway_config.raw_providers = {
+            "a": {"type": "chat_completions", "enabled": True}
+        }
+
+        payload = json.loads((await get_model_routing(request)).body)
+        row = payload["providers"][0]
+
+        assert row["reason_kind"] == "model"
+        assert row["upstream_model"] == "vendor/x"
+
+    @pytest.mark.asyncio
+    async def test_a_single_provider_lane_carries_its_entry_upstream(self):
+        request = _request(
+            models={"m": _route(ProviderEntry(name="a"))},
+            providers={"a": _provider("a")},
+        )
+        request.app.gateway_config.declared_model_lanes = {
+            "m": [
+                {
+                    "name": "a",
+                    "upstream_model": "vendor/x",
+                    "weight": 1,
+                    "enabled": True,
+                }
+            ]
+        }
+
+        payload = json.loads((await get_model_routing(request)).body)
+
+        assert payload["providers"][0]["upstream_model"] == "vendor/x"
+
 
 class TestRoutableModels:
     """The picker lists what the gateway can route, not every config key."""

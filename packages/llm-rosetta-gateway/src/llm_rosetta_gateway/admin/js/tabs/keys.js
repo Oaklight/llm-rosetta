@@ -1,7 +1,7 @@
 import { S } from '../core/state.js';
 import { filteredEmptyRowHtml } from '../core/empty.js';
 import { t } from '../core/i18n.js';
-import { api, showToast, closeModal, openModal, esc, fmtTokens, inlineConfirm, withBusyButton } from '../core/utils.js';
+import { api, showToast, closeModal, openModal, esc, fmtTokens, confirmDialog, withBusyButton } from '../core/utils.js';
 import { syncAriaSort, sortByKey } from '../core/sort.js';
 import { createPager } from '../core/pager.js';
 import { jsArg, html, raw, render } from '../core/html.js';
@@ -356,7 +356,7 @@ window.onKeysPageSizeChange = onKeysPageSizeChange;
 async function bulkDeleteKeys() {
   const ids = [...S._selectedKeyIds];
   if (!ids.length) return;
-  if (!confirm(t('confirm.bulkDelete', {count: ids.length}))) return;
+  if (!await confirmDialog(t('confirm.bulkDelete', {count: ids.length}), { danger: true })) return;
   let ok = 0;
   for (const id of ids) {
     try {
@@ -584,24 +584,27 @@ async function _saveKeyLabel() {
   }
 }
 
-function deleteKey(id, label, btn) {
-  if (!btn) { _doDeleteKey(id, label); return; }
-  inlineConfirm(btn, () => _doDeleteKey(id, label));
+async function deleteKey(id, label) {
+  if (!await confirmDialog(t('confirm.deleteKey', {label}), {
+    danger: true, confirmLabel: t('btn.delete'),
+  })) return;
+  await _doDeleteKey(id, label);
 }
 
-function rotateKey(id, label, btn) {
-  inlineConfirm(btn, async () => {
-    const res = await api.post(`/admin/api/keys/${encodeURIComponent(id)}/rotate`);
-    if (res.ok) {
-      showToast(t('toast.keyRotated', {label}));
-      // Show the new key for one-time copy
-      document.getElementById('createdKeyValue').value = res.key;
-      openModal('keyCreatedModal');
-      loadKeys();
-    } else {
-      showToast(res.error || t('toast.error'), 'error');
-    }
-  });
+async function rotateKey(id, label) {
+  if (!await confirmDialog(t('confirm.rotateKey', {label}), {
+    confirmLabel: t('btn.rotate'),
+  })) return;
+  const res = await api.post(`/admin/api/keys/${encodeURIComponent(id)}/rotate`);
+  if (res.ok) {
+    showToast(t('toast.keyRotated', {label}));
+    // Show the new key for one-time copy
+    document.getElementById('createdKeyValue').value = res.key;
+    openModal('keyCreatedModal');
+    loadKeys();
+  } else {
+    showToast(res.error || t('toast.error'), 'error');
+  }
 }
 
 async function backfillKeysLastUsed() {

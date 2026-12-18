@@ -10,7 +10,7 @@
 
 import { S } from './state.js';
 import { t } from './i18n.js';
-import { api, showToast, openModal, closeModal, esc } from './utils.js';
+import { api, showToast, openModal, closeModal, confirmDialog, esc } from './utils.js';
 import { safeUrl } from './html.js';
 import { normaliseVersion, parseChangelog, renderEntryHtml } from './changelog.js';
 
@@ -64,7 +64,27 @@ function _docsLang() {
 
 // ===================== The bubble =====================
 
+let _dismissBound = false;
+
+/** Outside click and Escape close the update bubble, like every popup. */
+function _bindDismiss() {
+  if (_dismissBound || typeof document === 'undefined') return;
+  _dismissBound = true;
+  document.addEventListener('click', (event) => {
+    const pop = document.getElementById('updatePopover');
+    if (!pop || pop.hidden) return;
+    const target = event.target;
+    if (target && typeof target.closest === 'function'
+        && (target.closest('#updatePopover') || target.closest('#updateBadge'))) return;
+    closeUpdatePopover();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeUpdatePopover();
+  });
+}
+
 export async function initUpdates() {
+  _bindDismiss();
   let payload;
   try { payload = await api.get('/admin/api/updates'); } catch { return; }
   _payload = payload;
@@ -92,6 +112,7 @@ function _paintBadge() {
 }
 
 export function toggleUpdatePopover() {
+  _bindDismiss();
   const pop = document.getElementById('updatePopover');
   if (!pop) return;
   if (!pop.hidden) { pop.hidden = true; return; }
@@ -140,7 +161,7 @@ function _renderPopover() {
 export async function applyUpdate() {
   const target = _target();
   if (!target) return;
-  if (!window.confirm(t('confirm.selfUpdate', {version: target.version}))) return;
+  if (!await confirmDialog(t('confirm.selfUpdate', {version: target.version}))) return;
   const button = document.getElementById('updateApplyBtn');
   if (button) { button.disabled = true; button.textContent = t('update.applying'); }
   // `api.post` resolves even when the request failed, so the failure branches
@@ -164,7 +185,7 @@ export async function applyUpdate() {
 
 /** Restart the gateway in place, without installing anything. */
 export async function restartGateway() {
-  if (!window.confirm(t('confirm.restart'))) return;
+  if (!await confirmDialog(t('confirm.restart'))) return;
   // `api.post` resolves even when the request failed, so check the answer.
   const result = await api.post('/admin/api/restart', {});
   if (!result || result.status !== 'restarting') {

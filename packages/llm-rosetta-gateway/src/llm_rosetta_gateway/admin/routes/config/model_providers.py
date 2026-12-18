@@ -248,6 +248,74 @@ def _validate_weight(raw: Any) -> tuple[int | None, Response | None]:
 _UNSET: Any = object()
 
 
+def _apply_single_lane_update(
+    document: Any,
+    name: str,
+    weight: int | None,
+    enabled: bool | None,
+    capabilities: Any,
+    new_provider: str | None,
+    new_upstream: str | None,
+) -> Response | None:
+    """Apply a switch to a single-provider entry, refusing lane-list fields."""
+    if new_provider is not None or new_upstream is not None:
+        return JSONResponse(
+            {"error": "Lanes are only supported for multi-provider models"},
+            status_code=400,
+        )
+    if weight is not None or capabilities is not _UNSET:
+        return JSONResponse(
+            {"error": "Weights are only supported for multi-provider models"},
+            status_code=400,
+        )
+    if enabled is None:
+        return JSONResponse(
+            {"error": "One of 'weight', 'enabled' or 'capabilities' is required"},
+            status_code=400,
+        )
+    document.set_model_enabled(name, enabled)
+    return None
+
+
+def _apply_lane_identity(
+    document: Any,
+    name: str,
+    provider: str,
+    upstream: str | None,
+    lane: Any,
+    new_provider: str | None,
+    new_upstream: str | None,
+) -> tuple[str, Any, Response | None]:
+    """Move a lane to a new provider or upstream, or keep it as it was."""
+    if new_provider is None and new_upstream is None:
+        return provider, lane, None
+    target_provider = new_provider or provider
+    target_upstream = (upstream if new_upstream is None else new_upstream) or None
+    if target_provider == provider and target_upstream == lane[1]:
+        return provider, lane, None
+    try:
+        found = document.set_lane_identity(
+            name,
+            provider,
+            lane[1],
+            new_provider=target_provider,
+            new_upstream=target_upstream,
+        )
+    except ValueError as exc:
+        status = 409 if getattr(exc, "kind", None) == "duplicate_lane" else 400
+        return provider, lane, JSONResponse({"error": str(exc)}, status_code=status)
+    if not found:
+        return (
+            provider,
+            lane,
+            JSONResponse(
+                {"error": f"Provider '{provider}' not found on model '{name}'"},
+                status_code=404,
+            ),
+        )
+    return target_provider, (target_provider, target_upstream), None
+
+
 def _apply_lane_update(
     document: Any,
     name: str,
@@ -256,20 +324,33 @@ def _apply_lane_update(
     weight: int | None,
     enabled: bool | None,
     capabilities: Any,
+    new_provider: str | None = None,
+    new_upstream: str | None = None,
 ) -> Response | None:
-    """Apply one lane's weight, switch or capabilities, or say why not."""
+    """Apply one lane's identity, weight, switch or capabilities, or say why not."""
     if not document.has_model(name):
         return JSONResponse({"error": f"Model '{name}' not found"}, status_code=404)
     existing = document.model_entry(name)
-    if not isinstance(existing, dict) or "providers" not in existing:
-        return JSONResponse(
-            {"error": "Weights are only supported for multi-provider models"},
-            status_code=400,
-        )
+    has_lanes = isinstance(existing, dict) and isinstance(
+        existing.get("providers"), list
+    )
     try:
-        lane = document.resolve_lane(name, provider, upstream)
+        lane = document.resolve_lane(name, provider, upstream or None)
     except ValueError as exc:
         return _target_lane_error(name, provider, exc)
+    if not has_lanes:
+        # A single-provider entry has no lane list: its entry-level switch is
+        # the lane's switch, so this writes the model-level flag instead of
+        # demanding a rewrite into ``providers[]``.  Weight and capability
+        # overrides still need a lane list.
+        return _apply_single_lane_update(
+            document, name, weight, enabled, capabilities, new_provider, new_upstream
+        )
+    provider, lane, error = _apply_lane_identity(
+        document, name, provider, upstream, lane, new_provider, new_upstream
+    )
+    if error is not None:
+        return error
     try:
         found = document.set_lane_attrs(
             name,
@@ -336,7 +417,26 @@ async def update_model_provider(request: Any, **kwargs: Any) -> Response:
             )
         capabilities = names
 
-    if weight is None and enabled is None and capabilities is _UNSET:
+    new_provider = body.get("new_provider")
+    if new_provider is not None and (
+        not isinstance(new_provider, str) or not new_provider
+    ):
+        return JSONResponse(
+            {"error": "'new_provider' must be a non-empty string"}, status_code=400
+        )
+    new_upstream = body.get("new_upstream_model")
+    if new_upstream is not None and not isinstance(new_upstream, str):
+        return JSONResponse(
+            {"error": "'new_upstream_model' must be a string"}, status_code=400
+        )
+
+    if (
+        weight is None
+        and enabled is None
+        and capabilities is _UNSET
+        and new_provider is None
+        and new_upstream is None
+    ):
         return JSONResponse(
             {"error": "One of 'weight', 'enabled' or 'capabilities' is required"},
             status_code=400,
@@ -349,7 +449,15 @@ async def update_model_provider(request: Any, **kwargs: Any) -> Response:
         assert document is not None
 
         err_resp = _apply_lane_update(
-            document, name, provider, upstream, weight, enabled, capabilities
+            document,
+            name,
+            provider,
+            upstream,
+            weight,
+            enabled,
+            capabilities,
+            new_provider=new_provider,
+            new_upstream=new_upstream,
         )
         if err_resp is not None:
             return err_resp
@@ -363,8 +471,8 @@ async def update_model_provider(request: Any, **kwargs: Any) -> Response:
         {
             "ok": True,
             "model": name,
-            "provider": provider,
-            "upstream_model": upstream,
+            "provider": new_provider or provider,
+            "upstream_model": (new_upstream if new_upstream is not None else upstream),
             "weight": weight,
             "enabled": enabled,
             "capabilities": (None if capabilities is _UNSET else capabilities),

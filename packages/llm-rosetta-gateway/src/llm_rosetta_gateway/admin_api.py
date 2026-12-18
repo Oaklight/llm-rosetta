@@ -417,6 +417,10 @@ class AdminConfigDocument(Protocol):
         """Turn model *name* on or off."""
         ...
 
+    def rename_model(self, old: str, new: str) -> bool:
+        """Move model *old* to *new*, keeping every lane of the entry."""
+        ...
+
     def delete_model(self, name: str) -> bool:
         """Remove model *name*, returning whether it was there."""
         ...

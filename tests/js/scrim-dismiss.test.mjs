@@ -230,7 +230,7 @@ test('pending additions and removals block the scrim until reverted', async () =
   globalThis.localStorage = { getItem: () => null };
   document.documentElement = { getAttribute: () => null };
   document.getElementById = () => ({});
-  document.querySelectorAll = selector => selector === '#fetchModelsList input[type="checkbox"]' ? [existing, added] : [];
+  document.querySelectorAll = selector => selector.includes('#fetchModelsList') ? [existing, added] : [];
   await import('../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/components/fetch-models.js');
   panel.querySelectorAll = selector => {
     assert.equal(selector, '[data-dialog-edits="selection"] input[type="checkbox"]');
