@@ -1663,9 +1663,9 @@ function renderModels() {
       <td class="model-name-cell" role="cell" aria-labelledby="sortName">
         <div class="mn-inner">
           <code class="copyable" role="button" tabindex="0"
-                title="${esc(upstream ? name + ' → ' + upstream : name)}"
-                onclick="openModelDrawer(${jsArg(name)})"
-                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openModelDrawer(${jsArg(name)})}">${esc(name)}</code>
+                title="${esc(upstream ? name + ' → ' + upstream : name)} · ${esc(t('hint.copyModelName'))}"
+                onclick="event.stopPropagation();copyText(${jsArg(name)})"
+                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();copyText(${jsArg(name)})}">${esc(name)}</code>
           <span class="mn-badges">${typeBadge}${capBadges}</span>
         </div>
       </td>
