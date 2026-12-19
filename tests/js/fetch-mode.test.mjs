@@ -148,7 +148,7 @@ test('editing a row auto-checks it and the batch panel stays pinned/collapsible'
   assert.match(CSS, /\.fetch-batch \{[^}]*flex:0 0 auto/);
   assert.match(CSS, /\.fetch-batch\.is-collapsed \.fetch-batch-body \{ display:none; \}/);
   assert.match(I18N, /'fetch\.batchTitle':'批量设置'/);
-  assert.match(I18N, /'fetch\.batchHint':'应用于所有选中的模型/);
+  assert.match(I18N, /'fetch\.batchHint':'应用于未单独设置的选中行；行自身的别名、类型与能力优先/);
   for (const key of ['fetch.customBadge', 'fetch.batchOverrideCount', 'fetch.toggleBatch']) {
     assert.ok(I18N.split(`'${key}':`).length - 1 >= 2, `${key} is in both dictionaries`);
   }
@@ -160,4 +160,12 @@ test('fetch modal header keeps its column alignment classes', () => {
   assert.match(html, /id="fetchBatchToggle"/);
   assert.match(html, /id="fetchBatchOverrides"/);
   assert.match(html, /id="fetchModelsLoading"[^>]*data-i18n="fetch\.loading"/);
+});
+
+test('batch settings start collapsed and reopen collapsed', () => {
+  const html = read('admin.html');
+  assert.match(html, /<div class="fetch-batch is-collapsed" id="fetchBatch">/);
+  assert.match(html, /id="fetchBatchToggle"[^>]*aria-expanded="false"/);
+  const open = bodyOf(FETCH, 'function openFetchModelsModal(');
+  assert.match(open, /toggleFetchBatch\(false\)/);
 });

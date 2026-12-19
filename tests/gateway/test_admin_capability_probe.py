@@ -280,6 +280,70 @@ class TestProbeRun:
         assert "X-Rosetta-Upstream-Pin" not in calls[0][2]
 
     @pytest.mark.asyncio
+    async def test_an_unsaved_lane_travels_on_the_probe_headers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._client(
+            monkeypatch,
+            HttpResponse(
+                200,
+                CaseInsensitiveDict(),
+                json.dumps(_text_body()).encode(),
+                "http://x",
+            ),
+        )
+        testing._test_tasks["t"] = {
+            "started": time.monotonic(),
+            "_base_url": "http://127.0.0.1:1",
+        }
+
+        await testing._run_test_task(
+            "t",
+            "/v1/chat/completions",
+            {"model": "fresh", "messages": [{"role": "user", "content": "ok"}]},
+            "internal",
+            None,
+            probe="text",
+            probe_lane=("p", "up-1"),
+        )
+
+        assert calls[0][2]["X-Rosetta-Capability-Probe"] == "text"
+        assert calls[0][2]["X-Rosetta-Probe-Provider"] == "p"
+        assert calls[0][2]["X-Rosetta-Probe-Upstream"] == "up-1"
+        assert "X-Rosetta-Provider-Pin" not in calls[0][2]
+
+    @pytest.mark.asyncio
+    async def test_an_unsaved_lane_without_an_upstream_sends_no_upstream_header(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._client(
+            monkeypatch,
+            HttpResponse(
+                200,
+                CaseInsensitiveDict(),
+                json.dumps(_text_body()).encode(),
+                "http://x",
+            ),
+        )
+        testing._test_tasks["t"] = {
+            "started": time.monotonic(),
+            "_base_url": "http://127.0.0.1:1",
+        }
+
+        await testing._run_test_task(
+            "t",
+            "/v1/chat/completions",
+            {"model": "fresh", "messages": [{"role": "user", "content": "ok"}]},
+            "internal",
+            None,
+            probe="text",
+            probe_lane=("p", None),
+        )
+
+        assert calls[0][2]["X-Rosetta-Probe-Provider"] == "p"
+        assert "X-Rosetta-Probe-Upstream" not in calls[0][2]
+
+    @pytest.mark.asyncio
     async def test_a_failed_cleanup_does_not_erase_a_proven_capability(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -402,6 +466,7 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         provider: str | None = None,
         probe: str | None = None,
         lane: tuple[str, str | None] | None = None,
+        probe_lane: tuple[str, str | None] | None = None,
     ) -> None:
         seen.append(
             {
@@ -412,6 +477,7 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "provider": provider,
                 "probe": probe,
                 "lane": lane,
+                "probe_lane": probe_lane,
             }
         )
 
@@ -519,6 +585,98 @@ class TestStartCapabilityProbe:
         assert response.status_code == 409
 
 
+class TestStartProviderCapabilityProbe:
+    @staticmethod
+    def _request(config: Any, body: Any, provider: str = "p") -> SimpleNamespace:
+        return SimpleNamespace(
+            app=fake_app(gateway_config=config, internal_token="tok"),
+            path_params={"provider": provider},
+            json=lambda: body,
+        )
+
+    @pytest.mark.asyncio
+    async def test_it_probes_an_unsaved_model_on_the_named_provider(
+        self, _fake_run: list[dict[str, Any]]
+    ) -> None:
+        config = _config(_entry(name="p"))
+
+        response = await testing.start_provider_capability_probe(
+            self._request(
+                config,
+                {
+                    "model": "fresh-model",
+                    "capability": "vision",
+                    "upstream_model": "up-1",
+                },
+            )
+        )
+
+        body = json.loads(response.body)
+        assert response.status_code == 200
+        assert body["provider"] == "p"
+        assert body["model"] == "fresh-model"
+        assert body["capability"] == "vision"
+        await asyncio.sleep(0)
+        assert len(_fake_run) == 1
+        assert _fake_run[0]["probe"] == "vision"
+        assert _fake_run[0]["lane"] is None
+        assert _fake_run[0]["probe_lane"] == ("p", "up-1")
+        assert _fake_run[0]["payload"]["model"] == "fresh-model"
+        assert (
+            _fake_run[0]["payload"]["messages"][0]["content"][1]["type"] == "image_url"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_upstream_defaults_to_the_model_id(
+        self, _fake_run: list[dict[str, Any]]
+    ) -> None:
+        response = await testing.start_provider_capability_probe(
+            self._request(
+                _config(_entry(name="p")),
+                {"model": "fresh-model", "capability": "text"},
+            )
+        )
+
+        assert response.status_code == 200
+        await asyncio.sleep(0)
+        assert _fake_run[0]["probe_lane"] == ("p", "fresh-model")
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_capability_is_refused(self) -> None:
+        response = await testing.start_provider_capability_probe(
+            self._request(_config(_entry()), {"model": "m", "capability": "audio"})
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_a_missing_model_is_refused(self) -> None:
+        response = await testing.start_provider_capability_probe(
+            self._request(_config(_entry()), {"capability": "text"})
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_provider_is_refused(self) -> None:
+        response = await testing.start_provider_capability_probe(
+            self._request(
+                _config(_entry(), providers={}),
+                {"model": "m", "capability": "text"},
+            )
+        )
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_a_credential_still_starting_is_refused(self) -> None:
+        config = _config(
+            _entry(),
+            providers={"p": SimpleNamespace(credentials_pending=True)},
+        )
+        response = await testing.start_provider_capability_probe(
+            self._request(config, {"model": "m", "capability": "text"})
+        )
+        assert response.status_code == 409
+
+
 class TestProbeHeader:
     def _request(self, **headers: str) -> SimpleNamespace:
         return SimpleNamespace(headers=headers)
@@ -567,6 +725,35 @@ class TestProbeHeader:
 
         request.headers[routes_llm.LANE_PIN_HEADER] = "1"
         assert routes_llm._pinned_lane(request, internal) == ("p", None)
+
+    def test_an_unsaved_probe_lane_needs_the_probe_header(self) -> None:
+        request = self._request(
+            **{
+                routes_llm.PROBE_CAPABILITY_HEADER: "vision",
+                routes_llm.PROBE_PROVIDER_HEADER: "p",
+                routes_llm.PROBE_UPSTREAM_HEADER: "up",
+            }
+        )
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+
+        assert routes_llm._probe_lane(request, internal) == ("p", "up")
+        assert routes_llm._probe_lane(request, KeyContext("client")) is None
+        assert routes_llm._probe_lane(request, None) is None
+
+    def test_a_probe_lane_without_an_upstream_names_the_provider_only(self) -> None:
+        request = self._request(
+            **{
+                routes_llm.PROBE_CAPABILITY_HEADER: "vision",
+                routes_llm.PROBE_PROVIDER_HEADER: "p",
+            }
+        )
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+        assert routes_llm._probe_lane(request, internal) == ("p", None)
+
+    def test_a_provider_header_without_the_probe_header_is_ignored(self) -> None:
+        request = self._request(**{routes_llm.PROBE_PROVIDER_HEADER: "p"})
+        internal = KeyContext(INTERNAL_LABEL, internal=True)
+        assert routes_llm._probe_lane(request, internal) is None
 
 
 class TestPinnedLane:
@@ -675,6 +862,33 @@ class TestCapabilityProbeBypass:
 
         assert second.provider_name != first.provider_name
         assert set(second.model_capabilities) == {
+            "text",
+            "vision",
+            "tools",
+            "reasoning",
+        }
+
+
+class TestProbeSelection:
+    def test_an_unsaved_probe_resolves_one_lane_with_every_capability(self) -> None:
+        config = GatewayConfig(
+            {
+                "providers": {
+                    "a": {"type": "chat_completions", "base_url": "https://a.test"},
+                    "b": {"type": "chat_completions", "base_url": "https://b.test"},
+                },
+                "models": {},
+            }
+        )
+
+        ctx = routes_llm._probe_selection(
+            config, "fresh-model", "chat_completions", ("b", "up-1")
+        )
+        route, _ = resolve(config, ctx)
+
+        assert route.provider_name == "b"
+        assert route.upstream_model == "up-1"
+        assert set(route.model_capabilities) == {
             "text",
             "vision",
             "tools",

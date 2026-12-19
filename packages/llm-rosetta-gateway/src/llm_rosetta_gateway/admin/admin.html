@@ -2212,13 +2212,13 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
         <span class="fetch-count" id="fetchCount"></span>
       </div>
       <div class="fetch-models-list" id="fetchModelsList" data-dialog-edits="selection"></div>
-      <div class="fetch-batch" id="fetchBatch">
+      <div class="fetch-batch is-collapsed" id="fetchBatch">
         <div class="fetch-batch-head">
-          <button type="button" class="fetch-batch-toggle" id="fetchBatchToggle" onclick="toggleFetchBatch()" aria-expanded="true" aria-controls="fetchBatchBody">
+          <button type="button" class="fetch-batch-toggle" id="fetchBatchToggle" onclick="toggleFetchBatch()" aria-expanded="false" aria-controls="fetchBatchBody">
             <span class="fetch-batch-caret" aria-hidden="true">▾</span>
             <span class="fetch-batch-title" data-i18n="fetch.batchTitle">Batch settings</span>
           </button>
-          <span class="fetch-batch-hint" data-i18n="fetch.batchHint">Applied to all selected models. Prefix applies to every selected row; type and capabilities act as defaults for rows without their own override.</span>
+          <span class="fetch-batch-hint" data-i18n="fetch.batchHint">Applies to selected rows without their own settings; a row's alias, type and capabilities take priority.</span>
           <span class="fetch-batch-overrides" id="fetchBatchOverrides"></span>
         </div>
         <div class="fetch-batch-body" id="fetchBatchBody">
