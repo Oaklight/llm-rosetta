@@ -3,6 +3,7 @@ import { S } from '../core/state.js';
 import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, closeModal, esc, openMenu, closeMenus } from '../core/utils.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from './provider-picker.js';
+import { typeMark } from '../core/type-switch.js';
 import { splitChannelId } from '../core/provider-groups.js';
 import { jsArg, raw } from '../core/html.js';
 import {
@@ -17,6 +18,13 @@ import {
  * Build fetch-models type radios dynamically from model_types metadata.
  * Replaces the previously hardcoded radio buttons in admin.html.
  */
+const _CAP_SVGS = {
+  text: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M12 4v16"/><path d="M8 20h8"/></svg>',
+  vision: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  tools: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>',
+  reasoning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg>',
+};
+
 function _buildFetchTypeRadios() {
   const container = document.getElementById('fetchTypeRadios');
   if (!container || !S.configData?.model_types) return;
@@ -26,10 +34,13 @@ function _buildFetchTypeRadios() {
     const desc = types[i];
     const label = document.createElement('label');
     const checked = desc.is_llm ? ' checked' : '';
+    label.className = `fetch-type-option ${desc.badge_class || `cap-badge-${desc.name}`}`;
     // The type name follows the model-type vocabulary, not the interface
     // language: `data-type-name` is the same pass the badges and the model
     // rows use, so "Follow language" reaches this dialog too.
-    label.innerHTML = `<input type="radio" name="fetchModelType" value="${esc(desc.name)}"${checked} onchange="onFetchTypeChange()"> <span data-type-name="${esc(desc.name)}" title="${esc(typeLabelAlt(desc.name))}">${esc(typeLabel(desc.name))}</span>`;
+    label.innerHTML = `<input type="radio" name="fetchModelType" value="${esc(desc.name)}"${checked} onchange="onFetchTypeChange()">`
+      + `${raw(typeMark(desc.name))}`
+      + `<span data-type-name="${esc(desc.name)}" title="${esc(typeLabelAlt(desc.name))}">${esc(typeLabel(desc.name))}</span>`;
     container.appendChild(label);
   }
 }
@@ -130,6 +141,10 @@ function onFetchTypeChange() {
 
 function onFetchGlobalCapsChange() {
   const caps = _getFetchCapabilities();
+  document.querySelectorAll('#fetchCapsRow .fetch-global-cap').forEach((label) => {
+    const cb = label.querySelector('input');
+    label.classList.toggle('active', !!cb?.checked);
+  });
   document.querySelectorAll('#fetchModelsList .fetch-row').forEach((row) => {
     const meta = _fetchRowMeta(row.dataset.model);
     if (meta.capsEdited) return;
@@ -263,9 +278,10 @@ function _fetchRowCaps(meta) {
 }
 
 function _fetchCapHtml(cap, on) {
-  return '<label class="fetch-cap' + (on ? ' active' : '') + '">' +
+  return '<label class="fetch-cap chip cap-chip cap-badge-' + esc(cap) + (on ? ' active' : '') + '">' +
     '<input type="checkbox" class="fetch-row-cap" data-cap="' + esc(cap) + '"' +
     (on ? ' checked' : '') + ' onchange="onFetchRowCap(this)">' +
+    '<span class="cap-chip-icon" aria-hidden="true">' + (_CAP_SVGS[cap] || '') + '</span>' +
     '<span>' + esc(t('cap.' + cap)) + '</span></label>';
 }
 

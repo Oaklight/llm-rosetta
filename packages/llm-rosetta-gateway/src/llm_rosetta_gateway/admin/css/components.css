@@ -2070,10 +2070,15 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-alias-wrap { display:flex;align-items:center;gap:4px;margin:0;padding:0;border:0;font-size:11px;text-transform:none;letter-spacing:0;white-space:nowrap; }
 .fetch-alias-input { width:150px;padding:2px 4px;font-size:11px;font-family:var(--mono); }
 .fetch-alias-fixed { font-family:var(--mono);color:var(--text); }
-.fetch-row-caps { display:flex;align-items:center;gap:2px;flex-wrap:wrap; }
-.fetch-cap { display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 5px;border:1px solid var(--hairline);border-radius:var(--radius-control);font-size:10px;line-height:1;cursor:pointer;color:var(--text-dim);white-space:nowrap; }
-.fetch-cap input[type="checkbox"] { width:11px;height:11px;margin:0;accent-color:var(--accent); }
-.fetch-cap.active { border-color:color-mix(in srgb, var(--accent) 45%, var(--hairline));color:var(--text);background:color-mix(in srgb, var(--accent) 8%, transparent); }
+.fetch-row-caps { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+.fetch-cap { height:22px;padding:0 6px;font-size:10px;line-height:1;white-space:nowrap; }
+.fetch-cap input[type="checkbox"],
+.fetch-caps-row .chip input[type="checkbox"] { position:absolute;opacity:0;width:0;height:0;margin:0; }
+.fetch-cap .cap-chip-icon svg { width:11px;height:11px; }
+.fetch-cap.cap-badge-text { --cap-ink:var(--text-dim); }
+.fetch-cap.cap-badge-vision { --cap-ink:var(--tag-magenta); }
+.fetch-cap.cap-badge-tools { --cap-ink:var(--tag-tools); }
+.fetch-cap.cap-badge-reasoning { --cap-ink:var(--tag-lime); }
 
 /* The fetch dialog's row is the shared toolbar; only the field's own width
    is local to it (#1535). */
@@ -2086,11 +2091,35 @@ input.is-host-mismatch { border-color: var(--neg); }
 .prefix-preview { font-size:12px;color:var(--text-dim);margin:4px 0 8px 0;font-family:var(--mono); }
 .fetch-type-group { margin:10px 0 4px; }
 .fetch-type-group > label { font-size:13px;font-weight:500;margin-bottom:4px;display:block; }
-.fetch-type-radios { display:flex;gap:14px;margin:4px 0 8px; }
-.fetch-type-radios label { font-size:13px;cursor:pointer;display:flex;align-items:center;gap:4px;text-transform:none;letter-spacing:0; }
-.fetch-caps-row { display:flex;align-items:center;gap:12px;flex-wrap:wrap; }
+.fetch-type-radios { display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px; }
+.fetch-type-option {
+  position:relative;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;
+  border:1px solid var(--hairline);border-radius:var(--radius-control);
+  font-size:var(--fs-xs);font-weight:500;cursor:pointer;text-transform:none;letter-spacing:0;
+  background:var(--surface);color:var(--text-dim);--type-ink:var(--text-dim);
+}
+.fetch-type-option input { position:absolute;opacity:0;width:0;height:0;margin:0; }
+.fetch-type-option:hover { border-color:var(--type-ink);color:var(--type-ink); }
+.fetch-type-option:has(input:checked) {
+  color:var(--type-ink);
+  background:color-mix(in srgb, var(--type-ink) 12%, transparent);
+  border-color:color-mix(in srgb, var(--type-ink) 35%, transparent);
+}
+.fetch-type-option:has(input:focus-visible) { outline:2px solid var(--accent);outline-offset:2px; }
+.fetch-type-option .seg-icon { display:inline-flex; }
+.fetch-type-option .seg-icon svg { width:12px;height:12px;display:block; }
+.fetch-type-option.cap-badge-llm { --type-ink:var(--tag-pos); }
+.fetch-type-option.cap-badge-embedding { --type-ink:var(--tag-info); }
+.fetch-type-option.cap-badge-rerank { --type-ink:var(--tag-warn); }
+.fetch-type-option.cap-badge-decision,
+.fetch-type-option.cap-badge-decisions { --type-ink:var(--tag-decision); }
+.fetch-caps-row { display:flex;align-items:center;gap:10px;flex-wrap:wrap; }
 .fetch-caps-row > label:first-child { font-size:13px;font-weight:500;white-space:nowrap; }
+.fetch-global-caps { display:flex;align-items:center;gap:6px;flex-wrap:wrap; }
+.fetch-global-caps .chip { height:28px;padding:0 9px; }
 .fetch-caps-row label { font-size:13px;cursor:pointer;display:flex;align-items:center;gap:4px; }
+.fetch-caps-row .chip { font-size:var(--fs-xs); }
+.fetch-caps-row .chip:has(input:focus-visible) { outline:2px solid var(--accent);outline-offset:2px; }
 
 /* Login overlay — a sign-in card, not a panel: the product mark, one field,
    the session choice, and nothing else.  It renders before any config is

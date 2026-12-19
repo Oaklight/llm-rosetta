@@ -17,6 +17,8 @@ const ADMIN_JS = join(
 );
 const PROVIDERS = readFileSync(join(ADMIN_JS, 'tabs/providers.js'), 'utf8');
 const FETCH = readFileSync(join(ADMIN_JS, 'components/fetch-models.js'), 'utf8');
+const CSS = readFileSync(join(ADMIN_JS, '../css/components.css'), 'utf8');
+const HTML = readFileSync(join(ADMIN_JS, '../admin.html'), 'utf8');
 
 test('provider entries offer a fetch button prefilled with that provider', () => {
   assert.match(
@@ -41,4 +43,18 @@ test('the fetch modal honours the preset provider and fetches immediately', () =
   );
   assert.match(select, /input\.value = name;/);
   assert.match(select, /window\.doFetchModels\(\);/);
+});
+
+
+test('fetch modal uses coloured type chips and icon capability chips', () => {
+  assert.match(FETCH, /import \{ typeMark \} from '..\/core\/type-switch.js'/);
+  assert.match(FETCH, /fetch-type-option \$\{desc\.badge_class/);
+  assert.match(FETCH, /raw\(typeMark\(desc\.name\)\)/);
+  assert.match(FETCH, /class="fetch-cap chip cap-chip cap-badge-/);
+  assert.match(FETCH, /cap-chip-icon/);
+  assert.match(HTML, /class="chip cap-chip cap-badge-text fetch-global-cap active"/);
+  assert.match(HTML, /class="chip cap-chip cap-badge-vision fetch-global-cap"/);
+  assert.match(CSS, /\.fetch-type-option\.cap-badge-llm/);
+  assert.match(CSS, /\.fetch-type-option:has\(input:checked\)/);
+  assert.match(CSS, /\.fetch-cap\.cap-badge-tools/);
 });
