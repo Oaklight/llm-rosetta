@@ -89,7 +89,6 @@ export const LEGACY = {
   "tabs/dashboard.js::m===prevModel?' selected':''": 1,
   "tabs/dashboard.js::mode": 2,
   "tabs/dashboard.js::p===prevProv?' selected':''": 1,
-  "tabs/dashboard.js::r.tracing ? '<span style=\"color:var(--warn,#f59e0b);font-weight:600\">trace</span>' : 'cProfile'": 1,
   "tabs/dashboard.js::st": 1,
   "tabs/dashboard.js::successCap": 1,
   "tabs/dashboard.js::successN": 1,

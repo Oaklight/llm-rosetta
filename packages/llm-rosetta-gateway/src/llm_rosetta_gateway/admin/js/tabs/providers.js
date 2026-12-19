@@ -9,7 +9,7 @@
 import { S, _CAP_ICONS, populateCapIcons } from '../core/state.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, showToastHtml, closeModal, esc, copyText, confirmDialog, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, syncEnabledLabel } from '../core/utils.js';
+import { api, showToast, showToastHtml, closeModal, esc, copyText, confirmDialog, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, syncEnabledLabel, flashTarget } from '../core/utils.js';
 import {
   safeLinkUrl, parseRecord, credentialSource, credentialNeedsKey,
   formatCredentialExpiry, formatCountdown, shortAccount,
@@ -2886,6 +2886,49 @@ function _capBadgesHtml(caps, {compact = false, cfg = null} = {}) {
   }).join('');
 }
 
+/**
+ * Count each provider's distinct routed models by lane state, in one pass over
+ * the model table:
+ *   disabled  — the model entry itself is off (`enabled: false`)
+ *   suspended — the model is on, but every lane it has for this provider is off
+ *   active    — at least one lane for this provider can serve the model
+ * Shorthand entries (a string or a single `provider:` object) have no lane flag,
+ * so they are active unless the model entry is disabled.  Several lanes for the
+ * same provider count once: active when any lane is on, suspended when all are.
+ */
+function _providerModelStats(models) {
+  const stats = {};
+  const bump = (provName, kind) => {
+    const s = stats[provName] || (stats[provName] = {
+      total: 0, active: 0, suspended: 0, disabled: 0,
+    });
+    s.total += 1;
+    s[kind] += 1;
+  };
+  for (const entry of Object.values(models || {})) {
+    const byProvider = new Map();
+    const add = (provName, enabled) => {
+      if (!provName) return;
+      byProvider.set(provName, (byProvider.get(provName) || false) || enabled);
+    };
+    if (typeof entry === 'string') {
+      add(entry, true);
+    } else if (entry && Array.isArray(entry.providers)) {
+      for (const p of entry.providers) {
+        if (typeof p === 'string') add(p, true);
+        else if (p && p.name) add(p.name, p.enabled !== false);
+      }
+    } else if (entry && entry.provider) {
+      add(entry.provider, true);
+    }
+    const disabled = !!entry && typeof entry === 'object' && entry.enabled === false;
+    for (const [provName, anyOn] of byProvider) {
+      bump(provName, disabled ? 'disabled' : anyOn ? 'active' : 'suspended');
+    }
+  }
+  return stats;
+}
+
 function _countModelsForProvider(provName) {
   // A model served by several providers counts for each of them: the card's
   // number is "models this provider can serve", not "models it owns".
@@ -2896,12 +2939,14 @@ function goToModelsForProvider(provName) {
   const modelsTab = document.querySelector('[data-tab="models"]');
   if (modelsTab) { modelsTab.click(); }
   S._modelDomain = 'all';
+  S.modelOffset = 0;
   const allSeg = document.querySelector('#modelTypeSeg > div:first-child');
   if (allSeg) _activateSegChild(allSeg);
   window.renderModels();
   const filterSelect = document.getElementById('modelProviderFilter');
   filterSelect.value = provName;
   window.renderModels();
+  flashTarget(document.querySelector('#modelTable')?.closest('.table-scroll'));
 }
 
 function goToProviderFromModel(provName) {
@@ -2922,9 +2967,7 @@ function goToProviderFromModel(provName) {
     // whole account, so the operator lands on the lane they clicked.
     const channel = split ? card.querySelector(`[data-channel="${provName}"]`) : null;
     const target = channel || card;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.classList.add('highlight');
-    setTimeout(() => target.classList.remove('highlight'), 2000);
+    flashTarget(target);
   });
 }
 
@@ -3455,6 +3498,7 @@ function renderProviders() {
   const grid = document.getElementById('providerGrid');
   const providers = S.configData.providers || {};
   const allEntries = Object.entries(providers);
+  const modelStats = _providerModelStats(S.configData.models || {});
   const allGroups = _groupEntries();
   const totalCount = allEntries.length + allGroups.length;
 
@@ -3601,7 +3645,9 @@ function renderProviders() {
     const shimBaseUrl = !baseUrl && shim.default_base_url ? shim.default_base_url : '';
     const isFree = _isFreeProvider(name);
     const title = isFree ? _freeTitle(name) : name;
-    const modelCount = _countModelsForProvider(name);
+    const modelStat = modelStats[name] || {total: 0, active: 0, suspended: 0, disabled: 0};
+    const modelCount = modelStat.total;
+    const modelStatsTitle = t('provider.modelStats', modelStat);
     const nameTitle = isFree ? t('free.disclosure') : (baseUrl || shimBaseUrl || name);
     const toggleHtml = `<label class="pc-toggle toggle" title="${enabled ? t('provider.enabled') : t('provider.disabled')}">
         <input type="checkbox" data-provider-toggle="${esc(name)}" ${enabled ? 'checked' : ''} role="switch" aria-checked="${enabled}" aria-label="${esc(name)}" onchange="this.setAttribute('aria-checked',this.checked);toggleProvider(${jsArg(name)}, this.checked)">
@@ -3626,21 +3672,21 @@ function renderProviders() {
       // A card has room for the name of a capability; the table's 150px column
       // does not, so it keeps the icon alone and the name in the tooltip.
       capsHtmlFull: _capBadgesHtml(_getProviderCaps(cfg, name), { compact: false, cfg }),
-      toggleHtml, actionsHtml, modelCount,
+      toggleHtml, actionsHtml, modelCount, modelStatsTitle,
     };
   };
 
   const cardHtml = ([name, cfg]) => {
     const p = pieces([name, cfg]);
     const modelLink = p.modelCount > 0
-      ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelCount + ' ' + t('col.models'))}"><span class="pc-models-n">${p.modelCount}</span><span class="pc-models-unit"> ${p.modelCount === 1 ? t('unit.model') : t('unit.models')} →</span></span>`
+      ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelStatsTitle)}"><span class="pc-models-n">${p.modelCount}</span><span class="pc-models-unit"> ${p.modelCount === 1 ? t('unit.model') : t('unit.models')} →</span></span>`
       : '<span class="pc-models pc-models-empty"></span>';
     return `
     <div class="provider-card${p.enabled ? '' : ' disabled'}${p.autoDisabled ? ' auto-disabled' : ''}${p.degraded.length ? ' endpoint-degraded' : ''}" data-provider="${esc(name)}">
       <div class="pc-head">
         <div class="pc-name" title="${esc(p.nameTitle)}">${p.logoHtml}<span class="pc-name-text">${esc(p.title)}</span></div>
+        ${p.toggleHtml}
       </div>
-      ${p.toggleHtml}
       <div class="pc-validation-warning" role="status" aria-hidden="true" title="${p.autoDisabled ? esc(p.autoWarningHover) : ''}">${p.autoDisabled ? esc(p.autoWarningTitle) : ''}</div>
       ${p.degradedHtml}
       <div class="pc-badges">${p.capsHtmlFull}</div>
@@ -3663,7 +3709,7 @@ function renderProviders() {
       <td class="pc-col-cap"><div class="pc-badges">${p.capsHtml}</div></td>
       <td class="pc-col-toggle">${p.toggleHtml}</td>
       <td class="pc-col-num">${p.modelCount > 0
-        ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelCount + ' ' + t('col.models'))}">${p.modelCount}</span>`
+        ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelStatsTitle)}">${p.modelCount}</span>`
         : ''}</td>
       <td class="pc-col-quota" data-quota="${esc(name)}"></td>
       <td class="pc-col-actions">${p.actionsHtml}</td>
@@ -4057,11 +4103,11 @@ function _renderDeleteImpact(affected) {
   const el = document.getElementById('deleteAffectedModels');
   const blocks = [];
   if (affected.deleted.length > 0) {
-    blocks.push(`<div style="color:#cf222e;font-weight:600;margin-bottom:4px">${esc(t('confirm.cascadeDelete', {count: affected.deleted.length}))}</div>`
+    blocks.push(`<div style="color:#cf222e;font-weight:500;margin-bottom:4px">${esc(t('confirm.cascadeDelete', {count: affected.deleted.length}))}</div>`
       + affected.deleted.map(m => `<div style="color:var(--text-dim)">• ${esc(m)}</div>`).join(''));
   }
   if (affected.trimmed.length > 0) {
-    blocks.push(`<div style="font-weight:600;margin:${cssValue(blocks.length ? '8px' : '0')} 0 4px">${esc(t('confirm.cascadeTrim', {count: affected.trimmed.length}))}</div>`
+    blocks.push(`<div style="font-weight:500;margin:${cssValue(blocks.length ? '8px' : '0')} 0 4px">${esc(t('confirm.cascadeTrim', {count: affected.trimmed.length}))}</div>`
       + affected.trimmed.map(m => `<div style="color:var(--text-dim)">• ${esc(m)}</div>`).join(''));
   }
   if (blocks.length > 0) {

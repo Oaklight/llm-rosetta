@@ -586,6 +586,51 @@ function rowToggleKey(event, row) {
   row.click();
 }
 
+const _AUTOCOMPLETE_INPUT_TYPES = new Set([
+  'text', 'search', 'url', 'tel', 'email', 'number',
+]);
+
+/**
+ * Suppress browser form-history suggestions on free-text inputs.
+ *
+ * The panel's fields are mostly static markup and per-tab templates, not one
+ * shared input component, so this runs over the document once and again on
+ * inserted subtrees.  Password fields and inputs that declare their own
+ * autocomplete value (username / current-password / ...) are left alone.
+ */
+export function disableFormHistory(root = document) {
+  if (!root) return;
+  const inputs = [];
+  if (root.matches?.('input')) inputs.push(root);
+  root.querySelectorAll?.('input').forEach(el => inputs.push(el));
+  for (const el of inputs) {
+    if (el.hasAttribute('autocomplete')) continue;
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (_AUTOCOMPLETE_INPUT_TYPES.has(type)) el.setAttribute('autocomplete', 'off');
+  }
+}
+
+/**
+ * Pulse the element a navigation landed on, so the operator can see where
+ * the jump put them.  Repeated jumps to the same node restart the animation.
+ */
+export function flashTarget(el, { scroll = true, duration = 1600 } = {}) {
+  if (!el) return;
+  if (scroll && typeof el.scrollIntoView === 'function') {
+    const reduce = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  }
+  el.classList.remove('jump-flash');
+  void el.offsetWidth;
+  el.classList.add('jump-flash');
+  clearTimeout(el._jumpFlashTimer);
+  el._jumpFlashTimer = setTimeout(() => {
+    el.classList.remove('jump-flash');
+    el._jumpFlashTimer = null;
+  }, duration);
+}
+
 Object.assign(window, {
   setScheme, setMode, setTheme, api, doLogout, copyText, copyProviderEntry,
   showToast, showToastHtml, clearToast, openModal, closeModal, confirmDialog, esc, formatDuration, rowToggleKey,

@@ -67,6 +67,32 @@ function _currentModel() {
 /** Show a model in the list without loading it. */
 function _setModel(name) {
   _model = name || '';
+  _renderCurrentModel();
+}
+
+/** Paint the detail column's model banner, outside the side pane. */
+function _renderCurrentModel() {
+  const card = document.getElementById('routingCurrent');
+  const nameEl = document.getElementById('routingCurrentModel');
+  const metaEl = document.getElementById('routingCurrentMeta');
+  if (!card || !nameEl || !metaEl) return;
+  if (!_model) {
+    card.classList.remove('has-model');
+    nameEl.textContent = t('routing.currentNoModel');
+    nameEl.removeAttribute('title');
+    nameEl.disabled = true;
+    metaEl.textContent = '';
+    return;
+  }
+  card.classList.add('has-model');
+  nameEl.textContent = _model;
+  nameEl.title = t('routing.openModel');
+  nameEl.disabled = false;
+  nameEl.onclick = () => window.goToModelEntry?.(_model);
+  const lanes = _data && _data.model === _model ? (_data.providers || []).length : 0;
+  metaEl.textContent = lanes
+    ? t(lanes === 1 ? 'routing.modelLane' : 'routing.modelLanes', { count: lanes })
+    : '';
 }
 
 /* ── The model list: the selector is the list itself ───────────────────── */
@@ -974,6 +1000,7 @@ function _renderPolicy() {
 
 export function renderRouting() {
   if (!_data) return;
+  _renderCurrentModel();
   _renderBoard();
   _renderDecisions();
   _renderSessions();
