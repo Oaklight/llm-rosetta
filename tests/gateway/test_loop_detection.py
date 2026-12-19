@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock
 
+import pytest
+
 from llm_rosetta_gateway.config import detect_routing_loops
 from llm_rosetta_gateway.middleware.headers import (
     HOP_COUNT_HEADER,
@@ -181,6 +183,102 @@ def test_a_loopback_provider_on_another_port_is_not_a_loop():
         detect_routing_loops(models, {}, providers=providers, host="0.0.0.0", port=8765)
         == []
     )
+
+
+def test_a_lan_provider_address_matches_a_wildcard_bind(monkeypatch):
+    from llm_rosetta_gateway.config import resolve as resolve_mod
+
+    monkeypatch.setattr(resolve_mod, "_local_addresses", lambda: {"192.168.1.10"})
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "http://192.168.1.10:8765/v1"}
+
+    warnings = detect_routing_loops(
+        models, {}, providers=providers, host="0.0.0.0", port=8765
+    )
+
+    assert len(warnings) == 1
+    assert "collision" in warnings[0]
+
+
+def test_a_wildcard_provider_url_matches_a_wildcard_bind():
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "http://0.0.0.0:8765/v1"}
+
+    warnings = detect_routing_loops(
+        models, {}, providers=providers, host="0.0.0.0", port=8765
+    )
+
+    assert len(warnings) == 1
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://localhost.:8765/v1",
+        "http://[::ffff:127.0.0.1]:8765/v1",
+        "127.0.0.1:8765/v1",
+    ],
+)
+def test_loopback_spellings_match_the_gateway_port(base_url):
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": base_url}
+
+    warnings = detect_routing_loops(
+        models, {}, providers=providers, host="0.0.0.0", port=8765
+    )
+
+    assert len(warnings) == 1
+
+
+def test_a_specific_loopback_bind_does_not_match_another_loopback_address():
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "http://127.0.0.2:8765/v1"}
+
+    assert (
+        detect_routing_loops(
+            models, {}, providers=providers, host="127.0.0.1", port=8765
+        )
+        == []
+    )
+
+
+def test_a_specific_lan_bind_does_not_match_a_loopback_url():
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "http://127.0.0.1:8765/v1"}
+
+    assert (
+        detect_routing_loops(
+            models, {}, providers=providers, host="192.168.1.10", port=8765
+        )
+        == []
+    )
+
+
+def test_a_scheme_less_url_without_a_port_is_not_a_loop():
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "127.0.0.1/v1"}
+
+    assert (
+        detect_routing_loops(models, {}, providers=providers, host="0.0.0.0", port=8765)
+        == []
+    )
+
+
+def test_a_lane_without_a_base_url_logs_at_debug(monkeypatch):
+    from llm_rosetta_gateway.config import resolve as resolve_mod
+
+    messages: list[str] = []
+    monkeypatch.setattr(
+        resolve_mod.logger,
+        "debug",
+        lambda message, *args: messages.append(message % args),
+    )
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+
+    assert (
+        detect_routing_loops(models, {}, providers={}, host="0.0.0.0", port=8765) == []
+    )
+    assert any("provider 'gateway' has no base_url" in m for m in messages)
 
 
 def test_max_hops_constant():

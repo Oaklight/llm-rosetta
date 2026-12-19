@@ -6,7 +6,9 @@ it, plus the identity map the admin panel and the ops layer read.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import socket
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -469,30 +471,123 @@ def resolve(
     return route, pinfo
 
 
-def _points_at_gateway(base_url: str | None, host: str, port: int | None) -> bool:
-    """Whether *base_url* addresses this gateway's own listen address."""
-    if not base_url:
-        return False
+def _normalize_host(host: str) -> str:
+    """Lower-case a URL/config host and normalize loopback spellings."""
+    value = host.strip().lower()
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    value = value.rstrip(".")
+    if value.startswith("::ffff:"):
+        mapped = value[len("::ffff:") :]
+        try:
+            if isinstance(ipaddress.ip_address(mapped), ipaddress.IPv4Address):
+                value = mapped
+        except ValueError:
+            pass
+    return value
+
+
+def _is_loopback_host(host: str) -> bool:
+    """Whether a normalized hostname is a loopback address or localhost."""
+    if host in ("localhost", "::1"):
+        return True
     try:
-        parts = urlsplit(base_url)
-        base_host = (parts.hostname or "").lower()
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _local_addresses() -> set[str]:
+    """Best-effort addresses of this machine's own hostname.
+
+    This catches the common LAN-address case when the gateway binds a wildcard,
+    without third-party interface libraries.  Host aliases and secondary
+    interfaces the resolver does not report are documented blind spots.
+    """
+    addresses: set[str] = set()
+    try:
+        hostname = socket.gethostname()
+    except OSError:
+        return addresses
+    normalized_name = _normalize_host(hostname)
+    if normalized_name:
+        addresses.add(normalized_name)
+    try:
+        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except OSError:
+        infos = []
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else ()
+        if sockaddr:
+            addresses.add(_normalize_host(str(sockaddr[0])))
+    try:
+        _, _, ips = socket.gethostbyname_ex(hostname)
+    except OSError:
+        ips = []
+    addresses.update(_normalize_host(str(ip)) for ip in ips)
+    addresses.discard("")
+    return addresses
+
+
+def _host_names(host: str) -> set[str]:
+    """Literal names that refer to *host* for self-route matching."""
+    if not host:
+        return set()
+    if host == "localhost":
+        return {"localhost", "127.0.0.1", "::1"}
+    return {host}
+
+
+def _points_at_gateway(base_url: str | None, host: str, port: int | None) -> bool:
+    """Whether *base_url* addresses this gateway's own listen address.
+
+    Matching is literal/best-effort: wildcard binds accept loopback, wildcard
+    targets and addresses resolved from the local hostname; a specific bind
+    accepts its own normalized host (including localhost and IPv4-mapped
+    forms) without treating every ``127.*`` address as the same listener.
+    URLs without a scheme are parsed with an explicit host/port when possible.
+    DNS aliases and secondary interfaces the hostname does not report remain
+    blind spots.
+    """
+    if not isinstance(base_url, str) or not base_url.strip():
+        return False
+    raw = base_url.strip()
+    if "://" not in raw:
+        raw = "//" + raw
+        scheme = ""
+    else:
+        scheme = raw.split("://", 1)[0].lower()
+    try:
+        parts = urlsplit(raw)
+        base_host = _normalize_host(parts.hostname or "")
         base_port = parts.port
     except ValueError:
         return False
     if not base_host:
         return False
-    host = (host or "").lower()
-    loopback = base_host in ("localhost", "::1") or base_host.startswith("127.")
-    same_host = host not in ("", "0.0.0.0", "::", "*") and base_host == host
-    if not (loopback or same_host):
-        return False
+    port_value = int(port) if port is not None else None
     if base_port is None:
-        base_port = (
-            443 if parts.scheme == "https" else 80 if parts.scheme == "http" else None
-        )
-    if base_port is not None and port is not None:
-        return base_port == int(port)
-    return True
+        if scheme == "https":
+            base_port = 443
+        elif scheme == "http":
+            base_port = 80
+        elif port_value is not None:
+            # A scheme-less or unknown-scheme URL without an explicit port
+            # gives no port to compare; do not warn on a guess.
+            return False
+    if base_port is not None and port_value is not None:
+        if int(base_port) != port_value:
+            return False
+
+    host = _normalize_host(host or "")
+    host_wildcard = host in ("", "0.0.0.0", "::", "*")
+    target_unspecified = base_host in ("0.0.0.0", "::", "*")
+    target_loopback = _is_loopback_host(base_host)
+    if host_wildcard:
+        return target_loopback or target_unspecified or base_host in _local_addresses()
+    if target_unspecified:
+        return _is_loopback_host(host)
+    return bool(_host_names(host) & _host_names(base_host))
 
 
 def provider_base_urls(config: Any) -> dict[str, str]:
@@ -539,9 +634,12 @@ def detect_routing_loops(
     external provider is an ordinary alias, not a loop.
 
     When *providers* maps provider names to base URLs, only lanes whose
-    URL addresses this gateway (*host*:*port* or loopback on that port) are
-    considered.  Without it every collision is reported, which keeps the
-    function useful for callers that only have routes.
+    URL addresses this gateway are considered; a missing or blank base URL is
+    skipped with a debug log.  Wildcard binds match loopback, wildcard targets
+    and hostname-resolved local addresses; DNS aliases and unreported secondary
+    interfaces remain best-effort blind spots.  Without *providers* every
+    collision is reported, which keeps the function useful for callers that
+    only have routes.
 
     Also detects transitive chains (A → B → C → A).
 
@@ -558,10 +656,18 @@ def detect_routing_loops(
             up = entry.upstream_model or upstream_names.get(model_name)
             if not up or up not in models:
                 continue
-            if providers is not None and not _points_at_gateway(
-                providers.get(entry.name, ""), host, port
-            ):
-                continue
+            if providers is not None:
+                base_url = providers.get(entry.name)
+                if not isinstance(base_url, str) or not base_url.strip():
+                    logger.debug(
+                        "routing loop check skipped %s -> %s: provider %r has no base_url",
+                        model_name,
+                        up,
+                        entry.name,
+                    )
+                    continue
+                if not _points_at_gateway(base_url, host, port):
+                    continue
             edges[model_name] = up
             break
 
