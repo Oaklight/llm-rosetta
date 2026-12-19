@@ -11,6 +11,7 @@ export const LOG_LIMIT = 30;
 export const OPS_LOG_LIMIT = 30;
 export const KEYS_LIMIT = 20;
 export const MODEL_PAGE_SIZE = 30;
+export const JOBS_PAGE_SIZE = 50;
 export const DUMP_PAGE_SIZE = 20;
 export const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // fallback: 30 minutes
 export const _TEST_TIMEOUT_MS = 120_000;
@@ -59,6 +60,9 @@ export const S = {
   keyUsageWindow: '5h',
   logKeyLabels: [],
   internalToken: null,
+  jobsOffset: 0,
+  jobsPageSize: JOBS_PAGE_SIZE,
+  jobsTotal: 0,
   logOffset: 0,
   logPageSize: LOG_LIMIT,
   // Total rows behind the current Request Log page; the jump box clamps to it.

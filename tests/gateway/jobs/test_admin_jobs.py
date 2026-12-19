@@ -62,6 +62,40 @@ async def test_listing_reports_the_active_count(manager):
     assert all("payload" in job for job in body["jobs"])
 
 
+async def test_a_status_list_filters_and_pages_the_board(manager):
+    await manager.enqueue("data.clear")
+    await manager.enqueue("data.trim")
+    await manager.enqueue("data.vacuum")
+    await manager.enqueue("data.rebuild")
+    await manager.store.claim("sqlite", "owner")
+    failed = await manager.store.claim("sqlite", "owner")
+    await manager.store.finish(failed.id, "owner", "failed", error="boom")
+
+    request = _Request(_App(manager))
+    request.query_params = {
+        "status": ["queued,running"],
+        "limit": ["2"],
+        "offset": ["0"],
+    }
+    body = _body(await routes.get_jobs(request))
+    assert body["total"] == 3
+    assert len(body["jobs"]) == 2
+
+    request.query_params = {
+        "status": ["queued,running"],
+        "limit": ["2"],
+        "offset": ["2"],
+    }
+    body = _body(await routes.get_jobs(request))
+    assert body["total"] == 3
+    assert len(body["jobs"]) == 1
+
+    request.query_params = {"status": ["failed"]}
+    body = _body(await routes.get_jobs(request))
+    assert body["total"] == 1
+    assert body["jobs"][0]["status"] == "failed"
+
+
 async def test_retry_wakes_the_lane(manager, monkeypatch):
     """Without the wake the job waits out the lane's 30-second poll."""
     woken: list[bool] = []
