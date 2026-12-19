@@ -9,6 +9,7 @@ import { pageCount, clampPage, offsetForPage, shouldResync } from '../core/pagin
 import { api, esc } from '../core/utils.js';
 import { raw } from '../core/html.js';
 import { loadingRowHtml } from '../core/loading-state.js';
+import { resetSearchableSelect } from '../core/searchable-select.js';
 
 const EVENT_KEYS = {
   startup: 'event.startup',
@@ -167,9 +168,9 @@ function jumpToOpsLogPage() {
 }
 
 function resetOpsLogFilters() {
-  document.getElementById('filterOpsEventType').value = '';
-  document.getElementById('filterOpsSeverity').value = '';
-  document.getElementById('filterOpsSource').value = '';
+  resetSearchableSelect('filterOpsEventType');
+  resetSearchableSelect('filterOpsSeverity');
+  resetSearchableSelect('filterOpsSource');
   S.opsLogOffset = 0;
   S.expandedOpsLogRows.clear();
   loadOpsLog();

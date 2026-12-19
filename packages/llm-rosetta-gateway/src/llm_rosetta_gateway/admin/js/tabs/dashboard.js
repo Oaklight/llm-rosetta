@@ -12,6 +12,7 @@ import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeMod
 import { capClass } from '../core/status-ink.js';
 import { providerLogoHtml } from '../components/provider-picker.js';
 import { loadingRowHtml } from '../core/loading-state.js';
+import { resetSearchableSelect, resetMenuFilter } from '../core/searchable-select.js';
 
 // ===================== Metrics =====================
 
@@ -1293,12 +1294,11 @@ function _syncDumpFacetChips() {
 function resetDumpFilters() {
   const ids = document.getElementById('dumpIdSearch');
   if (ids) ids.value = '';
-  document.getElementById('dumpPhaseFilter').value = '';
-  document.getElementById('dumpProviderFilter').value = '';
-  document.getElementById('dumpStatusFilter').value = '';
-  document.getElementById('dumpModelFilter').value = '';
-  const keySelect = document.getElementById('dumpApiKeyFilter');
-  if (keySelect) keySelect.value = '';
+  resetSearchableSelect('dumpPhaseFilter');
+  resetSearchableSelect('dumpProviderFilter');
+  resetSearchableSelect('dumpStatusFilter');
+  resetSearchableSelect('dumpModelFilter');
+  resetSearchableSelect('dumpApiKeyFilter');
   document.getElementById('dumpTimeRange').value = '';
   closeDumpTimeCustom(true);
   window._syncDumpFacetChips?.();
@@ -2240,7 +2240,7 @@ function openTokenUsageModal() {
     const labels = (S.keysData && S.keysData.keys) || [];
     const allLabels = [...new Set([...labels.map(k => k.label), ...S.logKeyLabels].filter(Boolean))].sort();
     kSel.innerHTML = `<option value="">${t('filter.allKeys')}</option>` + allLabels.map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
-    kSel.value = '';
+    resetSearchableSelect('tokenUsageKeyFilter');
   }
   openModal('tokenUsageModal');
   loadTokenUsage();
@@ -2419,10 +2419,13 @@ function jumpToRequestLog(requestLogId) {
     if (document.getElementById('dumpPage')?.hidden === false) closeDumpPage();
     if (S._logView !== 'requests') window.switchLogView?.('requests');
     goToTab('observability', function() {
-      ['filterModel','filterProvider','filterStatus','filterApiKey'].forEach(function(id) {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-      });
+      resetSearchableSelect('filterModel');
+      resetSearchableSelect('filterStatus');
+      resetSearchableSelect('filterApiKey');
+      const provider = document.getElementById('filterProvider');
+      if (provider) provider.value = '';
+      _syncLogProviderBtn('');
+      resetMenuFilter(document.getElementById('logProviderMenu'));
       setTimeout(function() { loadLogs(); }, 300);
     });
   }, function() { showToast(t('toast.logEntryLoadFailed'), 'error'); });

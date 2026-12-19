@@ -20,6 +20,7 @@ import { readSourceCatalog } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
 import { loadingStateHtml } from '../core/loading-state.js';
+import { resetSearchableSelect } from '../core/searchable-select.js';
 
 let _shims = [];
 let _shimMeta = {};
@@ -306,8 +307,7 @@ export function resetShimFilters() {
   const search = document.getElementById('shimPageSearch');
   if (search) search.value = '';
   for (const id of ['shimOriginFilter', 'shimTypeFilter', 'shimTierFilter']) {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
+    resetSearchableSelect(id);
   }
   const builtin = document.getElementById('shimPageShowBuiltin');
   if (builtin) builtin.checked = true;
