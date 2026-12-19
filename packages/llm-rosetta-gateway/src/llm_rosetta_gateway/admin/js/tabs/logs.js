@@ -454,11 +454,15 @@ function jumpToErrorDump(requestLogId) {
     // the toolbar's search box, so the row is on the first page and the
     // panel still states what it is showing.
     let match = null;
+    let loadFailed = false;
     try {
       const data = await api.get(
         `/admin/api/error-dumps?limit=1&offset=0&q=${encodeURIComponent(requestLogId)}`);
       match = (data.entries || [])[0] || null;
-    } catch (e) { /* the scroll below still lands on the dumps section */ }
+    } catch (e) {
+      loadFailed = true;
+      /* the scroll below still lands on the dumps section */
+    }
     const box = document.getElementById('dumpIdSearch');
     if (box) box.value = requestLogId;
     S._dumpPage = 0;
@@ -473,6 +477,9 @@ function jumpToErrorDump(requestLogId) {
       }, 10000);
     }
     renderDumps();
+    if (!match) {
+      showToast(t(loadFailed ? 'toast.errorDumpLoadFailed' : 'toast.errorDumpNotFound'), 'info');
+    }
     setTimeout(function() {
       const section = document.getElementById('errorDumpSection');
       if (section) section.scrollIntoView({behavior:'smooth', block:'start'});

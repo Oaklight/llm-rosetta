@@ -73,6 +73,19 @@ test('all cross-page jumps flash their landing target', () => {
   assert.match(dumpJump, /flashTarget\(btn\.closest\('tr'\)\)/);
 });
 
+test('a missing error dump explains that it may have been cleared', () => {
+  const dumpJump = bodyOf(logs, 'function jumpToErrorDump(');
+  assert.match(dumpJump, /let loadFailed = false;/);
+  assert.match(dumpJump, /if \(!match\) \{\s*showToast\(t\(loadFailed \? 'toast\.errorDumpLoadFailed' : 'toast\.errorDumpNotFound'\), 'info'\);/);
+  const i18n = readFileSync(
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/i18n.js'),
+    'utf8',
+  );
+  for (const key of ['toast.errorDumpNotFound', 'toast.errorDumpLoadFailed']) {
+    assert.equal((i18n.match(new RegExp(`'${key}':`, 'g')) || []).length, 2, `${key} in both languages`);
+  }
+});
+
 test('the jump pulse is animated and respects reduced motion', () => {
   assert.match(css, /@keyframes jump-flash\s*\{[\s\S]*outline-color:/);
   const rule = /\.jump-flash\s*\{([^}]*)\}/.exec(css);
