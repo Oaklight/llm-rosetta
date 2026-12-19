@@ -15,6 +15,7 @@ from llm_rosetta.contracts.usage import (
 from ._common import (
     _CACHE_ADDITIVE_TARGETS,
     _and,
+    _where,
     logger,
 )
 from ._state import _StoreState
@@ -190,6 +191,70 @@ class _UsageMixin(_StoreState):
             )
         return count
 
+    async def aggregate_daily_activity_from_log(self) -> dict[str, dict[str, Any]]:
+        """Fold the retained request log into daily rollup buckets.
+
+        Used once on upgrade when no persisted daily rollup exists yet, so a
+        store that already has log history starts with its activity history
+        intact.  After that the rollup is maintained live and survives log
+        purges without reading this table again.
+
+        Returns:
+            Mapping of UTC day to the same bucket shape
+            :meth:`MetricsCollector.export_daily_activity` produces, carrying
+            the day's counters and per-model and per-provider splits.
+        """
+        sums = ", ".join(f"COALESCE(SUM({col}), 0)" for col in LEDGER_COLUMNS)
+        sql = (
+            "SELECT date(timestamp) AS day, model, "
+            "COALESCE(NULLIF(target_provider_name, ''), "
+            "NULLIF(target_provider, ''), 'unknown') AS provider, "
+            "COUNT(*) AS request_count, "
+            "COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) "
+            "AS error_count, "
+            f"{sums} "
+            "FROM request_log"
+        )
+        vis_sql, vis_params = self._visible("request_log")
+        sql += _where(vis_sql)
+        sql += " GROUP BY day, model, provider ORDER BY day"
+
+        rows = await self._conn.execute_fetchall(sql, vis_params)
+        token_cols = tuple(LEDGER_COLUMNS)
+        days: dict[str, dict[str, Any]] = {}
+
+        def _empty() -> dict[str, Any]:
+            return {
+                "request_count": 0,
+                "error_count": 0,
+                **dict.fromkeys(token_cols, 0),
+            }
+
+        for row in rows:
+            day, model, provider = row[0], row[1] or "unknown", row[2] or "unknown"
+            if not day:
+                continue
+            split = _empty()
+            split["request_count"] = int(row[3] or 0)
+            split["error_count"] = int(row[4] or 0)
+            for index, col in enumerate(token_cols, start=5):
+                split[col] = int(row[index] or 0)
+
+            bucket = days.get(day)
+            if bucket is None:
+                bucket = _empty()
+                bucket["by_model"] = {}
+                bucket["by_provider"] = {}
+                days[day] = bucket
+            for target in (
+                bucket,
+                bucket["by_model"].setdefault(model, _empty()),
+                bucket["by_provider"].setdefault(provider, _empty()),
+            ):
+                for key, value in split.items():
+                    target[key] = target.get(key, 0) + value
+        return days
+
     async def query_token_usage_by_day(
         self,
         *,
@@ -328,7 +393,8 @@ class _UsageMixin(_StoreState):
 
         Returns:
             A mapping with the window description and one entry per bucket:
-            ``count``, ``errors``, ``output_tokens`` and ``duration_ms``.
+            ``count``, ``errors``, ``output_tokens``, ``total_tokens`` and
+            ``duration_ms``.
         """
         from datetime import datetime, timedelta, timezone
 
@@ -346,6 +412,7 @@ class _UsageMixin(_StoreState):
             "COUNT(*), "
             "COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0), "
             "COALESCE(SUM(output_tokens), 0), "
+            "COALESCE(SUM(total_tokens), 0), "
             "COALESCE(SUM(duration_ms), 0) "
             f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)} "
             "GROUP BY b ORDER BY b",
@@ -369,6 +436,7 @@ class _UsageMixin(_StoreState):
                     prev[2] + row[2],
                     prev[3] + row[3],
                     prev[4] + row[4],
+                    prev[5] + row[5],
                 )
 
         series = []
@@ -383,7 +451,8 @@ class _UsageMixin(_StoreState):
                     "count": count,
                     "errors": int(row[2]) if row else 0,
                     "output_tokens": int(row[3]) if row else 0,
-                    "duration_ms": float(row[4]) if row else 0.0,
+                    "total_tokens": int(row[4]) if row else 0,
+                    "duration_ms": float(row[5]) if row else 0.0,
                 }
             )
 
@@ -393,6 +462,87 @@ class _UsageMixin(_StoreState):
             "start": start.isoformat(),
             "end": now.isoformat(),
             "total": total,
+            "buckets": series,
+        }
+
+    async def query_monitor_series(
+        self, minutes: int = 60, buckets: int = 60
+    ) -> dict[str, Any]:
+        """Aggregate throughput and latency per time bucket from the log.
+
+        The dashboard's live monitor cards use the in-memory series for the
+        last minute.  Longer windows read the retained request log, where one
+        row per request provides both the request count and its duration.
+
+        Args:
+            minutes: Window length, at most seven days.
+            buckets: Number of equal buckets in the window, at most 240.
+
+        Returns:
+            A mapping with the window description and one entry per bucket:
+            ``count``, ``errors``, ``avg_ms``, ``p50_ms``, ``p95_ms``,
+            ``max_ms`` and ``duration_ms``.
+        """
+        minutes = max(1, min(int(minutes), 7 * 24 * 60))
+        buckets = max(1, min(int(buckets), 240))
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(minutes=minutes)
+        start_epoch = int(start.timestamp())
+        width = max(1, int(minutes * 60 / buckets))
+
+        vis_sql, vis_params = self._visible("request_log", since=start.isoformat())
+        rows = await self._conn.execute_fetchall(
+            "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
+            "AS INTEGER) AS b, duration_ms, status_code "
+            f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)} ORDER BY b, duration_ms",
+            (start_epoch, width, start.isoformat(), *vis_params),
+        )
+        grouped: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            if row[0] is None:
+                continue
+            idx = min(max(int(row[0]), 0), buckets - 1)
+            entry = grouped.setdefault(idx, {"durations": [], "errors": 0})
+            try:
+                duration = float(row[1])
+            except (TypeError, ValueError):
+                duration = 0.0
+            entry["durations"].append(duration)
+            if int(row[2] or 0) >= 400:
+                entry["errors"] += 1
+
+        def percentile(values: Sequence[float], q: float) -> float:
+            if not values:
+                return 0.0
+            pos = (len(values) - 1) * q
+            low = int(pos)
+            high = min(len(values) - 1, low + 1)
+            frac = pos - low
+            return float(values[low] + (values[high] - values[low]) * frac)
+
+        series = []
+        for i in range(buckets):
+            entry = grouped.get(i)
+            durations = entry["durations"] if entry else []
+            count = len(durations)
+            series.append(
+                {
+                    "t": (start + timedelta(seconds=i * width)).isoformat(),
+                    "count": count,
+                    "errors": int(entry["errors"]) if entry else 0,
+                    "avg_ms": sum(durations) / count if count else 0.0,
+                    "p50_ms": percentile(durations, 0.5),
+                    "p95_ms": percentile(durations, 0.95),
+                    "max_ms": durations[-1] if durations else 0.0,
+                    "duration_ms": sum(durations),
+                }
+            )
+
+        return {
+            "minutes": minutes,
+            "bucket_seconds": width,
+            "start": start.isoformat(),
+            "end": now.isoformat(),
             "buckets": series,
         }
 

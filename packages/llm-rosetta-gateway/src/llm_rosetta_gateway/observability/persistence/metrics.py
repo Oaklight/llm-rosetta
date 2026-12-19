@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 from ._common import (
+    _DAILY_ACTIVITY_KEY_PREFIX,
     logger,
 )
 from ._state import _StoreState
@@ -39,6 +41,38 @@ class _MetricsMixin(_StoreState):
         except (json.JSONDecodeError, TypeError) as exc:
             logger.warning("Failed to load metrics: %s", exc)
             return None
+
+    async def save_daily_activity(self, days: Mapping[str, Mapping[str, Any]]) -> None:
+        """Persist the given daily activity buckets, one ``metrics`` row per day."""
+        if not days:
+            return
+        for day, bucket in days.items():
+            await self._conn.execute(
+                "INSERT OR REPLACE INTO metrics (key, value) VALUES (?, ?)",
+                (
+                    f"{_DAILY_ACTIVITY_KEY_PREFIX}{day}",
+                    json.dumps(bucket, ensure_ascii=False, separators=(",", ":")),
+                ),
+            )
+        await self._conn.commit()
+
+    async def load_daily_activity(self) -> dict[str, dict[str, Any]]:
+        """Load all persisted daily activity buckets, keyed by UTC day."""
+        rows = await self._conn.execute_fetchall(
+            "SELECT key, value FROM metrics WHERE key GLOB ?",
+            (f"{_DAILY_ACTIVITY_KEY_PREFIX}*",),
+        )
+        days: dict[str, dict[str, Any]] = {}
+        for key, value in rows:
+            day = str(key)[len(_DAILY_ACTIVITY_KEY_PREFIX) :]
+            try:
+                parsed = json.loads(value)
+            except (json.JSONDecodeError, TypeError) as exc:
+                logger.warning("Failed to load daily activity for %s: %s", day, exc)
+                continue
+            if isinstance(parsed, dict):
+                days[day] = parsed
+        return days
 
     async def set_rebuild_flag(self) -> None:
         """Stamp a fresh rebuild request.

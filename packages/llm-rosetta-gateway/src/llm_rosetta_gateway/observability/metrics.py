@@ -11,8 +11,10 @@ This module is framework-agnostic and can be used by any consumer
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +183,10 @@ class MetricsCollector:
     lifetime_total_requests: int = 0
     lifetime_total_errors: int = 0
 
+    # Daily rollup (never reset by rebuild/prune; persisted apart from the log)
+    daily_activity: dict[str, dict[str, Any]] = field(default_factory=dict)
+    _dirty_daily_days: set[str] = field(default_factory=set, repr=False)
+
     # Breakdowns
     by_model: dict[str, int] = field(default_factory=dict)
     by_source_provider: dict[str, int] = field(default_factory=dict)
@@ -232,6 +238,94 @@ class MetricsCollector:
         "reasoning_tokens",
         "total_tokens",
     )
+
+    _DAILY_COUNTER_KEYS: tuple[str, ...] = (
+        "request_count",
+        "error_count",
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_creation_tokens",
+        "reasoning_tokens",
+        "total_tokens",
+    )
+
+    @staticmethod
+    def _today_utc() -> str:
+        """The current UTC day key, ``YYYY-MM-DD``."""
+        return datetime.now(timezone.utc).date().isoformat()
+
+    @classmethod
+    def _empty_daily_counters(cls) -> dict[str, int]:
+        """A fresh zeroed counter set for one day or dimension entry."""
+        return dict.fromkeys(cls._DAILY_COUNTER_KEYS, 0)
+
+    def _daily_bucket(self, day: str | None = None) -> dict[str, Any]:
+        """Return the rollup bucket for *day* (today by default), creating it."""
+        key = day or self._today_utc()
+        bucket = self.daily_activity.get(key)
+        if bucket is None:
+            bucket = {
+                **self._empty_daily_counters(),
+                "by_model": {},
+                "by_provider": {},
+            }
+            self.daily_activity[key] = bucket
+        return bucket
+
+    def _daily_dimension(
+        self, bucket: dict[str, Any], field_name: str, key: str
+    ) -> dict[str, int]:
+        """Return the per-dimension counter entry inside *bucket*, creating it."""
+        entries = bucket.setdefault(field_name, {})
+        entry = entries.get(key)
+        if entry is None:
+            entry = self._empty_daily_counters()
+            entries[key] = entry
+        return entry
+
+    def _bump_daily_requests(
+        self,
+        day_bucket: dict[str, Any],
+        model: str,
+        provider_key: str,
+        *,
+        is_error: bool,
+    ) -> None:
+        """Add one request to the day, model and provider counters."""
+        targets = (
+            day_bucket,
+            self._daily_dimension(day_bucket, "by_model", model),
+            self._daily_dimension(day_bucket, "by_provider", provider_key),
+        )
+        for target in targets:
+            target["request_count"] = target.get("request_count", 0) + 1
+            if is_error:
+                target["error_count"] = target.get("error_count", 0) + 1
+
+    def _add_daily_tokens(
+        self,
+        day_bucket: dict[str, Any],
+        model: str,
+        provider_key: str,
+        vals: Mapping[str, int | None],
+    ) -> None:
+        """Add token counts to the day, model and provider counters."""
+        if not any(value is not None for value in vals.values()):
+            return
+        targets = [
+            day_bucket,
+            self._daily_dimension(day_bucket, "by_model", model),
+        ]
+        if provider_key:
+            targets.append(
+                self._daily_dimension(day_bucket, "by_provider", provider_key)
+            )
+        for key, value in vals.items():
+            if value is None:
+                continue
+            for target in targets:
+                target[key] = target.get(key, 0) + value
 
     def _accumulate_tokens(
         self,
@@ -322,6 +416,27 @@ class MetricsCollector:
         )
         self.by_status_code[status_code] = self.by_status_code.get(status_code, 0) + 1
 
+        day_key = self._today_utc()
+        self._dirty_daily_days.add(day_key)
+        day_bucket = self._daily_bucket(day_key)
+        daily_model = model or "unknown"
+        self._bump_daily_requests(
+            day_bucket, daily_model, target_key, is_error=is_error
+        )
+        self._add_daily_tokens(
+            day_bucket,
+            daily_model,
+            target_key,
+            {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cache_read_tokens": cache_read_tokens,
+                "cache_creation_tokens": cache_creation_tokens,
+                "reasoning_tokens": reasoning_tokens,
+                "total_tokens": total_tokens,
+            },
+        )
+
         self._accumulate_tokens(
             model,
             provider_name,
@@ -358,6 +473,23 @@ class MetricsCollector:
         total_tokens: int | None = None,
     ) -> None:
         """Record token usage separately (for streaming write-back)."""
+        vals = {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cache_read_tokens": cache_read_tokens,
+            "cache_creation_tokens": cache_creation_tokens,
+            "reasoning_tokens": reasoning_tokens,
+            "total_tokens": total_tokens,
+        }
+        if any(value is not None for value in vals.values()):
+            day_key = self._today_utc()
+            self._dirty_daily_days.add(day_key)
+            self._add_daily_tokens(
+                self._daily_bucket(day_key),
+                model or "unknown",
+                provider_name or "unknown",
+                vals,
+            )
         self._accumulate_tokens(
             model,
             provider_name,
@@ -440,6 +572,144 @@ class MetricsCollector:
         }
         self.by_provider_tokens = {
             k: dict(v) for k, v in data.get("by_provider_tokens", {}).items()
+        }
+
+    @classmethod
+    def _copy_daily_counters(cls, raw: Mapping[str, Any] | None) -> dict[str, int]:
+        """Return a clean counter dict from persisted or in-memory values."""
+        source = raw or {}
+        counters: dict[str, int] = {}
+        for key in cls._DAILY_COUNTER_KEYS:
+            try:
+                counters[key] = int(source.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                counters[key] = 0
+        return counters
+
+    @classmethod
+    def _copy_daily_day(cls, raw: Mapping[str, Any]) -> dict[str, Any]:
+        """Return a JSON-serializable copy of one daily bucket."""
+        entry: dict[str, Any] = dict(cls._copy_daily_counters(raw))
+        for field_name in ("by_model", "by_provider"):
+            raw_map = raw.get(field_name)
+            if not isinstance(raw_map, Mapping):
+                raw_map = {}
+            entry[field_name] = {
+                str(name): cls._copy_daily_counters(values)
+                for name, values in raw_map.items()
+                if name is not None
+            }
+        return entry
+
+    def export_daily_activity(self) -> dict[str, dict[str, Any]]:
+        """Return the full daily rollup, keyed by UTC day."""
+        return {
+            day: self._copy_daily_day(bucket)
+            for day, bucket in sorted(self.daily_activity.items())
+        }
+
+    def export_dirty_daily_activity(self) -> dict[str, dict[str, Any]]:
+        """Return the daily buckets changed since the last persisted save."""
+        return {
+            day: self._copy_daily_day(self.daily_activity[day])
+            for day in sorted(self._dirty_daily_days)
+            if day in self.daily_activity
+        }
+
+    def mark_daily_activity_saved(self, days: Iterable[str]) -> None:
+        """Forget the dirty marks for *days* after a successful save."""
+        self._dirty_daily_days.difference_update(days)
+
+    def load_daily_activity(self, days: Mapping[str, Mapping[str, Any]]) -> None:
+        """Restore the daily rollup from a previously exported mapping."""
+        loaded: dict[str, dict[str, Any]] = {}
+        for day, bucket in days.items():
+            if not isinstance(day, str) or not isinstance(bucket, Mapping):
+                continue
+            loaded[day] = self._copy_daily_day(bucket)
+        self.daily_activity = loaded
+        self._dirty_daily_days.clear()
+
+    def daily_activity_report(
+        self,
+        *,
+        days: int = 84,
+        model: str | None = None,
+        provider: str | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Aggregate the daily rollup into a heatmap-friendly report.
+
+        The report covers the last *days* UTC days, ending on today.  When
+        *model* or *provider* is given the daily series and ``totals`` cover
+        only that slice; ``by_model`` and ``by_provider`` always hold the
+        window's full breakdown so a client can render both tabs without a
+        second query.
+
+        Args:
+            days: Number of days to include (at least 1).
+            model: Optional model filter.
+            provider: Optional provider filter.
+            now: Reference time; defaults to the current UTC time.
+
+        Returns:
+            ``{"days": [...], "totals": {...}, "by_model": {...}, "by_provider": {...}}``.
+            Each daily row carries ``day`` plus the counters.  Rows are
+            ascending by day.
+        """
+        days = max(1, int(days))
+        reference = now or datetime.now(timezone.utc)
+        if reference.tzinfo is None:
+            reference = reference.replace(tzinfo=timezone.utc)
+        today = reference.astimezone(timezone.utc).date()
+        start_day = (today - timedelta(days=days - 1)).isoformat()
+        end_day = today.isoformat()
+
+        series: list[dict[str, Any]] = []
+        totals = self._empty_daily_counters()
+        by_model: dict[str, dict[str, int]] = {}
+        by_provider: dict[str, dict[str, int]] = {}
+
+        def _add_counters(target: dict[str, int], source: Mapping[str, Any]) -> None:
+            for key in self._DAILY_COUNTER_KEYS:
+                target[key] = target.get(key, 0) + int(source.get(key, 0) or 0)
+
+        for day in sorted(self.daily_activity):
+            if day < start_day or day > end_day:
+                continue
+            bucket = self.daily_activity[day]
+            for field_name, target_map in (
+                ("by_model", by_model),
+                ("by_provider", by_provider),
+            ):
+                raw_map = bucket.get(field_name) or {}
+                for name, values in raw_map.items():
+                    entry = target_map.get(name)
+                    if entry is None:
+                        entry = self._empty_daily_counters()
+                        target_map[name] = entry
+                    _add_counters(entry, values)
+
+            if model:
+                source = (bucket.get("by_model") or {}).get(model)
+            elif provider:
+                source = (bucket.get("by_provider") or {}).get(provider)
+            else:
+                source = bucket
+            if source is None:
+                continue
+            row: dict[str, Any] = {"day": day}
+            for key in self._DAILY_COUNTER_KEYS:
+                value = int(source.get(key, 0) or 0)
+                row[key] = value
+                totals[key] += value
+            series.append(row)
+
+        return {
+            "days": series,
+            "totals": totals,
+            "by_model": by_model,
+            "by_provider": by_provider,
         }
 
     def rebuild_counters(self, rows: Iterable[dict]) -> int:

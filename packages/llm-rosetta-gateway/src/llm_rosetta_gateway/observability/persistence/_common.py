@@ -52,6 +52,11 @@ _COUNTER_WATERMARK_KEY = "log_counted_through"
 # nothing to repair.
 _BACKFILL_WATERMARK_KEY = "backfills_through"
 
+#: Prefix of the per-day daily-activity rows in the ``metrics`` table.  The
+#: rollup is kept apart from the exported counters and from ``request_log`` so
+#: rebuilding or purging the log never lowers the activity history.
+_DAILY_ACTIVITY_KEY_PREFIX = "daily_activity:"
+
 #: Tables a rowid watermark may be asked about.  A closed set, because the
 #: name is interpolated into SQL.
 _ROWID_TABLES = frozenset({"request_log", "error_dumps"})
