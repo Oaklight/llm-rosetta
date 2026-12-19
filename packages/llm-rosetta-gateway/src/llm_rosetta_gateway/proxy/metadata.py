@@ -40,9 +40,10 @@ class ProviderMetadataStore:
 
     def _evict_expired(self) -> None:
         now = time.monotonic()
-        # Entries are inserted in monotonic time order and never refreshed,
-        # so iteration order == creation order.  Stop at the first
-        # non-expired entry instead of scanning the entire store.
+        # Entries are inserted in monotonic time order (an update removes and
+        # re-inserts the key with a fresh timestamp), so iteration order ==
+        # creation order.  Stop at the first non-expired entry instead of
+        # scanning the entire store.
         expired = []
         for k, e in self._store.items():
             if now - e.created > self._ttl:
@@ -64,7 +65,7 @@ class ProviderMetadataStore:
     ) -> None:
         call_id = call.get("tool_call_id")
         metadata = call.get("provider_metadata")
-        if not call_id or (delta and not metadata):
+        if not call_id or not isinstance(metadata, dict) or not metadata:
             return
         key = (scope, call_id)
         previous = self._store.pop(key, None)
@@ -141,6 +142,22 @@ class ProviderMetadataStore:
 
 
 _default_metadata_store = ProviderMetadataStore()
+
+
+def metadata_store_or_default(
+    metadata_store: ProviderMetadataStore | None,
+) -> ProviderMetadataStore:
+    """Return *metadata_store*, or the process default when it is ``None``.
+
+    The store defines ``__len__``, so an empty store is falsy; callers must
+    test ``is None`` rather than using ``or``.
+    """
+    return metadata_store if metadata_store is not None else _default_metadata_store
+
+
+def route_scope(route: Any, model: str) -> tuple[str, str]:
+    """Scope cached provider metadata to the provider and upstream model."""
+    return (route.provider_name, route.upstream_model or model)
 
 
 def _strip_internal_metadata(obj: dict | list) -> None:

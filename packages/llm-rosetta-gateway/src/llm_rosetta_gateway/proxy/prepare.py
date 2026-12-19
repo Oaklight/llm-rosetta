@@ -54,6 +54,7 @@ from .mcp_loop import serves_mcp
 from .mcp_resolve import resolve_mcp_groups
 from .metadata import (
     ProviderMetadataStore,
+    route_scope,
 )
 
 
@@ -295,7 +296,7 @@ async def prepare_request(
         ir_request = pipeline.read_request(
             body,
             on_ir_ready=lambda ir: metadata_store.inject_into_request(
-                ir, (route.provider_name, route.upstream_model or model)
+                ir, route_scope(route, model)
             ),
         )
         if tool_search_bridge is not None:

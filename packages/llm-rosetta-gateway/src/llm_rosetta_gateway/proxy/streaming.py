@@ -57,7 +57,8 @@ from .failover import (
 )
 from .metadata import (
     ProviderMetadataStore,
-    _default_metadata_store,
+    metadata_store_or_default,
+    route_scope,
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
@@ -908,7 +909,7 @@ async def handle_streaming(  # noqa: C901
         capture_state=capture_state,
         preflight_token_count=preflight_token_count,
     )
-    store = metadata_store if metadata_store is not None else _default_metadata_store
+    store = metadata_store_or_default(metadata_store)
     budget = _failover_budget or FailoverBudget(
         first_event_ms=_first_token_budget(selection)
     )
@@ -1128,7 +1129,7 @@ async def handle_streaming(  # noqa: C901
     # Phase 4: No error — create stream processor and return SSE response
     processor = pipeline.create_stream_processor(
         on_ir_event=lambda event: store.cache_from_stream_event(
-            event, (route.provider_name, route.upstream_model or model)
+            event, route_scope(route, model)
         ),
     )
 
