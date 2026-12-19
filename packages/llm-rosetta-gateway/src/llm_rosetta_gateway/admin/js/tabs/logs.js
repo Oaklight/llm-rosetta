@@ -15,8 +15,21 @@ import { loadingRowHtml } from '../core/loading-state.js';
 
 // ===================== Request Log =====================
 
+/** Show the shared filter Reset only while a request-log filter is active. */
+function _syncLogFilterReset() {
+  const btn = document.getElementById('logResetBtn');
+  if (!btn) return;
+  const active = ['filterModel', 'filterProvider', 'filterApiKey', 'filterTimeRange',
+    'filterStatus', 'logDateFrom', 'logDateTo'].some((id) => {
+    const el = document.getElementById(id);
+    return !!(el && String(el.value || '').trim());
+  });
+  btn.classList.toggle('visible', active);
+}
+
 async function loadLogs() {
   _syncLogFacetChips();
+  _syncLogFilterReset();
   const model = document.getElementById('filterModel').value;
   const provider = document.getElementById('filterProvider').value;
   // The status filter is a searchable select: a typed code is its value.

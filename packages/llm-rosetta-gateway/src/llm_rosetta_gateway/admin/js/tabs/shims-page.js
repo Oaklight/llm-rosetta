@@ -289,12 +289,34 @@ function _vendorCard(vendor, rows) {
     + `</div></article>`;
 }
 
+function _syncShimFilterReset(filter) {
+  const btn = document.getElementById('shimResetBtn');
+  if (!btn) return;
+  const active = !!(filter.q || filter.origin || filter.type || filter.tier)
+    || filter.builtin === false;
+  btn.classList.toggle('visible', active);
+}
+
+/** Reset every shim filter: search, source, type, tier and the built-in switch. */
+export function resetShimFilters() {
+  const search = document.getElementById('shimPageSearch');
+  if (search) search.value = '';
+  for (const id of ['shimOriginFilter', 'shimTypeFilter', 'shimTierFilter']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  const builtin = document.getElementById('shimPageShowBuiltin');
+  if (builtin) builtin.checked = true;
+  renderShimsPage();
+}
+
 export function renderShimsPage() {
   const grid = document.getElementById('shimGrid');
   if (!grid) return;
   const panel = document.getElementById('tab-shims');
   if (panel) panel.setAttribute('aria-busy', String(_loading));
   if (_loading && !_loaded) {
+    _syncShimFilterReset(_filters());
     grid.innerHTML = loadingStateHtml();
     const count = document.getElementById('shimsCount');
     if (count) count.textContent = '';
@@ -302,6 +324,7 @@ export function renderShimsPage() {
     return;
   }
   const filter = _filters();
+  _syncShimFilterReset(filter);
   const rows = _shims.filter((shim) => _matches(shim, filter));
   const groups = new Map();
   for (const shim of rows) {
@@ -475,7 +498,7 @@ export function applyShimsRoute(extId) {
 export { logoHtml };
 
 Object.assign(window, {
-  loadShimsPage, renderShimsPage, setShimsView, toggleShimVendor, shimToggleEnabled,
+  loadShimsPage, renderShimsPage, setShimsView, toggleShimVendor, shimToggleEnabled, resetShimFilters,
   toggleOrphanShims, checkAllShims, jumpToExtension, jumpToAvailableVendor,
   focusShimsForExtension, applyShimsRoute,
   shimRowOrder,

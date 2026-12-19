@@ -993,26 +993,6 @@ code.copyable:hover { background: var(--surface-2); }
 .toast.error { background: var(--surface); color: var(--text); border: 1px solid var(--neg); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .toast.info { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .log-time-note { margin:0 0 8px; font-size:11px; color:var(--text-dim); }
-/* Observability filters: one compact panel with aligned label/control rows,
-   so the time, status and provider conditions read as one toolbar rather
-   than three loose strips. */
-#tab-observability .toolbar.is-stacked {
-  background:var(--surface); border:1px solid var(--hairline);
-  border-radius:var(--radius); padding:10px 12px; gap:7px; margin-bottom:12px;
-}
-#tab-observability .toolbar.is-stacked .mt-row { gap:8px; row-gap:6px; }
-#tab-observability .toolbar.is-stacked .facet-label {
-  flex:0 0 64px; font-size:11px; color:var(--text-muted); margin:0;
-}
-#tab-observability .toolbar.is-stacked select,
-#tab-observability .toolbar.is-stacked input[type="search"],
-#tab-observability .toolbar.is-stacked input[type="date"],
-#tab-observability .toolbar.is-stacked .provider-picker-btn { height:28px; font-size:var(--fs-xs); }
-#tab-observability .toolbar.is-stacked .btn-reset { margin-left:auto; }
-@media (max-width: 640px) {
-  #tab-observability .toolbar.is-stacked .facet-label { flex-basis:100%; }
-  #tab-observability .toolbar.is-stacked .btn-reset { margin-left:0; }
-}
 .log-pause-btn { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
 .log-pause-btn.is-paused { color:var(--accent); border-color:var(--accent); }
 .log-pause-btn.is-paused:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -1758,6 +1738,39 @@ input.is-host-mismatch { border-color: var(--neg); }
    them read as a gap per row.  4 px keeps the rows distinct — the labels do
    the separating — without the block growing a blank line apiece. */
 .toolbar.is-stacked > .mt-row:first-child { margin-bottom: 4px; }
+/* Shared filter panel: one compact box with aligned label/control rows, used
+   by every list pane so filters read the same across the console. */
+.toolbar.filter-toolbar {
+  background:var(--surface); border:1px solid var(--hairline);
+  border-radius:var(--radius); padding:10px 12px; gap:7px; margin-bottom:12px;
+}
+.toolbar.filter-toolbar .mt-row { gap:8px; row-gap:6px; }
+.toolbar.filter-toolbar .facet-label {
+  flex:0 0 68px; font-size:11px; color:var(--text-muted); margin:0;
+}
+.toolbar.filter-toolbar select,
+.toolbar.filter-toolbar input[type="search"],
+.toolbar.filter-toolbar input[type="date"],
+.toolbar.filter-toolbar .provider-picker-btn,
+.toolbar.filter-toolbar .logo-select-trigger { height:28px; font-size:var(--fs-xs); }
+.toolbar.filter-toolbar input[type="search"] {
+  flex:0 1 320px; min-width:160px; max-width:320px; font-family:var(--mono);
+}
+.toolbar.filter-toolbar .btn-reset { margin-left:auto; }
+@media (max-width: 640px) {
+  .toolbar.filter-toolbar .facet-label { flex-basis:100%; }
+  .toolbar.filter-toolbar .btn-reset { margin-left:0; }
+}
+/* Page actions sit in their own row above the filter panel, so a filter never
+   shares a line with Add/Refresh/Fetch/sort controls. */
+.page-toolbar {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;
+}
+.page-toolbar > .provider-count,
+.page-toolbar > .model-count,
+.page-toolbar > .key-count,
+.page-toolbar > .shims-count { margin-left:0; }
+.page-toolbar > .shim-page-links { margin-left:auto; }
 /* In a toolbar each row takes the line: a pair of switches on one line read
    as one control (#1502 §13). */
 .mt-row { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
@@ -3282,12 +3295,18 @@ button.shim-update.unknown { color: var(--tag-warn); }
   border: 1px solid var(--hairline); border-radius: var(--radius);
   background: var(--surface); overflow: hidden;
 }
+.routing-models .filter-toolbar {
+  margin: 0; border: 0; border-radius: 0; padding: 10px 10px 8px; background: transparent;
+}
+.routing-models .filter-toolbar .facet-label { flex: 0 0 52px; }
+.routing-models .filter-toolbar .routing-picker { flex: 1; min-width: 0; }
+.routing-models .routing-live { margin-left: auto; }
 .routing-models-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px; }
 .routing-models-head .routing-picker { flex: 1; min-width: 0; }
 .routing-picker { position: relative; display: block; }
 .routing-picker input { width: 100%; font-family: var(--mono); }
 .routing-picker input:focus { border-color: var(--accent); }
-.routing-windows { margin: 0; padding: 0 10px 8px; }
+.routing-windows { margin: 0; padding: 0; }
 .routing-model-list {
   max-height: 540px; overflow-y: auto;
   border-top: 1px solid var(--hairline);
@@ -3388,74 +3407,25 @@ button.shim-update.unknown { color: var(--tag-warn); }
    own gap does not separate them: the filter row sat flush on the first card
    and its focus ring overlapped it. */
 
-/* Filters, then the count and the view switch, on one line; the lists take a
-   full-width row under them.  A grid rather than a flex row: the toolbar is
-   itself a flex container, and as a flex item it reported a 500px base size
-   and wrapped its own third control. */
-#tab-shims > .section {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 12px; row-gap: 12px;
-}
-/* Definite columns: the toolbar's own max-content was under-reported (500 for
-   three controls that need 580), which wrapped its last select inside itself. */
-#tab-shims > .section > .toolbar {
-  grid-column: 1; grid-row: 1; margin: 0;
-  /* One column per control that is showing: the Installed view shows four
-     (search, origin, type, tier), and a fixed three-column template pushed
-     the tier filter onto a row of its own. */
-  display: grid; grid-template-columns: 260px; grid-auto-flow: column; grid-auto-columns: 150px;
-  align-items: center; gap: 10px;
-}
-#tab-shims > .section > .section-header { grid-column: 2; grid-row: 1; margin: 0; justify-content: flex-end; column-gap: 12px; }
-#tab-shims > .section > #shimInstalled,
-#tab-shims > .section > #shimGrid,
-#tab-shims > .section > #shimCatalogGrid,
-#tab-shims > .section > .shims-sources { grid-column: 1 / -1; }
-/* The Installed section stacks its three facts: the loaded shims, the
-   installed extension packages, and the unowned leftovers. */
-#shimInstalled[hidden] { display: none; }
-.shims-installed { display: flex; flex-direction: column; gap: 18px; }
+/* The shims inventory uses the shared filter panel, with its count and
+   extension link on the page-actions row above it. */
+#tab-shims > .section > #shimPageToolbar { margin-bottom:12px; }
+#tab-shims > .section > #shimPageToolbar[hidden] { display: none; }
+#shimPageToolbar input[type="search"] { flex:0 1 300px; min-width:180px; max-width:300px; }
+#shimPageToolbar select { width:150px; flex:0 0 auto; }
+.shims-installed { display: flex; flex-direction: column; gap:18px; }
 .shim-avail-hint { margin: 0; font-size: 12px; }
-/* The two columns need ~1130px of content with all four filters showing:
-   below that viewport width (the rail takes 232) the header takes the first
-   row and the filters the second. */
-@media (max-width: 1400px) {
-  #tab-shims > .section { grid-template-columns: minmax(0, 1fr); }
-  #tab-shims > .section > .section-header { grid-column: 1; grid-row: 1; }
-  #tab-shims > .section > .toolbar {
-    grid-column: 1; grid-row: 2;
-    display: flex; flex-wrap: wrap;
-  }
-  #tab-shims > .section > .toolbar > input[type="search"] { flex: 1 1 260px; }
-}
-/* A full-width search box pushes the two filters to the far edge and reads
-   as a form header rather than a filter row; it is capped and the switches
-   hold the right end. */
-#shimPageToolbar > input[type="search"] { flex: 0 1 260px; min-width: 180px; }
-#shimPageToolbar select { width: 150px; flex: 0 0 auto; }
-/* A bare checkbox sat flush against its label (no gap, block layout) and
-   the label kept the body's 16px while every control beside it is 11.5px.
-   The switch belongs to the Sources view: it chooses which source kinds the
-   inventory lists, not which entry is being searched for. */
-/* A switch in the page's own header, not a bare checkbox above the tab: it
-   chooses what the inventory lists, so it sits with the list's heading. */
+.shim-page-links { display: inline-flex; align-items: center; gap: 8px; }
+/* The switch chooses which source kinds the inventory lists, so it sits in
+   the filter panel beside the source filter. */
 .shims-sources-toggle {
   display: inline-flex; align-items: center; gap: 8px;
-  /* The view has no heading of its own any more: the switch takes that place,
-     left of the trust line it belongs to, and the scope badge keeps the far
-     edge. */
-  margin-right: auto; white-space: nowrap;
+  white-space: nowrap;
   font-size: 12px; color: var(--text-dim); cursor: pointer;
 }
 .shims-sources-toggle .toggle { flex: 0 0 auto; }
 
-.shim-grid[hidden], #shimPageToolbar[hidden], .shims-sources[hidden] { display: none; }
-/* The grid rule above names the toolbar by three selectors, which outranks
-   `#shimPageToolbar[hidden]`: the Sources view showed a search box and a tier
-   filter that filtered nothing. */
-#tab-shims > .section > .toolbar[hidden] { display: none; }
+.shim-grid[hidden], .shims-sources[hidden] { display: none; }
 
 .shim-grid {
   display: grid;
@@ -3959,20 +3929,6 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .shim-orphan-actions .ext-row-line { flex: 1 0 100%; }
 #extInstalled[hidden], #extPageAvailable[hidden], #extPageSources[hidden] { display: none; }
 
-/* New round: registry naming/layout, source-only search hint and shared
-   provider-reference note. */
-#tab-shims > .section > #shimPageToolbar {
-  grid-column: 1 / -1;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-}
-#shimPageToolbar > #shimsCount {
-  display: inline-flex; align-items: center; flex: 0 0 auto; height: 28px;
-  margin-left: auto; white-space: nowrap;
-}
-#shimPageToolbar > .shim-page-links {
-  display: inline-flex; align-items: center; flex: 0 0 auto; height: 28px;
-  margin-left: 0;
-}
 #tab-extensions > .section > .section-header {
   display: flex; align-items: center; justify-content: flex-start;
   gap: 12px; flex-wrap: wrap;

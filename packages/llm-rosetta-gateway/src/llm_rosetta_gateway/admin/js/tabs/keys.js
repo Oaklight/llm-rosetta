@@ -199,6 +199,24 @@ function _syncKeySortHeaders() {
   syncAriaSort(headers, S._keysSortKey, S._keysSortDir);
 }
 
+/** Show the shared filter Reset only while a key filter is active. */
+function _syncKeyFilterReset(query) {
+  const btn = document.getElementById('keyResetBtn');
+  if (!btn) return;
+  const win = S.keyUsageWindow || usageWindows()[0];
+  btn.classList.toggle('visible', !!query || win !== usageWindows()[0]);
+}
+
+/** Reset every key filter: search and the usage window. */
+function resetKeyFilters() {
+  S.keysOffset = 0;
+  const input = document.getElementById('keySearch');
+  if (input) input.value = '';
+  S.keyUsageWindow = usageWindows()[0];
+  renderKeyUsageControl();
+  renderKeys();
+}
+
 /** The reset the filtered-empty message offers. */
 function clearKeySearch() {
   S.keysOffset = 0;
@@ -228,6 +246,7 @@ function renderKeys() {
   const tbody = document.getElementById('keysTable');
   const allKeys = (S.keysData && S.keysData.keys) || [];
   const query = (document.getElementById('keySearch')?.value || '').trim().toLowerCase();
+  _syncKeyFilterReset(query);
   const win = S.keyUsageWindow || usageWindows()[0];
   // sortByKey returns a copy, so the server's order survives until a column
   // is chosen and the mobile "Default" option can restore it.
@@ -648,7 +667,7 @@ Object.assign(window, {
   onKeyLabelInputKeydown, saveKeyLabel,
   validateKeyModels, validateKeyRate, openKeyModelMenu, closeKeyModelMenu,
   toggleKeyModelMenu, pickKeyModel,
-  backfillKeysLastUsed, setKeyUsageWindow, sortKeys, setKeySortKey, toggleKeySortDir, clearKeySearch,
+  backfillKeysLastUsed, setKeyUsageWindow, sortKeys, setKeySortKey, toggleKeySortDir, clearKeySearch, resetKeyFilters,
 });
 
 let _keysPager = null;
