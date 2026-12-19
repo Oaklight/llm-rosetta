@@ -595,8 +595,9 @@ const _AUTOCOMPLETE_INPUT_TYPES = new Set([
  *
  * The panel's fields are mostly static markup and per-tab templates, not one
  * shared input component, so this runs over the document once and again on
- * inserted subtrees.  Password fields and inputs that declare their own
- * autocomplete value (username / current-password / ...) are left alone.
+ * inserted subtrees.  It never affects browser password managers: password
+ * fields and inputs that declare their own autocomplete value (login
+ * username / current-password / new-password / ...) are left alone.
  */
 export function disableFormHistory(root = document) {
   if (!root) return;

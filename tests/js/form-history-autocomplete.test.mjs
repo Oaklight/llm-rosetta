@@ -16,6 +16,7 @@ const ADMIN_DIR = join(
 );
 const utils = readFileSync(join(ADMIN_DIR, 'js/core/utils.js'), 'utf8');
 const init = readFileSync(join(ADMIN_DIR, 'js/core/init.js'), 'utf8');
+const html = readFileSync(join(ADMIN_DIR, 'admin.html'), 'utf8');
 
 const start = utils.indexOf('const _AUTOCOMPLETE_INPUT_TYPES');
 const end = utils.indexOf('\n\n/**\n * Pulse the element', start);
@@ -64,4 +65,10 @@ test('init applies the pass to the page and to dynamically inserted inputs', () 
     /new MutationObserver\(\(mutations\) => \{[\s\S]*?disableFormHistory\(node\);[\s\S]*?\}\)/,
   );
   assert.match(init, /\.observe\(document\.body, \{ childList: true, subtree: true \}\);/);
+});
+
+test('credential fields keep their explicit autocomplete values', () => {
+  assert.match(html, /name="username"[^>]*autocomplete="username"/);
+  assert.match(html, /id="loginPassword"[^>]*autocomplete="current-password"/);
+  assert.match(html, /id="settingsNewPw"[^>]*autocomplete="new-password"/);
 });

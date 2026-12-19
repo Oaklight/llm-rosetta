@@ -115,6 +115,11 @@ embedding, rerank and decision endpoints.
 The built-in console at `http://localhost:8765/admin/` manages providers,
 models, API keys and observability data:
 
+Filter and search fields set `autocomplete="off"` to suppress browser form
+history. Explicit credential fields such as the login keep their
+`autocomplete="username"` / `"current-password"` values, so browser password
+managers are unaffected.
+
 ![Admin console](https://llm-rosetta.readthedocs.io/en/latest/gateway/images/admin-dashboard.png)
 
 ## Why Not LiteLLM or OpenRouter?
