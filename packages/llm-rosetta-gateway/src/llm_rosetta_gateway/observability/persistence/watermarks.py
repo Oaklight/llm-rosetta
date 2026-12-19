@@ -91,6 +91,14 @@ class _WatermarkMixin(_StoreState):
         """
         watermark = await self.count_log_entries(include_hidden=True)
         await self.save_metrics(metrics.export_counters())
+        export_dirty = getattr(metrics, "export_dirty_daily_activity", None)
+        if callable(export_dirty):
+            changed = export_dirty()
+            if changed:
+                await self.save_daily_activity(changed)
+                mark_saved = getattr(metrics, "mark_daily_activity_saved", None)
+                if callable(mark_saved):
+                    mark_saved(changed.keys())
         await self.save_counter_watermark(watermark)
         return watermark
 

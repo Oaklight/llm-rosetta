@@ -54,6 +54,7 @@ class TestRequestHistogram:
         assert sum(b["count"] for b in data["buckets"]) == 2
         assert sum(b["errors"] for b in data["buckets"]) == 1
         assert sum(b["output_tokens"] for b in data["buckets"]) == 15
+        assert sum(b["total_tokens"] for b in data["buckets"]) == 15
         assert sum(b["duration_ms"] for b in data["buckets"]) == 150.0
 
     async def test_timestamp_lands_in_its_own_bucket(self, pm):
@@ -82,3 +83,36 @@ class TestRequestHistogram:
         assert data["minutes"] == 7 * 24 * 60
         assert len(data["buckets"]) == 240
         assert data["bucket_seconds"] >= 1
+
+
+class TestMonitorSeries:
+    async def test_aggregates_latency_per_bucket(self, pm):
+        await pm.insert_log_entries(
+            [
+                _row("a", _ago(seconds=20), ms=100.0),
+                _row("b", _ago(seconds=15), status=502, ms=200.0),
+                _row("c", _ago(seconds=10), ms=400.0),
+                _row("d", _ago(minutes=5), ms=900.0),
+            ]
+        )
+        data = await pm.query_monitor_series(minutes=1, buckets=1)
+
+        assert data["minutes"] == 1
+        assert data["bucket_seconds"] == 60
+        assert len(data["buckets"]) == 1
+        bucket = data["buckets"][0]
+        assert bucket["count"] == 3
+        assert bucket["errors"] == 1
+        assert bucket["avg_ms"] == pytest.approx(700.0 / 3)
+        assert bucket["p50_ms"] == pytest.approx(200.0)
+        assert bucket["p95_ms"] == pytest.approx(380.0)
+        assert bucket["max_ms"] == 400.0
+
+    async def test_empty_and_clipped(self, pm):
+        empty = await pm.query_monitor_series(minutes=60, buckets=12)
+        assert [b["count"] for b in empty["buckets"]] == [0] * 12
+        assert all(b["p95_ms"] == 0 for b in empty["buckets"])
+
+        clipped = await pm.query_monitor_series(minutes=999999, buckets=99999)
+        assert clipped["minutes"] == 7 * 24 * 60
+        assert len(clipped["buckets"]) == 240

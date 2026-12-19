@@ -125,6 +125,20 @@ async def _init_persistence(
             metrics.total_requests,
         )
 
+    saved_daily = await persistence.load_daily_activity()
+    if saved_daily:
+        metrics.load_daily_activity(saved_daily)
+        logger.info("Loaded daily activity from disk (%d days)", len(saved_daily))
+    else:
+        seeded_daily = await persistence.aggregate_daily_activity_from_log()
+        if seeded_daily:
+            metrics.load_daily_activity(seeded_daily)
+            await persistence.save_daily_activity(seeded_daily)
+            logger.info(
+                "Seeded daily activity from request log (%d days)",
+                len(seeded_daily),
+            )
+
     # Detect counter drift (ungraceful shutdown) but defer the rebuild to
     # a background task so the server starts accepting connections immediately.
     #

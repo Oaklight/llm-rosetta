@@ -179,6 +179,33 @@ async def get_metrics(request: Any) -> Response:
     return JSONResponse(snap)
 
 
+async def get_metrics_activity(request: Any) -> Response:
+    """Return the persisted daily activity rollup for the heatmap and breakdown.
+
+    Query params:
+        days: Number of UTC days to include (default 84, at most 3650).
+        model: Optional model filter for the daily series.
+        provider: Optional provider filter for the daily series.
+
+    The rollup is kept apart from the request log, so purging or rebuilding
+    the log does not remove historical activity days.
+    """
+    try:
+        days = _bounded_int(request, "days", 84, minimum=1, maximum=3650)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    model = _qp(request, "model") or None
+    provider = _qp(request, "provider") or None
+    if model and provider:
+        return JSONResponse(
+            {"error": "Specify at most one of model or provider"}, status_code=400
+        )
+    metrics = admin_context(request).metrics()
+    return JSONResponse(
+        metrics.daily_activity_report(days=days, model=model, provider=provider)
+    )
+
+
 async def get_request_histogram(request: Any) -> Response:
     """Count requests per time bucket over the persisted request log.
 
@@ -200,6 +227,29 @@ async def get_request_histogram(request: Any) -> Response:
             {"error": "minutes and buckets must be integers"}, status_code=400
         )
     return JSONResponse(await persistence.query_request_histogram(minutes, buckets))
+
+
+async def get_monitor_series(request: Any) -> Response:
+    """Aggregate throughput and latency buckets over the request log.
+
+    Query params:
+        minutes: Window length (default 60, at most 10080).
+        buckets: Number of buckets (default 60, at most 240).
+
+    Used by the dashboard monitor cards for the 5m, 1h and 24h ranges; the
+    60s range reads the live in-memory series instead.
+    """
+    persistence = admin_context(request).persistence()
+    if persistence is None:
+        return JSONResponse({"error": "Persistence is disabled"}, status_code=404)
+    try:
+        minutes = int(_qp(request, "minutes", "60"))
+        buckets = int(_qp(request, "buckets", "60"))
+    except ValueError:
+        return JSONResponse(
+            {"error": "minutes and buckets must be integers"}, status_code=400
+        )
+    return JSONResponse(await persistence.query_monitor_series(minutes, buckets))
 
 
 async def get_circuit_breaker_states(request: Any) -> Response:

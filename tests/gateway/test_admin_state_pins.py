@@ -58,6 +58,9 @@ class _Persistence:
     async def query_request_histogram(self, minutes: int, buckets: int) -> dict:
         return {"minutes": minutes, "buckets": buckets}
 
+    async def query_monitor_series(self, minutes: int, buckets: int) -> dict:
+        return {"minutes": minutes, "buckets": buckets}
+
     async def query_token_usage_by_day(self, **kwargs: Any) -> dict[str, Any]:
         return {"days": [kwargs], "totals": {}}
 
@@ -124,6 +127,24 @@ async def test_histogram_passes_the_window_to_persistence() -> None:
     bad = await observability.get_request_histogram(
         _request(app, query={"minutes": "x"})
     )
+    assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_monitor_series_without_persistence_is_404() -> None:
+    response = await observability.get_monitor_series(_request(fake_app()))
+    assert response.status_code == 404
+    assert _body(response) == {"error": "Persistence is disabled"}
+
+
+@pytest.mark.asyncio
+async def test_monitor_series_passes_the_window_to_persistence() -> None:
+    app = fake_app(persistence=_Persistence())
+    response = await observability.get_monitor_series(
+        _request(app, query={"minutes": "60", "buckets": "60"})
+    )
+    assert _body(response) == {"minutes": 60, "buckets": 60}
+    bad = await observability.get_monitor_series(_request(app, query={"buckets": "x"}))
     assert bad.status_code == 400
 
 

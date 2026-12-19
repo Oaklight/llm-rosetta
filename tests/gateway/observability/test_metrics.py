@@ -1,5 +1,7 @@
 """Tests for the observability MetricsCollector (standalone, no gateway)."""
 
+from datetime import datetime, timezone
+
 from llm_rosetta_gateway.observability import MetricsCollector
 from llm_rosetta_gateway.observability.metrics import _RollingWindow
 
@@ -212,3 +214,173 @@ class TestLifetimeCounters:
         assert "lifetime_total_requests" in snap
         assert "lifetime_total_errors" in snap
         assert snap["lifetime_total_requests"] == 1
+
+
+class TestDailyActivity:
+    def _record(self, m, *, model="gpt-4o", provider="OpenAI", status=200):
+        m.record_request(
+            model=model,
+            source="chat_completions",
+            target="chat_completions",
+            status_code=status,
+            duration_ms=10.0,
+            is_stream=False,
+            provider_name=provider,
+            input_tokens=10,
+            output_tokens=5,
+            total_tokens=15,
+        )
+
+    def test_records_day_model_and_provider_counters(self, monkeypatch):
+        monkeypatch.setattr(
+            MetricsCollector, "_today_utc", staticmethod(lambda: "2026-12-19")
+        )
+        m = MetricsCollector()
+        self._record(m)
+        self._record(m, status=500)
+        bucket = m.daily_activity["2026-12-19"]
+        assert bucket["request_count"] == 2
+        assert bucket["error_count"] == 1
+        assert bucket["input_tokens"] == 20
+        assert bucket["total_tokens"] == 30
+        assert bucket["by_model"]["gpt-4o"]["request_count"] == 2
+        assert bucket["by_model"]["gpt-4o"]["error_count"] == 1
+        assert bucket["by_provider"]["OpenAI"]["total_tokens"] == 30
+
+    def test_provider_falls_back_to_target_then_unknown(self, monkeypatch):
+        monkeypatch.setattr(
+            MetricsCollector, "_today_utc", staticmethod(lambda: "2026-12-19")
+        )
+        m = MetricsCollector()
+        m.record_request(
+            model="m",
+            source="s",
+            target="messages",
+            status_code=200,
+            duration_ms=1.0,
+            is_stream=False,
+        )
+        m.record_request(
+            model="m",
+            source="s",
+            target="",
+            status_code=400,
+            duration_ms=1.0,
+            is_stream=False,
+        )
+        bucket = m.daily_activity["2026-12-19"]
+        assert bucket["by_provider"]["messages"]["request_count"] == 1
+        assert bucket["by_provider"]["unknown"]["error_count"] == 1
+
+    def test_streaming_usage_writeback_adds_tokens(self, monkeypatch):
+        monkeypatch.setattr(
+            MetricsCollector, "_today_utc", staticmethod(lambda: "2026-12-19")
+        )
+        m = MetricsCollector()
+        m.record_request(
+            model="gpt-4o",
+            source="s",
+            target="t",
+            status_code=200,
+            duration_ms=1.0,
+            is_stream=True,
+            provider_name="OpenAI",
+        )
+        m.record_usage(
+            model="gpt-4o",
+            provider_name="OpenAI",
+            input_tokens=7,
+            output_tokens=3,
+            total_tokens=10,
+        )
+        bucket = m.daily_activity["2026-12-19"]
+        assert bucket["request_count"] == 1
+        assert bucket["total_tokens"] == 10
+        assert bucket["by_provider"]["OpenAI"]["total_tokens"] == 10
+
+    def test_rebuild_and_merge_preserve_daily_activity(self, monkeypatch):
+        monkeypatch.setattr(
+            MetricsCollector, "_today_utc", staticmethod(lambda: "2026-12-19")
+        )
+        m = MetricsCollector()
+        self._record(m)
+        before = m.export_daily_activity()
+        m.rebuild_counters([])
+        assert m.export_daily_activity() == before
+        m.merge_rebuild({"total_requests": 0}, m.export_counters())
+        assert m.export_daily_activity() == before
+
+    def test_export_load_roundtrip_and_dirty_marks(self, monkeypatch):
+        monkeypatch.setattr(
+            MetricsCollector, "_today_utc", staticmethod(lambda: "2026-12-19")
+        )
+        m = MetricsCollector()
+        self._record(m)
+        dirty = m.export_dirty_daily_activity()
+        assert list(dirty) == ["2026-12-19"]
+        m.mark_daily_activity_saved(dirty.keys())
+        assert m.export_dirty_daily_activity() == {}
+
+        m2 = MetricsCollector()
+        m2.load_daily_activity(m.export_daily_activity())
+        assert m2.export_daily_activity() == m.export_daily_activity()
+        assert m2.export_dirty_daily_activity() == {}
+
+    def test_report_window_totals_and_filters(self):
+        m = MetricsCollector()
+        m.load_daily_activity(
+            {
+                "2026-12-17": {
+                    "request_count": 2,
+                    "error_count": 0,
+                    "total_tokens": 20,
+                    "by_model": {
+                        "a": {"request_count": 2, "total_tokens": 20},
+                    },
+                    "by_provider": {
+                        "P1": {"request_count": 2, "total_tokens": 20},
+                    },
+                },
+                "2026-12-18": {
+                    "request_count": 1,
+                    "error_count": 1,
+                    "total_tokens": 10,
+                    "by_model": {
+                        "a": {"request_count": 1, "total_tokens": 10},
+                        "b": {"request_count": 0, "total_tokens": 0},
+                    },
+                    "by_provider": {
+                        "P1": {"request_count": 1, "total_tokens": 10},
+                        "P2": {"request_count": 0, "total_tokens": 0},
+                    },
+                },
+                # Outside a two-day window ending 2026-12-19.
+                "2026-12-01": {
+                    "request_count": 5,
+                    "total_tokens": 50,
+                    "by_model": {"a": {"request_count": 5, "total_tokens": 50}},
+                    "by_provider": {"P1": {"request_count": 5, "total_tokens": 50}},
+                },
+            }
+        )
+        now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+        report = m.daily_activity_report(days=3, now=now)
+        assert [row["day"] for row in report["days"]] == [
+            "2026-12-17",
+            "2026-12-18",
+        ]
+        assert report["totals"]["request_count"] == 3
+        assert report["totals"]["error_count"] == 1
+        assert report["totals"]["total_tokens"] == 30
+        assert report["by_model"]["a"]["request_count"] == 3
+        assert report["by_provider"]["P1"]["total_tokens"] == 30
+
+        filtered = m.daily_activity_report(days=3, model="a", now=now)
+        assert filtered["totals"]["request_count"] == 3
+        assert filtered["totals"]["total_tokens"] == 30
+        # The window breakdown remains the unfiltered provider/model split.
+        assert filtered["by_provider"]["P1"]["request_count"] == 3
+        assert filtered["by_model"]["b"]["request_count"] == 0
+
+        provider_report = m.daily_activity_report(days=3, provider="P1", now=now)
+        assert provider_report["totals"]["total_tokens"] == 30
