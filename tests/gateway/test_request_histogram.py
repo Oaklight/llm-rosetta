@@ -86,14 +86,25 @@ class TestRequestHistogram:
 
 
 class TestMonitorSeries:
+    async def _rollup(self, pm, rows, minutes):
+        import time
+
+        await pm.insert_log_entries(rows)
+        since_minute = int(time.time()) // 60 - minutes - 2
+        buckets = await pm.aggregate_monitor_minutes_from_log(since_minute)
+        await pm.save_monitor_buckets(buckets)
+        return buckets
+
     async def test_aggregates_latency_per_bucket(self, pm):
-        await pm.insert_log_entries(
+        await self._rollup(
+            pm,
             [
                 _row("a", _ago(seconds=20), ms=100.0),
                 _row("b", _ago(seconds=15), status=502, ms=200.0),
                 _row("c", _ago(seconds=10), ms=400.0),
                 _row("d", _ago(minutes=5), ms=900.0),
-            ]
+            ],
+            minutes=1,
         )
         data = await pm.query_monitor_series(minutes=1, buckets=1)
 
@@ -116,3 +127,17 @@ class TestMonitorSeries:
         clipped = await pm.query_monitor_series(minutes=999999, buckets=99999)
         assert clipped["minutes"] == 7 * 24 * 60
         assert len(clipped["buckets"]) == 240
+
+    async def test_rollup_survives_a_reload_and_is_pruned(self, pm):
+        await self._rollup(
+            pm,
+            [_row("a", _ago(seconds=10), ms=100.0)],
+            minutes=1,
+        )
+        loaded = await pm.load_monitor_buckets(0)
+        assert loaded
+        minute = next(iter(loaded))
+        reloaded = await pm.query_monitor_series(minutes=1, buckets=1)
+        assert reloaded["buckets"][0]["count"] == 1
+        assert await pm.prune_monitor_buckets(minute + 1) == 1
+        assert await pm.load_monitor_buckets(0) == {}

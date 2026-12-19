@@ -448,3 +448,71 @@ class TestDailyDimensionBounds:
         assert set(copied["by_model"]) == {"good"}
         assert copied["by_model"]["good"]["request_count"] == 2
         assert copied["by_model"]["good"]["error_count"] == 0
+
+
+class TestMonitorSeries:
+    @staticmethod
+    def _record(metrics, duration_ms, status=200):
+        metrics.record_request(
+            model="gpt-4o",
+            source="openai_chat",
+            target="anthropic",
+            status_code=status,
+            duration_ms=duration_ms,
+            is_stream=False,
+        )
+
+    def test_five_minute_window_folds_the_live_seconds(self):
+        m = MetricsCollector()
+        for ms, status in ((100.0, 200), (200.0, 502), (400.0, 200)):
+            self._record(m, ms, status)
+
+        data = m.monitor_series(minutes=5, buckets=60)
+        assert data["minutes"] == 5
+        assert data["bucket_seconds"] == 5
+        assert len(data["buckets"]) == 60
+        last = data["buckets"][-1]
+        assert last["count"] == 3
+        assert last["errors"] == 1
+        assert last["avg_ms"] == pytest.approx(700.0 / 3)
+        assert last["p50_ms"] == pytest.approx(200.0)
+        assert last["p95_ms"] == pytest.approx(380.0)
+        assert last["max_ms"] == 400.0
+
+    def test_hour_window_uses_the_minute_rollup(self):
+        m = MetricsCollector()
+        for ms, status in ((100.0, 200), (200.0, 502), (400.0, 200)):
+            self._record(m, ms, status)
+
+        data = m.monitor_series(minutes=60, buckets=60)
+        assert data["bucket_seconds"] == 60
+        last = data["buckets"][-1]
+        assert last["count"] == 3
+        assert last["errors"] == 1
+        assert last["max_ms"] == 400.0
+        assert last["p95_ms"] == pytest.approx(380.0)
+
+    def test_dirty_minutes_export_load_and_clear_the_marks(self):
+        m = MetricsCollector()
+        self._record(m, 100.0)
+        self._record(m, 300.0)
+
+        dirty = m.export_dirty_monitor_minutes()
+        assert len(dirty) == 1
+        row = next(iter(dirty.values()))
+        assert row["count"] == 2
+        assert row["sum_ms"] == 400.0
+        assert row["max_ms"] == 300.0
+        assert len(row["samples"]) == 2
+
+        m.mark_monitor_minutes_saved(dirty.keys())
+        assert m.export_dirty_monitor_minutes() == {}
+
+        restored = MetricsCollector()
+        restored.load_monitor_minutes(dirty)
+        assert restored.export_dirty_monitor_minutes() == {}
+        live = restored.monitor_series(minutes=60, buckets=60)
+        bucket = live["buckets"][-1]
+        assert bucket["count"] == 2
+        assert bucket["avg_ms"] == pytest.approx(200.0)
+        assert bucket["max_ms"] == 300.0

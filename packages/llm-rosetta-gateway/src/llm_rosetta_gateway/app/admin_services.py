@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any
 
 from ..config import ConfigIO, GatewayConfig, JsoncConfigIO
@@ -24,6 +25,7 @@ from ..observability import (
     ProfilerState,
     RequestLog,
 )
+from ..observability.monitor import MONITOR_MINUTES_RETAINED
 from ..ops import OpsContext
 from ..ops.data import OpsPrune
 from .admin_maintenance import run_step
@@ -77,6 +79,25 @@ def _resolve_log_caps(config: GatewayConfig) -> tuple[int, int | None]:
         int(success_max) if success_max is not None else DEFAULT_SUCCESS_MAX,
         dump_max,
     )
+
+
+async def _hydrate_monitor_rollup(
+    persistence: PersistenceManager, metrics: MetricsCollector
+) -> None:
+    """Restore the 24h monitor rollup, seeding it from the log on upgrade."""
+    since_minute = int(time.time()) // 60 - MONITOR_MINUTES_RETAINED - 1
+    saved_monitor = await persistence.load_monitor_buckets(since_minute)
+    if saved_monitor:
+        metrics.load_monitor_minutes(saved_monitor)
+        return
+    seeded_monitor = await persistence.aggregate_monitor_minutes_from_log(since_minute)
+    if seeded_monitor:
+        metrics.load_monitor_minutes(seeded_monitor)
+        await persistence.save_monitor_buckets(seeded_monitor)
+        logger.info(
+            "Seeded monitor rollup from request log (%d minutes)",
+            len(seeded_monitor),
+        )
 
 
 async def _init_persistence(
@@ -138,6 +159,8 @@ async def _init_persistence(
                 "Seeded daily activity from request log (%d days)",
                 len(seeded_daily),
             )
+
+    await _hydrate_monitor_rollup(persistence, metrics)
 
     # Detect counter drift (ungraceful shutdown) but defer the rebuild to
     # a background task so the server starts accepting connections immediately.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -12,6 +13,12 @@ from llm_rosetta.contracts.usage import (
     USAGE_WINDOWS,
 )
 
+from ..monitor import (
+    MONITOR_MAX_BUCKETS,
+    MONITOR_MAX_MINUTES,
+    MONITOR_SAMPLE_LIMIT,
+    fold_minute_rows,
+)
 from ._common import (
     _CACHE_ADDITIVE_TARGETS,
     _and,
@@ -468,11 +475,11 @@ class _UsageMixin(_StoreState):
     async def query_monitor_series(
         self, minutes: int = 60, buckets: int = 60
     ) -> dict[str, Any]:
-        """Aggregate throughput and latency per time bucket from the log.
+        """Fold persisted per-minute monitor rollups into chart buckets.
 
-        The dashboard's live monitor cards use the in-memory series for the
-        last minute.  Longer windows read the retained request log, where one
-        row per request provides both the request count and its duration.
+        The live path reads the in-memory rollup; this method reads the same
+        rows from the store, so a caller with only a persistence manager gets
+        the identical shape without scanning ``request_log``.
 
         Args:
             minutes: Window length, at most seven days.
@@ -483,110 +490,155 @@ class _UsageMixin(_StoreState):
             ``count``, ``errors``, ``avg_ms``, ``p50_ms``, ``p95_ms``,
             ``max_ms`` and ``duration_ms``.
         """
-        minutes = max(1, min(int(minutes), 7 * 24 * 60))
-        buckets = max(1, min(int(buckets), 240))
+        minutes = max(1, min(int(minutes), MONITOR_MAX_MINUTES))
+        buckets = max(1, min(int(buckets), MONITOR_MAX_BUCKETS))
         now = datetime.now(timezone.utc)
         start = now - timedelta(minutes=minutes)
-        start_epoch = int(start.timestamp())
-        width = max(1, int(minutes * 60 / buckets))
+        since_minute = int(start.timestamp()) // 60 - 1
+        rows = await self.load_monitor_buckets(since_minute)
+        return fold_minute_rows(rows, minutes, buckets, now=now)
 
-        vis_sql, vis_params = self._visible("request_log", since=start.isoformat())
+    async def save_monitor_buckets(
+        self, buckets: Mapping[int, Mapping[str, Any]]
+    ) -> None:
+        """Persist changed per-minute monitor rollup rows."""
+        if not buckets:
+            return
+        rows: list[tuple[Any, ...]] = []
+        for raw_minute, row in buckets.items():
+            try:
+                minute = int(raw_minute)
+            except (TypeError, ValueError):
+                continue
+            samples: list[float] = []
+            for value in row.get("samples") or ():
+                try:
+                    samples.append(float(value))
+                except (TypeError, ValueError):
+                    continue
+            rows.append(
+                (
+                    minute,
+                    int(row.get("count", 0) or 0),
+                    int(row.get("errors", 0) or 0),
+                    float(row.get("sum_ms", 0.0) or 0.0),
+                    float(row.get("max_ms", 0.0) or 0.0),
+                    json.dumps(samples, separators=(",", ":")),
+                )
+            )
+        if not rows:
+            return
+        await self._conn.executemany(
+            "INSERT OR REPLACE INTO monitor_rollup "
+            "(minute, count, errors, sum_ms, max_ms, samples) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        await self._conn.commit()
+
+    async def load_monitor_buckets(
+        self, since_minute: int
+    ) -> dict[int, dict[str, Any]]:
+        """Load monitor rollup rows at or after *since_minute*."""
+        rows = await self._conn.execute_fetchall(
+            "SELECT minute, count, errors, sum_ms, max_ms, samples "
+            "FROM monitor_rollup WHERE minute >= ? ORDER BY minute",
+            (int(since_minute),),
+        )
+        loaded: dict[int, dict[str, Any]] = {}
+        for minute, count, errors, sum_ms, max_ms, raw_samples in rows:
+            try:
+                samples = json.loads(raw_samples) if raw_samples else []
+            except (json.JSONDecodeError, TypeError):
+                samples = []
+            if not isinstance(samples, list):
+                samples = []
+            try:
+                key = int(minute)
+            except (TypeError, ValueError):
+                continue
+            loaded[key] = {
+                "minute": key,
+                "count": int(count or 0),
+                "errors": int(errors or 0),
+                "sum_ms": float(sum_ms or 0.0),
+                "max_ms": float(max_ms or 0.0),
+                "samples": samples[:MONITOR_SAMPLE_LIMIT],
+            }
+        return loaded
+
+    async def prune_monitor_buckets(self, before_minute: int) -> int:
+        """Delete monitor rollup rows older than *before_minute*."""
+        cursor = await self._conn.execute(
+            "DELETE FROM monitor_rollup WHERE minute < ?", (int(before_minute),)
+        )
+        deleted = int(cursor.rowcount or 0)
+        await cursor.close()
+        if deleted:
+            await self._conn.commit()
+        return deleted
+
+    async def aggregate_monitor_minutes_from_log(
+        self, since_minute: int
+    ) -> dict[int, dict[str, Any]]:
+        """Build per-minute monitor rollups from ``request_log`` once on upgrade.
+
+        Used only when the rollup table has no rows yet, so a store that
+        already has log history opens with its 24h monitor history intact.
+        """
+        since_dt = datetime.fromtimestamp(int(since_minute) * 60, tz=timezone.utc)
+        since = since_dt.isoformat()
+        vis_sql, vis_params = self._visible("request_log", since=since)
         agg_rows = await self._conn.execute_fetchall(
-            "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
-            "AS INTEGER) AS b, "
+            "SELECT CAST(CAST(strftime('%s', timestamp) AS INTEGER) / 60 AS INTEGER) "
+            "AS minute, "
             "COUNT(*), "
             "COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0), "
             "COALESCE(SUM(duration_ms), 0), "
             "COALESCE(MAX(duration_ms), 0) "
             f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)} "
-            "GROUP BY b ORDER BY b",
-            (start_epoch, width, start.isoformat(), *vis_params),
+            "GROUP BY minute ORDER BY minute",
+            (since, *vis_params),
         )
-        grouped: dict[int, dict[str, Any]] = {}
+        minutes: dict[int, dict[str, Any]] = {}
         for row in agg_rows:
             if row[0] is None:
                 continue
-            idx = min(max(int(row[0]), 0), buckets - 1)
-            entry = grouped.setdefault(
-                idx,
-                {
-                    "count": 0,
-                    "errors": 0,
-                    "sum_ms": 0.0,
-                    "max_ms": 0.0,
-                    "durations": [],
-                },
-            )
-            entry["count"] += int(row[1] or 0)
-            entry["errors"] += int(row[2] or 0)
-            entry["sum_ms"] += float(row[3] or 0.0)
-            entry["max_ms"] = max(entry["max_ms"], float(row[4] or 0.0))
-
-        # Percentiles need durations, but transfer at most the sample cap per
-        # bucket: the aggregate query above keeps counts/averages/max exact,
-        # and a high-traffic error burst cannot pull the whole log into Python.
-        sample_limit = 1000
+            minute = int(row[0])
+            minutes[minute] = {
+                "minute": minute,
+                "count": int(row[1] or 0),
+                "errors": int(row[2] or 0),
+                "sum_ms": float(row[3] or 0.0),
+                "max_ms": float(row[4] or 0.0),
+                "samples": [],
+            }
+        if not minutes:
+            return minutes
         sample_rows = await self._conn.execute_fetchall(
             "WITH b AS ("
-            "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
-            "AS INTEGER) AS bucket, duration_ms "
+            "SELECT CAST(CAST(strftime('%s', timestamp) AS INTEGER) / 60 AS INTEGER) "
+            "AS minute, duration_ms "
             f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)}"
             "), ranked AS ("
-            "SELECT bucket, duration_ms, "
-            "ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY duration_ms) AS rn "
+            "SELECT minute, duration_ms, "
+            "ROW_NUMBER() OVER (PARTITION BY minute ORDER BY duration_ms) AS rn "
             "FROM b"
-            ") "
-            "SELECT bucket, duration_ms FROM ranked WHERE rn <= ? "
-            "ORDER BY bucket, duration_ms",
-            (start_epoch, width, start.isoformat(), *vis_params, sample_limit),
+            ") SELECT minute, duration_ms FROM ranked WHERE rn <= ? "
+            "ORDER BY minute, duration_ms",
+            (since, *vis_params, MONITOR_SAMPLE_LIMIT),
         )
         for row in sample_rows:
             if row[0] is None:
                 continue
-            idx = min(max(int(row[0]), 0), buckets - 1)
-            entry = grouped.get(idx)
+            entry = minutes.get(int(row[0]))
             if entry is None:
                 continue
             try:
-                entry["durations"].append(float(row[1]))
+                entry["samples"].append(float(row[1]))
             except (TypeError, ValueError):
-                entry["durations"].append(0.0)
-
-        def percentile(values: Sequence[float], q: float) -> float:
-            if not values:
-                return 0.0
-            pos = (len(values) - 1) * q
-            low = int(pos)
-            high = min(len(values) - 1, low + 1)
-            frac = pos - low
-            return float(values[low] + (values[high] - values[low]) * frac)
-
-        series = []
-        for i in range(buckets):
-            entry = grouped.get(i)
-            durations = sorted(entry["durations"]) if entry else []
-            count = int(entry["count"]) if entry else 0
-            sum_ms = float(entry["sum_ms"]) if entry else 0.0
-            series.append(
-                {
-                    "t": (start + timedelta(seconds=i * width)).isoformat(),
-                    "count": count,
-                    "errors": int(entry["errors"]) if entry else 0,
-                    "avg_ms": sum_ms / count if count else 0.0,
-                    "p50_ms": percentile(durations, 0.5),
-                    "p95_ms": percentile(durations, 0.95),
-                    "max_ms": float(entry["max_ms"]) if entry else 0.0,
-                    "duration_ms": sum_ms,
-                }
-            )
-
-        return {
-            "minutes": minutes,
-            "bucket_seconds": width,
-            "start": start.isoformat(),
-            "end": now.isoformat(),
-            "buckets": series,
-        }
+                entry["samples"].append(0.0)
+        return minutes
 
     async def query_usage_groups(self) -> dict[str, Any]:
         """Aggregate token usage per credential bucket, label and model type.
