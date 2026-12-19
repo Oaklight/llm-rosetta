@@ -96,6 +96,10 @@ export function openPickerMenu(menu, btn, openMenu, closeMenus) {
   addMenuFilter(menu);
   menu.style.minWidth = `${Math.round(btn.getBoundingClientRect().width)}px`;
   openMenu(menu, btn);
+  // Keyboard input goes straight into the filter once the picker opens; on a
+  // second open the filter already exists, so read it from the menu.
+  const filter = menu.querySelector(':scope > .menu-filter-input');
+  if (filter) filter.focus({ preventScroll: true });
 }
 
 /** The group metadata the panel's current config carries, or `null`. */

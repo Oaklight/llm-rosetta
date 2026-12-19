@@ -77,3 +77,49 @@ test('the request names the entry and lane only', () => {
   // The lane is resolved server-side; none of these may cross the boundary.
   assert.doesNotMatch(MODELS, /body\.(base_url|api_key|shim|format)\s*=/);
 });
+
+const FETCH = readFileSync(
+  join(ADMIN, 'js/components/fetch-models.js'),
+  'utf8',
+);
+
+test('each fetched model row has a probe button beside its capability chip', () => {
+  const start = FETCH.indexOf('function _fetchCapHtml(');
+  assert.ok(start > 0, '_fetchCapHtml exists');
+  const end = FETCH.indexOf('\n}\n', start);
+  const html = FETCH.slice(start, end);
+
+  assert.match(html, /class="icon-btn cap-probe fetch-cap-probe"/);
+  assert.match(html, /class="cap-item fetch-cap-item"/);
+  assert.match(html, /<\/label>' \+[\s\S]*<button/,
+    'the probe button is a sibling of the chip label, not a child');
+  assert.match(html, /onclick="probeFetchCapability\(this\)"/);
+  assert.match(html, /data-i18n-title="probe\.title\./);
+  assert.match(CSS, /\.fetch-cap-item\s*\{/);
+  assert.match(CSS, /\.fetch-cap-probe\s*\{/);
+});
+
+test('a fetch-row probe names the provider and unsaved model, then ticks the chip', () => {
+  const start = FETCH.indexOf('async function probeFetchCapability(');
+  assert.ok(start > 0, 'probeFetchCapability exists');
+  const end = FETCH.indexOf('\n}\n', start);
+  const fn = FETCH.slice(start, end);
+
+  assert.match(
+    fn,
+    /config\/providers\/\$\{encodeURIComponent\(provider\)\}\/probe-capability/,
+  );
+  assert.match(fn, /\{\s*model,\s*upstream_model:\s*upstream,\s*capability\s*\}/);
+  assert.match(fn, /admin\/api\/test\/\$\{encodeURIComponent\(start\.task_id\)\}\/poll/);
+  assert.match(fn, /probe\.result === 'supported'/);
+  assert.match(fn, /cb\.checked = true/);
+  assert.match(fn, /capsEdited: true/);
+  assert.match(fn, /_autoCheckFetchRow\(liveRow\)/);
+  assert.match(fn, /updateFetchCount\(\)/);
+  assert.match(FETCH, /window\.probeFetchCapability = probeFetchCapability/);
+  assert.match(
+    FETCH.slice(FETCH.indexOf('Object.assign(window, {')),
+    /\bprobeFetchCapability\b/,
+    'probeFetchCapability is bound to window',
+  );
+});

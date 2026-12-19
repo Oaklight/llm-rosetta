@@ -328,6 +328,21 @@ function _modalPanel(id) {
   return overlay ? overlay.querySelector(':scope > .modal') : null;
 }
 
+function _raiseOverlay(overlay) {
+  // A dialog opened from another dialog (e.g. confirm from the fetch drawer)
+  // must paint above the one that opened it, whatever their DOM order.
+  if (typeof document.querySelectorAll !== 'function') return;
+  let top = 100;
+  for (const el of document.querySelectorAll('.modal-overlay.open')) {
+    if (el === overlay) continue;
+    const raw = typeof getComputedStyle === 'function'
+      ? getComputedStyle(el).zIndex : el.style?.zIndex;
+    const z = parseInt(raw, 10);
+    if (Number.isFinite(z) && z > top) top = z;
+  }
+  if (overlay.style) overlay.style.zIndex = String(top + 1);
+}
+
 function openModal(id, opts = {}) {
   const overlay = document.getElementById(id);
   const panel = _modalPanel(id);
@@ -335,6 +350,7 @@ function openModal(id, opts = {}) {
   _modalTriggers.set(id, document.activeElement);
   if (typeof opts.onClose === 'function') _modalOnClose.set(id, opts.onClose);
   overlay.classList.add('open');
+  _raiseOverlay(overlay);
   openDialog(panel, { onEscape: overlay.dataset.dismiss === 'explicit' ? undefined : () => closeModal(id) });
 }
 

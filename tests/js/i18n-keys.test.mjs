@@ -237,7 +237,7 @@ test('every data-i18n key in admin.html exists in both dictionaries', () => {
   const zhBlock = sections.zh;
   // Previously untranslated user-facing strings caught by the audit.
   assert.match(zhBlock, /'fetch\.batchTitle':'批量设置'/);
-  assert.match(zhBlock, /'fetch\.batchHint':'应用于所有选中的模型/);
+  assert.match(zhBlock, /'fetch\.batchHint':'应用于未单独设置的选中行；行自身的别名、类型与能力优先/);
   assert.match(zhBlock, /'label\.modelsListingPath':'模型列表路径'/);
   assert.match(zhBlock, /'scheme\.typesafe':'玫瑰'/);
   assert.match(enBlock, /'scheme\.typesafe':'Rose'/);

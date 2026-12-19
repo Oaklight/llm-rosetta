@@ -149,8 +149,8 @@ export function renderJobs(allJobs, total, activeCount) {
       <td class="mono" title="${esc(job.id)}">${esc(jobShortId(job.id))}</td>
       <td>${esc(jobKindLabel(job.kind, t))}</td>
       <td class="col-center"><span class="${jobStatusTag(job.status)}">${esc(t('jobs.status.' + job.status))}</span></td>
-      <td class="col-center"><div class="job-progress"><div class="job-progress-bar" style="width:${cssValue(pct + '%')}"></div></div>
-          <span class="job-progress-text">${esc(jobProgressText(job, t))}</span></td>
+      <td class="col-center"><div class="job-progress-cell"><div class="job-progress"><div class="job-progress-bar" style="width:${cssValue(pct + '%')}"></div></div>
+          <span class="job-progress-text">${esc(jobProgressText(job, t))}</span></div></td>
       <td title="${esc(job.created_at || '')}">${esc(jobTimeText(job.created_at))}${duration ? `<div class="job-progress-text">${esc(duration)}</div>` : ''}</td>
       <td>${esc(jobResultText(job, t))}</td>
       <td class="col-actions">${actions}</td>

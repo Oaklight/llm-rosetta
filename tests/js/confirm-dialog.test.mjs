@@ -50,3 +50,13 @@ test('the shared confirmation dialog markup and helper exist', () => {
     assert.match(read(rel), /await confirmDialog\(/, `${rel} uses the shared dialog`);
   }
 });
+
+test('a dialog opened over another dialog paints above it', () => {
+  const utils = read('js/core/utils.js');
+  assert.match(utils, /function _raiseOverlay\(overlay\)/);
+  assert.match(utils, /document\.querySelectorAll\('\.modal-overlay\.open'\)/);
+  assert.match(utils, /overlay\.style\.zIndex = String\(top \+ 1\)/);
+  const open = utils.slice(utils.indexOf('function openModal('));
+  assert.match(open, /overlay\.classList\.add\('open'\);\s*_raiseOverlay\(overlay\);/,
+    'openModal raises a dialog above every open overlay');
+});

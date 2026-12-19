@@ -100,3 +100,12 @@ test('the fetch drawer uses its full height and keeps unselected rows compact', 
   assert.match(rule(css, '.fetch-row-options'), /display:\s*none/);
   assert.match(css, /\.fetch-row\.is-expanded \.fetch-row-options\s*\{ display:\s*flex; \}/);
 });
+
+test('an open side drawer drops its transform so fixed menus anchor to the viewport', () => {
+  const css = read('css/components.css');
+  assert.match(
+    css,
+    /#providerModal\.open > \.modal,\s*#fetchModelsModal\.open > \.modal \{ transform: none; \}/,
+    'open drawers must not keep a transform containing block',
+  );
+});

@@ -75,6 +75,6 @@ test('fetch rows switch type per row and expand one at a time', () => {
 test('fetch modal labels the batch-wide controls', () => {
   assert.match(HTML, /class="fetch-batch-title" data-i18n="fetch\.batchTitle"/);
   assert.match(HTML, /fetch\.batchHint/);
-  assert.match(HTML, /type and capabilities act as defaults/);
+  assert.match(HTML, /alias, type and capabilities take priority/);
   assert.match(CSS, /\.fetch-batch-head \{/);
 });

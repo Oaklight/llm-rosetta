@@ -337,6 +337,52 @@ def _cleanup_stale_tasks() -> None:
             task["_task_obj"].cancel()
 
 
+def _test_request_headers(
+    task_id: str,
+    internal_token: str,
+    payload: dict[str, Any],
+    *,
+    provider: str | None,
+    probe: str | None,
+    lane: tuple[str, str | None] | None,
+    probe_lane: tuple[str, str | None] | None,
+) -> dict[str, str]:
+    """Build the internal self-call headers for one test task."""
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {internal_token}",
+    }
+    # Route the test to one provider of a multi-provider model instead
+    # of letting the strategy choose.
+    if provider:
+        headers["X-Rosetta-Provider-Pin"] = provider
+    # A probe names one exact lane.  The lane flag is what lets the
+    # upstream half be absent for a lane that inherits the model-level
+    # name, without turning into "pin no lane at all".
+    if lane is not None:
+        headers["X-Rosetta-Provider-Pin"] = lane[0]
+        headers["X-Rosetta-Lane-Pin"] = "1"
+        if lane[1] is not None:
+            headers["X-Rosetta-Upstream-Pin"] = lane[1]
+    if probe:
+        headers["X-Rosetta-Capability-Probe"] = probe
+    if probe_lane is not None:
+        # The fetch drawer probes an unsaved model: name the configured
+        # provider and upstream directly instead of a routing-table
+        # entry, so the chat route builds a one-lane probe selection.
+        headers["X-Rosetta-Probe-Provider"] = probe_lane[0]
+        if probe_lane[1]:
+            headers["X-Rosetta-Probe-Upstream"] = probe_lane[1]
+    # A tool-bearing request needs a declared conversation: an ACP
+    # lane refuses one without a conversation to carry the tool
+    # result back to.  The test names its own; the result is the
+    # client's next request, not a second call made here.  A request
+    # without tools needs no session and leaves no ledger entry.
+    if payload.get("tools"):
+        headers["x-claude-code-session-id"] = f"admin-test-{task_id}"
+    return headers
+
+
 async def _run_test_task(
     task_id: str,
     endpoint: str,
@@ -346,6 +392,7 @@ async def _run_test_task(
     provider: str | None = None,
     probe: str | None = None,
     lane: tuple[str, str | None] | None = None,
+    probe_lane: tuple[str, str | None] | None = None,
 ) -> None:
     """Execute an upstream test request via a self-call to the gateway.
 
@@ -363,31 +410,15 @@ async def _run_test_task(
         # with the shared proxy client.
         client = catalogue().http_client(timeout=float(_TASK_TIMEOUT))
         try:
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {internal_token}",
-            }
-            # Route the test to one provider of a multi-provider model instead
-            # of letting the strategy choose.
-            if provider:
-                headers["X-Rosetta-Provider-Pin"] = provider
-            # A probe names one exact lane.  The lane flag is what lets the
-            # upstream half be absent for a lane that inherits the model-level
-            # name, without turning into "pin no lane at all".
-            if lane is not None:
-                headers["X-Rosetta-Provider-Pin"] = lane[0]
-                headers["X-Rosetta-Lane-Pin"] = "1"
-                if lane[1] is not None:
-                    headers["X-Rosetta-Upstream-Pin"] = lane[1]
-            if probe:
-                headers["X-Rosetta-Capability-Probe"] = probe
-            # A tool-bearing request needs a declared conversation: an ACP
-            # lane refuses one without a conversation to carry the tool
-            # result back to.  The test names its own; the result is the
-            # client's next request, not a second call made here.  A request
-            # without tools needs no session and leaves no ledger entry.
-            if payload.get("tools"):
-                headers["x-claude-code-session-id"] = f"admin-test-{task_id}"
+            headers = _test_request_headers(
+                task_id,
+                internal_token,
+                payload,
+                provider=provider,
+                probe=probe,
+                lane=lane,
+                probe_lane=probe_lane,
+            )
 
             base_url = _test_tasks[task_id].get("_base_url", "http://127.0.0.1:28765")
             url = f"{base_url}{endpoint}"
@@ -637,6 +668,102 @@ async def start_capability_probe(request: Any, **kwargs: Any) -> Response:
         {
             "task_id": task_id,
             "model": name,
+            "provider": provider_name,
+            "capability": capability,
+        }
+    )
+
+
+async def start_provider_capability_probe(request: Any, **kwargs: Any) -> Response:
+    """Probe one capability of a model on a configured provider, unsaved.
+
+    The fetch drawer runs this before the model entry exists, so there is no
+    saved route to resolve.  The provider is resolved here (credentials must
+    already be ready) and the probe self-call carries the provider/upstream
+    pair on internal-only headers; the chat route turns that pair into a
+    one-lane probe selection.
+
+    POST /admin/api/config/providers/<provider>/probe-capability
+    Body: ``{model, capability, upstream_model?}``
+    """
+    body, err = parse_json_body(request)
+    if err is not None:
+        return err
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "The body must be an object"}, status_code=400)
+
+    provider_name = request.path_params["provider"]
+    capability = body.get("capability")
+    known = catalogue().entry_capabilities()
+    if not isinstance(capability, str) or capability not in known:
+        return JSONResponse(
+            {"error": (f"'capability' must be one of {', '.join(sorted(known))}")},
+            status_code=400,
+        )
+    model = body.get("model")
+    if not isinstance(model, str) or not model.strip():
+        return JSONResponse(
+            {"error": "'model' must be a non-empty string"}, status_code=400
+        )
+    model = model.strip()
+    raw_upstream = body.get("upstream_model")
+    upstream = (
+        raw_upstream.strip()
+        if isinstance(raw_upstream, str) and raw_upstream.strip()
+        else model
+    )
+
+    config = _get_gateway_config(request)
+    if config is None:
+        return JSONResponse({"error": "No config loaded"}, status_code=500)
+    pinfo = getattr(config, "providers", {}).get(provider_name)
+    if pinfo is None:
+        return JSONResponse(
+            {"error": f"Provider '{provider_name}' not found"}, status_code=404
+        )
+    if getattr(pinfo, "credentials_pending", False):
+        return JSONResponse(
+            {
+                "error": (
+                    f"Provider '{provider_name}' is still starting up; retry "
+                    "when its credential is ready"
+                )
+            },
+            status_code=409,
+        )
+
+    internal_token = admin_context(request).internal_token()
+    if not internal_token:
+        return JSONResponse({"error": "No internal token available"}, status_code=500)
+    host, port = admin_context(request).bind_address()
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    base_url = f"http://{host}:{port}"
+
+    task_id = uuid.uuid4().hex[:12]
+    _test_tasks[task_id] = {
+        "status": "pending",
+        "started": time.monotonic(),
+        "_base_url": base_url,
+        "capability": capability,
+        "provider": provider_name,
+    }
+    asyncio_task = asyncio.create_task(
+        _run_test_task(
+            task_id,
+            "/v1/chat/completions",
+            _probe_payload(model, capability),
+            internal_token,
+            getattr(config, "proxy", None),
+            probe=capability,
+            probe_lane=(provider_name, upstream),
+        )
+    )
+    _test_tasks[task_id]["_task_obj"] = asyncio_task
+    return JSONResponse(
+        {
+            "task_id": task_id,
+            "model": model,
             "provider": provider_name,
             "capability": capability,
         }

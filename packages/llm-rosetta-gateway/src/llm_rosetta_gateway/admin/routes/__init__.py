@@ -131,6 +131,7 @@ from .testing import (
     get_test_result,
     relay_test_stream,
     start_capability_probe,
+    start_provider_capability_probe,
     start_test,
 )
 from .updates import apply_update, get_changelog, get_updates, restart_gateway
@@ -279,6 +280,12 @@ def register_admin_routes(app: Any) -> None:
     app.route(
         "/admin/api/config/models/<path:name>/probe-capability", methods=["POST"]
     )(_guard("models", start_capability_probe))
+    # Capability probe for a fetched model that is not saved yet: the fetch
+    # drawer names the configured provider, model and upstream directly.
+    app.route(
+        "/admin/api/config/providers/<path:provider>/probe-capability",
+        methods=["POST"],
+    )(_guard("models", start_provider_capability_probe))
     # Provider connectivity test
     app.route("/admin/api/config/providers/<name>/test-connectivity", methods=["POST"])(
         test_provider_connectivity

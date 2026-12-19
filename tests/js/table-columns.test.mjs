@@ -169,3 +169,17 @@ test('semantic alignment classes are used instead of positional column rules', (
   assert.match(tableHtml('dumpTableEl'), /id="dumpThActions" class="col-actions"/);
   assert.ok(byMarker.providerTable);
 });
+
+
+test('the jobs progress cell stacks the bar and its count as two centred lines', () => {
+  const read = (rel) => readFileSync(
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin', rel),
+    'utf8',
+  );
+  const jobs = read('js/tabs/jobs.js');
+  const css = read('css/components.css');
+  assert.match(jobs, /<div class="job-progress-cell"><div class="job-progress">/);
+  assert.match(css, /\.job-progress-cell \{[^}]*flex-direction: column;[^}]*align-items: center;/s);
+  assert.match(css, /\.job-progress \{[^}]*width: 100%;/s);
+  assert.match(css, /\.job-progress-text \{[^}]*white-space: nowrap;/s);
+});

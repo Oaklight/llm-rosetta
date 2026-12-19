@@ -77,6 +77,15 @@ PINNED_UPSTREAM_HEADER = "x-rosetta-upstream-pin"
 #: declaration would make the answer describe the config, not the model.
 PROBE_CAPABILITY_HEADER = "x-rosetta-capability-probe"
 
+#: Provider lane an unsaved-model capability probe targets.  The fetch drawer
+#: probes a model before the operator saves it, so the model is not in the
+#: routing table yet; these internal-only headers name the configured provider
+#: and the upstream model to test, and the handler builds a one-lane selection
+#: from them instead of looking the model up.  Ignored without the internal
+#: token and the probe header.
+PROBE_PROVIDER_HEADER = "x-rosetta-probe-provider"
+PROBE_UPSTREAM_HEADER = "x-rosetta-probe-upstream"
+
 
 def _internal(key_ctx: Any) -> bool:
     """Whether this request authenticated with the gateway's internal token.
@@ -120,6 +129,81 @@ def _probe_capability(request: Any, key_ctx: Any) -> str | None:
     if not _internal(key_ctx):
         return None
     return request.headers.get(PROBE_CAPABILITY_HEADER) or None
+
+
+def _probe_lane(request: Any, key_ctx: Any) -> tuple[str, str | None] | None:
+    """The unsaved provider lane an internal capability probe targets, if any.
+
+    Only an internal request that already carries the probe header may name
+    a lane outside ``config.models``; a client cannot reach this path because
+    ``_internal`` and ``_probe_capability`` both need the internal token.
+    """
+    if _probe_capability(request, key_ctx) is None:
+        return None
+    provider = request.headers.get(PROBE_PROVIDER_HEADER) or None
+    if not provider:
+        return None
+    return (provider, request.headers.get(PROBE_UPSTREAM_HEADER) or None)
+
+
+def _probe_selection(
+    config: GatewayConfig,
+    model: str,
+    source_provider: ProviderType,
+    lane: tuple[str, str | None],
+) -> SelectionContext:
+    """A one-lane selection context for probing an unsaved model."""
+    from ..routing import ModelRoute, ProviderEntry
+
+    provider, upstream = lane
+    route = ModelRoute(
+        providers=[ProviderEntry(name=provider, upstream_model=upstream)],
+        route_id=f"capability-probe:{provider}:{upstream or ''}",
+    )
+    ctx = SelectionContext(model, str(source_provider))
+    ctx.install_route(
+        model_route=route,
+        providers=config.providers,
+        provider_types=config.provider_types,
+        provider_shim_names=config.provider_shim_names,
+        provider_account_tokens=config.provider_account_tokens,
+        model_capabilities={},
+    )
+    ctx.with_pinned_provider(provider, (provider, upstream))
+    ctx.with_capability_probe()
+    return ctx
+
+
+def _llm_selection(
+    request: Any,
+    config: GatewayConfig,
+    model: str,
+    source_provider: ProviderType,
+    probe_capability: str | None,
+    key_ctx: Any,
+    request_id: str,
+) -> SelectionContext | Response:
+    """Pick the selection context for a chat request, or the refusal response."""
+    probe_lane = _probe_lane(request, key_ctx) if probe_capability else None
+    if probe_lane is not None:
+        if probe_lane[0] not in config.providers:
+            resp = error_response_for_source(
+                source_provider,
+                404,
+                f"Unknown provider: '{probe_lane[0]}'",
+            )
+            resp.headers["x-request-id"] = request_id
+            return resp
+        return _probe_selection(config, model, source_provider, probe_lane)
+    if model not in config.models:
+        return _unknown_model_response(config, source_provider, model, request_id)
+    return config.selection_context(
+        model,
+        source_provider,
+        pinned_provider=_pinned_provider(request, key_ctx),
+        pinned_lane=_pinned_lane(request, key_ctx),
+        capability_probe=bool(probe_capability),
+    )
 
 
 def _unknown_model_response(
@@ -433,15 +517,17 @@ async def _handle_llm(
         )
         resp.headers["x-request-id"] = ctx.request_id
         return resp
-    if model not in config.models:
-        return _unknown_model_response(config, source_provider, model, ctx.request_id)
-    selection = config.selection_context(
+    selection = _llm_selection(
+        request,
+        config,
         model,
         source_provider,
-        pinned_provider=_pinned_provider(request, _kctx),
-        pinned_lane=_pinned_lane(request, _kctx),
-        capability_probe=bool(probe_capability),
+        probe_capability,
+        _kctx,
+        ctx.request_id,
     )
+    if isinstance(selection, Response):
+        return selection
     selection.with_client(_kctx.key_hash if _kctx else None)
     # The conversation identity is read from the request as the client sent
     # it: a carrier header, a body metadata field, or — failing both — the

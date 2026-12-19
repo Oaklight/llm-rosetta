@@ -115,7 +115,7 @@ function openFetchModelsModal(presetProvider) {
   S._fetchProvider = '';
   _fetchExpanded = null;
   document.getElementById('fetchModelsContent').style.display = 'none';
-  toggleFetchBatch(true);
+  toggleFetchBatch(false);
   document.getElementById('fetchModelsLoading').style.display = 'none';
   document.getElementById('fetchModelsError').style.display = 'none';
   document.getElementById('fetchPrefix').value = '';
@@ -390,13 +390,112 @@ function onFetchRowTypeChange(input) {
 }
 window.onFetchRowTypeChange = onFetchRowTypeChange;
 
-function _fetchCapHtml(cap, on) {
-  return '<label class="fetch-cap chip cap-chip cap-badge-' + esc(cap) + (on ? ' active' : '') + '">' +
+function _fetchCapHtml(cap, on, modelId) {
+  const title = t('probe.title.' + cap);
+  return '<span class="cap-item fetch-cap-item">' +
+    '<label class="fetch-cap chip cap-chip cap-badge-' + esc(cap) + (on ? ' active' : '') + '">' +
     '<input type="checkbox" class="fetch-row-cap" data-cap="' + esc(cap) + '"' +
     (on ? ' checked' : '') + ' onchange="onFetchRowCap(this)">' +
     '<span class="cap-chip-icon" aria-hidden="true">' + (_CAP_SVGS[cap] || '') + '</span>' +
-    '<span>' + esc(t('cap.' + cap)) + '</span></label>';
+    '<span>' + esc(t('cap.' + cap)) + '</span></label>' +
+    '<button type="button" class="icon-btn cap-probe fetch-cap-probe"' +
+    ' data-cap="' + esc(cap) + '" data-model="' + esc(modelId) + '"' +
+    ' data-i18n-title="probe.title.' + esc(cap) + '" title="' + esc(title) + '"' +
+    ' aria-label="' + esc(title) + '" onclick="probeFetchCapability(this)">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"' +
+    ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg></button>' +
+    '</span>';
 }
+
+/** Probe one capability of a fetched row's model on the selected provider.
+ *
+ *  The entry is not saved yet, so the request names the configured provider
+ *  and the upstream model directly.  A supported answer ticks that row's chip
+ *  and checks the row; unsupported leaves the declaration unchanged.
+ */
+async function probeFetchCapability(btn) {
+  if (!btn || btn.dataset.busy === '1') return;
+  const row = btn.closest('.fetch-row');
+  const model = btn.dataset.model || row?.dataset.model || '';
+  const capability = btn.dataset.cap || '';
+  const provider = S._fetchProvider || '';
+  if (!model || !provider || !capability) {
+    showToast(t('probe.saveFirst'), 'error');
+    return;
+  }
+  const upstream = _fetchUpstreamTarget(model);
+  const baseKey = btn.dataset.i18nTitle || ('probe.title.' + capability);
+  btn.dataset.probeTitle = baseKey;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  btn.classList.add('is-probing');
+  btn.setAttribute('aria-busy', 'true');
+  btn.title = t('probe.running');
+  btn.setAttribute('aria-label', t('probe.running'));
+  try {
+    const start = await api.post(
+      `/admin/api/config/providers/${encodeURIComponent(provider)}/probe-capability`,
+      { model, upstream_model: upstream, capability },
+    );
+    if (!start.ok) {
+      showToast(start.error || t('toast.error'), 'error');
+      return;
+    }
+    const deadline = Date.now() + 125000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const r = await api.post(`/admin/api/test/${encodeURIComponent(start.task_id)}/poll`);
+      if (!r.ok) {
+        showToast(r.error || t('toast.error'), 'error');
+        return;
+      }
+      if (r.status === 'pending') continue;
+      if (r.status !== 'done') {
+        const reason = r.error || (r.probe_result && r.probe_result.reason) || t('probe.unknownReason');
+        showToast(t('probe.unknown', {cap: t('cap.' + capability), reason}), 'error');
+        return;
+      }
+      const probe = r.probe_result || {};
+      if (probe.result === 'supported') {
+        const liveRow = btn.closest('.fetch-row') || row;
+        const cb = liveRow?.querySelector(`.fetch-row-cap[data-cap="${capability}"]`);
+        if (cb) {
+          cb.checked = true;
+          cb.closest('.fetch-cap')?.classList.toggle('active', true);
+        }
+        if (liveRow) {
+          const caps = [...liveRow.querySelectorAll('.fetch-row-cap:checked')].map((x) => x.dataset.cap);
+          _setFetchRowMeta(model, {
+            capabilities: caps.length ? caps : ['text'],
+            capsEdited: true,
+          });
+          _autoCheckFetchRow(liveRow);
+          updateFetchCount();
+        }
+        showToast(t('probe.supported', {cap: t('cap.' + capability)}));
+      } else if (probe.result === 'unsupported') {
+        showToast(t('probe.unsupported', {cap: t('cap.' + capability)}), 'error');
+      } else {
+        showToast(t('probe.unknown', {
+          cap: t('cap.' + capability),
+          reason: probe.reason || t('probe.unknownReason'),
+        }));
+      }
+      return;
+    }
+    showToast(t('probe.timeout'), 'error');
+  } finally {
+    btn.dataset.busy = '';
+    btn.disabled = false;
+    btn.classList.remove('is-probing');
+    btn.removeAttribute('aria-busy');
+    const title = t(btn.dataset.probeTitle || baseKey);
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+  }
+}
+window.probeFetchCapability = probeFetchCapability;
 
 function renderFetchedModels() {
   const list = document.getElementById('fetchModelsList');
@@ -477,7 +576,7 @@ function renderFetchedModels() {
       : '';
     const capsHtml = rowType === 'llm'
       ? '<div class="fetch-row-caps">' +
-        ['text', 'vision', 'tools', 'reasoning'].map(c => _fetchCapHtml(c, caps.includes(c))).join('') +
+        ['text', 'vision', 'tools', 'reasoning'].map(c => _fetchCapHtml(c, caps.includes(c), m)).join('') +
         '</div>'
       : '';
     const typeHtml = _fetchRowTypeHtml(m, rowType);
@@ -737,6 +836,7 @@ async function bulkAddFetchedModels() {
 
 Object.assign(window, {
   startFetchReAdd,
+  probeFetchCapability,
   openFetchModelsModal, onFetchTypeChange, onFetchGlobalCapsChange,
   onFetchPrefixChange, onFetchModelToggle, onFetchAliasInput,
   onFetchRowCap, onFetchModeChange, doFetchModels,

@@ -90,3 +90,12 @@ test('auth tokens stay 令牌; model tokens are 词元', () => {
     assert.match(I18N.slice(zh, lineEnd), /令牌/, `${key} stays an auth token`);
   }
 });
+
+test('opening a provider picker focuses its filter input', () => {
+  const picker = read('js/components/provider-picker.js');
+  const start = picker.indexOf('export function openPickerMenu(');
+  assert.ok(start >= 0);
+  const body = picker.slice(start, picker.indexOf('\n}\n', start));
+  assert.match(body, /querySelector\(':scope > \.menu-filter-input'\)/);
+  assert.match(body, /filter\.focus\(\{ preventScroll: true \}\)/);
+});

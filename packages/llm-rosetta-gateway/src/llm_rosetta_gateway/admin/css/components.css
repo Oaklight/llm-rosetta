@@ -925,8 +925,11 @@ code.copyable:hover { background: var(--surface-2); }
 #fetchModelsModal #fetchModelsContent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #fetchModelsModal #fetchModelsContent > * { flex: 0 0 auto; }
 #fetchModelsModal #fetchModelsContent > .fetch-models-list { flex: 1 1 auto; min-height: 120px; }
+/* Same reason as .model-drawer.open: an open drawer must not keep a
+   transform, or position:fixed menus inside it (the provider picker) anchor
+   to the drawer box instead of the viewport and land misaligned. */
 #providerModal.open > .modal,
-#fetchModelsModal.open > .modal { transform: translateX(0); }
+#fetchModelsModal.open > .modal { transform: none; }
 /* ── The panel head and foot ──────────────────────────────────────────
    A dialog scrolls its own body, so a title or an action bar that does not
    stick is one the reader scrolls away from: a Save button 900px below the
@@ -2090,6 +2093,9 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-cap input[type="checkbox"],
 .fetch-caps-row .chip input[type="checkbox"] { position:absolute;opacity:0;width:0;height:0;margin:0; }
 .fetch-cap .cap-chip-icon svg { width:11px;height:11px; }
+.fetch-cap-item { gap:1px; }
+.fetch-cap-probe { width:20px;height:20px; }
+.fetch-cap-probe svg { width:11px;height:11px; }
 .fetch-cap.cap-badge-text { --cap-ink:var(--text-dim); }
 .fetch-cap.cap-badge-vision { --cap-ink:var(--tag-magenta); }
 .fetch-cap.cap-badge-tools { --cap-ink:var(--tag-tools); }
@@ -3822,9 +3828,20 @@ button.shim-update.unknown { color: var(--tag-warn); }
   font-size: 11.5px;
   color: var(--text-dim);
 }
+/* Two stacked lines: the bar on top, the count under it, both centred in
+   the cell.  The bar is block-level, so without the wrapper column the
+   count centred alone while the bar started at the cell's left edge. */
+.job-progress-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 120px;
+}
 .job-progress {
   height: 6px;
-  width: 120px;
+  width: 100%;
+  max-width: 160px;
   border-radius: 3px;
   background: var(--hairline);
   overflow: hidden;
@@ -3834,6 +3851,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
   font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ===================== API key samples =====================
