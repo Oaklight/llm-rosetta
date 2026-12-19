@@ -132,6 +132,57 @@ def test_no_loop_upstream_not_in_models():
     assert detect_routing_loops(models, upstream) == []
 
 
+def test_an_external_provider_collision_is_an_alias_not_a_loop():
+    """An alias whose upstream happens to name another model is not a loop."""
+    models = {
+        "ergo-tara": _route("alcf-tara", "ergo"),
+        "ergo": _route("alcf-minerva"),
+    }
+    providers = {
+        "alcf-tara": "https://inference-api.alcf.anl.gov/tara/api/v1",
+        "alcf-minerva": "https://inference-api.alcf.anl.gov/minerva/api/v1",
+    }
+
+    assert detect_routing_loops(models, {}, providers=providers) == []
+
+
+def test_a_provider_back_at_the_gateway_is_a_loop():
+    models = {
+        "ergo-tara": _route("alcf-tara", "ergo"),
+        "ergo": _route("alcf-minerva"),
+    }
+    providers = {"alcf-tara": "http://127.0.0.1:8765/v1"}
+
+    warnings = detect_routing_loops(
+        models, {}, providers=providers, host="0.0.0.0", port=8765
+    )
+
+    assert len(warnings) == 1
+    assert "collision" in warnings[0]
+
+
+def test_a_provider_on_the_configured_host_and_port_is_a_loop():
+    models = {"alias": _route("gateway", "real"), "real": _route("other")}
+    providers = {"gateway": "https://gateway.internal:8443/v1"}
+
+    warnings = detect_routing_loops(
+        models, {}, providers=providers, host="gateway.internal", port=8443
+    )
+
+    assert len(warnings) == 1
+    assert "collision" in warnings[0]
+
+
+def test_a_loopback_provider_on_another_port_is_not_a_loop():
+    models = {"alias": _route("local", "real"), "real": _route("other")}
+    providers = {"local": "http://127.0.0.1:11434/v1"}
+
+    assert (
+        detect_routing_loops(models, {}, providers=providers, host="0.0.0.0", port=8765)
+        == []
+    )
+
+
 def test_max_hops_constant():
     assert MAX_HOPS >= 2
 

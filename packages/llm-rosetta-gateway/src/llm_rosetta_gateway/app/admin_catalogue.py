@@ -157,12 +157,24 @@ class GatewayCatalogue:
         return extension_exists(ext_id)
 
     def detect_routing_loops(
-        self, models: Mapping[str, Any], upstream_names: Mapping[str, str]
+        self,
+        models: Mapping[str, Any],
+        upstream_names: Mapping[str, str],
+        *,
+        providers: Mapping[str, str] | None = None,
+        host: str = "0.0.0.0",
+        port: int | None = 8765,
     ) -> list[str]:
         """Warnings for models whose upstream names route back into the gateway."""
         from ..config import detect_routing_loops
 
-        return detect_routing_loops(dict(models), dict(upstream_names))
+        return detect_routing_loops(
+            dict(models),
+            dict(upstream_names),
+            providers=dict(providers) if providers is not None else None,
+            host=host,
+            port=port,
+        )
 
     def embeddings_formats(self) -> list[str]:
         """The wire formats an ``embeddings`` provider may use."""
