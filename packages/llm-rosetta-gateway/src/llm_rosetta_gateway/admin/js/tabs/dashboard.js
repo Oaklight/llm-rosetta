@@ -753,7 +753,7 @@ async function renderDumps() {
       || filters.model || filters.modelSearch || filters.idQuery
       || filters.timeRange;
     const resetBtn = document.getElementById('dumpResetBtn');
-    if (resetBtn) resetBtn.style.display = hasFilters ? 'inline-flex' : 'none';
+    if (resetBtn) resetBtn.classList.toggle('visible', !!hasFilters);
 
     // Pagination is over the server's total.
     const totalPages = pageCount(total, DUMP_PAGE_SIZE);

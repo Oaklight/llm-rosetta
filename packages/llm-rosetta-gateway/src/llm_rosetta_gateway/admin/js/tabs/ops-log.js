@@ -38,7 +38,17 @@ const SEVERITY_BADGE = {
 
 // ===================== Ops Log =====================
 
+/** Show the shared filter Reset only while an ops-log filter is active. */
+function _syncOpsLogFilterReset() {
+  const btn = document.getElementById('opsLogResetBtn');
+  if (!btn) return;
+  const active = ['filterOpsEventType', 'filterOpsSeverity', 'filterOpsSource']
+    .some((id) => !!(document.getElementById(id)?.value || '').trim());
+  btn.classList.toggle('visible', active);
+}
+
 async function loadOpsLog() {
+  _syncOpsLogFilterReset();
   const eventType = document.getElementById('filterOpsEventType').value;
   const severity = document.getElementById('filterOpsSeverity').value;
   const source = document.getElementById('filterOpsSource').value;

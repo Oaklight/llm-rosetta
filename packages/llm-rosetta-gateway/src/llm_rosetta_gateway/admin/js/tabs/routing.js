@@ -104,6 +104,22 @@ function _visibleModels() {
   return _models().filter((name) => !needle || name.toLowerCase().includes(needle));
 }
 
+/** Show the shared filter Reset only while a routing filter is active. */
+function _syncRoutingFilterReset() {
+  const btn = document.getElementById('routingResetBtn');
+  if (!btn) return;
+  const query = (document.getElementById('routingModelSearch')?.value || '').trim();
+  btn.classList.toggle('visible', !!query || _window !== '5h');
+}
+
+/** Reset search and the traffic window to their defaults. */
+function resetRoutingFilters() {
+  const input = document.getElementById('routingModelSearch');
+  if (input) input.value = '';
+  if (_window !== '5h') _setWindow('5h');
+  _renderModelList();
+}
+
 /** The reset the filtered-empty message offers. */
 function clearRoutingSearch() {
   const input = document.getElementById('routingModelSearch');
@@ -114,6 +130,7 @@ function clearRoutingSearch() {
 function _renderModelList() {
   const el = document.getElementById('routingModelList');
   if (!el) return;
+  _syncRoutingFilterReset();
   if (S.currentTab === 'routing') {
     window.writeRoute?.({ params: { q: (document.getElementById('routingModelSearch')?.value || '').trim() } });
   }
@@ -257,6 +274,7 @@ async function _setWindow(window) {
     chip.classList.toggle('active', active);
     chip.setAttribute('aria-pressed', String(active));
   });
+  _syncRoutingFilterReset();
   await _loadRoster();
 }
 
@@ -1167,5 +1185,6 @@ Object.assign(window, {
   applyRoutingPreset,
   saveRouting,
   clearRoutingSearch,
+  resetRoutingFilters,
   refreshRoutingList: _renderModelList,
 });

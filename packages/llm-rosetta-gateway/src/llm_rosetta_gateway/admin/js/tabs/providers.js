@@ -2752,6 +2752,16 @@ function onProviderSearch() {
 }
 window.onProviderSearch = onProviderSearch;
 
+/** Show the shared filter Reset only while a provider filter is active. */
+function _syncProviderFilterReset(query) {
+  const btn = document.getElementById('providerResetBtn');
+  if (!btn) return;
+  const active = !!query
+    || (S._providerFilter || 'all') !== 'all'
+    || (S._providerStatus || 'all') !== 'all';
+  btn.classList.toggle('visible', active);
+}
+
 /** The reset the filtered-empty message offers. */
 function clearProviderSearch() {
   const input = document.getElementById('providerSearch');
@@ -3522,8 +3532,9 @@ function renderProviders() {
   const allGroups = _groupEntries();
   const totalCount = allEntries.length + allGroups.length;
 
-  // Show search input only when > 6 providers
-  document.getElementById('providerSearch').style.display = totalCount > 6 ? '' : 'none';
+  // Show the search row only when > 6 providers
+  const searchRow = document.getElementById('providerSearchRow');
+  if (searchRow) searchRow.style.display = totalCount > 6 ? '' : 'none';
 
   // Apply view mode class
   _applyProviderView();
@@ -3533,11 +3544,13 @@ function renderProviders() {
   if (totalCount === 0) {
     _setProvidersMessage(t('empty.providers'));
     document.getElementById('providerCount').textContent = '';
+    _syncProviderFilterReset('');
     return;
   }
 
   // Filter by search query
   const query = (document.getElementById('providerSearch').value || '').trim().toLowerCase();
+  _syncProviderFilterReset(query);
   let entries = allEntries;
   let groups = allGroups;
   if (query) {
