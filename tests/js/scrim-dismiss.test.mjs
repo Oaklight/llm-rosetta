@@ -305,22 +305,20 @@ test('the provider drawer delegates instead of snapshotting', () => {
   assert.doesNotMatch(providers, /_providerFormState/);
 });
 
-test('the model drawer follows the same rule', () => {
+test('the model drawer closes on an outside click without the dirty guard', () => {
   const models = code('js/tabs/models.js');
-  const reset = "markDialogPristine(document.getElementById('modelDrawer'));";
+  assert.doesNotMatch(models, /if \(!isDialogPristine\(el\)\) return;/);
+  assert.match(models, /if \(e\.target\.closest\('\.drawer-trigger'\)\) return;\s*closeModelDrawer\(\);/);
+});
 
-  // Its outside click used to close the panel unconditionally.
-  assert.match(
-    models,
-    /if \(!isDialogPristine\(el\)\) return;\s*closeModelDrawer\(\);/,
-  );
-  // Neither a pane switch nor a re-render may clear the flag.  Both panes are
-  // static DOM toggled with `hidden`, so the form keeps what was typed; and
-  // assigning `innerHTML` fires no `input`/`change`, so the summary repaint
-  // never dirtied anything to clear.  A reset in either place would let an
-  // outside click drop a half-typed model form with no warning.  Each
-  // function is checked on its own: the absence in one must not stand in for
-  // the absence in the other.
-  assert.ok(!functionBody(models, '_setDrawerPane').includes(reset));
-  assert.ok(!functionBody(models, '_syncModelDrawer').includes(reset));
+test('scrim drawers bypass the pristine guard', () => {
+  const overlay = Object.assign(fakePanel(), {
+    id: 'drawerModal',
+    dataset: {},
+    querySelector: (sel) => (sel === '.modal.is-drawer' ? fakePanel() : null),
+  });
+  const closed = [];
+  bindScrimDismiss(overlay, (id) => closed.push(id));
+  overlay.listeners.click[0]({ target: overlay });
+  assert.deepEqual(closed, ['drawerModal']);
 });
