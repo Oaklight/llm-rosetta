@@ -91,6 +91,7 @@ export async function loadShimsPage() {
       _shimMeta[key] = {
         ...shim, ...known,
         logo: known.logo || shim.logo || null,
+        logo_dark: known.logo_dark || shim.logo_dark || null,
         group_label: known.group_label || shim.group_label || null,
       };
     }
@@ -203,13 +204,16 @@ function _markStyle(text) {
   return ` style="background:${cssValue(`hsl(${hash} 45% 90%)`)};color:${cssValue(`hsl(${hash} 55% 32%)`)}"`;
 }
 
-function logoHtml(url, vendor, alt = null) {
+function logoHtml(url, vendor, alt = null, dark = null) {
   const initials = esc(cap(vendor).slice(0, 2));
   const fallback = `<span class="shim-logo-fallback"${_markStyle(vendor)}>${initials}</span>`;
   const first = url || alt;
   if (!first) return fallback;
   const second = alt && alt !== first ? ` data-alt="${esc(logoUrl(alt))}"` : '';
-  return `<img class="shim-logo" src="${esc(logoUrl(first))}"${second} alt="" loading="lazy"`
+  const darkAttr = dark ? ` data-logo-dark="${esc(logoUrl(dark))}"` : '';
+  const active = dark && document.documentElement?.getAttribute('data-mode') === 'dark' ? dark : first;
+  return `<img class="shim-logo" src="${esc(logoUrl(active))}" data-logo-light="${esc(logoUrl(first))}"${darkAttr}${second} alt="" loading="lazy"`
+    + ` onload="window.classifyProviderLogo&&window.classifyProviderLogo(this)"`
     + ` onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt='';}`
     + `else{this.style.display='none';this.nextElementSibling.style.display='flex'}">`
     + `<span class="shim-logo-fallback" style="display:none"${_markStyle(vendor)}>${initials}</span>`;
@@ -278,7 +282,7 @@ function _vendorCard(vendor, rows) {
   ].filter(Boolean).join('');
   return `<article class="shim-vendor-card${open ? ' is-open' : ''}" data-vendor="${esc(vendor)}">`
     + `<button type="button" class="shim-vendor-head" aria-expanded="${open}" aria-controls="${rowsId}" onclick="toggleShimVendor(${jsArg(vendor)})">`
-    + `<span class="shim-vendor-logo">${logoHtml(meta.logo, vendor, _catalogueOf(vendor).logo)}</span>`
+    + `<span class="shim-vendor-logo">${logoHtml(meta.logo, vendor, _catalogueOf(vendor).logo, meta.logo_dark)}</span>`
     + `<span class="shim-vendor-title"><span class="shim-vendor-name" title="${esc(name)}">${esc(name)}</span>${badges}</span>`
     + `<span class="shim-vendor-meta" title="${esc(info)}">${esc(info)}</span>`
     + `<svg class="shim-vendor-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`

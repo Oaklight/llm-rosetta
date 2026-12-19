@@ -93,6 +93,7 @@ def _yaml_meta(path: Path) -> dict[str, Any] | None:
         # back to initials while the loaded sibling beside it shows the mark.
         "group_label": cfg.get("group_label"),
         "logo": cfg.get("logo"),
+        "logo_dark": cfg.get("logo_dark"),
         "free_source": bool(cfg.get("free_source")),
     }
 
@@ -230,6 +231,7 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
             "group": shim.group,
             "group_label": shim.group_label,
             "logo": shim.logo,
+            "logo_dark": shim.logo_dark,
             "model_type": shim.model_type,
             "format": shim.format,
             "origin": origin,
@@ -254,6 +256,7 @@ def _shim_rows(request: Any) -> list[dict[str, Any]]:
             "group": entry.get("group"),
             "group_label": entry.get("group_label"),
             "logo": entry.get("logo"),
+            "logo_dark": entry.get("logo_dark"),
             "model_type": entry.get("model_type", "llm"),
             "format": entry.get("format", ""),
             "origin": origin,

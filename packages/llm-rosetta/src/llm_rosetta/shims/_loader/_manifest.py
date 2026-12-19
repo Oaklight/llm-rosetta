@@ -78,7 +78,7 @@ def _vendor_manifest(vendor_dir: Path) -> VendorManifest | None:
     if quota is not None and not isinstance(quota, dict):
         raise ValueError(f"{path}: quota must be a mapping")
     vendor_fields: dict[str, str | None] = {}
-    for key in ("logo", "group", "group_label"):
+    for key in ("logo", "logo_dark", "group", "group_label"):
         value = cfg.get(key)
         if value is not None and not isinstance(value, str):
             raise ValueError(f"{path}: {key} must be a string")

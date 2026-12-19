@@ -365,6 +365,7 @@ def _load_single_provider(
         # from the manifest unless the leaf names its own: a vendor keeps its
         # mark and its grouping once, and a lane that differs still wins.
         logo=cfg.get("logo") or (manifest.logo if manifest else None),
+        logo_dark=cfg.get("logo_dark") or (manifest.logo_dark if manifest else None),
         display_name=cfg.get("display_name"),
         group=cfg.get("group") or (manifest.group if manifest else None),
         group_label=cfg.get("group_label")

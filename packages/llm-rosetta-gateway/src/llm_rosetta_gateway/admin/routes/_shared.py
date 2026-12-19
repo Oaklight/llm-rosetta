@@ -575,6 +575,7 @@ def _optional_provider_keys() -> list[str]:
     keys: list[str] = [
         "models_path",
         "logo",
+        "logo_dark",
         "quota",
         # The credential source, for providers that mint it from a command
         # (ALCF, AskSage).  Without these a save rewrote the entry without

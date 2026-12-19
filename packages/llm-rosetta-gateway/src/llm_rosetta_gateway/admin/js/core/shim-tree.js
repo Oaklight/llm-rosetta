@@ -142,7 +142,7 @@ export function buildTypeModel(registeredShims, baseFormats) {
   const valueRoot = new Map();
   const _root = (rootName) => {
     if (!rootMap.has(rootName))
-      rootMap.set(rootName, { name: rootName, label: rootName, logo: '', defaultValue: rootName, children: [] });
+      rootMap.set(rootName, { name: rootName, label: rootName, logo: '', logo_dark: '', defaultValue: rootName, children: [] });
     return rootMap.get(rootName);
   };
 
@@ -156,6 +156,7 @@ export function buildTypeModel(registeredShims, baseFormats) {
       labelSource: shimLabelSource(s),
     });
     if (s.logo) root.logo = s.logo;
+    if (s.logo_dark) root.logo_dark = s.logo_dark;
     const title = _declaredGroupTitle(s);
     if (title) {
       root.label = title;

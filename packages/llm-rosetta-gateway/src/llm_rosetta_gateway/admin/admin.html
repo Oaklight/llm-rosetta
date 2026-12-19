@@ -1589,6 +1589,22 @@
             </div>
           </div>
         </div>
+        <div class="form-group" style="flex:0 0 auto">
+          <label data-i18n="label.logoDark">Dark-mode logo</label>
+          <input id="provLogoDark" type="hidden">
+          <div class="lp-wrapper lp-compact" id="logoPickerDarkWrapper">
+            <button type="button" class="icon-btn is-bordered" id="logoPickerDarkTrigger" title="Choose dark-mode logo" data-i18n-title="label.logoDark">
+              <svg class="lp-placeholder" id="logoPickerDarkPlaceholder" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.45"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+              <img class="lp-trigger-img" id="logoPickerDarkPreviewImg" src="" alt="" style="display:none" onerror="this.style.display='none';var p=document.getElementById('logoPickerDarkPlaceholder');if(p)p.style.display=''">
+            </button>
+            <button type="button" class="lp-clear lp-clear-compact" id="logoPickerDarkClear" title="Clear" data-i18n-title="btn.clear" style="display:none">&times;</button>
+            <div class="menu lp-dropdown" id="logoPickerDarkDropdown">
+              <div class="lp-search-row">
+                <input id="logoPickerDarkInput" type="text" placeholder="Search icons or paste URL…" data-i18n-placeholder="logo.searchIcons" autocomplete="off">
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="form-group" style="flex:1">
           <label data-i18n="label.providerName">Provider Name <span style="color:var(--neg)">*</span></label>
           <input id="provName" placeholder="e.g. my-openai, openrouter-claude" data-i18n-placeholder="placeholder.providerName">

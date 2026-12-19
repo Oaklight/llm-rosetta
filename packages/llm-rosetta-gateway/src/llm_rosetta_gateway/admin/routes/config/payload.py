@@ -733,6 +733,7 @@ async def get_config(request: Any) -> Response:
                     "format": s.format,
                     "model_type": s.model_type,
                     "logo": s.logo,
+                    "logo_dark": s.logo_dark,
                     "display_name": s.display_name,
                     "group": s.group,
                     "group_label": s.group_label,

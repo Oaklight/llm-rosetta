@@ -818,15 +818,14 @@ tr:hover td { background: var(--surface-2); }
 .tp-child .tp-name { color:var(--text); }
 .tp-guide { flex-shrink:0;font-family:var(--mono);color:var(--hairline); }
 .tp-base { margin-left:2px;font-size:11px;color:var(--text-muted);font-family:var(--mono); }
-/* Dark mode: seat logo images on a light chip rather than inverting them —
-   inverting keeps monochrome vendor marks legible but shifts full-colour
-   logos (e.g. a dark vendor mark) to wrong hues. */
-[data-mode="dark"] .pc-logo:not(.pc-logo-empty):not(.provider-logo-fallback),
-[data-mode="dark"] .type-picker-logo,
-[data-mode="dark"] .tp-logo:not(.tp-logo-empty),
-[data-mode="dark"] .logo-select-img:not(.logo-select-img-empty),
-[data-mode="dark"] .shim-logo {
+/* Contrast chip: only a mark whose measured luminance is too close to the
+   current background gets a tile (the classifier adds these classes).  Logos
+   with visible contrast stay on the page background with no backing. */
+.logo-on-chip-light {
   background:#fff;border-radius:4px;padding:1px;box-sizing:content-box;
+}
+.logo-on-chip-dark {
+  background:#141414;border-radius:4px;padding:1px;box-sizing:content-box;
 }
 
 /* ── The switch ───────────────────────────────────────────────────────

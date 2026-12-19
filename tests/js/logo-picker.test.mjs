@@ -17,23 +17,23 @@ const SRC = readFileSync(
 );
 
 test('emptying the logo input clears the custom URL and syncs the hidden value', () => {
-  const start = SRC.indexOf('function _onInput()');
+  const start = SRC.indexOf('function _onInput(inst)');
   const end = SRC.indexOf('function _onClear(', start);
   assert.ok(start >= 0 && end > start);
   const fn = SRC.slice(start, end);
   assert.match(
     fn,
-    /if \(!val\) \{[\s\S]*?_selectedName = '';[\s\S]*?_customUrl = '';[\s\S]*?_syncUI\(\);/,
+    /if \(!val\) \{[\s\S]*?inst\.selectedName = '';[\s\S]*?inst\.customUrl = '';[\s\S]*?_syncUI\(inst\);/,
   );
 });
 
 test('typing a plain search clears a previous custom URL and refreshes the preview', () => {
-  const start = SRC.indexOf('function _onInput()');
+  const start = SRC.indexOf('function _onInput(inst)');
   const end = SRC.indexOf('function _onClear(', start);
   const fn = SRC.slice(start, end);
   assert.match(
     fn,
-    /_selectedName = '';[\s\S]*?_customUrl = '';[\s\S]*?if \(_pickerOpen\) _syncUI\(\);/,
+    /inst\.selectedName = '';[\s\S]*?inst\.customUrl = '';[\s\S]*?if \(inst\.open\) _syncUI\(inst\);/,
   );
 });
 
@@ -42,5 +42,5 @@ test('the clear button also closes the dropdown before syncing the input', () =>
   const end = SRC.indexOf('function _onKeydown', start);
   assert.ok(start >= 0 && end > start);
   const fn = SRC.slice(start, end);
-  assert.match(fn, /_customUrl = '';[\s\S]*?_closeDropdown\(\);[\s\S]*?_syncUI\(\);/);
+  assert.match(fn, /inst\.customUrl = '';[\s\S]*?_closeDropdown\(inst\);[\s\S]*?_syncUI\(inst\);/);
 });

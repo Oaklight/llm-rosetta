@@ -23,7 +23,7 @@
  */
 
 import { esc } from '../core/utils.js';
-import { logoUrl } from '../core/html.js';
+import { logoMarkup, logoVariantUrl, applyLogoVariant } from './provider-logo.js';
 import { addMenuFilter } from '../core/searchable-select.js';
 
 const _instances = new Map();
@@ -34,8 +34,8 @@ function _syncTrigger(inst) {
   const item = inst.items.find(i => i.value === inst.input.value) || inst.items[0];
   const img = inst.trigger.querySelector('.logo-select-img');
   const label = inst.trigger.querySelector('.logo-select-label');
-  if (item && item.logo) {
-    img.src = item.logo;
+  if (item && (item.logo || item.logo_dark)) {
+    applyLogoVariant(img, item.logo, item.logo_dark);
     img.hidden = false;
   } else {
     img.removeAttribute('src');
@@ -48,8 +48,8 @@ function _syncTrigger(inst) {
 function _renderPanel(inst) {
   inst.panel.innerHTML = inst.items.map((item, i) => {
     const selected = item.value === inst.input.value;
-    const logo = item.logo
-      ? `<img class="logo-select-img" src="${esc(logoUrl(item.logo))}" alt="" onerror="this.style.visibility='hidden'">`
+    const logo = (item.logo || item.logo_dark)
+      ? logoMarkup({logo: item.logo, logo_dark: item.logo_dark}, 'logo-select-img')
       : '<span class="logo-select-img logo-select-img-empty"></span>';
     return `<div class="logo-select-option${selected ? ' selected' : ''}" role="option"
       id="${inst.id}-opt-${i}" data-index="${i}" aria-selected="${selected}">

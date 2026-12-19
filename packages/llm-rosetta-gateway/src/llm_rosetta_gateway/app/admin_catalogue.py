@@ -213,7 +213,7 @@ class GatewayCatalogue:
         through the credential surface, never rebuilt from a card form, and a
         card never receives its value.
         """
-        return ("label", "logo", "models_path", "proxy")
+        return ("label", "logo", "logo_dark", "models_path", "proxy")
 
     def provider_groups_preflight_error(
         self, data: dict[str, Any], data_dir: str | None = None
