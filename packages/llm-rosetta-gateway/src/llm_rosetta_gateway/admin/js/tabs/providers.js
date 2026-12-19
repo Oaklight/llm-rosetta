@@ -19,6 +19,7 @@ import {
   profileSaveWarnings,
 } from '../core/credential.js';
 import { initLogoPicker, setLogoPickerValue, getLogoPickerValue } from '../components/logo-picker.js';
+import { logoMarkup } from '../components/provider-logo.js';
 import { setTypeTree, getSelectedValue, selectValue, onTypeSelect, createTypePicker } from '../components/type-picker.js';
 import { presetShimFor, initialManual, faceOrigin, afterPresetChange } from '../core/face-origin.js';
 import { buildPresetTypeModel, buildLlmFaceTypeModel, buildEndpointTypeModel, endpointChoiceConfig, shimBrand, shimGroupKey } from '../core/shim-tree.js';
@@ -27,7 +28,7 @@ import { degradedEndpoints, categoryKey, endpointState, degradedMarker, provider
 import { routingRows, blockRow } from '../core/quota-lines.js';
 import { shimHintText } from '../core/shim-hint.js';
 import { extensionForVendor, unreadyPrograms } from '../core/extension-manage.js';
-import { cssValue, html, jsArg, logoUrl, raw, render } from '../core/html.js';
+import { cssValue, html, jsArg, raw, render } from '../core/html.js';
 import { filteredEmptyHtml } from '../core/empty.js';
 import { providerFormError } from '../core/form-validate.js';
 import { hoistControlState } from '../core/hoist-lock.js';
@@ -2881,7 +2882,7 @@ function _capBadgesHtml(caps, {compact = false, cfg = null} = {}) {
     const title = why || (compact && icon ? label : '');
     const titleAttr = title ? ` title="${esc(title)}"` : '';
     return compact && icon
-      ? `<span class="tag is-square ${cls}${off}"${titleAttr}>${icon}${alert}</span>`
+      ? `<span class="tag is-square ${cls}${off}"${titleAttr} aria-label="${esc(label)}">${icon}${alert}</span>`
       : `<span class="tag is-square ${cls}${off}"${titleAttr}>${icon}${esc(label)}${alert}</span>`;
   }).join('');
 }
@@ -3054,9 +3055,7 @@ function _groupChannelRowHtml(groupId, channelId, channel) {
 function _groupCardHtml([groupId, group]) {
   const status = groupStatus(group);
   const channels = Object.entries(group.channels || {});
-  const logo = group.logo
-    ? `<img class="pc-logo" src="${esc(logoUrl(group.logo))}" alt="" onerror="this.style.display='none'">`
-    : '<span class="pc-logo pc-logo-empty"></span>';
+  const logo = logoMarkup(group.logo || '', 'pc-logo');
   const credential = group.keyless
     ? t('group.keyless')
     : (group.credential_source || '');
@@ -3634,9 +3633,7 @@ function renderProviders() {
     const logo = cfg.logo || shimLogo[name] || shimLogo[typeName] || '';
     const logoHtml = autoDisabled
       ? `<span class="pc-logo pc-logo-warning" role="img" aria-label="${esc(t('provider.autoDisabled'))}" title="${esc(autoWarningHover)}">&#9888;</span>`
-      : logo
-        ? `<img class="pc-logo" src="${esc(logoUrl(logo))}" alt="" onerror="this.style.display='none'">`
-        : '<span class="pc-logo pc-logo-empty"></span>';
+      : logoMarkup(logo, 'pc-logo');
     const shim = shimDefaults[typeName] || {};
     // The card names the provider and its capabilities only: the wire format
     // repeats what the capability badges and the base URL already say, and a
@@ -3656,6 +3653,7 @@ function renderProviders() {
     const actionsHtml = `<div class="pc-actions">
           <button class="btn btn-sm" aria-label="${t('btn.edit')} ${esc(name)}" onclick="editProvider(${jsArg(name)})">${t('btn.edit')}</button>
           <button class="btn btn-sm btn-test-conn" aria-label="${t('btn.test')} ${esc(name)}" onclick="testProviderConnectivity(${jsArg(name)})">${t('btn.test')}</button>
+          <button class="icon-btn btn-fetch-models" title="${esc(t('btn.fetchModels'))}" aria-label="${esc(t('btn.fetchModels'))} ${esc(name)}" onclick="openFetchModelsModal(${jsArg(name)})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button>
           <button class="icon-btn more-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${t('btn.more')} ${esc(name)}" onclick="toggleMoreMenu(this)">&#8943;</button>
           <div class="menu more-menu" role="menu">
             <div class="menu-item" role="menuitem" onclick="closeMenus();copyProviderEntry(${jsArg(name)})">${t('btn.clone')}</div>
@@ -3670,8 +3668,11 @@ function renderProviders() {
       autoDisabled, autoWarningTitle, autoWarningHover, degraded, degradedHtml, logoHtml,
       capsHtml: _capBadgesHtml(_getProviderCaps(cfg, name), { compact: true, cfg }),
       // A card has room for the name of a capability; the table's 150px column
-      // does not, so it keeps the icon alone and the name in the tooltip.
-      capsHtmlFull: _capBadgesHtml(_getProviderCaps(cfg, name), { compact: false, cfg }),
+      // does not, so it keeps the icon alone and the name in the tooltip.  More
+      // than three types would wrap the card, so cards also switch to icons.
+      capsHtmlFull: _capBadgesHtml(_getProviderCaps(cfg, name), {
+        compact: _getProviderCaps(cfg, name).length > 3, cfg,
+      }),
       toggleHtml, actionsHtml, modelCount, modelStatsTitle,
     };
   };

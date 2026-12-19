@@ -7,6 +7,8 @@ import { S, OPS_LOG_LIMIT } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { pageCount, clampPage, offsetForPage, shouldResync } from '../core/pagination.js';
 import { api, esc } from '../core/utils.js';
+import { raw } from '../core/html.js';
+import { loadingRowHtml } from '../core/loading-state.js';
 
 const EVENT_KEYS = {
   startup: 'event.startup',
@@ -44,6 +46,10 @@ async function loadOpsLog() {
   if (severity) url += `&severity=${encodeURIComponent(severity)}`;
   if (source) url += `&source=${encodeURIComponent(source)}`;
 
+  const tbody = document.getElementById('opsLogTable');
+  if (tbody && !tbody.children.length) {
+    tbody.innerHTML = raw(loadingRowHtml(5));
+  }
   try {
     const data = await api.get(url);
     renderOpsLog(data.entries, data.total);

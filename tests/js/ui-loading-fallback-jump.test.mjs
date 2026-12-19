@@ -1,0 +1,75 @@
+/**
+ * Usage-breakdown jumps, the shared Rosetta Stone logo fallback, loading
+ * placeholders for database-backed panels, and compact provider-card type
+ * badges.  Text-level guards mirror the other admin UI tests.
+ */
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ADMIN = join(
+  HERE,
+  '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin',
+);
+const read = (rel) => readFileSync(join(ADMIN, rel), 'utf8');
+
+const CSS = read('css/components.css');
+const DASHBOARD = read('js/tabs/dashboard.js');
+const PROVIDERS = read('js/tabs/providers.js');
+const MODELS = read('js/tabs/models.js');
+const PICKER = read('js/components/provider-picker.js');
+const LOGO = read('js/components/provider-logo.js');
+const EXTENSIONS = read('js/tabs/extensions-page.js');
+const SHIMS = read('js/tabs/shims-page.js');
+const LOGS = read('js/tabs/logs.js');
+const OPS = read('js/tabs/ops-log.js');
+const JOBS = read('js/tabs/jobs.js');
+
+test('breakdown rows jump to current provider/model entries', () => {
+  assert.match(DASHBOARD, /function jumpToBreakdownEntry\(name\)/);
+  assert.match(DASHBOARD, /window\.goToModelEntry\?\.\(name\)/);
+  assert.match(DASHBOARD, /window\.goToProviderFromModel\?\.\(name\)/);
+  assert.match(DASHBOARD, /const canJump = !item\.unknown && !item\.historical/);
+  assert.match(DASHBOARD, /class="pb-name pb-jump"/);
+  assert.match(DASHBOARD, /providerLogoHtml\(p, 'pb-logo'\)/);
+  assert.match(CSS, /\.pb-jump:hover/);
+  assert.match(CSS, /\.pb-logo \{/);
+});
+
+test('missing or failed provider logos fall back to the stone svg', () => {
+  assert.match(LOGO, /provider-logo-fallback/);
+  assert.match(LOGO, /<polygon points="/);
+  assert.match(LOGO, /showProviderLogoFallback/);
+  assert.match(LOGO, /logoMarkup/);
+  assert.match(PICKER, /logoMarkup\(_providerLogo\(name\), cls\)/);
+  assert.match(PROVIDERS, /logoMarkup\(logo, 'pc-logo'\)/);
+  assert.match(PROVIDERS, /logoMarkup\(group\.logo \|\| '', 'pc-logo'\)/);
+  assert.match(MODELS, /logoMarkup\(_providerLogo\(name\), 'pm-logo'\)/);
+  assert.match(CSS, /\.provider-logo-fallback \{/);
+});
+
+test('database-backed panels render a loading placeholder', () => {
+  assert.match(EXTENSIONS, /loadingStateHtml/);
+  assert.match(EXTENSIONS, /if \(_loading && !_loaded\)/);
+  assert.match(SHIMS, /loadingStateHtml/);
+  assert.match(SHIMS, /if \(_loading && !_loaded\)/);
+  assert.match(LOGS, /loadingRowHtml\(9\)/);
+  assert.match(OPS, /loadingRowHtml\(5\)/);
+  assert.match(JOBS, /loadingRowHtml\(7\)/);
+  assert.match(JOBS, /_jobsLoaded = false/);
+  assert.match(DASHBOARD, /loadingRowHtml\(8\)/);
+  assert.match(DASHBOARD, /loadingRowHtml\(7\)/);
+  assert.match(CSS, /\.page-loading \{/);
+  assert.match(CSS, /@keyframes shimmer/);
+  assert.match(CSS, /prefers-reduced-motion: reduce\) \{ \.skeleton-line \{ animation:none; \}/);
+});
+
+test('provider card type badges compact to icons above three types', () => {
+  assert.match(PROVIDERS, /compact: _getProviderCaps\(cfg, name\)\.length > 3/);
+  assert.match(PROVIDERS, /aria-label="\$\{esc\(label\)\}"/);
+  assert.match(CSS, /\.provider-card \.pc-badges \{ margin-bottom: 8px; flex-wrap: nowrap; \}/);
+});

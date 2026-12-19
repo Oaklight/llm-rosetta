@@ -8,12 +8,13 @@ import { api, showToast, openModal, closeModal, esc, confirmDialog, closeMenus, 
 import { syncAriaSort } from '../core/sort.js';
 import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
+import { logoMarkup } from '../components/provider-logo.js';
 import { mergeReasoningOverride } from '../core/reasoning-override.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from '../components/provider-picker.js';
 import { providerGroupLabel, splitChannelId, runtimeProviderNames, providerIsDisabled } from '../core/provider-groups.js';
 import { laneGripHtml, laneSwitchHtml, laneWeightInputHtml } from '../components/provider-row.js';
 import { entryHasLane, findLane, laneBody, laneKey, laneLabel } from '../core/lanes.js';
-import { jsArg, logoUrl, raw } from '../core/html.js';
+import { jsArg, raw } from '../core/html.js';
 import {
   openDialog, closeDialog, isDialogPristine,
 } from '../core/dialog.js';
@@ -45,8 +46,7 @@ function _getModelType(info) {
 /** Look up the badge CSS class for a model type from registry metadata. */
 /** The provider's logo, for a lane row; empty when the provider has none. */
 function _pmLogo(name) {
-  const logo = _providerLogo(name);
-  return logo ? `<img class="pm-logo" src="${esc(logoUrl(logo))}" alt="" onerror="this.style.display='none'">` : '';
+  return logoMarkup(_providerLogo(name), 'pm-logo');
 }
 
 function _typeBadgeClass(typeName) {

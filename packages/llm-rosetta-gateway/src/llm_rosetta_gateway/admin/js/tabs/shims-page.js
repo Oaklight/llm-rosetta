@@ -19,12 +19,14 @@ import { extensionForVendor } from '../core/extension-manage.js';
 import { readSourceCatalog } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
+import { loadingStateHtml } from '../core/loading-state.js';
 
 let _shims = [];
 let _shimMeta = {};
 let _extensions = [];
 let _catalog = null;
 let _loaded = false;
+let _loading = false;
 let _focusExt = null;
 const _openVendors = new Set();
 
@@ -70,6 +72,10 @@ async function _mustWrite(request) {
 }
 
 export async function loadShimsPage() {
+  if (!_loaded) {
+    _loading = true;
+    renderShimsPage();
+  }
   try {
     const cfg = await api.get('/admin/api/config');
     S.configData = cfg;
@@ -108,6 +114,7 @@ export async function loadShimsPage() {
     _loaded = true;
     showToast(String(error.message || error), 'error');
   }
+  _loading = false;
   renderShimsPage();
   if (_focusExt) _focusShimsOf(_focusExt);
   return _loaded;
@@ -285,6 +292,15 @@ function _vendorCard(vendor, rows) {
 export function renderShimsPage() {
   const grid = document.getElementById('shimGrid');
   if (!grid) return;
+  const panel = document.getElementById('tab-shims');
+  if (panel) panel.setAttribute('aria-busy', String(_loading));
+  if (_loading && !_loaded) {
+    grid.innerHTML = loadingStateHtml();
+    const count = document.getElementById('shimsCount');
+    if (count) count.textContent = '';
+    setTimeout(() => layoutUsedBy(grid), 0);
+    return;
+  }
   const filter = _filters();
   const rows = _shims.filter((shim) => _matches(shim, filter));
   const groups = new Map();

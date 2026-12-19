@@ -11,6 +11,7 @@ import { closeMenus, openMenu } from '../core/utils.js';
 import { providerRowsHtml, providerLogoHtml, openPickerMenu } from '../components/provider-picker.js';
 import { jsArg, raw } from '../core/html.js';
 import { clientAddress } from '../core/client-address.js';
+import { loadingRowHtml } from '../core/loading-state.js';
 
 // ===================== Request Log =====================
 
@@ -31,6 +32,10 @@ async function loadLogs() {
   if (bounds.since) url += `&since=${encodeURIComponent(bounds.since)}`;
   if (bounds.until) url += `&until=${encodeURIComponent(bounds.until)}`;
 
+  const tbody = document.getElementById('logTable');
+  if (tbody && !tbody.children.length) {
+    tbody.innerHTML = raw(loadingRowHtml(9));
+  }
   const data = await api.get(url);
   renderLogs(data.entries, data.total);
 }

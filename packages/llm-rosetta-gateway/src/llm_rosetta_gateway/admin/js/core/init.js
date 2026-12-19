@@ -629,10 +629,19 @@ document.querySelectorAll('.modal-overlay').forEach(m => bindScrimDismiss(m, clo
     docs:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>'
   };
   function _esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
-  // Header
+  // Header: update the two text nodes so the stone mark keeps its seat.
   const h1 = document.getElementById('brandTitle');
+  const brandName = document.getElementById('brandName');
+  const brandSub = document.getElementById('brandSubtitle');
   if (h1 && (b.title || b.subtitle)) {
-    h1.innerHTML = _esc(b.title || 'llm-rosetta') + ' <span>' + _esc(b.subtitle || t('brand.admin')) + '</span>';
+    if (brandName && brandSub) {
+      brandName.textContent = b.title || 'llm-rosetta';
+      brandSub.textContent = b.subtitle || t('brand.admin');
+      // Branding owns this text; a later language switch must not replace it.
+      brandSub.removeAttribute('data-i18n');
+    } else {
+      h1.innerHTML = _esc(b.title || 'llm-rosetta') + ' <span>' + esc(b.subtitle || t('brand.admin')) + '</span>';
+    }
   }
   // Login
   const h2 = document.getElementById('brandLoginTitle');
