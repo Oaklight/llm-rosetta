@@ -362,3 +362,56 @@ def test_pin_a_chat_source_that_reuses_an_id_stays_one_call():
         "".join(e["function"]["arguments"] for e in entries if "function" in e)
         == '{"p":1}{"q":2}'
     )
+
+
+class TestToolCallSignatureStreaming:
+    def setup_method(self):
+        self.converter = ChatCompletionsConverter()
+
+    def test_signature_on_opening_fragment_reaches_chat_chunk(self):
+        extra = {"google": {"thought_signature": "+/sig=="}}
+        context = StreamContext()
+        events = self.converter.stream_response_from_provider(
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "a",
+                                    "function": {"name": "read"},
+                                    "extra_content": extra,
+                                }
+                            ]
+                        },
+                    }
+                ]
+            },
+            context,
+        )
+        entries = _entries(self.converter, events)
+        assert [e["index"] for e in entries] == [0]
+        assert entries[0]["extra_content"] == extra
+
+    def test_signature_event_is_written_as_extra_content(self):
+        entries = _entries(
+            self.converter,
+            [
+                {
+                    "type": "tool_call_start",
+                    "tool_call_id": "a",
+                    "tool_name": "read",
+                    "provider_metadata": {"google": {"thought_signature": "+/sig=="}},
+                },
+                {
+                    "type": "tool_call_delta",
+                    "tool_call_id": "a",
+                    "arguments_delta": "{}",
+                    "provider_metadata": {"google": {"thought_signature": "+/sig2=="}},
+                },
+            ],
+        )
+        assert entries[0]["extra_content"]["google"]["thought_signature"] == "+/sig=="
+        assert entries[1]["extra_content"]["google"]["thought_signature"] == "+/sig2=="
