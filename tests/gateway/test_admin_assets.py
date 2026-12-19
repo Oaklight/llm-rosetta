@@ -157,6 +157,50 @@ async def test_an_allowed_logo_is_fetched_once(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.asyncio
+async def test_a_failed_logo_is_not_fetched_again_until_its_failure_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    class _BlockedClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _BlockedClient:
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
+
+        async def get(self, url: str):
+            calls.append(url)
+            from llm_rosetta_gateway._vendor.httpclient import (
+                CaseInsensitiveDict,
+                Response,
+            )
+
+            return Response(
+                status_code=403,
+                headers=CaseInsensitiveDict({"content-type": "text/plain"}),
+                content=b"blocked",
+                url=url,
+            )
+
+    import llm_rosetta_gateway._vendor.httpclient as httpclient
+
+    monkeypatch.setattr(httpclient, "AsyncClient", _BlockedClient)
+    logos._cache.clear()
+    src = "https://cdn.jsdelivr.net/npm/pkg/icons/blocked.svg"
+    first = await logos.get_logo(_Request(query={"src": [src]}))
+    second = await logos.get_logo(_Request(query={"src": [src]}))
+    assert first.status_code == 502
+    assert second.status_code == 502
+    assert calls == [src], "the failure is cached instead of re-fetching the host"
+    assert "max-age=300" in second.headers.get("Cache-Control", "")
+    logos._cache.clear()
+
+
+@pytest.mark.asyncio
 async def test_a_redirect_out_of_the_allow_list_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

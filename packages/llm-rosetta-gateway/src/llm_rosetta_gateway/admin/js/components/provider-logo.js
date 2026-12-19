@@ -30,6 +30,26 @@ function _isDark() {
     && document.documentElement?.getAttribute('data-mode') === 'dark';
 }
 
+// Remember failed logo URLs briefly: a blocked host otherwise triggers a new
+// request on every re-render (and a visible fallback flicker each time).
+const _FAILURE_TTL_MS = 5 * 60 * 1000;
+const _failedLogos = new Map();
+
+function _isLogoFailed(url) {
+  if (!url) return false;
+  const at = _failedLogos.get(url);
+  if (at == null) return false;
+  if (Date.now() - at > _FAILURE_TTL_MS) {
+    _failedLogos.delete(url);
+    return false;
+  }
+  return true;
+}
+
+function _rememberFailedLogo(url) {
+  if (url) _failedLogos.set(url, Date.now());
+}
+
 function _pair(src, darkSrc) {
   if (src && typeof src === 'object') {
     return [src.logo || src.light || '', src.logo_dark || src.dark || darkSrc || ''];
@@ -48,6 +68,8 @@ export function logoMarkup(src, cls = '', darkSrc = '') {
   const dark = logoUrl(darkRaw || '');
   if (!light) return fallbackLogoHtml(cls);
   const activeRaw = _isDark() && dark ? darkRaw || dark : lightRaw || darkRaw;
+  const active = logoUrl(activeRaw);
+  if (_isLogoFailed(active)) return fallbackLogoHtml(cls);
   const variants = ` data-logo-light="${esc(light)}"${dark ? ` data-logo-dark="${esc(dark)}"` : ''}`;
   return `<img class="${esc(cls)}" src="${esc(logoUrl(activeRaw))}"${variants} alt=""`
     + ' onload="window.classifyProviderLogo&&window.classifyProviderLogo(this)"'
@@ -76,6 +98,9 @@ export function applyLogoVariant(img, light, dark = '') {
 /** Swap a failed image for the fallback stone, keeping its size class. */
 export function showProviderLogoFallback(img) {
   if (!img || !img.parentNode) return;
+  _rememberFailedLogo(img.getAttribute && img.getAttribute('src'));
+  _rememberFailedLogo(img.dataset && img.dataset.logoLight);
+  _rememberFailedLogo(img.dataset && img.dataset.logoDark);
   const cls = img.className || '';
   const holder = document.createElement('template');
   holder.innerHTML = fallbackLogoHtml(cls);
