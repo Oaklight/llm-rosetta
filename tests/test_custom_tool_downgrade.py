@@ -94,10 +94,20 @@ class TestEnforceCustomTools:
         tool["metadata"] = copy.deepcopy(CUSTOM_TOOL_IR.get("metadata", {}))
         custom_params = {"type": "object", "properties": {"code": {"type": "string"}}}
         tool["parameters"] = custom_params
-        ir = {"tools": [tool]}
+        call = {
+            "type": "tool_call",
+            "tool_type": "custom",
+            "tool_name": "apply_patch",
+            "tool_call_id": "call_1",
+            "tool_input": {"code": "print(1)"},
+        }
+        ir = {"tools": [tool], "messages": [{"role": "assistant", "content": [call]}]}
         result = enforce_custom_tools(ir, shim=shim)
 
         assert result["tools"][0]["parameters"] == custom_params
+        replay = result["messages"][0]["content"][0]
+        assert replay["tool_type"] == "function"
+        assert replay["tool_input"] == {"code": "print(1)"}
 
     def test_description_includes_format_hint(self):
         shim = _make_shim(supports=False)
@@ -629,7 +639,9 @@ class TestPipelineNonStreamingRoundtrip:
 
     def test_custom_tool_call_roundtrip(self):
         pipe = ConversionPipeline(
-            "openai--open_responses", "chat_completions", shim="__test_ns_custom__"
+            "openai--open_responses",
+            "chat_completions",
+            target_shim="__test_ns_custom__",
         )
         pipe.convert_request(self._request())
         out = pipe.convert_response(self._chat_completion())
@@ -639,6 +651,68 @@ class TestPipelineNonStreamingRoundtrip:
         assert len(custom_items) == 1
         assert custom_items[0]["input"] == PATCH_TEXT
         assert custom_items[0]["name"] == "apply_patch"
+
+        # The next request echoes the restored call and supplies its result.
+        request = self._request()
+        call = custom_items[0]
+        request["input"].extend(
+            [
+                call,
+                {
+                    "type": "custom_tool_call_output",
+                    "call_id": call["call_id"],
+                    "output": "applied",
+                },
+            ]
+        )
+        follow_up = ConversionPipeline(
+            "openai--open_responses",
+            "chat_completions",
+            target_shim="__test_ns_custom__",
+        ).convert_request(request)
+        assistant, result = follow_up["messages"][-2:]
+        (replay,) = assistant["tool_calls"]
+        assert replay["type"] == follow_up["tools"][0]["type"] == "function"
+        assert replay["function"]["name"] == call["name"]
+        assert json.loads(replay["function"]["arguments"]) == {"input": PATCH_TEXT}
+        assert replay["id"] == result["tool_call_id"] == call["call_id"]
+        assert result["content"] == "applied"
+
+    @pytest.mark.parametrize("supports", [False, True])
+    def test_history_without_current_tools(self, supports):
+        pipe = ConversionPipeline(
+            "openai--open_responses", "open_responses", supports_custom_tools=supports
+        )
+        request = {
+            "model": "test-model",
+            "input": [
+                {
+                    "type": "custom_tool_call",
+                    "name": "edit",
+                    "call_id": "call_1",
+                    "input": '{"n": 1}',
+                },
+                {
+                    "type": "custom_tool_call_output",
+                    "call_id": "call_1",
+                    "output": "ok",
+                },
+            ],
+        }
+        call, result = pipe.convert_request(request)["input"]
+        assert call["call_id"] == result["call_id"] == "call_1"
+        if supports:
+            assert (call["type"], result["type"]) == (
+                "custom_tool_call",
+                "custom_tool_call_output",
+            )
+            assert call["input"] == '{"n": 1}'
+        else:
+            assert (call["type"], result["type"]) == (
+                "function_call",
+                "function_call_output",
+            )
+            assert json.loads(call["arguments"]) == {"input": '{"n": 1}'}
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from llm_rosetta.ir.model import ToolSpec
+from llm_rosetta.ir.tools.custom_input import custom_input_text
 from llm_rosetta.ir.tools.spec import CUSTOM_TOOL_SYNTH_PARAMS, tool_spec_of
 from llm_rosetta.ir.tools.intrinsic import (
     intrinsic_kind_of as _intrinsic_kind_of,
@@ -21,6 +22,7 @@ from llm_rosetta.ir.tools.intrinsic import (
 from llm_rosetta.ir.context import ConversionContext, StreamContext
 from llm_rosetta.ir.primitives.image_limit import strip_images_for_non_vision
 from llm_rosetta.ir.primitives.parts import iter_tool_call_parts
+from llm_rosetta.ir.primitives.tool_group import tool_call_group
 from llm_rosetta.conversion_warnings import (
     DOWNGRADED,
     DROPPED,
@@ -536,6 +538,33 @@ def _downgrade_hint(fmt: dict[str, Any], spec: ToolSpec) -> str:
     return hint
 
 
+def _downgrade_custom_history(ir_request: dict[str, Any]) -> None:
+    """Replay custom calls and results as function pairs, even after a tool is removed."""
+    # A tool with its own parameter schema keeps its structured arguments.
+    # Only the synthesized schema takes the custom input as a single string.
+    structured = {
+        (tool.get("name"), tool.get("tool_group"))
+        for tool in ir_request.get("tools") or []
+        if isinstance(tool, dict)
+        and tool.get("type") == "custom"
+        and tool.get("parameters")
+    }
+    for message in ir_request.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        for part in message.get("content") or []:
+            if not isinstance(part, dict) or part.get("tool_type") != "custom":
+                continue
+            if part["type"] == "tool_call":
+                if (part["tool_name"], tool_call_group(part)) not in structured:
+                    part["tool_input"] = {
+                        "input": custom_input_text(part["tool_input"])
+                    }
+            elif part["type"] != "tool_result":
+                continue
+            part["tool_type"] = "function"
+
+
 def enforce_custom_tools(
     ir_request: dict[str, Any],
     *,
@@ -551,7 +580,8 @@ def enforce_custom_tools(
     rewritten to ``type = "function"`` with a synthesised JSON schema
     wrapping the input as ``{"input": string}``.  The downgrade is recorded
     as ``metadata["_downgraded_from"] = "custom"`` so the response path can
-    restore the original type.
+    restore the original type. Replayed calls and results use the same
+    function representation even when the current turn omits ``tools``.
 
     Resolution: ``config_override`` carries the pre-resolved value from
     ``config.resolve()`` (config override > shim default > False) and is
@@ -593,6 +623,8 @@ def enforce_custom_tools(
         supports = False
     if supports:
         return ir_request
+
+    _downgrade_custom_history(ir_request)
 
     tools = ir_request.get("tools")
     if not tools:
