@@ -32,6 +32,13 @@ ACTIVE_STATES = frozenset({JOB_QUEUED, JOB_RUNNING})
 #: States a job never leaves on its own.
 TERMINAL_STATES = frozenset({JOB_SUCCEEDED, JOB_FAILED, JOB_CANCELLED})
 
+#: The jobs-subsystem kind that purges expired batch results.  It shares the
+#: ``batch.*`` namespace with request work but maintains the gateway itself.
+BATCH_CLEANUP_KIND = "batch.cleanup"
+
+#: ``batch.*`` kinds that are gateway maintenance rather than request work.
+BATCH_MAINTENANCE_KINDS = frozenset({BATCH_CLEANUP_KIND})
+
 #: Kinds whose job reserved rows in ``hidden_ranges`` before it ran.  Startup
 #: repair uses this instead of guessing from payload keys, so a future kind
 #: that starts hiding rows cannot silently lose that repair.

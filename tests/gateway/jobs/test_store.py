@@ -534,15 +534,21 @@ async def test_category_is_filtered_in_sql_so_one_half_cannot_evict_the_other(
     request = await store.enqueue("batch.submit", lane="network")
     network_ops = await store.enqueue("data.clear", lane="network")
     ops = await store.enqueue("data.trim")
+    # Same batch.* namespace, but a gateway maintenance job, not request work.
+    batch_cleanup = await store.enqueue("batch.cleanup")
 
     requests, total = await store.list_jobs(category="requests")
     assert total == 1 and [job.id for job in requests] == [request.id]
     assert await store.active_count(category="requests") == 1
 
     everything_else, total = await store.list_jobs(category="ops")
-    assert total == 2
-    assert {job.id for job in everything_else} == {network_ops.id, ops.id}
-    assert await store.active_count(category="ops") == 2
+    assert total == 3
+    assert {job.id for job in everything_else} == {
+        network_ops.id,
+        ops.id,
+        batch_cleanup.id,
+    }
+    assert await store.active_count(category="ops") == 3
 
     with pytest.raises(ValueError, match="unknown job category"):
         await store.list_jobs(category="everything")

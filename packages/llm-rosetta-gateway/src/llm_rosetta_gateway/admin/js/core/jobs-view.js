@@ -15,6 +15,8 @@ const STATUS_TAG = {
 };
 
 const KIND_KEYS = {
+  'batch.cleanup': 'jobs.kind.batchCleanup',
+  'batch.emulate': 'jobs.kind.batchEmulate',
   'data.clear': 'jobs.kind.clear',
   'data.cleanup': 'jobs.kind.cleanup',
   'data.trim': 'jobs.kind.trim',
@@ -26,16 +28,23 @@ const KIND_KEYS = {
 
 const ACTIVE = new Set(['queued', 'running']);
 
+//: `batch.*` kinds that maintain the gateway rather than run client work.
+const BATCH_MAINTENANCE_KINDS = new Set(['batch.cleanup']);
+
 /** Which half of the board a job belongs to.
  *
  * `batch.*` is the reserved namespace for request work (the Batch API,
- * #1509).  Everything else is the gateway maintaining itself, whatever queue
- * it runs on: `lane` is the worker queue, not a semantic flag, so a data job
- * that later runs on a network worker still belongs to Ops.
+ * #1509), except the maintenance kinds such as `batch.cleanup`.  Everything
+ * else is the gateway maintaining itself, whatever queue it runs on: `lane`
+ * is the worker queue, not a semantic flag, so a data job that later runs on
+ * a network worker still belongs to Ops.
  */
 export function jobCategory(job) {
   if (!job) return 'ops';
-  return String(job.kind || '').startsWith('batch.') ? 'requests' : 'ops';
+  const kind = String(job.kind || '');
+  return kind.startsWith('batch.') && !BATCH_MAINTENANCE_KINDS.has(kind)
+    ? 'requests'
+    : 'ops';
 }
 
 /** Whether a job belongs in the selected category; `all` keeps everything. */

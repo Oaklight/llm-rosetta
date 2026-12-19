@@ -206,15 +206,21 @@ test('a row offers the actions its state allows', () => {
 
 test('request work and gateway maintenance have separate pages', () => {
   const request = job({ kind: 'batch.submit', lane: 'network' });
+  const emulate = job({ kind: 'batch.emulate', lane: 'network' });
   const batchByKind = job({ kind: 'batch.poll', lane: 'sqlite' });
   const ops = job({ kind: 'data.cleanup', lane: 'sqlite' });
+  // `batch.cleanup` shares the batch.* name for batch results it purges, but
+  // it maintains the gateway, so it belongs with Ops.
+  const batchCleanup = job({ kind: 'batch.cleanup', lane: 'sqlite' });
   // `lane` is the worker queue, not a category: a data job that happens to
   // run on the network lane is still gateway maintenance.
   const opsOnNetwork = job({ kind: 'data.cleanup', lane: 'network' });
 
   assert.equal(jobCategory(request), 'requests');
+  assert.equal(jobCategory(emulate), 'requests');
   assert.equal(jobCategory(batchByKind), 'requests');
   assert.equal(jobCategory(ops), 'ops');
+  assert.equal(jobCategory(batchCleanup), 'ops');
   assert.equal(jobCategory(opsOnNetwork), 'ops');
   assert.equal(jobCategory(null), 'ops');
 
