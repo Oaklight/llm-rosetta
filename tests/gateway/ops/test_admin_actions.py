@@ -11,6 +11,7 @@ from llm_rosetta_gateway.observability.ops_log import (
     ALL_EVENT_TYPES,
     EVENT_ADMIN_LOGIN_FAILED,
     EVENT_CAPTURE_CHANGE,
+    EVENT_CREDENTIAL_ACCESS,
     EVENT_CREDENTIAL_CHANGE,
     EVENT_JOB_ACTION,
     EVENT_PROFILING_CHANGE,
@@ -22,6 +23,7 @@ from llm_rosetta_gateway.observability.ops_log import (
 from llm_rosetta_gateway.ops import (
     OpsAdminLoginFailed,
     OpsCaptureChange,
+    OpsCredentialAccess,
     OpsCredentialChange,
     OpsCredentialFailure,
     OpsJobAction,
@@ -54,6 +56,14 @@ def _ctx() -> OpsContext:
             SEVERITY_WARNING,
             {"provider": "a", "action": "refresh_failed"},
             {"provider": "a", "action": "refresh_failed"},
+        ),
+        (
+            OpsCredentialAccess,
+            EVENT_CREDENTIAL_ACCESS,
+            SOURCE_AUTH,
+            SEVERITY_WARNING,
+            {"provider": "a", "action": "revealed"},
+            {"provider": "a", "action": "revealed"},
         ),
         (
             OpsCaptureChange,

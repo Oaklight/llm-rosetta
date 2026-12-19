@@ -361,6 +361,14 @@ class GatewayAdminContext(_AppStateMembers):
         op = OpsCredentialFailure if action.endswith("_failed") else OpsCredentialChange
         await self._audit(lambda ctx: op(ctx, provider=provider, action=action))
 
+    async def record_credential_access(self, provider: str, action: str) -> None:
+        """A high-risk credential read (reveal or copy); the value is never logged."""
+        from ..ops.credentials import OpsCredentialAccess
+
+        await self._audit(
+            lambda ctx: OpsCredentialAccess(ctx, provider=provider, action=action)
+        )
+
     async def record_config_change(self, *, before: Any, after: Any) -> None:
         """A saved config edit: derive its entity, action and field paths."""
         from ..ops.config import OpsConfigChange, describe_config_change

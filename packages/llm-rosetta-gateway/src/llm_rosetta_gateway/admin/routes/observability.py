@@ -473,7 +473,29 @@ async def get_provider_key(request: Any, **kwargs: Any) -> Response:
     if not provider:
         return JSONResponse({"error": f"Provider '{name}' not found"}, status_code=404)
 
+    await admin_context(request).record_credential_access(name, "revealed")
     return JSONResponse({"api_key": provider.get("api_key", "")})
+
+
+async def record_provider_key_copy(request: Any, **kwargs: Any) -> Response:
+    """Audit the operator copying a saved provider key.
+
+    The browser already holds the key from the reveal endpoint; this route
+    records the copy without accepting or returning the secret.
+    """
+    from ._shared import _get_config_path
+    from ._shared import _get_config_io
+
+    config_path = _get_config_path(request)
+    name = request.path_params["name"]
+    try:
+        data = _get_config_io(request).load_raw(config_path)
+    except Exception as exc:
+        return JSONResponse({"error": f"Failed to read config: {exc}"}, status_code=500)
+    if name not in data.get("providers", {}):
+        return JSONResponse({"error": f"Provider '{name}' not found"}, status_code=404)
+    await admin_context(request).record_credential_access(name, "copied")
+    return JSONResponse({"ok": True})
 
 
 async def network_diagnostics(request: Any) -> Response:

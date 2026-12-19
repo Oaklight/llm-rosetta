@@ -764,6 +764,10 @@ class AdminAudit(Protocol):
         """A provider's credential was installed, removed, signed in or refreshed."""
         ...
 
+    async def record_credential_access(self, provider: str, action: str) -> None:
+        """A provider credential was revealed or copied for the operator."""
+        ...
+
     async def record_config_change(self, *, before: Any, after: Any) -> None:
         """Audit one config save from its raw before and after documents.
 

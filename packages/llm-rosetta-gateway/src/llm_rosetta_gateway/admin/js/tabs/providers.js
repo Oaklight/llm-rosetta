@@ -55,12 +55,17 @@ import {
 /** Capitalize the first letter of a string. */
 function _capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
+/** True when *value* is an environment-variable reference (``${VAR}``). */
+function _isEnvKeyPlaceholder(value) {
+  return /^\$\{[^}]+\}$/.test(String(value || '').trim());
+}
+
 /** Render a provider type's vendor hints as input *placeholders*.
  *
  *  A bare base format is vendor-neutral: its vendor URL / key env is only a
  *  hint (``placeholder_*`` fields from ``_base_formats_payload``), never a
- *  pre-filled value.  A vendor shim's real connection defaults are still
- *  auto-filled as values by the caller. */
+ *  pre-filled value.  A vendor shim's base URL is still auto-filled as a
+ *  value by the caller; its key env var is a placeholder. */
 function _applyTypePlaceholders(s, { preserveKeyHint = false } = {}) {
   const urlInput = document.getElementById('provBaseUrl');
   const urlHint = (s && (s.placeholder_base_url || s.default_base_url)) || '';
@@ -1694,9 +1699,9 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     baseSel.disabled = opts.length <= 1;
   }
 
-  // Auto-fill base URL / API key *values* from a vendor shim's connection
-  // defaults; a bare base format instead surfaces a vendor hint as the input
-  // placeholder (never a value) — see _applyTypePlaceholders.
+  // Auto-fill the base URL *value* from a vendor shim's connection default;
+  // the API key env var and a bare base format's vendor hints surface as
+  // placeholders (never values) — see _applyTypePlaceholders.
   let _prevShimUrl = (shimMap[provType || ''] || {}).default_base_url || '';
   function _applyType(value) {
     // A different type may declare a different credential, so the Auth pane
@@ -1750,9 +1755,9 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
       urlInput.value = s.default_base_url;
     }
     _prevShimUrl = s.default_base_url || '';
-    const keyInput = document.getElementById('provApiKey');
-    if (!keyInput.value && s.default_api_key_env) keyInput.value = '${' + s.default_api_key_env + '}';
-    _applyTypePlaceholders(s);
+    _applyTypePlaceholders(s, {
+      preserveKeyHint: !S._credentialVisible && !!_editingProviderName,
+    });
     // Update custom tools checkbox to match new shim default
     const provCfg = _editingProviderName && S.configData ? S.configData.providers[_editingProviderName] : null;
     if (!provCfg || !('supports_custom_tools' in provCfg)) {
@@ -1784,13 +1789,16 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // Hide eye/copy buttons when credential visibility is off
   document.getElementById('provKeyToggleBtn').style.display = S._credentialVisible ? '' : 'none';
   document.getElementById('provKeyCopyBtn').style.display = S._credentialVisible ? '' : 'none';
+  const storedEnvKey = S._credentialVisible && _isEnvKeyPlaceholder(apiKey);
   if (!S._credentialVisible) {
     // Don't reveal even masked key; leave empty so user can type a new one
     keyInput.value = '';
     keyInput.placeholder = name ? t('label.keyUnchangedHint', 'Leave blank to keep current key') : '${OPENAI_API_KEY}';
   } else {
-    keyInput.value = apiKey || '';
-    keyInput.placeholder = '${OPENAI_API_KEY}';
+    // An ${ENV_VAR} reference is not a secret: show it as the placeholder,
+    // never as a password value that renders as bullets and gets copied out.
+    keyInput.value = storedEnvKey ? '' : (apiKey || '');
+    keyInput.placeholder = storedEnvKey ? apiKey.trim() : '${OPENAI_API_KEY}';
     _syncKeyField();
   }
   // Vendor hint placeholders for the initially selected type.  Preserve the
@@ -1800,6 +1808,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   _applyTypePlaceholders(shimMap[_llmInit] || {}, {
     preserveKeyHint: !S._credentialVisible && !!name,
   });
+  if (storedEnvKey) keyInput.placeholder = apiKey.trim();
   // The picker's setTree does not fire the change callback, so the modal's
   // initial selection needs the hint set explicitly.
   _applyShimHint(shimMap[_llmInit] || null);
@@ -1944,7 +1953,13 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   if (name && S._credentialVisible) {
     api.get(`/admin/api/config/providers/${encodeURIComponent(name)}/key`).then(res => {
       if (res.api_key) {
-        keyInput.value = res.api_key;
+        const rawKey = String(res.api_key);
+        if (_isEnvKeyPlaceholder(rawKey)) {
+          keyInput.value = '';
+          keyInput.placeholder = rawKey.trim();
+        } else {
+          keyInput.value = rawKey;
+        }
         _syncKeyField();
       }
     }).catch(() => {});
@@ -2336,8 +2351,10 @@ function _applyEndpointChoice(desc, value) {
   const urlInput = document.getElementById('provBaseUrl');
   if (urlInput && !urlInput.value.trim()) urlInput.value = shim.default_base_url || '';
   const keyInput = document.getElementById('provApiKey');
-  if (keyInput && !keyInput.value.trim() && shim.default_api_key_env) {
-    keyInput.value = '${' + shim.default_api_key_env + '}';
+  if (keyInput && !keyInput.value.trim()) {
+    _applyTypePlaceholders(shim, {
+      preserveKeyHint: !S._credentialVisible && !!_editingProviderName,
+    });
   }
 }
 
@@ -2563,7 +2580,7 @@ function _renderMultiKeys(keys) {
   let html = '<div class="multi-key-list">';
   keys.forEach((k, i) => {
     html += `<div class="multi-key-row">
-      <input type="${inputType}" value="${esc(k)}" data-key-idx="${i}" placeholder="${t('label.apiKeyN', {n: i + 1})}">
+      <input type="${inputType}" class="key-input" value="${esc(k)}" data-key-idx="${i}" placeholder="${t('label.apiKeyN', {n: i + 1})}" oncopy="return this.type !== 'password'" oncut="return this.type !== 'password'">
       <button type="button" class="icon-btn" onclick="_removeKeyEntry(${i})" title="${esc(t('btn.remove'))}">${delSvg}</button>
     </div>`;
   });
@@ -2641,6 +2658,9 @@ async function copyModalKey() {
   const val = _getKeyFieldValue();
   try {
     await navigator.clipboard.writeText(val);
+    if (_editingProviderName) {
+      api.post(`/admin/api/config/providers/${encodeURIComponent(_editingProviderName)}/key/copy`).catch(() => {});
+    }
     showToast(t('toast.copied'));
   } catch(e) {
     showToast(t('toast.copyFailed'), 'error');
@@ -3987,8 +4007,12 @@ async function _saveProvider() {
     return;
   }
   const storedKey = !!(_editingCfg() && _editingCfg().api_key);
-  const keylessShim = !!(_selectedShim() && _selectedShim().keyless);
-  if (credUi === 'static' && !apiKey && !storedKey && !keylessShim) {
+  const shimSel = _selectedShim();
+  const keylessShim = !!(shimSel && shimSel.keyless);
+  // A shim's connection.api_key_env is a valid implicit credential; an empty
+  // box leaves the key unset so the loader reads that variable.
+  const envDefaultKey = !!(shimSel && shimSel.default_api_key_env);
+  if (credUi === 'static' && !apiKey && !storedKey && !keylessShim && !envDefaultKey) {
     showToast(t('error.staticKeyRequired', 'A static source needs an API key.'), 'error');
     setProviderPane('auth');
     return;
