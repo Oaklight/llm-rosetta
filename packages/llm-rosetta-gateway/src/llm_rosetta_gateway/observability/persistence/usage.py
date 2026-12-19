@@ -491,25 +491,66 @@ class _UsageMixin(_StoreState):
         width = max(1, int(minutes * 60 / buckets))
 
         vis_sql, vis_params = self._visible("request_log", since=start.isoformat())
-        rows = await self._conn.execute_fetchall(
+        agg_rows = await self._conn.execute_fetchall(
             "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
-            "AS INTEGER) AS b, duration_ms, status_code "
-            f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)} ORDER BY b, duration_ms",
+            "AS INTEGER) AS b, "
+            "COUNT(*), "
+            "COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(duration_ms), 0), "
+            "COALESCE(MAX(duration_ms), 0) "
+            f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)} "
+            "GROUP BY b ORDER BY b",
             (start_epoch, width, start.isoformat(), *vis_params),
         )
         grouped: dict[int, dict[str, Any]] = {}
-        for row in rows:
+        for row in agg_rows:
             if row[0] is None:
                 continue
             idx = min(max(int(row[0]), 0), buckets - 1)
-            entry = grouped.setdefault(idx, {"durations": [], "errors": 0})
+            entry = grouped.setdefault(
+                idx,
+                {
+                    "count": 0,
+                    "errors": 0,
+                    "sum_ms": 0.0,
+                    "max_ms": 0.0,
+                    "durations": [],
+                },
+            )
+            entry["count"] += int(row[1] or 0)
+            entry["errors"] += int(row[2] or 0)
+            entry["sum_ms"] += float(row[3] or 0.0)
+            entry["max_ms"] = max(entry["max_ms"], float(row[4] or 0.0))
+
+        # Percentiles need durations, but transfer at most the sample cap per
+        # bucket: the aggregate query above keeps counts/averages/max exact,
+        # and a high-traffic error burst cannot pull the whole log into Python.
+        sample_limit = 1000
+        sample_rows = await self._conn.execute_fetchall(
+            "WITH b AS ("
+            "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
+            "AS INTEGER) AS bucket, duration_ms "
+            f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)}"
+            "), ranked AS ("
+            "SELECT bucket, duration_ms, "
+            "ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY duration_ms) AS rn "
+            "FROM b"
+            ") "
+            "SELECT bucket, duration_ms FROM ranked WHERE rn <= ? "
+            "ORDER BY bucket, duration_ms",
+            (start_epoch, width, start.isoformat(), *vis_params, sample_limit),
+        )
+        for row in sample_rows:
+            if row[0] is None:
+                continue
+            idx = min(max(int(row[0]), 0), buckets - 1)
+            entry = grouped.get(idx)
+            if entry is None:
+                continue
             try:
-                duration = float(row[1])
+                entry["durations"].append(float(row[1]))
             except (TypeError, ValueError):
-                duration = 0.0
-            entry["durations"].append(duration)
-            if int(row[2] or 0) >= 400:
-                entry["errors"] += 1
+                entry["durations"].append(0.0)
 
         def percentile(values: Sequence[float], q: float) -> float:
             if not values:
@@ -523,18 +564,19 @@ class _UsageMixin(_StoreState):
         series = []
         for i in range(buckets):
             entry = grouped.get(i)
-            durations = entry["durations"] if entry else []
-            count = len(durations)
+            durations = sorted(entry["durations"]) if entry else []
+            count = int(entry["count"]) if entry else 0
+            sum_ms = float(entry["sum_ms"]) if entry else 0.0
             series.append(
                 {
                     "t": (start + timedelta(seconds=i * width)).isoformat(),
                     "count": count,
                     "errors": int(entry["errors"]) if entry else 0,
-                    "avg_ms": sum(durations) / count if count else 0.0,
+                    "avg_ms": sum_ms / count if count else 0.0,
                     "p50_ms": percentile(durations, 0.5),
                     "p95_ms": percentile(durations, 0.95),
-                    "max_ms": durations[-1] if durations else 0.0,
-                    "duration_ms": sum(durations),
+                    "max_ms": float(entry["max_ms"]) if entry else 0.0,
+                    "duration_ms": sum_ms,
                 }
             )
 

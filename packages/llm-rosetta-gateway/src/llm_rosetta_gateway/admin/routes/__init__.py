@@ -160,7 +160,9 @@ def register_admin_routes(app: Any) -> None:
         _guard("dashboard", get_metrics_activity)
     )
     app.route("/admin/api/metrics/histogram", methods=["GET"])(get_request_histogram)
-    app.route("/admin/api/metrics/monitor", methods=["GET"])(get_monitor_series)
+    app.route("/admin/api/metrics/monitor", methods=["GET"])(
+        _guard("dashboard", get_monitor_series)
+    )
     app.route("/admin/api/metrics/rebuild", methods=["POST"])(
         _guard("dashboard", rebuild_metrics)
     )

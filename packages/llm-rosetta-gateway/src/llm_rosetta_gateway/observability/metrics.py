@@ -28,6 +28,13 @@ from typing import Any
 #: metrics response stay bounded under high concurrency.
 _LATENCY_SAMPLE_LIMIT = 64
 
+#: Bounds on the persisted daily rollup: a client can send arbitrary model
+#: strings, so keep each key short and cap the distinct dimensions per day,
+#: folding overflow into one bucket instead of growing disk/memory forever.
+_DAILY_DIMENSION_KEY_LIMIT = 128
+_DAILY_DIMENSION_MAX_KEYS = 200
+_DAILY_DIMENSION_OVERFLOW = "other"
+
 
 @dataclass
 class _Bucket:
@@ -298,10 +305,13 @@ class MetricsCollector:
     ) -> dict[str, int]:
         """Return the per-dimension counter entry inside *bucket*, creating it."""
         entries = bucket.setdefault(field_name, {})
-        entry = entries.get(key)
+        name = str(key or "unknown")[:_DAILY_DIMENSION_KEY_LIMIT]
+        if name not in entries and len(entries) >= _DAILY_DIMENSION_MAX_KEYS:
+            name = _DAILY_DIMENSION_OVERFLOW
+        entry = entries.get(name)
         if entry is None:
             entry = self._empty_daily_counters()
-            entries[key] = entry
+            entries[name] = entry
         return entry
 
     def _bump_daily_requests(
@@ -615,9 +625,9 @@ class MetricsCollector:
             if not isinstance(raw_map, Mapping):
                 raw_map = {}
             entry[field_name] = {
-                str(name): cls._copy_daily_counters(values)
+                str(name)[:_DAILY_DIMENSION_KEY_LIMIT]: cls._copy_daily_counters(values)
                 for name, values in raw_map.items()
-                if name is not None
+                if name is not None and isinstance(values, Mapping)
             }
         return entry
 
