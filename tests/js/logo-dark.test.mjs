@@ -39,15 +39,14 @@ test('the contrast chip is added only for low-contrast logos, not blanket dark m
   );
 });
 
-test('providers can set and save a dark-mode logo', () => {
-  assert.match(HTML, /id="provLogoDark"/);
-  assert.match(HTML, /id="logoPickerDarkTrigger"/);
-  assert.match(INIT, /initLogoPicker\('logoPickerDark', 'provLogoDark'\)/);
-  assert.match(PROVIDERS, /setLogoPickerValue\([\s\S]{0,200}'logoPickerDark'\)/);
-  assert.match(PROVIDERS, /body\.logo_dark = getLogoPickerValue\('logoPickerDark'\)/);
+test('the provider editor has no dark-logo box but preserves a stored value', () => {
+  assert.match(HTML, /id="provLogoDark" type="hidden"/);
+  assert.doesNotMatch(HTML, /id="logoPickerDarkTrigger"/);
+  assert.doesNotMatch(HTML, /data-i18n="label\.logoDark"/);
+  assert.doesNotMatch(INIT, /initLogoPicker\('logoPickerDark'/);
+  assert.match(PROVIDERS, /logoDarkInput\.value = \(provCfg && provCfg\.logo_dark\)/);
+  assert.match(PROVIDERS, /body\.logo_dark = document\.getElementById\('provLogoDark'\)\?\.value \|\| ''/);
   assert.match(PICKER, /initLogoPicker\(prefix = 'logoPicker', hiddenId = 'provLogo'\)/);
-  assert.match(I18N, /'label\.logoDark':'Dark-mode logo'/);
-  assert.match(I18N, /'label\.logoDark':'深色模式 Logo'/);
 });
 
 test('provider, shim and group dark logos resolve with light fallback', () => {

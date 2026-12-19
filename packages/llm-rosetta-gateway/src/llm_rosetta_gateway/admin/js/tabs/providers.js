@@ -1846,7 +1846,10 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // A new provider opened from the chooser, the shims page or the free-source
   // menu starts with the vendor's logo; an edit keeps what the entry stores.
   setLogoPickerValue((provCfg && provCfg.logo) || (isNew && (_selShim.logo || '')) || '', 'logoPicker');
-  setLogoPickerValue((provCfg && provCfg.logo_dark) || (isNew && (_selShim.logo_dark || '')) || '', 'logoPickerDark');
+  const logoDarkInput = document.getElementById('provLogoDark');
+  if (logoDarkInput) {
+    logoDarkInput.value = (provCfg && provCfg.logo_dark) || (isNew && (_selShim.logo_dark || '')) || '';
+  }
   if (window._detectedHostIp) document.getElementById('provProxy').placeholder = t('placeholder.proxyHost', {host: window._detectedHostIp});
   // Generate capability checkboxes from model_types metadata
   // A new provider starts with nothing selected: which capabilities it serves
@@ -4088,7 +4091,7 @@ async function _saveProvider() {
   body.max_tool_description_length = maxToolDescVal !== '' ? parseInt(maxToolDescVal, 10) : '';
   body.models_path = document.getElementById('provModelsPath').value.trim();
   body.logo = getLogoPickerValue('logoPicker');
-  body.logo_dark = getLogoPickerValue('logoPickerDark');
+  body.logo_dark = document.getElementById('provLogoDark')?.value || '';
   // The setup fields the shim's exchange declared.  They live in this entry
   // beside the key, so one Save writes both and the exchange can mint
   // immediately.  Sent even when the shim declares none: the backend reads an

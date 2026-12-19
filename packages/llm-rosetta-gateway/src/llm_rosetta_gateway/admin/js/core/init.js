@@ -894,7 +894,6 @@ new MutationObserver((mutations) => {
 
 // ===================== Start =====================
 initLogoPicker();
-initLogoPicker('logoPickerDark', 'provLogoDark');
 initTypePicker();
 // The scheme picker is built from the registry the server injected, so a new
 // theme needs no HTML change; a theme without a `scheme.<name>` translation
