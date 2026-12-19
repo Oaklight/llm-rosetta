@@ -237,6 +237,15 @@ function _keyLimitsMark(k) {
   return keyLimitsMarkHtml(k, t);
 }
 
+
+/** Short table date with zero-padded month and day (e.g. 2026/12/06). */
+function _fmtKeyDate(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' });
+}
+
 function renderKeys() {
   // The search is part of the address (#1521).
   if (S.currentTab === 'keys') {
@@ -302,9 +311,9 @@ function renderKeys() {
   const usageKeys = (S.keyUsage && S.keyUsage.keys) || {};
   const usageTip = t('keys.rotateBucketHint');
   render(tbody, html`${pageKeys.map(k => {
-    const created = k.created ? new Date(k.created).toLocaleDateString() : '—';
+    const created = _fmtKeyDate(k.created);
     const createdFull = k.created ? new Date(k.created).toLocaleString(undefined, {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'shortOffset'}) : '';
-    const lastUsed = k.last_used ? new Date(k.last_used).toLocaleDateString() : '—';
+    const lastUsed = _fmtKeyDate(k.last_used);
     const lastUsedFull = k.last_used ? new Date(k.last_used).toLocaleString(undefined, {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'shortOffset'}) : '';
     const entry = usageKeys[k.id];
     const w = (entry && entry.windows && entry.windows[win]) || {};
