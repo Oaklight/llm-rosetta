@@ -99,3 +99,34 @@ test('opening a provider picker focuses its filter input', () => {
   assert.match(body, /querySelector\(':scope > \.menu-filter-input'\)/);
   assert.match(body, /filter\.focus\(\{ preventScroll: true \}\)/);
 });
+
+test('reset clears searchable-select labels, custom values and menu search text', () => {
+  assert.match(SELECT, /export function resetMenuFilter\(menu\)/);
+  assert.match(SELECT, /input\.value = '';\s*input\.dispatchEvent\(new Event\('input'\)\)/);
+  assert.match(SELECT, /_custom\.delete\(select\)/);
+  assert.match(SELECT, /dataset\.searchCustom/);
+  assert.match(SELECT, /export function resetSearchableSelect\(target, value = ''\)/);
+  assert.match(SELECT, /controller\.reset\(value\)/);
+
+  const logs = read('js/tabs/logs.js');
+  for (const id of ['filterModel', 'filterApiKey', 'filterStatus']) {
+    assert.match(logs, new RegExp(`resetSearchableSelect\\('${id}'\\)`));
+  }
+  assert.match(logs, /_syncLogProviderBtn\(''\)/);
+  assert.match(logs, /resetMenuFilter\(document\.getElementById\('logProviderMenu'\)\)/);
+
+  const ops = read('js/tabs/ops-log.js');
+  for (const id of ['filterOpsEventType', 'filterOpsSeverity', 'filterOpsSource']) {
+    assert.match(ops, new RegExp(`resetSearchableSelect\\('${id}'\\)`));
+  }
+
+  const dashboard = read('js/tabs/dashboard.js');
+  for (const id of ['dumpPhaseFilter', 'dumpProviderFilter', 'dumpStatusFilter', 'dumpModelFilter', 'dumpApiKeyFilter']) {
+    assert.match(dashboard, new RegExp(`resetSearchableSelect\\('${id}'\\)`));
+  }
+
+  const shims = read('js/tabs/shims-page.js');
+  assert.match(shims, /resetSearchableSelect\(id\)/);
+  assert.match(read('js/tabs/models.js'), /syncLogoSelect\('modelProviderFilter'\)/);
+  assert.match(read('js/components/provider-picker.js'), /addMenuFilter\(menu\);\s*resetMenuFilter\(menu\)/);
+});

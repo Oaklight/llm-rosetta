@@ -713,6 +713,7 @@ function resetModelFilters() {
   const allSeg = document.querySelector('#modelTypeSeg > div:first-child');
   if (allSeg) _activateSegChild(allSeg);
   document.getElementById('modelProviderFilter').value = '';
+  syncLogoSelect('modelProviderFilter');
   document.getElementById('modelSearch').value = '';
   S._modelStatus = 'all';
   S.modelOffset = 0;

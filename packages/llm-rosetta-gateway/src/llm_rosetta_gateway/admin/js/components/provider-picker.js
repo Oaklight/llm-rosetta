@@ -8,7 +8,7 @@
  */
 import { S } from '../core/state.js';
 import { esc } from '../core/utils.js';
-import { addMenuFilter } from '../core/searchable-select.js';
+import { addMenuFilter, resetMenuFilter } from '../core/searchable-select.js';
 import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
 import { _providerLogoPair } from '../tabs/models.js';
 import { logoMarkup } from './provider-logo.js';
@@ -94,6 +94,7 @@ export function openPickerMenu(menu, btn, openMenu, closeMenus) {
   // Rows are rebuilt on config changes, so the filter is re-added at open
   // time rather than once at init.
   addMenuFilter(menu);
+  resetMenuFilter(menu);
   menu.style.minWidth = `${Math.round(btn.getBoundingClientRect().width)}px`;
   openMenu(menu, btn);
   // Keyboard input goes straight into the filter once the picker opens; on a

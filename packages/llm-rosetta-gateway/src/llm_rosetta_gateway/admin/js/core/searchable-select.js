@@ -81,6 +81,15 @@ export function addMenuFilter(menu, itemSelector = '.menu-item') {
   return input;
 }
 
+/** Clear the search box on a filtered menu and restore all its rows. */
+export function resetMenuFilter(menu) {
+  if (!menu) return;
+  const input = menu.querySelector(':scope > .menu-filter-input');
+  if (!input) return;
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+}
+
 /** Wrap one native select.  Safe to call twice on the same element. */
 export function attachSearchableSelect(select) {
   if (!select || select.tagName !== 'SELECT' || select.dataset.searchSelect) return null;
@@ -189,10 +198,42 @@ export function attachSearchableSelect(select) {
     extra.textContent = typed;
     choose(typed);
   });
+  function reset(value = '') {
+    _custom.delete(select);
+    [...select.options]
+      .filter(option => option.dataset.searchCustom)
+      .forEach(option => option.remove());
+    select.value = value;
+    input.value = '';
+    render('');
+    syncButton(select, btn);
+  }
+
   select.addEventListener('change', () => syncButton(select, btn));
-  const controller = { select, btn, menu, sync: () => syncButton(select, btn) };
+  const controller = {
+    select,
+    btn,
+    menu,
+    sync: () => syncButton(select, btn),
+    reset,
+  };
   _controllers.add(controller);
   return controller;
+}
+
+/**
+ * Clear a programmatically reset filter: its value, button label, custom
+ * entry and the search text left in an open menu.
+ */
+export function resetSearchableSelect(target, value = '') {
+  const select = typeof target === 'string' ? document.getElementById(target) : target;
+  if (!select) return;
+  const controller = [..._controllers].find(c => c.select === select);
+  if (controller) {
+    controller.reset(value);
+    return;
+  }
+  select.value = value;
 }
 
 /** Repaint the trigger labels after a language change. */

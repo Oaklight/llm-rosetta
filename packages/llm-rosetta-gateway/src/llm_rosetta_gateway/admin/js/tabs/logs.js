@@ -12,6 +12,7 @@ import { providerRowsHtml, providerLogoHtml, openPickerMenu } from '../component
 import { jsArg, raw } from '../core/html.js';
 import { clientAddress } from '../core/client-address.js';
 import { loadingRowHtml } from '../core/loading-state.js';
+import { resetSearchableSelect, resetMenuFilter } from '../core/searchable-select.js';
 
 // ===================== Request Log =====================
 
@@ -364,14 +365,17 @@ function onLogStatusFilterChange() {
 }
 
 function resetLogFilters() {
-  document.getElementById('filterModel').value = '';
-  document.getElementById('filterProvider').value = '';
-  document.getElementById('filterApiKey').value = '';
+  resetSearchableSelect('filterModel');
+  resetSearchableSelect('filterApiKey');
+  resetSearchableSelect('filterStatus');
+  const provider = document.getElementById('filterProvider');
+  if (provider) provider.value = '';
+  _syncLogProviderBtn('');
+  resetMenuFilter(document.getElementById('logProviderMenu'));
   document.getElementById('filterTimeRange').value = '';
   document.getElementById('logDateFrom').value = '';
   document.getElementById('logDateTo').value = '';
   window.refreshDateRanges?.();
-  document.getElementById('filterStatus').value = '';
   _syncLogFacetChips();
   S.logOffset = 0;
   S.expandedLogRows.clear();
