@@ -632,7 +632,7 @@ tr:hover td { background: var(--surface-2); }
 
 /* ── Card layout (grid view, and list view below 700px) ── */
 .provider-card .pc-head { margin-bottom: 4px; }
-.provider-card .pc-badges { margin-bottom: 8px; }
+.provider-card .pc-badges { margin-bottom: 8px; flex-wrap: nowrap; }
 /* The card's meta block is key/value: the widest label sets the column, so
    every value starts at the same x instead of following its own label. */
 .provider-card .pc-meta { display: grid; gap: 6px; margin-top: 8px; }
@@ -694,7 +694,7 @@ tr:hover td { background: var(--surface-2); }
 #providerTable col.pc-w-quota { width: 110px; }
 #providerTable col.pc-w-toggle { width: 72px; }
 #providerTable col.pc-w-num { width: 40px; }
-#providerTable col.pc-w-actions { width: 160px; }
+#providerTable col.pc-w-actions { width: 184px; }
 #providerTable th, #providerTable td { padding: 5px 8px; vertical-align: middle; }
 #providerTable th:first-child, #providerTable td:first-child { padding-left: 12px; }
 #providerTable .pc-col-cap, #providerTable .pc-col-toggle { text-align: center; }
@@ -813,7 +813,7 @@ tr:hover td { background: var(--surface-2); }
 /* Dark mode: seat logo images on a light chip rather than inverting them —
    inverting keeps monochrome vendor marks legible but shifts full-colour
    logos (e.g. a dark vendor mark) to wrong hues. */
-[data-mode="dark"] .pc-logo:not(.pc-logo-empty),
+[data-mode="dark"] .pc-logo:not(.pc-logo-empty):not(.provider-logo-fallback),
 [data-mode="dark"] .type-picker-logo,
 [data-mode="dark"] .tp-logo:not(.tp-logo-empty),
 [data-mode="dark"] .logo-select-img:not(.logo-select-img-empty),
@@ -984,6 +984,27 @@ code.copyable:hover { background: var(--surface-2); }
 .toast.success { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .toast.error { background: var(--surface); color: var(--text); border: 1px solid var(--neg); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
 .toast.info { background: var(--surface); color: var(--text); border: 1px solid var(--hairline); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+.log-time-note { margin:0 0 8px; font-size:11px; color:var(--text-dim); }
+/* Observability filters: one compact panel with aligned label/control rows,
+   so the time, status and provider conditions read as one toolbar rather
+   than three loose strips. */
+#tab-observability .toolbar.is-stacked {
+  background:var(--surface); border:1px solid var(--hairline);
+  border-radius:var(--radius); padding:10px 12px; gap:7px; margin-bottom:12px;
+}
+#tab-observability .toolbar.is-stacked .mt-row { gap:8px; row-gap:6px; }
+#tab-observability .toolbar.is-stacked .facet-label {
+  flex:0 0 64px; font-size:11px; color:var(--text-muted); margin:0;
+}
+#tab-observability .toolbar.is-stacked select,
+#tab-observability .toolbar.is-stacked input[type="search"],
+#tab-observability .toolbar.is-stacked input[type="date"],
+#tab-observability .toolbar.is-stacked .provider-picker-btn { height:28px; font-size:var(--fs-xs); }
+#tab-observability .toolbar.is-stacked .btn-reset { margin-left:auto; }
+@media (max-width: 640px) {
+  #tab-observability .toolbar.is-stacked .facet-label { flex-basis:100%; }
+  #tab-observability .toolbar.is-stacked .btn-reset { margin-left:0; }
+}
 .log-pause-btn { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
 .log-pause-btn.is-paused { color:var(--accent); border-color:var(--accent); }
 .log-pause-btn.is-paused:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -1027,9 +1048,24 @@ code.copyable:hover { background: var(--surface-2); }
   background: var(--surface); border: 1px solid var(--hairline);
   border-radius: var(--radius); padding: 16px;
 }
-.chart-box h3 { font-size: 13px; color: var(--text-dim); margin-bottom: 12px; }
+.chart-box > h3, .chart-head h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--text); margin: 0; }
+.chart-box > h3 { margin-bottom: 12px; }
+.chart-box.metrics-panel { margin-bottom: 24px; }
+.chart-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 canvas { width: 100%; height: 160px; }
 .chart-row-wide { grid-template-columns: 1fr; margin-top: -8px; }
+.monitor-card { padding: 14px 16px; }
+.monitor-card .chart-head { margin-bottom: 8px; }
+.monitor-card canvas { height: 132px; display: block; }
+.monitor-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: -8px 0 8px; }
+.monitor-toolbar-label { font-size: 11px; color: var(--text-dim); }
+.monitor-card .chart-head { flex-wrap: wrap; row-gap: 4px; }
+.latency-legend { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-left: auto; font-size: 10px; line-height: 1; color: var(--text-dim); white-space: nowrap; }
+.latency-legend-item[hidden] { display: none; }
+.latency-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.latency-legend-item i { width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.latency-legend-item.latency-level-mid i { background: var(--warn); }
+.latency-legend-item.latency-level-slow i { background: var(--neg); }
 /* The rate is a secondary reading next to the duration. */
 .log-tps { color: var(--text-dim); font-size: 11px; cursor: help; white-space: nowrap; }
 .chart-box h3 .chart-sub {
@@ -1039,12 +1075,12 @@ canvas { width: 100%; height: 160px; }
 .chart-box { position: relative; }
 .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .chart-head h3 { margin-bottom: 0; }
-.chart-range { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: 7px; }
+.chart-range { display: inline-flex; gap: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--radius-control); overflow: hidden; }
 /* Measured: at 28px the chart header grows from 25px to 34px, so this is the
    one button that keeps a smaller height.  Squared like the rest. */
 .chart-range-btn {
   appearance: none; border: 0; background: transparent; color: var(--text-dim);
-  font: inherit; font-size: 11px; padding: 2px 9px; border-radius: var(--radius-control); cursor: pointer;
+  font: inherit; font-size: 11px; padding: 2px 9px; border-radius: 0; cursor: pointer;
 }
 .chart-range-btn:hover { color: var(--text); background: var(--surface-2); }
 .chart-range-btn.is-active { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 500; }
@@ -1873,12 +1909,76 @@ input.is-host-mismatch { border-color: var(--neg); }
 .key-count { font-size:12px;color:var(--text-dim);white-space:nowrap; }
 
 
-/* Provider breakdown grid */
-.pb-grid { column-count:2;column-gap:32px; }
-.pb-item { display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--hairline);font-size:13px;break-inside:avoid; }
-.pb-rank { color:var(--text-dim);font-size:11px;min-width:18px;text-align:right;opacity:0.5; }
-.pb-name { flex:1;min-width:0; }
-.pb-count { font-variant-numeric:tabular-nums;text-align:right; }
+/* Activity panel: a 52-week daily calendar and a short-window histogram
+   share one fixed body height, so the tab switch never moves the panel. */
+.activity-heatmap, .activity-histogram { height: var(--activity-chart-h, 188px); box-sizing:border-box; }
+.activity-heatmap { --heatmap-gap: 3px; overflow-x:auto; padding:2px 0 4px; }
+.heatmap-body { display:flex; align-items:stretch; gap:8px; min-width:560px; height:100%; }
+.heatmap-dows { display:grid; grid-template-rows:repeat(7, 1fr); gap:var(--heatmap-gap);
+  flex:0 0 auto; margin-top:18px; }
+.heatmap-dow { width:24px; display:flex; align-items:center; justify-content:flex-end;
+  font-size:10px; line-height:1; color:var(--text-muted); }
+.heatmap-main { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; gap:4px; }
+.heatmap-months { flex:0 0 14px; display:grid;
+  grid-template-columns:repeat(var(--heatmap-weeks, 52), minmax(0, 1fr));
+  gap:var(--heatmap-gap); height:14px; }
+.heatmap-month { font-size:10px; line-height:14px; color:var(--text-muted); white-space:nowrap; }
+.heatmap-grid { flex:1; min-height:0; display:grid; grid-template-rows:repeat(7, minmax(0, 1fr));
+  grid-template-columns:repeat(var(--heatmap-weeks, 52), minmax(0, 1fr));
+  grid-auto-flow:column; gap:var(--heatmap-gap); }
+.heatmap-cell { width:100%; height:100%; border-radius:2px;
+  background:color-mix(in srgb, var(--text-muted) 14%, var(--surface-2)); }
+.heatmap-cell[data-level="1"] { background:color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
+.heatmap-cell[data-level="2"] { background:color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
+.heatmap-cell[data-level="3"] { background:color-mix(in srgb, var(--accent) 55%, var(--surface-2)); }
+.heatmap-cell[data-level="4"] { background:color-mix(in srgb, var(--accent) 80%, var(--surface-2)); }
+.heatmap-cell.is-future { background:transparent; box-shadow:inset 0 0 0 1px var(--hairline); opacity:.45; }
+.heatmap-cell:not(.is-future):hover, .hist-bar:hover { box-shadow:0 0 0 1px var(--text-dim); }
+.heatmap-legend { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--text-dim); }
+.heatmap-legend .heatmap-cell { width:10px; height:10px; }
+.heatmap-empty { color:var(--text-dim); font-size:12px; padding:8px 0; }
+
+/* Short-window histogram: height carries the value, tint follows the same
+   four heat levels as the daily calendar. */
+.activity-histogram { padding:2px 0 4px; }
+.rq-wrap { height:100%; display:flex; flex-direction:column; gap:6px; }
+.hist-plot { flex:1; min-height:0; display:flex; align-items:flex-end; gap:2px;
+  padding-top:2px; border-bottom:1px solid var(--hairline);
+  background-image:linear-gradient(to top, var(--hairline) 1px, transparent 1px);
+  background-size:100% 25%; }
+.hist-bar { flex:1 1 0; min-width:0; height:100%; display:flex; flex-direction:column;
+  justify-content:flex-end; border-radius:2px 2px 0 0; cursor:default; }
+.hist-stack { width:100%; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }
+.hist-seg-ok, .hist-seg-err { width:100%; min-height:0; }
+.hist-seg-ok { background:color-mix(in srgb, var(--accent) 58%, transparent); }
+.hist-bar[data-level="1"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 32%, transparent); }
+.hist-bar[data-level="2"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 46%, transparent); }
+.hist-bar[data-level="3"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 62%, transparent); }
+.hist-bar[data-level="4"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 80%, transparent); }
+.hist-seg-err { background:var(--tag-neg); }
+.hist-bar.is-error .hist-stack { box-shadow:inset 0 2px 0 var(--tag-neg); }
+.rq-axis { flex:0 0 14px; display:flex; justify-content:space-between; gap:8px;
+  font-size:10px; color:var(--text-muted); font-family:var(--mono); }
+/* Provider / model breakdown grid: registry order in two balanced columns */
+.pb-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:24px; }
+.pb-item { display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--hairline); font-size:var(--fs-sm); min-width:0; }
+.pb-rank { color:var(--text-muted); font-size:11px; min-width:20px; text-align:right; opacity:.75; font-variant-numeric:tabular-nums; }
+.pb-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pb-count { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.pb-item.is-unknown { color:var(--text-dim); }
+.pb-historical { flex:0 0 auto; padding:0 5px; border:1px solid var(--hairline); border-radius:999px;
+  font-size:10px; line-height:15px; color:var(--text-muted); white-space:nowrap; }
+.pb-history-toggle { display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--text-dim);
+  cursor:pointer; user-select:none; white-space:nowrap; }
+.pb-history-toggle input[type="checkbox"] { margin:0; width:14px; height:14px; accent-color:var(--accent); }
+.pb-empty { color:var(--text-dim); font-size:12px; padding:8px 0; }
+.pb-logo { width:16px; height:16px; flex:0 0 16px; object-fit:contain; }
+.pb-jump { appearance:none; background:none; border:0; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; min-width:0; }
+.pb-jump:hover { color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+.pb-jump:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.provider-logo-fallback { color:var(--text-dim); opacity:.72; }
+.pb-logo.provider-logo-fallback { display:block; }
+@media (max-width:768px) { .pb-grid { grid-template-columns:1fr; } }
 #tab-models .model-name-cell { overflow:hidden;white-space:nowrap; }
 #tab-models .model-name-cell code { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 /* Name and its badges share one line: the name gives way first. */
@@ -2087,6 +2187,21 @@ button.login-pref-btn {
   font-size: 13px; font-weight: 400; line-height: 1.5;
 }
 .empty.is-row { padding: 10px 12px; }
+/* First load of a data-heavy panel: status line plus shimmering rows. */
+.page-loading { display:flex; flex-direction:column; gap:12px; padding:20px 8px; }
+.table-loading-row td { padding:0 !important; border-bottom:none; }
+.table-loading-row .page-loading { padding:12px 8px; }
+.table-loading-row .skeleton-line { height:30px; }
+.page-loading-head { display:flex; align-items:center; gap:8px; color:var(--text-dim); font-size:12px; }
+.skeleton-rows { display:flex; flex-direction:column; gap:8px; }
+.skeleton-line {
+  display:block; height:44px; border-radius:var(--radius-control);
+  background:linear-gradient(90deg, var(--surface-2) 25%,
+    color-mix(in srgb, var(--surface-2) 55%, var(--surface)) 50%, var(--surface-2) 75%);
+  background-size:200% 100%; animation:shimmer 1.2s linear infinite;
+}
+@keyframes shimmer { from { background-position:200% 0; } to { background-position:-200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-line { animation:none; } }
 .empty-state {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 40px 20px; color: var(--text-dim);

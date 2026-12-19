@@ -99,19 +99,22 @@ Values only: components own where these land (epic #1154, issue #1471). */
 }
 
 [data-scheme="minimal"][data-mode="dark"] {
-  --overlay: rgba(0, 0, 0, .70);
-  --bg: #000;
-  --surface: #0a0a0a;
-  --surface-2: #111;
-  --hairline: #222;
+  --overlay: rgba(0, 0, 0, .68);
+  /* A near-black charcoal scale instead of absolute #000: the page, card and
+     hover surfaces now separate by elevation, while the neutral monochrome
+     accent still keeps data (and the activity heatmap) the focus. */
+  --bg: #0e1013;
+  --surface: #16191d;
+  --surface-2: #1e2228;
+  --hairline: #2b3038;
   --hairline-strong: color-mix(in srgb, var(--text) 22%, var(--hairline));
-  --text: #ededed;
-  --text-dim: #9e9e9e;
-  --text-muted: #808080;
-  --accent: #ededed;
+  --text: #eceef1;
+  --text-dim: #a6abb3;
+  --text-muted: #8b9199;
+  --accent: #eceef1;
   --accent-hover: #fff;
   --accent-subtle: rgba(255,255,255,.06);
-  --accent-on: #000;
+  --accent-on: #0e1013;
   --pos: #45a557;
   --pos-subtle: rgba(69,165,87,.08);
   --pos-bg: #0d1f12;
@@ -146,7 +149,7 @@ Values only: components own where these land (epic #1154, issue #1471). */
      composited fill.  The semantic tokens stay free for dots, borders,
      danger fills and the focus ring.  Measured on `--bg`, `--surface` and `--surface-2` (a hovered row), the strictest of the three. */
   --tag-pos: #45a557;
-  --tag-neg: #e64c51;
+  --tag-neg: #ff6268;
   --tag-warn: #f1a10d;
   --tag-info: #3291ff;
   --tag-accent: #ededed;
@@ -154,5 +157,5 @@ Values only: components own where these land (epic #1154, issue #1471). */
   --tag-magenta: #f0abfc;
   --tag-tools: #22d3ee;
   --tag-lime: #a3e635;
-  --tag-decision: #9368f6;
+  --tag-decision: #b095ff;
 }

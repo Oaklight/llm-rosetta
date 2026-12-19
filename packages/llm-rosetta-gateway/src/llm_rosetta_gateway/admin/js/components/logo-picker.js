@@ -214,6 +214,17 @@ function _syncUI() {
 
 function _onInput() {
   const val = (document.getElementById('logoPickerInput')?.value || '').trim();
+  if (!val) {
+    // Emptying the input is the operator deleting the chosen or custom URL,
+    // not just a search with no matches; keep the hidden value in step so a
+    // save clears the provider's stored logo.
+    _selectedName = '';
+    _customUrl = '';
+    _highlightIdx = -1;
+    _syncUI();
+    if (_pickerOpen) _renderDropdown();
+    return;
+  }
   if (val.startsWith('http://') || val.startsWith('https://') || val.startsWith('data:')) {
     _selectedName = '';
     _customUrl = val;
@@ -222,7 +233,12 @@ function _onInput() {
     return;
   }
   _selectedName = '';
+  _customUrl = '';
   _highlightIdx = -1;
+  // Keep the dropdown's search text; _syncUI only rewrites the input while
+  // the dropdown is closed, so the preview and hidden value clear without
+  // disturbing what is being typed.
+  if (_pickerOpen) _syncUI();
   if (!_pickerOpen) _openDropdown();
   else {
     _renderDropdown();
@@ -234,6 +250,7 @@ function _onClear(e) {
   e.stopPropagation();
   _selectedName = '';
   _customUrl = '';
+  _closeDropdown();
   _syncUI();
 }
 

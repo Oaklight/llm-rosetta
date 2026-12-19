@@ -10,188 +10,234 @@ import { dumpQuery, dumpStatusValue } from '../core/dump-query.js';
 import { jsArg, raw } from '../core/html.js';
 import { api, _adminHeaders, showToast, esc, formatDuration, openModal, closeModal, confirmDialog, fmtBytesShort, fmtBytesLong, fmtTokens, copyText, openMenu, closeMenus } from '../core/utils.js';
 import { capClass } from '../core/status-ink.js';
+import { providerLogoHtml } from '../components/provider-picker.js';
+import { loadingRowHtml } from '../core/loading-state.js';
 
 // ===================== Metrics =====================
+
+const MONITOR_RANGE_KEY = 'llm-rosetta-monitor-range';
+const MONITOR_RANGES = {
+  '60s': { seconds: 60, labels: ['-60s', '-30s', 'now'] },
+  '5m': { minutes: 5, buckets: 60, labels: ['-5m', '-2.5m', 'now'] },
+  '1h': { minutes: 60, buckets: 60, labels: ['-1h', '-30m', 'now'] },
+  '24h': { minutes: 1440, buckets: 48, labels: ['-24h', '-12h', 'now'] },
+};
+let _monitorRange = MONITOR_RANGES[localStorage.getItem(MONITOR_RANGE_KEY)]
+  ? localStorage.getItem(MONITOR_RANGE_KEY) : '60s';
+let _monitorToken = 0;
+
+function _syncMonitorRangeControls() {
+  document.querySelectorAll('[data-monitor-range]').forEach((btn) => {
+    const on = btn.dataset.monitorRange === _monitorRange;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+}
+
+function setMonitorRange(range) {
+  if (!MONITOR_RANGES[range]) return;
+  _monitorRange = range;
+  localStorage.setItem(MONITOR_RANGE_KEY, range);
+  _syncMonitorRangeControls();
+  loadMetrics();
+}
+window.setMonitorRange = setMonitorRange;
+
+async function _renderMonitorCharts(liveSeries) {
+  const range = _monitorRange;
+  _syncMonitorRangeControls();
+  if (range === '60s') {
+    _monitorToken++;
+    const cfg = MONITOR_RANGES['60s'];
+    drawThroughputChart('chartThroughput', liveSeries, 1, cfg.labels);
+    drawLatencyChart('chartLatency', liveSeries, -1, false, cfg.labels);
+    return;
+  }
+  const cfg = MONITOR_RANGES[range];
+  const token = ++_monitorToken;
+  try {
+    const res = await api.get(`/admin/api/metrics/monitor?minutes=${cfg.minutes}&buckets=${cfg.buckets}`);
+    if (token !== _monitorToken || _monitorRange !== range) return;
+    const buckets = res.buckets || [];
+    drawThroughputChart('chartThroughput', buckets, res.bucket_seconds || 1, cfg.labels);
+    drawLatencyChart('chartLatency', buckets, -1, true, cfg.labels);
+  } catch {
+    if (token !== _monitorToken || _monitorRange !== range) return;
+    drawThroughputChart('chartThroughput', [], 1, cfg.labels);
+    drawLatencyChart('chartLatency', [], -1, true, cfg.labels);
+  }
+}
 
 async function loadMetrics() {
   try {
     const data = await api.get('/admin/api/metrics?seconds=60');
     renderStats(data);
-    drawThroughputChart('chartThroughput', data.series);
-    drawLatencyChart('chartLatency', data.series);
+    await _renderMonitorCharts(data.series);
     renderProviderBreakdown(data);
+    _syncActivityControls();
+    if (_activityView === 'daily') loadActivityHeatmap();
+    else loadRequestHistogram();
     renderPersistence(data.persistence, data.lifetime_total_requests ?? data.total_requests);
     loadProfilingStatus();
     loadProfilingResults();
     loadCaptureStatus();
     loadCaptureResults();
-    loadRequestHistogram();
   } catch { /* metrics endpoint unavailable — keep stale data */ }
 }
 
-// ===================== Request Histogram =====================
+// ===================== 5h / 24h Request Heat Strips =====================
 
-// The in-memory series stops at five minutes, so the five-hour view reads the
-// persisted log.  That is a table scan, not a counter: refresh it a minute at
-// most, however often the dashboard itself refreshes.
 let _histogramFetchedAt = 0;
 let _histogramData = null;
+let _histogramDataRange = null;
 
-//: The two windows the card offers.  The 24-hour view uses wider buckets so
-//: the bars stay wide enough to hover.
+//: The two short windows the panel offers.  The 24-hour view uses wider
+//: buckets so each heat cell stays readable.
 const HISTOGRAM_RANGES = {
   '5h': {minutes: 300, buckets: 60},
   '24h': {minutes: 1440, buckets: 48},
 };
-const HISTOGRAM_RANGE_KEY = 'llm-rosetta-hist-range';
-let _histogramRange = HISTOGRAM_RANGES[localStorage.getItem(HISTOGRAM_RANGE_KEY)]
-  ? localStorage.getItem(HISTOGRAM_RANGE_KEY) : '5h';
 
-function _syncHistogramRangeButtons() {
-  document.querySelectorAll('.chart-range-btn').forEach(b => {
-    const on = b.dataset.range === _histogramRange;
-    b.classList.toggle('is-active', on);
-    b.setAttribute('aria-pressed', String(on));
-  });
-  const title = document.getElementById('chartHistogramTitle');
-  if (title) title.textContent = t('chart.histogram', {window: _histogramRange});
+function _histogramRange() {
+  return HISTOGRAM_RANGES[_activityView] ? _activityView : '5h';
 }
 
-/** Switch the chart between the five-hour and the day-long window. */
+/** Switch the short request window; kept as the old public name. */
 function setHistogramRange(key) {
   if (!HISTOGRAM_RANGES[key]) return;
-  _histogramRange = key;
-  localStorage.setItem(HISTOGRAM_RANGE_KEY, key);
-  _histogramData = null;
-  _histogramFetchedAt = 0;
-  _syncHistogramRangeButtons();
-  loadRequestHistogram();
+  setActivityView(key);
 }
 window.setHistogramRange = setHistogramRange;
 
-/** Paint from the last answer; used when the data is still fresh, and when a
+/** The value the short-window histogram draws for one bucket. */
+function _histogramValue(bucket) {
+  if (_activityMetric === 'tokens') {
+    const raw = bucket.total_tokens != null ? bucket.total_tokens : bucket.output_tokens;
+    return Number(raw) || 0;
+  }
+  return Number(bucket.count) || 0;
+}
+
+/** Paint from the last answer; used when the data is still fresh and when a
  *  language switch has to relabel a chart it already has. */
 function _renderHistogram(data) {
-  _syncHistogramRangeButtons();
-  drawRequestHistogram('chartHistogram', data);
+  if (_activityView === 'daily') return;
+  _syncActivityControls();
+  renderRequestHistogram(data);
   _renderHistogramLegend();
-  const sub = document.getElementById('chartHistogramSub');
+  const sub = document.getElementById('activitySub');
   if (sub) {
-    const peak = Math.max(0, ...(data.buckets || []).map(b => b.count));
-    sub.textContent = t('chart.histogramSub', {total: String(data.total || 0), peak: String(peak)});
+    const values = (data.buckets || []).map(_histogramValue);
+    const total = values.reduce((a, b) => a + b, 0);
+    const peak = Math.max(0, ...values);
+    sub.textContent = _activityMetric === 'tokens'
+      ? t('chart.histogramTokensSub', {total: fmtTokens(total), peak: fmtTokens(peak)})
+      : t('chart.histogramSub', {total: String(data.total ?? total), peak: String(peak)});
   }
 }
 
-async function loadRequestHistogram() {
-  if (_histogramData && Date.now() - _histogramFetchedAt < 60000) {
+async function loadRequestHistogram(force = false) {
+  if (_activityView === 'daily') return;
+  const rangeKey = _histogramRange();
+  if (!force && _histogramData && _histogramDataRange === rangeKey
+      && Date.now() - _histogramFetchedAt < 60000) {
     _renderHistogram(_histogramData);
     return;
   }
-  const range = HISTOGRAM_RANGES[_histogramRange] || HISTOGRAM_RANGES['5h'];
+  const range = HISTOGRAM_RANGES[rangeKey];
   try {
     const data = await api.get(
       `/admin/api/metrics/histogram?minutes=${range.minutes}&buckets=${range.buckets}`);
+    if (_activityView !== rangeKey) return;
     _histogramFetchedAt = Date.now();
     _histogramData = data;
+    _histogramDataRange = rangeKey;
     _renderHistogram(data);
-  } catch { /* persistence off, or the log is unreadable — leave the chart empty */ }
+  } catch { /* persistence off, or the log is unreadable — leave the strip empty */ }
 }
 
-/** Bars per time bucket: total height, the error share painted red on top. */
-/** Bars per time bucket: total height, the error share painted red on top.
- *
- *  @param {string} canvasId Canvas to paint.
- *  @param {object} data     The histogram payload.
- *  @param {number} hoverIdx Bucket under the cursor, drawn at full strength.
- */
-function drawRequestHistogram(canvasId, data, hoverIdx = -1) {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return;
-  const { ctx, w, h, cs } = _chartSetup(canvasId);
-  const padL = 40, padR = 8, padT = 8, padB = 20;
-  const chartW = w - padL - padR;
-  const chartH = h - padT - padB;
+function _tipBodyKey() {
+  return _activityMetric === 'tokens' ? 'chart.tipBodyTokens' : 'chart.tipBody';
+}
+
+function _requestBucketLabel(data, bucket, lastDay) {
+  const from = new Date(bucket.t);
+  const to = new Date(from.getTime() + (data.bucket_seconds || 0) * 1000);
+  const hm = dd => _markLabel(dd, lastDay || '');
+  return `${hm(from)} \u2013 ${hm(to)}`;
+}
+
+/** One bar per time bucket; height is the value, tint the heat level. */
+function renderRequestHistogram(data) {
+  const host = document.getElementById('requestHistogramPlot');
+  const axis = document.getElementById('requestHistogramAxis');
+  if (!host) return;
   const buckets = data.buckets || [];
-  const maxVal = Math.max(1, ...buckets.map(b => b.count));
-
-  _drawAxes(ctx, w, h, cs, maxVal, padL, padR, padT, padB, {labels: false});
-
-  const accent = cs.getPropertyValue('--accent').trim() || '#2f7d5c';
-  const red = cs.getPropertyValue('--neg').trim() || '#ef4444';
-  const dim = cs.getPropertyValue('--text-dim').trim();
-  const border = cs.getPropertyValue('--hairline').trim();
-  const n = buckets.length;
-  if (!n) return;
-  const lastB = buckets[n - 1];
-  const bw = chartW / n;
-  const barW = Math.max(1, bw - 1);
-
-  if (hoverIdx >= 0 && hoverIdx < n) {
-    ctx.fillStyle = border;
-    ctx.globalAlpha = 0.35;
-    ctx.fillRect(padL + hoverIdx * bw, padT, bw, chartH);
-    ctx.globalAlpha = 1;
+  host.replaceChildren();
+  if (!buckets.length) {
+    const empty = document.createElement('div');
+    empty.className = 'heatmap-empty';
+    empty.textContent = t('empty.data');
+    host.appendChild(empty);
+    if (axis) axis.replaceChildren();
+    return;
   }
-
-  for (let i = 0; i < n; i++) {
-    const b = buckets[i];
-    if (!b.count) continue;
-    const x = padL + i * bw;
-    const totalH = (b.count / maxVal) * chartH;
-    const bottom = padT + chartH;
-    const errH = Math.min(totalH, (b.errors / maxVal) * chartH);
-    const okH = totalH - errH;
-    // The segments stack: green is what went through, red is the error cap on
-    // top of it.  Overlaying red on the whole bar made a failing bucket read
-    // as a red bar rather than as a tall bar with a red top.
-    ctx.fillStyle = accent;
-    ctx.globalAlpha = i === hoverIdx ? 0.85 : 0.5;
-    // Success sits on the baseline; the error cap sits on top of it.  Both
-    // anchored at the top of the bar left the baseline empty, so a bucket
-    // with any success in it floated.
-    ctx.fillRect(x, bottom - totalH + errH, barW, okH);
-    ctx.globalAlpha = 1;
-    if (errH > 0) {
-      ctx.fillStyle = red;
-      ctx.globalAlpha = i === hoverIdx ? 1 : 0.85;
-      ctx.fillRect(x, bottom - totalH, barW, errH);
-      ctx.globalAlpha = 1;
+  const values = buckets.map(_histogramValue);
+  const max = Math.max(1, ...values);
+  const lastDay = _dayKey(new Date(buckets[buckets.length - 1].t));
+  buckets.forEach((b, i) => {
+    const value = values[i];
+    const bar = document.createElement('div');
+    bar.className = 'hist-bar';
+    bar.dataset.idx = String(i);
+    bar.dataset.level = String(_activityLevel(value, max));
+    if (b.errors > 0) bar.classList.add('is-error');
+    const tip = _requestBucketLabel(data, b, lastDay) + ' \u2014 ' + t(_tipBodyKey(), {
+      count: String(b.count),
+      errors: String(b.errors || 0),
+      tokens: fmtTokens(b.total_tokens != null ? b.total_tokens : (b.output_tokens || 0)),
+    });
+    bar.setAttribute('aria-label', tip);
+    if (value > 0) {
+      const stack = document.createElement('div');
+      stack.className = 'hist-stack';
+      stack.style.height = `${Math.max(2, (value / max) * 100)}%`;
+      if (_activityMetric === 'requests' && b.count > 0 && b.errors > 0) {
+        const err = document.createElement('div');
+        err.className = 'hist-seg-err';
+        err.style.height = `${Math.min(100, (b.errors / b.count) * 100)}%`;
+        stack.appendChild(err);
+      }
+      const ok = document.createElement('div');
+      ok.className = 'hist-seg-ok';
+      ok.style.flex = '1 1 auto';
+      stack.appendChild(ok);
+      bar.appendChild(stack);
+    }
+    host.appendChild(bar);
+  });
+  _wireHistogramHover(host);
+  if (axis) {
+    axis.replaceChildren();
+    const marks = Math.min(5, buckets.length);
+    const seen = new Set();
+    for (let k = 0; k < marks; k++) {
+      const idx = marks === 1 ? 0 : Math.round((k * (buckets.length - 1)) / (marks - 1));
+      if (seen.has(idx)) continue;
+      seen.add(idx);
+      const span = document.createElement('span');
+      span.textContent = _markLabel(new Date(buckets[idx].t), lastDay);
+      axis.appendChild(span);
     }
   }
-
-  // Time marks under the bars, spaced wide enough to stay apart.
-  const labelCount = Math.max(2, Math.min(6, Math.floor(chartW / 120)));
-  const marks = new Set();
-  for (let k = 0; k < labelCount; k++) {
-    marks.add(Math.round((k * (n - 1)) / (labelCount - 1)));
-  }
-  ctx.fillStyle = dim;
-  ctx.font = '10px sans-serif';
-  ctx.textAlign = 'center';
-  marks.forEach(i => {
-    const b = buckets[i];
-    if (!b) return;
-    const dd = new Date(b.t);
-    // A mark from another day has to name it; today's marks stay short.
-    ctx.fillText(_markLabel(dd, _dayKey(new Date(lastB.t))), padL + (i + 0.5) * bw, h - 4);
-  });
-  _histogramGeom = {
-    padL, bw, buckets,
-    width: data.bucket_seconds || 0,
-    minutes: data.minutes || 0,
-    lastDay: lastB ? _dayKey(new Date(lastB.t)) : '',
-  };
-  _wireHistogramHover(canvas);
 }
 
-/** Layout of the last paint, so the hover handler can map x to a bucket. */
-let _histogramGeom = null;
-let _histogramHover = -1;
 let _histogramTip = null;
 
-function _histogramTipEl() {
+function _histogramTipEl(host) {
   if (_histogramTip && document.contains(_histogramTip)) return _histogramTip;
-  const box = document.getElementById('chartHistogram')?.closest('.chart-box');
+  const box = (host || document.getElementById('requestHistogramPlot'))?.closest('.chart-box')
+    || document.getElementById('activityPanel');
   if (!box) return null;
   _histogramTip = document.createElement('div');
   _histogramTip.className = 'chart-tip';
@@ -199,12 +245,12 @@ function _histogramTipEl() {
   return _histogramTip;
 }
 
-/** The colour key for the bars; the words follow the language. */
+/** The colour key for the requests / errors strip. */
 function _renderHistogramLegend() {
   const box = document.getElementById('chartHistogramLegend');
   if (!box) return;
   box.replaceChildren();
-  for (const [cls, key] of [['ok', 'chart.legendOk'], ['err', 'chart.legendErr']]) {
+  for (const [cls, key] of [['ok', _activityMetric === 'tokens' ? 'chart.tokens' : 'chart.legendOk'], ['err', 'chart.legendErr']]) {
     const item = document.createElement('span');
     item.className = 'chart-legend-item';
     const swatch = document.createElement('span');
@@ -228,56 +274,50 @@ function _markLabel(dd, refDay) {
 
 function _hideHistogramTip() {
   if (_histogramTip) _histogramTip.classList.remove('show');
-  if (_histogramHover !== -1) {
-    _histogramHover = -1;
-    if (_histogramData) drawRequestHistogram('chartHistogram', _histogramData, -1);
-  }
 }
 
-function _onHistogramMove(e) {
-  const g = _histogramGeom;
-  const canvas = e.currentTarget;
-  if (!g) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const idx = Math.floor((x - g.padL) / g.bw);
-  if (idx < 0 || idx >= g.buckets.length) { _hideHistogramTip(); return; }
-  const b = g.buckets[idx];
-  if (idx !== _histogramHover) {
-    _histogramHover = idx;
-    if (_histogramData) drawRequestHistogram('chartHistogram', _histogramData, idx);
-  }
-  const tip = _histogramTipEl();
+function _showRequestBucketTip(host, cell) {
+  if (!_histogramData) return;
+  const buckets = _histogramData.buckets || [];
+  const b = buckets[Number(cell.dataset.idx)];
+  if (!b) return;
+  const tip = _histogramTipEl(host);
   if (!tip) return;
-  const from = new Date(b.t);
-  const to = new Date(from.getTime() + (g.width || 0) * 1000);
-  // Across a day, a bare clock time reads as if it were today.
-  const hm = (dd) => _markLabel(dd, g.lastDay || '');
+  const lastDay = _dayKey(new Date(buckets[buckets.length - 1].t));
   tip.replaceChildren();
   const head = document.createElement('div');
   head.className = 'chart-tip-head';
-  head.textContent = `${hm(from)} \u2013 ${hm(to)}`;
+  head.textContent = _requestBucketLabel(_histogramData, b, lastDay);
   const body = document.createElement('div');
-  body.textContent = t('chart.tipBody', {
+  body.textContent = t(_tipBodyKey(), {
     count: String(b.count),
-    errors: String(b.errors),
-    tokens: fmtTokens(b.output_tokens || 0),
+    errors: String(b.errors || 0),
+    tokens: fmtTokens(b.total_tokens != null ? b.total_tokens : (b.output_tokens || 0)),
   });
   tip.append(head, body);
-  const box = canvas.closest('.chart-box');
-  const boxRect = box.getBoundingClientRect();
-  const left = Math.min(x + 14, boxRect.width - tip.offsetWidth - 8);
-  tip.style.left = `${Math.max(8, left)}px`;
-  tip.style.top = `${Math.max(6, e.clientY - boxRect.top - 12)}px`;
   tip.classList.add('show');
+  const box = host.closest('.chart-box') || document.getElementById('activityPanel');
+  if (!box) return;
+  const boxRect = box.getBoundingClientRect();
+  const cellRect = cell.getBoundingClientRect();
+  const left = Math.min(
+    Math.max(8, cellRect.left - boxRect.left),
+    boxRect.width - tip.offsetWidth - 8,
+  );
+  const above = cellRect.top - boxRect.top - tip.offsetHeight - 6;
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(6, above)}px`;
 }
 
-/** Wire hover once; the canvas element itself survives every repaint. */
-function _wireHistogramHover(canvas) {
-  if (canvas._histHoverWired) return;
-  canvas._histHoverWired = true;
-  canvas.addEventListener('mousemove', _onHistogramMove);
-  canvas.addEventListener('mouseleave', _hideHistogramTip);
+function _wireHistogramHover(host) {
+  if (!host || host._rqHoverWired) return;
+  host._rqHoverWired = true;
+  host.addEventListener('mousemove', (e) => {
+    const cell = e.target.closest ? e.target.closest('.hist-bar') : null;
+    if (cell && host.contains(cell)) _showRequestBucketTip(host, cell);
+    else _hideHistogramTip();
+  });
+  host.addEventListener('mouseleave', _hideHistogramTip);
 }
 
 // ===================== Profiling =====================
@@ -304,10 +344,14 @@ async function loadProfilingStatus() {
 }
 
 async function loadProfilingResults() {
+  const tbody = document.getElementById('profilingResults');
+  const empty = document.getElementById('profilingEmpty');
+  if (tbody && !tbody.children.length) {
+    if (empty) empty.style.display = 'none';
+    tbody.innerHTML = raw(loadingRowHtml(8));
+  }
   try {
     const data = await api.get('/admin/api/profiling/results');
-    const tbody = document.getElementById('profilingResults');
-    const empty = document.getElementById('profilingEmpty');
     if (!tbody) return;
     const results = data.results || [];
     const dlAll = document.getElementById('profilingDownloadAll');
@@ -430,10 +474,14 @@ async function loadCaptureStatus() {
 }
 
 async function loadCaptureResults() {
+  const tbody = document.getElementById('captureResults');
+  const empty = document.getElementById('captureEmpty');
+  if (tbody && !tbody.children.length) {
+    if (empty) empty.style.display = 'none';
+    tbody.innerHTML = raw(loadingRowHtml(7));
+  }
   try {
     const data = await api.get('/admin/api/capture/results');
-    const tbody = document.getElementById('captureResults');
-    const empty = document.getElementById('captureEmpty');
     if (!tbody) return;
     const results = data.results || [];
     const dlBtn = document.getElementById('captureDownloadAll');
@@ -658,6 +706,10 @@ async function renderDumps() {
     S._dumpPage = 0;
   }
   const seq = ++_dumpRenderSeq;
+  const loadingBody = document.getElementById('dumpTable');
+  if (loadingBody && !loadingBody.children.length) {
+    loadingBody.innerHTML = raw(loadingRowHtml(8));
+  }
   try {
     const facets = await _dumpFacets();
     if (seq !== _dumpRenderSeq) return;
@@ -1276,30 +1328,368 @@ function renderStats(d) {
   `;
 }
 
+// ===================== Daily Activity Heatmap =====================
+
+// A full year of daily requests/tokens from the persisted daily rollup, so
+// purging the request log never erases history.  The read is small and cached
+// for a minute while the rest of the dashboard keeps its shorter cadence.
+const ACTIVITY_WEEKS = 52;
+const ACTIVITY_DAYS = ACTIVITY_WEEKS * 7;
+const ACTIVITY_REFRESH_MS = 60000;
+const ACTIVITY_VIEW_KEY = 'llm-rosetta-activity-view';
+const ACTIVITY_VIEWS = ['daily', '5h', '24h'];
+let _activityData = null;
+let _activityFetchedAt = 0;
+let _activityMetric = 'requests';
+let _activityFromRollup = false;
+let _activityView = ACTIVITY_VIEWS.includes(localStorage.getItem(ACTIVITY_VIEW_KEY))
+  ? localStorage.getItem(ACTIVITY_VIEW_KEY) : 'daily';
+
+function _utcDayKey(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function _activityWeekStart(date) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const offset = (d.getUTCDay() + 6) % 7; // Monday = 0
+  d.setUTCDate(d.getUTCDate() - offset);
+  return d;
+}
+
+function _activityLevel(value, max) {
+  if (!(value > 0) || !(max > 0)) return 0;
+  // Square-root scaling keeps a heavy-tailed token day from collapsing every
+  // other day into level 0.
+  return Math.min(4, Math.max(1, Math.ceil(4 * Math.sqrt(value / max))));
+}
+
+function _heatmapLegendHtml() {
+  const cells = [0, 1, 2, 3, 4]
+    .map((level) => '<span class="heatmap-cell" data-level="' + level + '"></span>')
+    .join('');
+  return '<span class="heatmap-legend"><span>' + esc(t('chart.less')) + '</span>'
+    + cells + '<span>' + esc(t('chart.more')) + '</span></span>';
+}
+
+function _syncActivityControls() {
+  document.querySelectorAll('[data-activity-metric]').forEach((btn) => {
+    const on = btn.dataset.activityMetric === _activityMetric;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  document.querySelectorAll('[data-activity-view]').forEach((btn) => {
+    const on = btn.dataset.activityView === _activityView;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  const daily = _activityView === 'daily';
+  const heatmap = document.getElementById('activityHeatmap');
+  const histogram = document.getElementById('activityHistogram');
+  if (heatmap) heatmap.hidden = !daily;
+  if (histogram) histogram.hidden = daily;
+  const heatLegend = document.getElementById('activityLegend');
+  if (heatLegend) heatLegend.hidden = !daily;
+  const histLegend = document.getElementById('chartHistogramLegend');
+  if (histLegend) histLegend.hidden = daily;
+  const sub = document.getElementById('activitySub');
+  if (sub && daily) sub.textContent = t('chart.activitySub', {weeks: String(ACTIVITY_WEEKS)});
+  else if (sub && !daily && !_histogramData) sub.textContent = '';
+}
+
+function renderActivityHeatmap() {
+  const host = document.getElementById('activityHeatmap');
+  if (!host) return;
+  const legend = document.getElementById('activityLegend');
+  if (legend) legend.innerHTML = _heatmapLegendHtml();
+  host.setAttribute('aria-label', t('chart.activity'));
+  _syncActivityControls();
+  const days = _activityData && Array.isArray(_activityData.days) ? _activityData.days : [];
+  if (!days.length) {
+    host.innerHTML = '<div class="heatmap-empty">' + esc(t('tokenUsage.noData')) + '</div>';
+    return;
+  }
+  const byDay = new Map();
+  for (const row of days) {
+    if (row && typeof row.day === 'string') byDay.set(row.day, row);
+  }
+  const todayKey = _utcDayKey(new Date());
+  const start = _activityWeekStart(new Date());
+  start.setUTCDate(start.getUTCDate() - (ACTIVITY_WEEKS - 1) * 7);
+  const valueOf = (row) => {
+    if (!row) return 0;
+    const rawValue = _activityMetric === 'tokens' ? row.total_tokens : row.request_count;
+    return Number(rawValue) || 0;
+  };
+  const cells = [];
+  let max = 0;
+  for (let i = 0; i < ACTIVITY_DAYS; i++) {
+    const d = new Date(start);
+    d.setUTCDate(start.getUTCDate() + i);
+    const key = _utcDayKey(d);
+    const row = byDay.get(key) || null;
+    const value = valueOf(row);
+    if (value > max) max = value;
+    cells.push({ key, row, value, future: key > todayKey });
+  }
+  const dows = [];
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(Date.UTC(2024, 0, 1 + i)); // 2024-01-01 is a Monday
+    const label = i % 2 === 0
+      ? day.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })
+      : '';
+    dows.push('<span class="heatmap-dow">' + esc(label) + '</span>');
+  }
+  const cellHtml = cells.map((item) => {
+    if (item.future) {
+      return '<span class="heatmap-cell is-future" aria-hidden="true"></span>';
+    }
+    const level = _activityLevel(item.value, max);
+    const requests = Number(item.row && item.row.request_count) || 0;
+    const tokens = Number(item.row && item.row.total_tokens) || 0;
+    const dateLabel = new Date(item.key + 'T00:00:00Z').toLocaleDateString(undefined, {
+      month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+    });
+    const tip = t(_activityMetric === 'tokens' ? 'chart.activityTipTokens' : 'chart.activityTip', {
+      date: dateLabel,
+      requests: requests.toLocaleString(),
+      tokens: fmtTokens(tokens),
+    });
+    return '<span class="heatmap-cell" data-level="' + level + '" title="' + esc(tip)
+      + '" aria-label="' + esc(tip) + '"></span>';
+  }).join('');
+  host.style.setProperty('--heatmap-weeks', String(ACTIVITY_WEEKS));
+  host.innerHTML = '<div class="heatmap-body">'
+    + '<div class="heatmap-dows" aria-hidden="true">' + dows.join('') + '</div>'
+    + '<div class="heatmap-main">'
+    + '<div class="heatmap-months" aria-hidden="true"></div>'
+    + '<div class="heatmap-grid" role="grid">' + cellHtml + '</div>'
+    + '</div></div>';
+  const monthsEl = host.querySelector('.heatmap-months');
+  if (monthsEl) {
+    let lastMonth = -1;
+    for (let w = 0; w < ACTIVITY_WEEKS; w++) {
+      const d = new Date(start);
+      d.setUTCDate(start.getUTCDate() + w * 7);
+      const month = d.getUTCMonth();
+      if (month === lastMonth) continue;
+      lastMonth = month;
+      const span = document.createElement('span');
+      span.className = 'heatmap-month';
+      span.textContent = d.toLocaleDateString(undefined, {month: 'short', timeZone: 'UTC'});
+      span.style.gridColumn = String(w + 1);
+      span.style.gridRow = '1';
+      monthsEl.appendChild(span);
+    }
+  }
+}
+
+async function loadActivityHeatmap(force = false) {
+  if (!force && _activityData && Date.now() - _activityFetchedAt < ACTIVITY_REFRESH_MS) {
+    if (_activityFromRollup) renderProviderBreakdown(_activityData);
+    renderActivityHeatmap();
+    return;
+  }
+  _activityFromRollup = false;
+  try {
+    const data = await api.get('/admin/api/metrics/activity?days=' + ACTIVITY_DAYS);
+    if (data && !data.error) {
+      _activityData = data;
+      _activityFetchedAt = Date.now();
+      _activityFromRollup = true;
+      renderProviderBreakdown(data);
+    }
+  } catch {
+    // Rolling upgrade: an older gateway has no rollup endpoint, so read the
+    // log-backed view until the new backend is live.
+    try {
+      const legacy = await api.get('/admin/api/token-usage?days=' + ACTIVITY_DAYS);
+      if (legacy && !legacy.error) {
+        _activityData = legacy;
+        _activityFetchedAt = Date.now();
+      }
+    } catch { /* keep the previous read; an empty panel is still drawn */ }
+  }
+  renderActivityHeatmap();
+}
+
+function setActivityMetric(metric) {
+  _activityMetric = metric === 'tokens' ? 'tokens' : 'requests';
+  _syncActivityControls();
+  if (_activityView === 'daily') renderActivityHeatmap();
+  else if (_histogramData) _renderHistogram(_histogramData);
+}
+
+/** Switch the activity unit between the daily calendar and the two short windows. */
+function setActivityView(view) {
+  if (!ACTIVITY_VIEWS.includes(view)) return;
+  _activityView = view;
+  localStorage.setItem(ACTIVITY_VIEW_KEY, view);
+  _syncActivityControls();
+  if (view === 'daily') {
+    if (_activityData) renderActivityHeatmap();
+    else loadActivityHeatmap();
+  } else {
+    loadRequestHistogram();
+  }
+}
+
+// ===================== Usage Breakdown =====================
+
+let _breakdownData = null;
+let _breakdownDim = 'provider';
+let _breakdownMetric = 'requests';
+let _breakdownShowHistorical = localStorage.getItem('llm-rosetta-breakdown-history') !== '0';
+
+/** Names still present in the loaded config for the active breakdown tab. */
+function _breakdownCurrentNames() {
+  const cfg = S.configData;
+  if (!cfg) return null;
+  if (_breakdownDim === 'model') return new Set(Object.keys(cfg.models || {}));
+  const names = new Set(Object.keys(cfg.providers || {}));
+  for (const [groupId, group] of Object.entries(cfg.provider_groups || {})) {
+    for (const channel of Object.keys(group.channels || {})) {
+      names.add(`${groupId}/${channel}`);
+    }
+  }
+  return names;
+}
+
+function _tokenTotals(map) {
+  const out = {};
+  for (const [key, row] of Object.entries(map || {})) {
+    out[key] = row && typeof row === 'object'
+      ? Number(row.total_tokens) || 0
+      : Number(row) || 0;
+  }
+  return out;
+}
+
+function _breakdownSource(data) {
+  // The persisted activity report carries by_provider/by_model entries with
+  // request_count and token counters; the metrics snapshot keeps flat counts
+  // plus separate token maps.  Accept both so a rolling upgrade still draws.
+  if (data && data.by_provider && !data.by_target_provider) {
+    const map = _breakdownDim === 'model' ? data.by_model : data.by_provider;
+    const out = {};
+    for (const [key, row] of Object.entries(map || {})) {
+      out[key] = row && typeof row === 'object'
+        ? Number(_breakdownMetric === 'tokens' ? row.total_tokens : row.request_count) || 0
+        : Number(row) || 0;
+    }
+    return out;
+  }
+  if (_breakdownDim === 'model') {
+    return _breakdownMetric === 'tokens'
+      ? _tokenTotals(data.by_model_tokens)
+      : (data.by_model || {});
+  }
+  return _breakdownMetric === 'tokens'
+    ? _tokenTotals(data.by_provider_tokens)
+    : (data.by_target_provider || {});
+}
+
+function _syncBreakdownControls() {
+  document.querySelectorAll('[data-breakdown-metric]').forEach((btn) => {
+    const on = btn.dataset.breakdownMetric === _breakdownMetric;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  document.querySelectorAll('[data-breakdown-dim]').forEach((btn) => {
+    const on = btn.dataset.breakdownDim === _breakdownDim;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  const history = document.getElementById('breakdownShowHistory');
+  if (history) history.checked = _breakdownShowHistorical;
+}
+
+function setBreakdownShowHistorical(on) {
+  _breakdownShowHistorical = !!on;
+  localStorage.setItem('llm-rosetta-breakdown-history', _breakdownShowHistorical ? '1' : '0');
+  _syncBreakdownControls();
+  if (_breakdownData) renderProviderBreakdown(_breakdownData);
+}
+
+function setBreakdownMetric(metric) {
+  _breakdownMetric = metric === 'tokens' ? 'tokens' : 'requests';
+  _syncBreakdownControls();
+  if (_breakdownData) renderProviderBreakdown(_breakdownData);
+}
+
+function setBreakdownDimension(dim) {
+  _breakdownDim = dim === 'model' ? 'model' : 'provider';
+  _syncBreakdownControls();
+  if (_breakdownData) renderProviderBreakdown(_breakdownData);
+}
+
+/** Land on the config entry behind a current breakdown row. */
+function jumpToBreakdownEntry(name) {
+  if (!name || name === 'unknown' || !S.configData) return;
+  const currentNames = _breakdownCurrentNames();
+  if (!currentNames || !currentNames.has(name)) return;
+  if (_breakdownDim === 'model') window.goToModelEntry?.(name);
+  else window.goToProviderFromModel?.(name);
+}
+window.jumpToBreakdownEntry = jumpToBreakdownEntry;
+
 function renderProviderBreakdown(d) {
+  _breakdownData = d || {};
+  _syncBreakdownControls();
   const grid = document.getElementById('providerBreakdownGrid');
+  if (!grid) return;
+  const sub = document.getElementById('breakdownSub');
+  if (sub) {
+    sub.textContent = _breakdownData.by_provider && !_breakdownData.by_target_provider
+      ? t('chart.breakdownSub', {weeks: String(ACTIVITY_DAYS / 7)})
+      : '';
+  }
   // Counters persisted before the unknown bucket was named carry an empty
   // key; merge it with ``unknown`` and give the bucket a readable label so
   // the breakdown never draws a row whose name is blank.
   const totals = {};
-  for (const [key, count] of Object.entries(d.by_target_provider || {})) {
+  for (const [key, count] of Object.entries(_breakdownSource(_breakdownData))) {
     const bucket = key || 'unknown';
-    totals[bucket] = (totals[bucket] || 0) + count;
+    totals[bucket] = (totals[bucket] || 0) + (Number(count) || 0);
   }
-  const entries = Object.entries(totals).sort((a,b) => b[1]-a[1]);
+  const currentNames = _breakdownCurrentNames();
+  const entries = Object.entries(totals)
+    .map(([name, count]) => {
+      const unknown = name === 'unknown';
+      const historical = !unknown && currentNames !== null && !currentNames.has(name);
+      return { name, count, unknown, historical };
+    })
+    .filter((item) => _breakdownShowHistorical || !item.historical)
+    .sort((a, b) => {
+      const order = (item) => (item.unknown ? 2 : (item.historical ? 1 : 0));
+      const diff = order(a) - order(b);
+      return diff !== 0 ? diff : b.count - a.count;
+    });
   if (entries.length === 0) {
-    grid.innerHTML = `<div style="color:var(--text-dim);padding:10px">${t('empty.data')}</div>`;
+    grid.innerHTML = '<div class="pb-empty">' + esc(t('empty.data')) + '</div>';
     return;
   }
-  grid.style.columnCount = 2;
-  grid.innerHTML = entries.map(([p,c], i) => {
-    const name = p === 'unknown'
+  const fmt = _breakdownMetric === 'tokens' ? fmtTokens : (v) => v.toLocaleString();
+  grid.innerHTML = entries.map((item, i) => {
+    const p = item.name;
+    const unknownProvider = _breakdownDim === 'provider' && item.unknown;
+    const unknownRow = item.unknown ? ' is-unknown' : '';
+    const rank = item.unknown ? '\u2013' : String(i + 1);
+    const name = unknownProvider
       ? esc(t('stat.unknownProvider')) +
         '<span class="hint-icon">i<span class="menu hint-popup" style="width:300px;text-align:left"'
         + ' data-i18n="hint.stat.unknownProvider">'
         + esc(t('hint.stat.unknownProvider')) + '</span></span>'
       : esc(p);
-    return `<div class="pb-item"><span class="pb-rank">${i+1}</span><span class="pb-name">${raw(name)}</span><span class="pb-count">${c}</span></div>`;
+    const canJump = !item.unknown && !item.historical && currentNames !== null && currentNames.has(p);
+    const nameNode = canJump
+      ? `<button type="button" class="pb-name pb-jump" title="${esc(t('chart.openEntry'))}" onclick="jumpToBreakdownEntry(${jsArg(p)})">${esc(p)}</button>`
+      : `<span class="pb-name">${raw(name)}</span>`;
+    const histTag = item.historical
+      ? '<span class="pb-historical" title="' + esc(t('hint.breakdownHistorical')) + '">'
+        + esc(t('chart.historicalTag')) + '</span>'
+      : '';
+    const logo = _breakdownDim === 'provider' ? providerLogoHtml(p, 'pb-logo') : '';
+    return `<div class="pb-item${esc(unknownRow)}"><span class="pb-rank">${esc(rank)}</span>${raw(logo)}${raw(nameNode)}${raw(histTag)}<span class="pb-count">${esc(fmt(item.count))}</span></div>`;
   }).join('');
 }
 
@@ -1358,42 +1748,64 @@ function _drawAxes(ctx, w, h, cs, maxVal, padL, padR, padT, padB, opts = {}) {
   for (let i = 0; i <= 4; i++) {
     const y = padT + (chartH / 4) * i;
     const val = maxVal * (1 - i / 4);
-    ctx.fillText(val.toFixed(val >= 10 ? 0 : 1), padL - 6, y + 3);
+    const decimals = maxVal >= 10 ? 0 : maxVal >= 1 ? 1 : maxVal >= 0.1 ? 2 : 3;
+    ctx.fillText(val.toFixed(decimals), padL - 6, y + 3);
   }
 
   // A chart with its own time span draws its own marks.
   if (opts.labels === false) return;
+  const labels = Array.isArray(opts.labels) ? opts.labels : ['-60s', '-30s', 'now'];
   ctx.textAlign = 'center';
-  ctx.fillText('-60s', padL, h - 4);
-  ctx.fillText('-30s', padL + chartW / 2, h - 4);
-  ctx.fillText('now', padL + chartW, h - 4);
+  ctx.fillText(labels[0], padL, h - 4);
+  ctx.fillText(labels[1], padL + chartW / 2, h - 4);
+  ctx.fillText(labels[2], padL + chartW, h - 4);
 }
 
-function drawThroughputChart(canvasId, series) {
+function _setMonitorSub(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text || '';
+}
+
+function _fmtRate(value) {
+  if (!Number.isFinite(value)) return '0';
+  if (Number.isInteger(value)) return String(value);
+  if (value >= 10) return value.toFixed(1);
+  if (value >= 1) return value.toFixed(2);
+  return value.toFixed(3);
+}
+
+function drawThroughputChart(canvasId, series, bucketSeconds = 1, timeLabels = null) {
   const { ctx, w, h, cs } = _chartSetup(canvasId);
-  const padL = 40, padR = 8, padT = 8, padB = 24;
+  const padL = 36, padR = 8, padT = 8, padB = 22;
   const chartW = w - padL - padR;
   const chartH = h - padT - padB;
 
-  const values = series.map(s => s.count);
-  const maxVal = Math.max(...values, 1);
+  const seconds = Math.max(1, Number(bucketSeconds) || 1);
+  const values = (series || []).map(s => (Number(s.count) || 0) / seconds);
+  const rawMax = values.reduce((m, v) => Math.max(m, v), 0);
+  const maxVal = rawMax > 0 ? rawMax : 1;
+  _drawAxes(ctx, w, h, cs, maxVal, padL, padR, padT, padB, { labels: timeLabels || undefined });
 
-  _drawAxes(ctx, w, h, cs, maxVal, padL, padR, padT, padB);
-
-  if (values.length === 0 || Math.max(...values) === 0) {
+  if (values.length === 0 || rawMax === 0) {
+    _setMonitorSub('throughputSub', '');
     ctx.fillStyle = cs.getPropertyValue('--text-dim').trim();
     ctx.font = '13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(t('empty.data'), padL + chartW / 2, padT + chartH / 2);
     return;
   }
+  _setMonitorSub('throughputSub', t('chart.throughputSub', {
+    now: _fmtRate(values[values.length - 1]),
+    peak: _fmtRate(rawMax),
+  }));
 
   const accentColor = cs.getPropertyValue('--accent').trim();
+  const negColor = cs.getPropertyValue('--neg').trim();
   const fillColor = cs.getPropertyValue('--accent-subtle').trim() || 'rgba(0,0,0,0.08)';
   const n = values.length;
   const stepW = chartW / n;
 
-  // Step-after fill
+  // Step-after area fill
   ctx.beginPath();
   ctx.moveTo(padL, padT + chartH);
   for (let i = 0; i < n; i++) {
@@ -1416,31 +1828,168 @@ function drawThroughputChart(canvasId, series) {
     ctx.lineTo(x + stepW, y);
   }
   ctx.strokeStyle = accentColor;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'round';
   ctx.stroke();
+
+  // Error seconds get a small red dot on the line.
+  ctx.fillStyle = negColor;
+  for (let i = 0; i < n; i++) {
+    if (!series[i] || !series[i].errors) continue;
+    const x = padL + (i + 0.5) * stepW;
+    const y = padT + chartH - (values[i] / maxVal) * chartH;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Current reading marker.
+  const lastX = padL + (n - 0.5) * stepW;
+  const lastY = padT + chartH - (values[n - 1] / maxVal) * chartH;
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = accentColor;
+  ctx.fill();
 }
 
-function drawLatencyChart(canvasId, series) {
+let _latencySeries = null;
+let _latencyPoints = [];
+let _latencyHoverIdx = -1;
+let _latencyTip = null;
+let _latencyAggregated = false;
+let _latencyTimeLabels = null;
+
+function _fmtLatencyBound(ms) {
+  if (!(ms > 0)) return '0ms';
+  if (ms >= 1000) {
+    const s = ms / 1000;
+    return `${s >= 10 ? s.toFixed(0) : s.toFixed(1)}s`;
+  }
+  return `${Math.round(ms)}ms`;
+}
+
+/** Quantile bands over the plotted latency values. */
+function _latencyBands(values) {
+  const sorted = (values || []).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  let fastMax = 1000;
+  let midMax = 3000;
+  let allFast = false;
+  if (sorted.length >= 20) {
+    const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))];
+    const p50 = at(0.5);
+    const p95 = at(0.95);
+    if (p95 < 500) {
+      allFast = true;
+    } else {
+      fastMax = p50;
+      midMax = Math.max(p95, p50);
+    }
+  }
+  return {
+    fastMax,
+    midMax,
+    allFast,
+    levelOf(ms) {
+      if (allFast || ms <= fastMax) return 0;
+      return ms <= midMax ? 1 : 2;
+    },
+  };
+}
+
+function _renderLatencyLegend(bands) {
+  const wrappers = document.querySelectorAll('.latency-legend-item');
+  if (bands && bands.allFast) {
+    wrappers.forEach((el, i) => { el.hidden = i !== 0; });
+    const fast = document.getElementById('latencyLegendFast');
+    if (fast) fast.textContent = t('chart.latencyP95Floor');
+    return;
+  }
+  wrappers.forEach((el) => { el.hidden = false; });
+  const fastMax = bands ? bands.fastMax : 1000;
+  const midMax = bands ? bands.midMax : 3000;
+  const fast = document.getElementById('latencyLegendFast');
+  const mid = document.getElementById('latencyLegendMid');
+  const slow = document.getElementById('latencyLegendSlow');
+  if (fast) fast.textContent = t('chart.latencyFastBand', { v: _fmtLatencyBound(fastMax) });
+  if (mid) mid.textContent = t('chart.latencyMidBand', { v: _fmtLatencyBound(midMax) });
+  if (slow) slow.textContent = t('chart.latencySlowBand', { v: _fmtLatencyBound(midMax) });
+}
+
+function _latencyBucketLabel(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const opts = { hour: '2-digit', minute: '2-digit' };
+  if (_monitorRange === '24h') { opts.month = 'short'; opts.day = 'numeric'; }
+  return d.toLocaleString(undefined, opts);
+}
+
+function _latencyTipEl(canvas) {
+  const box = canvas?.closest('.chart-box');
+  if (!box) return null;
+  if (_latencyTip && document.contains(_latencyTip)) return _latencyTip;
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip';
+  box.appendChild(tip);
+  _latencyTip = tip;
+  return tip;
+}
+
+function drawLatencyChart(canvasId, series, hoverIdx = -1, aggregated = undefined, timeLabels = null) {
+  if (aggregated !== undefined) _latencyAggregated = aggregated;
+  if (timeLabels) _latencyTimeLabels = timeLabels;
+  const agg = _latencyAggregated;
+  _latencySeries = series || [];
+  _latencyHoverIdx = hoverIdx;
   const { ctx, w, h, cs } = _chartSetup(canvasId);
-  const padL = 40, padR = 8, padT = 8, padB = 24;
+  const padL = 36, padR = 8, padT = 8, padB = 22;
   const chartW = w - padL - padR;
   const chartH = h - padT - padB;
 
-  // Collect all individual latency points with their time offset
+  const n = _latencySeries.length;
+  const stepW = n ? chartW / n : chartW;
+  const buckets = [];
   const points = [];
-  for (const entry of series) {
-    if (entry.latencies) {
-      for (const ms of entry.latencies) {
-        points.push({ t: entry.t, ms });
-      }
-    }
+  if (agg) {
+    _latencySeries.forEach((entry, si) => {
+      const count = Number(entry.count) || 0;
+      if (!count) return;
+      const avg = Number(entry.avg_ms) || 0;
+      const p95 = Number(entry.p95_ms) || 0;
+      const max = Number(entry.max_ms) || 0;
+      const x = padL + (si + 0.5) * stepW;
+      buckets.push({ t: entry.t, avg, p95, count, x, errors: Number(entry.errors) || 0 });
+      points.push({
+        x, y: 0, ms: p95, avg, max, count, agg: true,
+        t: entry.t, label: _latencyBucketLabel(entry.t), idx: points.length,
+      });
+    });
+  } else {
+    _latencySeries.forEach((entry, si) => {
+      const samples = entry.latencies || [];
+      if (!samples.length && !(Number(entry.count) > 0)) return;
+      const count = samples.length || (Number(entry.count) || 0);
+      const avg = samples.length
+        ? samples.reduce((a, b) => a + b, 0) / samples.length
+        : (Number(entry.avg_ms) || 0);
+      const xStart = padL + si * stepW;
+      const spread = Math.max(0, stepW - 2);
+      buckets.push({ t: entry.t, avg, count, x: xStart + stepW / 2, errors: Number(entry.errors) || 0 });
+      samples.forEach((ms, j) => {
+        const x = xStart + 1 + ((j + 0.5) / samples.length) * spread;
+        points.push({ x, y: 0, ms: Number(ms) || 0, t: entry.t, idx: points.length });
+      });
+    });
   }
+  const maxMs = points.reduce((m, p) => Math.max(m, p.agg ? Math.max(p.ms, p.avg) : p.ms), 1);
+  _drawAxes(ctx, w, h, cs, maxMs, padL, padR, padT, padB, {
+    labels: _latencyTimeLabels || undefined,
+  });
 
-  const maxMs = points.reduce((m, p) => Math.max(m, p.ms), 1);
-
-  _drawAxes(ctx, w, h, cs, maxMs, padL, padR, padT, padB);
-
-  if (points.length === 0) {
+  if (!points.length) {
+    _setMonitorSub('latencySub', '');
+    _renderLatencyLegend(_latencyBands([]));
+    _latencyPoints = [];
     ctx.fillStyle = cs.getPropertyValue('--text-dim').trim();
     ctx.font = '13px sans-serif';
     ctx.textAlign = 'center';
@@ -1448,24 +1997,189 @@ function drawLatencyChart(canvasId, series) {
     return;
   }
 
-  const blueColor = cs.getPropertyValue('--info').trim();
-  const tMin = series[0].t;
-  const tMax = series[series.length - 1].t;
-  const tRange = tMax - tMin || 1;
+  const totalCount = buckets.reduce((a, b) => a + (b.count || 0), 0) || points.length;
+  const weightedAvg = buckets.length
+    ? buckets.reduce((a, b) => a + b.avg * (b.count || 1), 0) / buckets.reduce((a, b) => a + (b.count || 1), 0)
+    : 0;
+  const peakMs = agg ? points.reduce((m, p) => Math.max(m, p.max), 0) : maxMs;
+  _setMonitorSub('latencySub', t('chart.latencySub', {
+    avg: String(Math.round(weightedAvg || (points.reduce((a, p) => a + p.ms, 0) / points.length))),
+    max: String(Math.round(peakMs)),
+  }));
 
-  ctx.strokeStyle = blueColor;
-  ctx.lineWidth = 1;
-  for (const p of points) {
-    const x = padL + ((p.t - tMin) / tRange) * chartW;
-    const y = padT + chartH - (p.ms / maxMs) * chartH;
+  const infoColor = cs.getPropertyValue('--info').trim();
+  const warnColor = cs.getPropertyValue('--warn').trim();
+  const negColor = cs.getPropertyValue('--neg').trim();
+  const levelColor = [infoColor, warnColor, negColor];
+  const bands = _latencyBands(points.map((p) => p.ms));
+  _renderLatencyLegend(bands);
+  for (const p of points) p.level = bands.levelOf(p.ms);
+
+  const yFor = (ms) => padT + chartH - (ms / maxMs) * chartH;
+  for (const p of points) p.y = yFor(p.ms);
+  _latencyPoints = points;
+
+  // Average line and its light fill behind the plotted points.
+  if (buckets.length > 1) {
     ctx.beginPath();
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.globalAlpha = 0.4;
-    ctx.fillStyle = blueColor;
+    buckets.forEach((b, i) => {
+      const y = yFor(b.avg);
+      if (i === 0) ctx.moveTo(b.x, y); else ctx.lineTo(b.x, y);
+    });
+    ctx.lineTo(buckets[buckets.length - 1].x, padT + chartH);
+    ctx.lineTo(buckets[0].x, padT + chartH);
+    ctx.closePath();
+    ctx.fillStyle = infoColor;
+    ctx.globalAlpha = 0.07;
     ctx.fill();
-    ctx.globalAlpha = 1.0;
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    buckets.forEach((b, i) => {
+      const y = yFor(b.avg);
+      if (i === 0) ctx.moveTo(b.x, y); else ctx.lineTo(b.x, y);
+    });
+    ctx.strokeStyle = infoColor;
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = 0.8;
+    ctx.lineJoin = 'round';
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
+
+  if (agg) {
+    // Bucketed window: one p95 point per non-empty bucket, connected and
+    // coloured by the same quantile bands as the live per-request view.
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.75;
+    ctx.lineJoin = 'round';
+    for (let level = 0; level < 3; level++) {
+      ctx.beginPath();
+      for (let i = 1; i < points.length; i++) {
+        if (points[i].level !== level) continue;
+        const a = points[i - 1];
+        const b = points[i];
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.strokeStyle = levelColor[level];
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const radius = 2.4;
+    for (const p of points) {
+      const hot = p.idx === _latencyHoverIdx;
+      ctx.fillStyle = levelColor[p.level];
+      ctx.globalAlpha = hot ? 1 : 0.8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, hot ? radius + 1.8 : radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // Per-request line and dots.  At high concurrency dots overlap into a
+    // solid band, so subsample the dots while keeping the connecting line and
+    // the average line above as the trend signal.  Line segments take the
+    // colour of their later point.
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.3;
+    ctx.lineJoin = 'round';
+    for (let level = 0; level < 3; level++) {
+      ctx.beginPath();
+      for (let i = 1; i < points.length; i++) {
+        if (points[i].level !== level) continue;
+        const a = points[i - 1];
+        const b = points[i];
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.strokeStyle = levelColor[level];
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    const dotStride = Math.max(1, Math.ceil(points.length / 180));
+    const radius = points.length > 80 ? 1.5 : (points.length > 30 ? 1.9 : 2.4);
+    for (const p of points) {
+      const hot = p.idx === _latencyHoverIdx;
+      if (!hot && p.idx % dotStride !== 0) continue;
+      ctx.fillStyle = levelColor[p.level];
+      ctx.globalAlpha = hot ? 1 : 0.65;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, hot ? radius + 1.8 : radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A short red tick along the baseline marks seconds that had errors.
+  ctx.fillStyle = negColor;
+  for (let si = 0; si < n; si++) {
+    if (!(_latencySeries[si] && _latencySeries[si].errors)) continue;
+    const x = padL + (si + 0.5) * stepW;
+    ctx.fillRect(x - 1.5, padT + chartH - 4, 3, 4);
+  }
+  _wireLatencyHover(document.getElementById(canvasId));
+}
+/** Wire hover once; the canvas element itself survives every repaint. */
+function _wireLatencyHover(canvas) {
+  if (!canvas || canvas._latHoverWired) return;
+  canvas._latHoverWired = true;
+  canvas.addEventListener('mousemove', (e) => {
+    const points = _latencyPoints;
+    if (!points.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    let best = -1;
+    let bestDist = 80;
+    for (const p of points) {
+      const dx = p.x - x;
+      const dy = p.y - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) { bestDist = d; best = p.idx; }
+    }
+    if (best === -1) {
+      if (_latencyHoverIdx !== -1) {
+        _latencyHoverIdx = -1;
+        drawLatencyChart(canvas.id, _latencySeries, -1);
+      }
+      if (_latencyTip) _latencyTip.classList.remove('show');
+      return;
+    }
+    if (best !== _latencyHoverIdx) {
+      drawLatencyChart(canvas.id, _latencySeries, best);
+    }
+    const p = points[best];
+    const tip = _latencyTipEl(canvas);
+    if (!tip) return;
+    if (p.agg) {
+      tip.textContent = t('chart.latencyAggTip', {
+        when: p.label || '',
+        p95: String(Math.round(p.ms)),
+        avg: String(Math.round(p.avg)),
+        max: String(Math.round(p.max)),
+        count: String(p.count),
+      });
+    } else {
+      const when = p.t === 0 ? 'now' : `${p.t}s`;
+      tip.textContent = t('chart.latencyTip', { when, ms: String(Math.round(p.ms)) });
+    }
+    tip.classList.add('show');
+    const box = canvas.closest('.chart-box');
+    const boxRect = box.getBoundingClientRect();
+    const left = Math.min(Math.max(8, x + 12), boxRect.width - tip.offsetWidth - 8);
+    const top = Math.max(6, y - tip.offsetHeight - 8);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  });
+  canvas.addEventListener('mouseleave', () => {
+    if (_latencyTip) _latencyTip.classList.remove('show');
+    if (_latencyHoverIdx !== -1) {
+      _latencyHoverIdx = -1;
+      drawLatencyChart(canvas.id, _latencySeries, -1);
+    }
+  });
 }
 
 
@@ -1823,16 +2537,20 @@ Object.assign(window, {
   setProfilingMode, profilingMode,
   onDumpTimeRangeChange, closeDumpTimeCustom, resetDumpFilters, setDumpFacet, _syncDumpFacetChips,
   renderPersistence, renderStats, renderProviderBreakdown,
+  renderActivityHeatmap, loadActivityHeatmap, setActivityMetric, setActivityView,
+  setBreakdownMetric, setBreakdownDimension, setBreakdownShowHistorical,
   jumpToRequestLog, backfillDumpLogIds,
   selectAllProfiling, updateProfilingBulk, bulkDownloadProfiling,
   selectAllCapture, updateCaptureBulk, bulkDownloadCapture,
   selectAllDumps, updateDumpBulk, clearDumpSelection, bulkDownloadDumps, bulkDeleteDumps,
-  rebuildMetrics, drawThroughputChart, drawLatencyChart,
-  loadRequestHistogram, drawRequestHistogram, setHistogramRange,
+  rebuildMetrics, drawThroughputChart, drawLatencyChart, setMonitorRange,
+  loadRequestHistogram, renderRequestHistogram, setHistogramRange,
   openTokenUsageModal, setTokenUsageRange, loadTokenUsage,
 });
 
 export { loadMetrics, loadDumps, invalidateDumpCache, renderPersistence, renderStats, renderProviderBreakdown,
+  renderActivityHeatmap, loadActivityHeatmap, setActivityMetric, setActivityView, setBreakdownMetric, setBreakdownDimension,
+  setBreakdownShowHistorical,
   jumpToRequestLog, backfillDumpLogIds,
   selectAllProfiling, updateProfilingBulk, bulkDownloadProfiling,
   selectAllCapture, updateCaptureBulk, bulkDownloadCapture,

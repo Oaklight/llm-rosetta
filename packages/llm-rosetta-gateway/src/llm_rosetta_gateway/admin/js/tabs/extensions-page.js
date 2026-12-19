@@ -34,6 +34,7 @@ import {
 } from '../core/extension-config.js';
 import { normalizeUsedBy, usedByHtml, usedByText, layoutUsedBy } from '../core/used-by.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
+import { loadingStateHtml } from '../core/loading-state.js';
 
 let _view = 'installed';
 let _extensions = [];
@@ -41,6 +42,7 @@ let _shims = [];
 let _shimMeta = {};
 let _updates = {};
 let _loaded = false;
+let _loading = false;
 let _focusExt = null;
 const _openSrcVendors = new Set();
 const _openCards = new Set();
@@ -107,6 +109,10 @@ async function _readInventory() {
 
 /** Read every fact the page paints; the adapter names the endpoints in use. */
 export async function loadExtensionsPage() {
+  if (!_loaded) {
+    _loading = true;
+    renderExtensionsPage();
+  }
   try {
     await _readInventory();
     await readExtensionState();
@@ -124,6 +130,7 @@ export async function loadExtensionsPage() {
     _loaded = true;
     showToast(String(error.message || error), 'error');
   }
+  _loading = false;
   renderExtensionsPage();
   if (_focusExt) _focusCard(_focusExt);
   return _loaded;
@@ -760,6 +767,22 @@ export function renderExtensionsPage() {
         m: ((_catalog() && _catalog().sources) || []).length,
       });
   }
+  const panel = document.getElementById('tab-extensions');
+  if (panel) panel.setAttribute('aria-busy', String(_loading));
+  if (_loading && !_loaded) {
+    if (_view === 'installed') {
+      const grid = document.getElementById('extCardGrid');
+      if (grid) grid.innerHTML = loadingStateHtml();
+    } else if (_view === 'available') {
+      const grid = document.getElementById('extAvailableGrid');
+      if (grid) grid.innerHTML = loadingStateHtml();
+    } else if (_view === 'sources') {
+      const editor = document.getElementById('shimManifestEditor');
+      if (editor) editor.innerHTML = loadingStateHtml();
+    }
+    if (panel) setTimeout(() => layoutUsedBy(panel), 0);
+    return;
+  }
   if (_view === 'installed') {
     const grid = document.getElementById('extCardGrid');
     if (grid) {
@@ -777,7 +800,6 @@ export function renderExtensionsPage() {
   } else if (_view === 'sources') {
     window.renderShimManifestEditor?.();
   }
-  const panel = document.getElementById('tab-extensions');
   if (panel) setTimeout(() => layoutUsedBy(panel), 0);
 }
 

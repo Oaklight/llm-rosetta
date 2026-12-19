@@ -11,7 +11,8 @@
 import { S } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { api, esc } from '../core/utils.js';
-import { cssValue, jsArg } from '../core/html.js';
+import { cssValue, jsArg, raw } from '../core/html.js';
+import { loadingRowHtml } from '../core/loading-state.js';
 import {
   jobActions,
   jobActiveCount,
@@ -30,6 +31,7 @@ import {
 
 const ACTIVE_POLL_MS = 2000;
 const IDLE_POLL_MS = 10000;
+let _jobsLoaded = false;
 
 /**
  * Enter the page: paint once, then keep the self-scheduled poll running.
@@ -67,14 +69,18 @@ function scheduleJobsPoll(active) {
  * visible way to resume it.  The board carries its own Refresh button.
  */
 export async function loadJobs() {
+  const category = S._jobsCategory || 'ops';
+  const body = document.getElementById('jobsBody');
+  if (body && !_jobsLoaded) body.innerHTML = raw(loadingRowHtml(7));
   try {
-    const category = S._jobsCategory || 'ops';
     const data = await api.get(
       `/admin/api/jobs?limit=50&category=${encodeURIComponent(category)}`,
     );
+    _jobsLoaded = true;
     renderJobs(data.jobs || [], data.total, data.active);
     return data;
   } catch (e) {
+    if (body && !_jobsLoaded) renderJobs([], 0, 0);
     return null;
   }
 }
@@ -97,6 +103,7 @@ export function setJobsFilter(view) {
 /** Pick the half of the board (request work or gateway maintenance). */
 export function setJobsCategory(view) {
   S._jobsCategory = view === 'requests' ? 'requests' : 'ops';
+  _jobsLoaded = false;
   const seg = document.getElementById('jobsKindSeg');
   if (seg) {
     seg.querySelectorAll('[data-view]').forEach(el => {

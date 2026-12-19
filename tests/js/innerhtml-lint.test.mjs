@@ -181,7 +181,7 @@ test('admin js: the style and URL census sees every site it saw when the lint wa
   const CENSUS = {
     'components/logo-picker.js::url': 2,
     'components/logo-select.js::url': 1,
-    'components/provider-picker.js::url': 1,
+    'components/provider-logo.js::url': 1,
     'components/test-runner.js::url': 1,
     'components/type-picker.js::url': 1,
     'core/updates.js::url': 1,
@@ -189,9 +189,7 @@ test('admin js: the style and URL census sees every site it saw when the lint wa
     'tabs/extensions-page.js::style': 2,
     'tabs/extensions-page.js::url': 2,
     'tabs/jobs.js::style': 1,
-    'tabs/models.js::url': 1,
     'tabs/providers.js::style': 2,
-    'tabs/providers.js::url': 2,
     'tabs/shims-page.js::style': 2,
     'tabs/shims-page.js::url': 1,
   };

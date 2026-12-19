@@ -7,18 +7,15 @@
  *  label instead of flattening them into the flat list.
  */
 import { S } from '../core/state.js';
-import { logoUrl } from '../core/html.js';
 import { esc } from '../core/utils.js';
 import { addMenuFilter } from '../core/searchable-select.js';
 import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
 import { _providerLogo } from '../tabs/models.js';
+import { logoMarkup } from './provider-logo.js';
 
 /** The logo for *name*, or an empty placeholder when it has none. */
 export function providerLogoHtml(name, cls = 'pp-logo') {
-  const logo = _providerLogo(name);
-  return logo
-    ? `<img class="${cls}" src="${esc(logoUrl(logo))}" alt="" onerror="this.style.display='none'">`
-    : `<span class="${cls} pp-logo-empty"></span>`;
+  return logoMarkup(_providerLogo(name), cls);
 }
 
 function _row(name, onclickJs, muted, label, title) {
