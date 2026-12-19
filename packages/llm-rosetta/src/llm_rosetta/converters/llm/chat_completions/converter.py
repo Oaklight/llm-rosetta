@@ -143,6 +143,32 @@ def _resolve_tool_call_delta(
     return "function", tc_func.get("name", ""), tc_func.get("arguments", "")
 
 
+def _defer_tool_call_until_name(
+    context: StreamContext,
+    tool_call_id: str,
+    tool_name: str,
+    tool_input: str,
+    signature: str | None,
+) -> tuple[str, str | None] | None:
+    """Buffer a fragment until the tool name arrives.
+
+    The source writes different item types for ordinary functions and search.
+    The first id/index fragment cannot yet distinguish them, so its arguments
+    and signature stay buffered.  Returns ``(tool_input, signature)`` once the
+    name is known, or ``None`` while the fragment stays buffered.
+    """
+    pending = context.metadata.setdefault("_pending_tool_arguments", {})
+    signatures = context.metadata.setdefault("_pending_tool_signatures", {})
+    tail = tool_input or ""
+    if not tool_name:
+        if signature:
+            signatures[tool_call_id] = signature
+        pending[tool_call_id] = pending.get(tool_call_id, "") + tail
+        return None
+    combined = pending.pop(tool_call_id, "") + tail
+    return combined, signatures.pop(tool_call_id, None) or signature
+
+
 class ChatCompletionsConverter(BaseConverter):
     """OpenAI Chat Completions API converter.
 
@@ -976,19 +1002,12 @@ class ChatCompletionsConverter(BaseConverter):
             and context is not None
             and context.options.get("wait_for_tool_name")
         ):
-            # The source writes different item types for ordinary functions and
-            # search. The first id/index fragment cannot yet distinguish them.
-            pending = context.metadata.setdefault("_pending_tool_arguments", {})
-            signatures = context.metadata.setdefault("_pending_tool_signatures", {})
-            if not tc_name:
-                if signature:
-                    signatures[effective_tc_id] = signature
-                pending[effective_tc_id] = pending.get(effective_tc_id, "") + (
-                    tc_input or ""
-                )
+            buffered = _defer_tool_call_until_name(
+                context, effective_tc_id, tc_name, tc_input, signature
+            )
+            if buffered is None:
                 return
-            tc_input = pending.pop(effective_tc_id, "") + (tc_input or "")
-            signature = signatures.pop(effective_tc_id, None) or signature
+            tc_input, signature = buffered
         if is_new_call and (tc_id or tc_name or tc_input):
             start_event_tc = ToolCallStartEvent(
                 type="tool_call_start",
