@@ -8,10 +8,15 @@ import { jsArg, html, raw, render } from '../core/html.js';
 import { keysEmptyMessageKey } from '../core/posture.js';
 import { badModelName, keyLimitsMarkHtml, modelTokens, modelsForSave } from '../core/key-limits.js';
 import { validateQuotas } from '../core/quota.js';
+import { loadingRowHtml } from '../core/loading-state.js';
 
 // ===================== API Keys Tab =====================
 
 async function loadKeys() {
+  const loadingBody = document.getElementById('keysTable');
+  if (loadingBody && !(loadingBody.children?.length)) {
+    loadingBody.innerHTML = raw(loadingRowHtml(10));
+  }
   try {
     // Usage is auxiliary — a failure there must not blank the key list.
     const [keysData, usageData] = await Promise.all([

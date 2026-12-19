@@ -20,6 +20,7 @@ import {
 } from '../core/credential.js';
 import { initLogoPicker, setLogoPickerValue, getLogoPickerValue } from '../components/logo-picker.js';
 import { logoMarkup } from '../components/provider-logo.js';
+import { loadingRowHtml, loadingStateHtml } from '../core/loading-state.js';
 import { setTypeTree, getSelectedValue, selectValue, onTypeSelect, createTypePicker } from '../components/type-picker.js';
 import { presetShimFor, initialManual, faceOrigin, afterPresetChange } from '../core/face-origin.js';
 import { buildPresetTypeModel, buildLlmFaceTypeModel, buildEndpointTypeModel, endpointChoiceConfig, shimBrand, shimGroupKey } from '../core/shim-tree.js';
@@ -4295,6 +4296,21 @@ async function runNetDiag() {
 // ── Config loading ──────────────────────────────────────────────────
 
 async function loadConfig(prefetchedData) {
+  if (!S.configData && !prefetchedData) {
+    if (S.currentTab === 'providers') {
+      _applyProviderView();
+      if (_isListView()) {
+        const tbody = document.getElementById('providerTableBody');
+        if (tbody && !(tbody.children?.length)) tbody.innerHTML = raw(loadingRowHtml(6));
+      } else {
+        const grid = document.getElementById('providerGrid');
+        if (grid && !(grid.children?.length)) grid.innerHTML = loadingStateHtml();
+      }
+    } else if (S.currentTab === 'models') {
+      const tbody = document.getElementById('modelTable');
+      if (tbody && !(tbody.children?.length)) tbody.innerHTML = raw(loadingRowHtml(4));
+    }
+  }
   try {
     S.configData = prefetchedData || await api.get('/admin/api/config');
     S._credentialVisible = S.configData.credential_visible !== false;

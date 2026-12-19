@@ -68,7 +68,13 @@ async function _renderMonitorCharts(liveSeries) {
   }
 }
 
+let _metricsInFlight = false;
+
 async function loadMetrics() {
+  // A hidden tab does not need live charts; an overlapping poll would just
+  // queue another request behind the one in flight.
+  if (document.hidden || _metricsInFlight) return;
+  _metricsInFlight = true;
   try {
     const data = await api.get('/admin/api/metrics?seconds=60');
     renderStats(data);
@@ -83,6 +89,7 @@ async function loadMetrics() {
     loadCaptureStatus();
     loadCaptureResults();
   } catch { /* metrics endpoint unavailable — keep stale data */ }
+  finally { _metricsInFlight = false; }
 }
 
 // ===================== 5h / 24h Request Heat Strips =====================
@@ -346,7 +353,7 @@ async function loadProfilingStatus() {
 async function loadProfilingResults() {
   const tbody = document.getElementById('profilingResults');
   const empty = document.getElementById('profilingEmpty');
-  if (tbody && !tbody.children.length) {
+  if (tbody && !(tbody.children?.length)) {
     if (empty) empty.style.display = 'none';
     tbody.innerHTML = raw(loadingRowHtml(8));
   }
@@ -476,7 +483,7 @@ async function loadCaptureStatus() {
 async function loadCaptureResults() {
   const tbody = document.getElementById('captureResults');
   const empty = document.getElementById('captureEmpty');
-  if (tbody && !tbody.children.length) {
+  if (tbody && !(tbody.children?.length)) {
     if (empty) empty.style.display = 'none';
     tbody.innerHTML = raw(loadingRowHtml(7));
   }
@@ -707,7 +714,7 @@ async function renderDumps() {
   }
   const seq = ++_dumpRenderSeq;
   const loadingBody = document.getElementById('dumpTable');
-  if (loadingBody && !loadingBody.children.length) {
+  if (loadingBody && !(loadingBody.children?.length)) {
     loadingBody.innerHTML = raw(loadingRowHtml(8));
   }
   try {
@@ -799,7 +806,7 @@ async function renderDumps() {
         <td class="dump-error" role="cell" aria-labelledby="dumpThError"><span class="dump-error-text" title="${esc(e.response_text||'')}">${esc(errPreview)}</span></td>
         <td class="dump-actions" role="cell" aria-labelledby="dumpThActions" style="white-space:nowrap">
           <button class="btn btn-sm" onclick="viewDump(${jsArg(e.dump_id||e.id)})" title="${esc(t('btn.view'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
-          <button class="btn btn-sm" onclick="downloadDump(${jsArg(e.dump_id||e.id)})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button>${e.request_log_id ? ` <button class="btn btn-sm" onclick="jumpToRequestLog(${jsArg(e.request_log_id)})" title="${esc(t('btn.viewInRequestLog'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>` : ''}
+          <button class="btn btn-sm" onclick="downloadDump(${jsArg(e.dump_id||e.id)})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button>
         </td>
       </tr>`;
     }).join('');
@@ -942,7 +949,8 @@ async function openDumpPage(dumpId) {
       _dumpPageMetaRow(t('dump.metaUpstream'), e.upstream_url),
       _dumpPageMetaRow(t('dump.metaCollisions'), e.tool_name_collisions),
       _dumpPageMetaRow(t('dump.metaDumpId'), e.dump_id || e.id),
-      _dumpPageMetaRow(t('dump.metaRequestLog'), e.request_log_id),
+      _dumpPageMetaRow(t('dump.metaRequestLog'),
+        e.request_log_id || t('dump.logPruned')),
     );
     const stem = `error-dump-${e.model || 'error'}-${e.dump_id || e.id}`;
     const asText = (raw) => {
@@ -975,7 +983,10 @@ async function openDumpPage(dumpId) {
     }
     _setDumpActions(true);
     const logBtn = document.getElementById('dumpPageLogBtn');
-    if (logBtn) logBtn.disabled = !e.request_log_id;
+    if (logBtn) {
+      logBtn.disabled = !e.request_log_id;
+      logBtn.hidden = !e.request_log_id;
+    }
   } catch (err) {
     if (seq !== _dumpPageSeq) return;
     // An id that does not exist is an empty result, not a dump with an error
@@ -1063,7 +1074,8 @@ function downloadDumpPage() {
 function openDumpPageLog() {
   const id = _dumpPageEntry?.request_log_id;
   if (!id) return;
-  closeDumpPage();
+  // Keep the dump open until the log row is found: a pruned row must leave
+  // the operator where they were instead of closing the detail first.
   window.jumpToRequestLog?.(id);
 }
 
@@ -1968,10 +1980,10 @@ function drawLatencyChart(canvasId, series, hoverIdx = -1, aggregated = undefine
     _latencySeries.forEach((entry, si) => {
       const samples = entry.latencies || [];
       if (!samples.length && !(Number(entry.count) > 0)) return;
-      const count = samples.length || (Number(entry.count) || 0);
-      const avg = samples.length
+      const count = Number(entry.count) || samples.length;
+      const avg = Number(entry.avg_ms) || (samples.length
         ? samples.reduce((a, b) => a + b, 0) / samples.length
-        : (Number(entry.avg_ms) || 0);
+        : 0);
       const xStart = padL + si * stepW;
       const spread = Math.max(0, stepW - 2);
       buckets.push({ t: entry.t, avg, count, x: xStart + stepW / 2, errors: Number(entry.errors) || 0 });
@@ -2312,7 +2324,9 @@ function jumpToRequestLog(requestLogId) {
     S.logOffset = Math.floor(offset / pageSize) * pageSize;
     S._keepLogOffset = true;
     // The log panel may be showing dumps or ops; the jump is to the request
-    // list, so put that view up first.
+    // list, so put that view up first.  Close an open dump overlay only after
+    // the row was found.
+    if (document.getElementById('dumpPage')?.hidden === false) closeDumpPage();
     if (S._logView !== 'requests') window.switchLogView?.('requests');
     goToTab('observability', function() {
       ['filterModel','filterProvider','filterStatus','filterApiKey'].forEach(function(id) {
@@ -2506,6 +2520,12 @@ async function _watchDumpDeleteJob(jobId) {
   renderDumps();
   loadMetrics();
   window.loadJobs?.();
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.currentTab === 'dashboard') loadMetrics();
+  });
 }
 
 // ===================== Window globals =====================

@@ -11,6 +11,7 @@ This module is framework-agnostic and can be used by any consumer
 from __future__ import annotations
 
 import time
+from random import randrange
 from collections.abc import AsyncIterator, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,12 @@ from typing import Any
 # ---------------------------------------------------------------------------
 # Rolling time-series window
 # ---------------------------------------------------------------------------
+
+
+#: Raw latency samples kept per second for the live scatter chart.  The count
+#: and average stay exact; the samples are reservoir-sampled so memory and the
+#: metrics response stay bounded under high concurrency.
+_LATENCY_SAMPLE_LIMIT = 64
 
 
 @dataclass
@@ -51,9 +58,22 @@ class _RollingWindow:
         if bucket is None:
             bucket = _Bucket()
             self._buckets[key] = bucket
+            # The dashboard reads prune lazily; without a write-side sweep a
+            # gateway nobody watches would keep one bucket per active second
+            # forever.
+            if len(self._buckets) > self._window + 2:
+                cutoff = key - self._window
+                for old_key in [k for k in self._buckets if k < cutoff]:
+                    del self._buckets[old_key]
         bucket.count += 1
         bucket.total_duration_ms += duration_ms
-        bucket.latencies.append(round(duration_ms, 2))
+        rounded = round(duration_ms, 2)
+        if len(bucket.latencies) < _LATENCY_SAMPLE_LIMIT:
+            bucket.latencies.append(rounded)
+        else:
+            idx = randrange(bucket.count)
+            if idx < _LATENCY_SAMPLE_LIMIT:
+                bucket.latencies[idx] = rounded
         if is_error:
             bucket.error_count += 1
 

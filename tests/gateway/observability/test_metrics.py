@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from llm_rosetta_gateway.observability import MetricsCollector
 from llm_rosetta_gateway.observability.metrics import _RollingWindow
 
@@ -384,3 +386,26 @@ class TestDailyActivity:
 
         provider_report = m.daily_activity_report(days=3, provider="P1", now=now)
         assert provider_report["totals"]["total_tokens"] == 30
+
+
+class TestRollingWindowBounded:
+    def test_latencies_are_reservoir_sampled_but_count_is_exact(self):
+        w = _RollingWindow()
+        for i in range(500):
+            w.record(float(i), is_error=(i % 50 == 0))
+        bucket = next(b for b in w.get_series(seconds=2) if b["count"])
+        assert bucket["count"] == 500
+        assert bucket["errors"] == 10
+        assert len(bucket["latencies"]) <= 64
+        assert bucket["avg_ms"] == pytest.approx(sum(range(500)) / 500, abs=0.01)
+
+    def test_buckets_are_pruned_on_write_without_a_dashboard_reader(self, monkeypatch):
+        from llm_rosetta_gateway.observability import metrics as mod
+
+        now = [1000.0]
+        monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
+        w = _RollingWindow(window_seconds=5)
+        for step in range(30):
+            now[0] = 1000.0 + step
+            w.record(10.0)
+        assert len(w._buckets) <= 7

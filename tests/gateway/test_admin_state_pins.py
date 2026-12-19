@@ -361,3 +361,28 @@ async def test_the_job_routes_say_when_there_is_no_manager() -> None:
     assert _body(response) == {"error": "Background jobs require persistence"}
     cleared = await observability.clear_requests(_request(fake_app()))
     assert cleared.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_monitor_series_cache_shares_repeated_polls() -> None:
+    class _CountingPersistence(_Persistence):
+        calls = 0
+
+        async def query_monitor_series(self, minutes: int, buckets: int) -> dict:
+            self.calls += 1
+            return {"minutes": minutes, "buckets": buckets, "calls": self.calls}
+
+    persistence = _CountingPersistence()
+    app = fake_app(persistence=persistence)
+    first = _body(
+        await observability.get_monitor_series(
+            _request(app, query={"minutes": "60", "buckets": "60"})
+        )
+    )
+    second = _body(
+        await observability.get_monitor_series(
+            _request(app, query={"minutes": "60", "buckets": "60"})
+        )
+    )
+    assert first == second
+    assert persistence.calls == 1

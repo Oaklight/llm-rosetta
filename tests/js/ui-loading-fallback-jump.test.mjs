@@ -83,3 +83,11 @@ test('request log token cells stay on one line', () => {
   assert.match(LOGS_JS, /class="log-token-sub is-reasoning"/);
   assert.match(CSS, /#requestLogTable \.log-tokens \{ font-size:12px; white-space:nowrap; \}/);
 });
+
+
+test('dashboard polling pauses when hidden and polls do not overlap', () => {
+  assert.match(DASHBOARD, /if \(document\.hidden \|\| _metricsInFlight\) return;/);
+  assert.match(DASHBOARD, /finally \{ _metricsInFlight = false; \}/);
+  assert.match(DASHBOARD, /document\.addEventListener\('visibilitychange'/);
+  assert.match(DASHBOARD, /Number\(entry\.avg_ms\)/);
+});

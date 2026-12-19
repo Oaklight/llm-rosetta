@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
@@ -156,6 +157,34 @@ async def _persistence_snapshot(persistence: Any) -> dict[str, Any] | None:
         return None
 
 
+_QUERY_CACHE_TTL = 10.0
+
+
+async def _cached_query(persistence: Any, key: tuple[Any, ...], producer: Any) -> Any:
+    """Share an expensive dashboard aggregate across polls for a few seconds.
+
+    The dashboard refreshes every few seconds and several operators can have
+    it open at once; the log-backed monitor and 24h token queries do not need
+    to scan the same rows for every caller.  The cache lives on the
+    persistence instance so it is released with the gateway app.
+    """
+    cache = getattr(persistence, "_admin_query_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        setattr(persistence, "_admin_query_cache", cache)
+    now = time.monotonic()
+    hit = cache.get(key)
+    if hit is not None and now - hit[0] < _QUERY_CACHE_TTL:
+        return hit[1]
+    value = await producer()
+    if len(cache) >= 32:
+        for old_key, (stamp, _) in list(cache.items()):
+            if now - stamp >= _QUERY_CACHE_TTL:
+                cache.pop(old_key, None)
+    cache[key] = (now, value)
+    return value
+
+
 async def get_metrics(request: Any) -> Response:
     """Return a full metrics snapshot."""
     metrics = admin_context(request).metrics()
@@ -169,7 +198,13 @@ async def get_metrics(request: Any) -> Response:
         snap["persistence"] = persistence_snap
 
     if persistence is not None:
-        snap.update(await persistence.query_rolling_24h_tokens())
+        snap.update(
+            await _cached_query(
+                persistence,
+                ("rolling_24h",),
+                persistence.query_rolling_24h_tokens,
+            )
+        )
 
     # Include circuit breaker states when the feature is enabled
     config: GatewayConfig | None = admin_context(request).served_config()
@@ -226,7 +261,13 @@ async def get_request_histogram(request: Any) -> Response:
         return JSONResponse(
             {"error": "minutes and buckets must be integers"}, status_code=400
         )
-    return JSONResponse(await persistence.query_request_histogram(minutes, buckets))
+    return JSONResponse(
+        await _cached_query(
+            persistence,
+            ("histogram", minutes, buckets),
+            lambda: persistence.query_request_histogram(minutes, buckets),
+        )
+    )
 
 
 async def get_monitor_series(request: Any) -> Response:
@@ -249,7 +290,13 @@ async def get_monitor_series(request: Any) -> Response:
         return JSONResponse(
             {"error": "minutes and buckets must be integers"}, status_code=400
         )
-    return JSONResponse(await persistence.query_monitor_series(minutes, buckets))
+    return JSONResponse(
+        await _cached_query(
+            persistence,
+            ("monitor", minutes, buckets),
+            lambda: persistence.query_monitor_series(minutes, buckets),
+        )
+    )
 
 
 async def get_circuit_breaker_states(request: Any) -> Response:
