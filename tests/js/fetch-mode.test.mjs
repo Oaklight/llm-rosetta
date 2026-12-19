@@ -91,3 +91,23 @@ test('the mode control and alias error have styles and both languages', () => {
     assert.ok(occurrences >= 2, `${key} is in both dictionaries`);
   }
 });
+
+test('duplicate upstream aliases are hinted and alias collisions prompt a merge', () => {
+  const render = bodyOf(FETCH, 'function renderFetchedModels()');
+  assert.match(render, /_duplicateAliasesFor\(/);
+  assert.match(render, /fetch\.sameUpstreamWarning/);
+  assert.match(render, /fetch-dup-warning/);
+  const bulk = bodyOf(FETCH, 'async function bulkAddFetchedModels()');
+  assert.match(bulk, /confirm\.fetchMergeExisting/);
+  assert.match(bulk, /mergeRows/);
+  assert.match(bulk, /entry\.upstream_model = _fetchUpstreamTarget\(m\)/);
+  assert.match(bulk, /appendBoxes/);
+  for (const key of [
+    'confirm.fetchMergeExisting', 'fetch.sameUpstreamWarning',
+    'model.sameUpstreamWarning', 'confirm.mergeModelPreview',
+    'toast.modelMergedSummary',
+  ]) {
+    const occurrences = I18N.split(`'${key}':`).length - 1;
+    assert.ok(occurrences >= 2, `${key} is in both dictionaries`);
+  }
+});

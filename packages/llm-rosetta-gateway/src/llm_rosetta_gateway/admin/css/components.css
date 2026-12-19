@@ -2058,6 +2058,7 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-row-head input[type="checkbox"] { flex-shrink:0;width:15px;height:15px; }
 .fetch-row-id { font-family:var(--mono); }
 .fetch-upstream { font-size:11px;color:var(--text-dim); }
+.fetch-dup-warning { font-size:11px;color:var(--warn,var(--text-dim)); }
 .existing-tag,.add-provider-tag,.new-model-tag { font-size:11px;color:var(--text-dim); }
 .add-provider-tag { color:var(--info); }
 .new-model-tag { color:var(--accent); }
@@ -2066,6 +2067,7 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-mode input { margin:0; }
 .fetch-alias-error { color:var(--neg);font-size:10px;white-space:nowrap; }
 .fetch-row.is-invalid .fetch-alias-input { border-color:var(--neg); }
+.model-dup-warning { margin-top:4px;font-size:11px;color:var(--warn,var(--text-dim)); }
 /* One row's options are open at a time: clicking another row collapses the
    previous one, so a long selected list stays compact. */
 .fetch-row-options { display:none;flex-direction:column;align-items:flex-start;gap:6px;margin:2px 0 4px 31px;font-size:11px;color:var(--text-dim); }

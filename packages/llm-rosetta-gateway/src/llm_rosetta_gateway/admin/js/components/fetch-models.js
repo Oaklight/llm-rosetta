@@ -1,7 +1,7 @@
 // Side-effect-only module: exposes functions via window.* for inline HTML handlers.
 import { S } from '../core/state.js';
 import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, closeModal, esc, openMenu, closeMenus } from '../core/utils.js';
+import { api, showToast, closeModal, confirmDialog, esc, openMenu, closeMenus } from '../core/utils.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from './provider-picker.js';
 import { typeMark } from '../core/type-switch.js';
 import { splitChannelId } from '../core/provider-groups.js';
@@ -283,6 +283,52 @@ function _getExistingProviders(entry) {
   return [];
 }
 
+/** Every routing lane an existing model entry declares. */
+function _existingModelLanes(entry) {
+  if (!entry) return [];
+  if (typeof entry === 'string') return [{provider: entry, upstream: null}];
+  if (Array.isArray(entry.providers)) {
+    return entry.providers.map((p) => (
+      typeof p === 'string'
+        ? {provider: p, upstream: null}
+        : {provider: p?.name || '', upstream: p?.upstream_model || null}
+    )).filter((lane) => lane.provider);
+  }
+  if (entry.provider) return [{provider: entry.provider, upstream: entry.upstream_model || null}];
+  return [];
+}
+
+/** The upstream model a fetched row's lane will ask its provider for. */
+function _fetchUpstreamTarget(modelId) {
+  return (S._fetchUpstreamMap && S._fetchUpstreamMap[modelId]) || modelId;
+}
+
+/** Other aliases that already use the same provider + upstream model. */
+function _duplicateAliasesFor(provider, upstream, excludeNames) {
+  const models = (S.configData && S.configData.models) || {};
+  const excluded = excludeNames instanceof Set ? excludeNames : new Set(excludeNames || []);
+  const found = [];
+  for (const [alias, entry] of Object.entries(models)) {
+    if (excluded.has(alias)) continue;
+    for (const lane of _existingModelLanes(entry)) {
+      if (lane.provider !== provider) continue;
+      if (String(lane.upstream || alias) === String(upstream)) {
+        found.push(alias);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** The effective alias a fetched checkbox row will be saved under. */
+function _fetchRowAlias(cb, prefix) {
+  const m = cb.value;
+  const meta = _fetchRowMeta(m);
+  if (meta.aliasEdited) return String(meta.alias || '').trim();
+  return prefix ? prefix + m : m;
+}
+
 function _fetchRowMeta(modelId) {
   return (S._fetchRowMeta && S._fetchRowMeta[modelId]) || {};
 }
@@ -358,6 +404,17 @@ function renderFetchedModels() {
     const exists = !!entry && providerAlreadyPresent;
     const upstreamId = S._fetchUpstreamMap ? S._fetchUpstreamMap[m] : '';
     const upstreamHint = upstreamId ? ` <span class="fetch-upstream">→ ${esc(upstreamId)}</span>` : '';
+    const dupAliases = _duplicateAliasesFor(
+      S._fetchProvider,
+      _fetchUpstreamTarget(m),
+      new Set([displayName]),
+    );
+    const dupText = dupAliases.length
+      ? t('fetch.sameUpstreamWarning', {aliases: dupAliases.join(', ')})
+      : '';
+    const dupHint = dupText
+      ? ` <span class="fetch-dup-warning" title="${esc(dupText)}">⚠ ${esc(dupText)}</span>`
+      : '';
     const meta = _fetchRowMeta(m);
     const choice = canAddProvider && meta.mode === 'new' ? 'new' : 'append';
     const checked = Object.prototype.hasOwnProperty.call(meta, 'checked') ? !!meta.checked : exists;
@@ -409,7 +466,7 @@ function renderFetchedModels() {
       <div class="fetch-row-head" role="button" tabindex="0" aria-expanded="${esc(expanded ? 'true' : 'false')}" onclick="toggleFetchRowExpand(event,${jsArg(m)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFetchRowExpand(event,${jsArg(m)})}">
         <input type="checkbox" class="fetch-row-check" value="${esc(m)}" onchange="onFetchModelToggle(this)"${attrs}>
         <span class="fetch-row-toggle" aria-hidden="true">▸</span>
-        <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${tag}
+        <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${raw(dupHint)}${tag}
       </div>
       <div class="fetch-row-options">
         <div class="fetch-row-line">${raw(modeHtml)}<label class="fetch-alias-wrap"><span>${esc(t('fetch.alias'))}</span>${raw(aliasField)}<span class="fetch-alias-error" data-alias-error></span></label></div>
@@ -462,12 +519,11 @@ function updateFetchCount() {
     let error = '';
     if (!alias) {
       error = t('fetch.aliasRequired');
-    } else if (Object.prototype.hasOwnProperty.call(existingModels, alias)) {
-      error = collision && alias === displayName
-        ? t('fetch.aliasRequired')
-        : t('fetch.aliasExists');
     }
-    newRows.push({ m, alias, error });
+    // An alias that hits an existing model is not rejected: Apply will ask
+    // to merge this provider's lane into that model instead of overwriting it.
+    const mergeTarget = Object.prototype.hasOwnProperty.call(existingModels, alias);
+    newRows.push({ m, alias, error, mergeTarget });
   }
   const byAlias = new Map();
   for (const item of newRows) {
@@ -511,31 +567,56 @@ async function bulkAddFetchedModels() {
     // mode chooses between appending this provider there (models_append) and
     // creating a separately named model (models, with metadata.alias).
     const checkedBoxes = [...document.querySelectorAll('#fetchModelsList .fetch-row-check:checked:not([data-exists="true"])')];
-    const toAddBoxes = checkedBoxes.filter(cb =>
+    const existingModels = (S.configData && S.configData.models) || {};
+    let toAddBoxes = checkedBoxes.filter(cb =>
       cb.dataset.canAdd !== 'true' || _fetchRowMeta(cb.value).mode === 'new'
     );
     const toAppendBoxes = checkedBoxes.filter(cb =>
       cb.dataset.canAdd === 'true' && _fetchRowMeta(cb.value).mode !== 'new'
     );
+    // "New model" under an alias that already exists is a merge, not an
+    // overwrite: ask first, then route those rows through models_append.
+    const mergeRows = [];
+    toAddBoxes = toAddBoxes.filter((cb) => {
+      const alias = _fetchRowAlias(cb, prefix);
+      if (!alias || !Object.prototype.hasOwnProperty.call(existingModels, alias)) return true;
+      mergeRows.push({cb, alias});
+      return false;
+    });
+    const mergeAliases = [...new Set(mergeRows.map((row) => row.alias))];
+    if (mergeAliases.length > 0) {
+      const ok = await confirmDialog(t('confirm.fetchMergeExisting', {
+        names: mergeAliases.join(', '),
+        provider: S._fetchProvider,
+      }));
+      if (!ok) return;
+    }
+    const mergeAliasByModel = new Map(mergeRows.map((row) => [row.cb.value, row.alias]));
+    const appendBoxes = toAppendBoxes.concat(mergeRows.map((row) => row.cb));
     const toRemove = [...document.querySelectorAll('#fetchModelsList .fetch-row-check[data-exists="true"]:not(:checked)')].map(cb => {
       return prefix ? prefix + cb.value : cb.value;
     });
     const toAdd = toAddBoxes.map(cb => cb.value);
-    const toAppend = toAppendBoxes.map(cb => cb.value);
+    const toAppend = appendBoxes.map(cb => cb.value);
     const metadata = {};
-    const recordMeta = (cb) => {
+    const recordMeta = (cb, mergeAlias = '') => {
       const m = cb.value;
       const meta = _fetchRowMeta(m);
       const row = cb.closest('.fetch-row');
       const caps = [...(row?.querySelectorAll('.fetch-row-cap:checked') || [])].map(x => x.dataset.cap);
       const rowType = _fetchRowType(meta);
       const entry = { type: rowType };
-      if (meta.aliasEdited && (meta.alias || '').trim()) entry.alias = meta.alias.trim();
+      if (mergeAlias) {
+        entry.alias = mergeAlias;
+        entry.upstream_model = _fetchUpstreamTarget(m);
+      } else if (meta.aliasEdited && (meta.alias || '').trim()) {
+        entry.alias = meta.alias.trim();
+      }
       entry.capabilities = rowType === 'llm' ? (caps.length ? caps : ['text']) : [rowType];
       metadata[m] = entry;
     };
-    toAddBoxes.forEach(recordMeta);
-    toAppendBoxes.forEach(recordMeta);
+    toAddBoxes.forEach(cb => recordMeta(cb));
+    appendBoxes.forEach(cb => recordMeta(cb, mergeAliasByModel.get(cb.value) || ''));
 
     let outcome = bulkAddOutcome(null);
     let removedCount = 0;
