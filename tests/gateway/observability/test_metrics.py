@@ -409,3 +409,42 @@ class TestRollingWindowBounded:
             now[0] = 1000.0 + step
             w.record(10.0)
         assert len(w._buckets) <= 7
+
+
+class TestDailyDimensionBounds:
+    def test_model_keys_are_truncated_and_capped(self):
+        c = MetricsCollector()
+
+        def record(name: str) -> None:
+            c.record_request(
+                model=name,
+                source="s",
+                target="t",
+                status_code=200,
+                duration_ms=1.0,
+                is_stream=False,
+            )
+
+        long_name = "m" * 500
+        record(long_name)
+        day = c.daily_activity[c._today_utc()]
+        saved = next(iter(day["by_model"]))
+        assert len(saved) <= 128
+        assert day["by_model"][saved]["request_count"] == 1
+
+        for i in range(260):
+            record(f"model-{i}")
+        day = c.daily_activity[c._today_utc()]
+        assert len(day["by_model"]) <= 202
+        assert "other" in day["by_model"]
+        assert day["by_model"]["other"]["request_count"] >= 1
+
+    def test_malformed_persisted_dimension_values_are_ignored(self):
+        raw = {
+            "request_count": 2,
+            "by_model": {"good": {"request_count": 2}, "bad": "oops"},
+        }
+        copied = MetricsCollector._copy_daily_day(raw)
+        assert set(copied["by_model"]) == {"good"}
+        assert copied["by_model"]["good"]["request_count"] == 2
+        assert copied["by_model"]["good"]["error_count"] == 0
