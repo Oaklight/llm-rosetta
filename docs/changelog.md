@@ -8,6 +8,34 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [Unreleased]
 
+## v0.14.1 — 2026-12-19
+
+### Added
+- **Rolled-up monitor history** ([#2133](https://github.com/Oaklight/llm-rosetta/pull/2133)): throughput and latency windows for 60s, 5m, 1h and 24h are served from in-memory minute buckets and a persisted `monitor_rollup` table (migration v20), so opening a longer window no longer scans the request log.
+- **Dashboard token usage and localized charts**: a token-usage chart joins the dashboard, and the monitor window, activity range, legend and related labels follow the panel language.
+- **Admin console refinements**: the provider grid/list, quota bars, API keys table, fetch-model drawer, error-dump toolbar and background-jobs tables gained the redesigned layout, pagination and controls. The API keys table gains a limits column, centered columns and zero-padded dates.
+- **Filter toolbars and reset controls**: list views share one filter toolbar with a Reset control. Reset clears searchable selects, typed custom values and menu search text as well as the selected values.
+- **Credential controls in the admin panel**: provider credential switches persist optimistically and coalesce bursts, and the provider editor previews rename merges and flags duplicate upstream aliases.
+- **Machine-readable config commands**: `gateway config show` returns the full document, `gateway config apply --replace` writes it, `gateway credential --json` serves machine callers, and `gateway key` manages keys from the CLI. Config references, schema version and provider state directories are exposed.
+- **Dark-mode logos and theme schemes**: provider logos have a dark variant, contrast-aware tiles and a swatch scheme picker. The provider editor no longer shows a separate dark-logo picker box.
+- **First-event deadline and stream failover**: transport failures, pre-event resets and header waits fail over or retry before the first stream event, including across MCP and agent startup.
+- **IR safety checks**: CI requires an `IR_VERSION` rise for a breaking IR model change, and the gateway asserts the core IR level at startup.
+
+### Changed
+- **Extension authoring rejects `model_utils.py`** as a reserved module name, including in the shim tree contract and `ext check`.
+- **Offline and CLI config changes are audited**, and `gateway config show` never migrates the config file.
+
+### Fixed
+- **Tool-call history and reasoning across conversions**: custom tool history replays as functions where required, replayed custom history no longer mutates the IR, Gemini tool-call signatures survive Chat conversion and replay, and native reasoning summaries and absent refusals are preserved per source and target.
+- **Open Responses streaming and client tool search**: refusal deltas route to their original blocks, terminal refusal text is recovered, stream folds are isolated per choice, and client-executed searches stay with the caller while function-target search round-trips.
+- **Failover and credential handling**: a credential refusal skips sibling channels, untried credentials stay available across group failover, refresh is scheduled by deadline with absolute deadlines and cancelled exchanges drained, and circuit breakers are admitted and accounted per provider attempt.
+- **Request log and routing**: stale request-log aliases clear on failover, routing loops are reported only for gateway-bound providers with normalized host matching, and a pre-routing refusal is logged.
+- **Docker, HOME and extension paths**: named home paths resolve against container accounts, binary entrypoints and direct CLI tools share one ROOT, and relative entrypoints are normalized before lookup.
+- **Admin fixes**: edited dialogs stay open on backdrop clicks, pending selections and one-time key dismissal are guarded, the active route survives sign-in, searchable filter resets clear all state, a failed error-dump jump explains that the dump may have been cleared or pruned, and failed logo fetches are cached to stop re-render flicker.
+
+### Infrastructure
+- **CI and release**: lint is split from a Python 3.10–3.14 test matrix, a release takes separate gateway and core versions, and the update probe answers per distribution.
+
 ## v0.14.0 — 2026-12-10
 
 ### Added
