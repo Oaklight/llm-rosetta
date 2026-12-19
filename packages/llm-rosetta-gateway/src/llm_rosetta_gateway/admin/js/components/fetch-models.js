@@ -115,6 +115,7 @@ function openFetchModelsModal(presetProvider) {
   S._fetchProvider = '';
   _fetchExpanded = null;
   document.getElementById('fetchModelsContent').style.display = 'none';
+  toggleFetchBatch(true);
   document.getElementById('fetchModelsLoading').style.display = 'none';
   document.getElementById('fetchModelsError').style.display = 'none';
   document.getElementById('fetchPrefix').value = '';
@@ -132,6 +133,14 @@ function openFetchModelsModal(presetProvider) {
   openModal('fetchModelsModal');
   // The group card's per-channel Fetch action opens this modal on its channel.
   if (presetProvider) selectFetchProvider(presetProvider);
+}
+
+function _autoCheckFetchRow(row) {
+  if (!row) return;
+  const cb = row.querySelector('.fetch-row-check');
+  if (!cb || cb.dataset.exists === 'true' || cb.checked) return;
+  cb.checked = true;
+  _setFetchRowMeta(row.dataset.model, { checked: true });
 }
 
 function onFetchTypeChange() {
@@ -167,7 +176,9 @@ function onFetchPrefixChange() {
 }
 function onFetchModelToggle(cb) {
   _setFetchRowMeta(cb.value, { checked: cb.checked });
-  setFetchExpanded(cb.checked ? cb.value : (_fetchExpanded === cb.value ? null : _fetchExpanded));
+  const row = cb.closest('.fetch-row');
+  const readonly = row?.dataset.ro === 'true';
+  setFetchExpanded(cb.checked && !readonly ? cb.value : (_fetchExpanded === cb.value ? null : _fetchExpanded));
   updateFetchCount();
 }
 
@@ -182,11 +193,13 @@ function setFetchExpanded(modelId) {
 }
 function toggleFetchRowExpand(event, modelId) {
   if (event?.target?.closest?.('input,button,select,textarea,a')) return;
+  if (event?.target?.closest?.('.fetch-row')?.dataset.ro === 'true') return;
   setFetchExpanded(_fetchExpanded === modelId ? null : modelId);
 }
 window.toggleFetchRowExpand = toggleFetchRowExpand;
 function onFetchAliasInput(input) {
   _setFetchRowMeta(input.dataset.model, { alias: input.value, aliasEdited: true });
+  _autoCheckFetchRow(input.closest('.fetch-row'));
   updateFetchCount();
 }
 function onFetchModeChange(radio) {
@@ -203,7 +216,7 @@ function onFetchModeChange(radio) {
     mode,
     alias: '',
     aliasEdited: mode === 'new',
-    checked: !!checked,
+    checked: row?.querySelector('.fetch-row-check')?.dataset.exists === 'true' ? !!checked : true,
   });
   renderFetchedModels();
 }
@@ -215,6 +228,7 @@ function onFetchRowCap(input) {
     capabilities: caps.length ? caps : ['text'],
     capsEdited: true,
   });
+  _autoCheckFetchRow(row);
   updateFetchCount();
 }
 
@@ -267,7 +281,7 @@ async function doFetchModels() {
       document.getElementById('fetchModelsError').style.display = 'block';
       return;
     }
-    document.getElementById('fetchModelsContent').style.display = 'block';
+    document.getElementById('fetchModelsContent').style.display = 'flex';
     renderFetchedModels();
   } catch (e) {
     document.getElementById('fetchModelsLoading').style.display = 'none';
@@ -368,6 +382,7 @@ function onFetchRowTypeChange(input) {
   if (!row) return;
   const modelId = row.dataset.model;
   _setFetchRowMeta(modelId, { type: input.value, typeEdited: true });
+  _autoCheckFetchRow(row);
   const list = document.getElementById('fetchModelsList');
   const top = list ? list.scrollTop : 0;
   renderFetchedModels();
@@ -400,8 +415,13 @@ function renderFetchedModels() {
     const entry = existingModels[displayName];
     const existingProviders = _getExistingProviders(entry);
     const providerAlreadyPresent = existingProviders.includes(S._fetchProvider);
+    const meta = _fetchRowMeta(m);
+    // An existing row is a read-only marker unless the operator asks to add
+    // this upstream again under a fresh alias (`重新添加`).
+    const entryExists = !!entry && providerAlreadyPresent;
+    const reAdd = entryExists && meta.reAdd === true;
     const canAddProvider = !!entry && !providerAlreadyPresent;
-    const exists = !!entry && providerAlreadyPresent;
+    const exists = entryExists && !reAdd;
     const upstreamId = S._fetchUpstreamMap ? S._fetchUpstreamMap[m] : '';
     const upstreamHint = upstreamId ? ` <span class="fetch-upstream">→ ${esc(upstreamId)}</span>` : '';
     const dupAliases = _duplicateAliasesFor(
@@ -415,7 +435,6 @@ function renderFetchedModels() {
     const dupHint = dupText
       ? ` <span class="fetch-dup-warning" title="${esc(dupText)}">⚠ ${esc(dupText)}</span>`
       : '';
-    const meta = _fetchRowMeta(m);
     const choice = canAddProvider && meta.mode === 'new' ? 'new' : 'append';
     const checked = Object.prototype.hasOwnProperty.call(meta, 'checked') ? !!meta.checked : exists;
     const alias = (exists || (canAddProvider && choice === 'append'))
@@ -425,6 +444,7 @@ function renderFetchedModels() {
     const caps = _fetchRowCaps(meta, rowType);
     const locked = exists || (canAddProvider && choice === 'append');
     const expanded = _fetchExpanded === m;
+    const custom = !!(meta.typeEdited || meta.capsEdited || meta.aliasEdited || meta.mode);
 
     let attrs = '';
     let tag = '';
@@ -433,6 +453,9 @@ function renderFetchedModels() {
       attrs = (checked ? ' checked' : '') + ' data-exists="true"';
       tag = ` <span class="exists-tag">${t('fetch.exists')}</span>`;
       style = ' style="opacity:0.6"';
+    } else if (reAdd) {
+      attrs = (checked ? ' checked' : '') + ' data-readd="true"';
+      tag = ` <span class="new-model-tag">${esc(t('fetch.newModel'))}</span>`;
     } else if (canAddProvider) {
       attrs = (checked ? ' checked' : '') + ' data-can-add="true"' +
         ` data-mode="${esc(choice)}"`;
@@ -458,15 +481,21 @@ function renderFetchedModels() {
         '</div>'
       : '';
     const typeHtml = _fetchRowTypeHtml(m, rowType);
-    const placeholder = canAddProvider ? t('fetch.newAliasPlaceholder') : displayName;
+    const placeholder = (canAddProvider || reAdd) ? t('fetch.newAliasPlaceholder') : displayName;
     const aliasField = locked
       ? `<span class="fetch-alias-fixed">${esc(alias)}</span>`
       : `<input class="fetch-alias-input" data-model="${esc(m)}" value="${esc(alias)}" placeholder="${esc(placeholder)}" oninput="onFetchAliasInput(this)">`;
-    return `<div class="fetch-row${esc(expanded ? ' is-expanded' : '')}" data-model="${esc(m)}"${style}>
-      <div class="fetch-row-head" role="button" tabindex="0" aria-expanded="${esc(expanded ? 'true' : 'false')}" onclick="toggleFetchRowExpand(event,${jsArg(m)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFetchRowExpand(event,${jsArg(m)})}">
+    const reAddBtn = entryExists && !reAdd
+      ? ` <button type="button" class="btn btn-sm fetch-readd-btn" title="${esc(t('fetch.addAgainHint'))}" onclick="event.stopPropagation();startFetchReAdd(event,${jsArg(m)})">${esc(t('fetch.addAgain'))}</button>`
+      : '';
+    const headAttrs = exists
+      ? ` title="${esc(t('fetch.existsReadOnly'))}"`
+      : ` role="button" tabindex="0" aria-expanded="${esc(expanded ? 'true' : 'false')}" onclick="toggleFetchRowExpand(event,${jsArg(m)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFetchRowExpand(event,${jsArg(m)})}"`;
+    return `<div class="fetch-row${esc(expanded ? ' is-expanded' : '')}${esc(exists ? ' is-readonly' : '')}" data-model="${esc(m)}" data-ro="${esc(exists ? 'true' : 'false')}"${style}>
+      <div class="fetch-row-head"${raw(headAttrs)}>
         <input type="checkbox" class="fetch-row-check" value="${esc(m)}" onchange="onFetchModelToggle(this)"${attrs}>
         <span class="fetch-row-toggle" aria-hidden="true">▸</span>
-        <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${raw(dupHint)}${tag}
+        <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${raw(dupHint)}${tag}${custom ? ` <span class="fetch-custom-tag">${esc(t('fetch.customBadge'))}</span>` : ''}${raw(reAddBtn)}
       </div>
       <div class="fetch-row-options">
         <div class="fetch-row-line">${raw(modeHtml)}<label class="fetch-alias-wrap"><span>${esc(t('fetch.alias'))}</span>${raw(aliasField)}<span class="fetch-alias-error" data-alias-error></span></label></div>
@@ -551,10 +580,48 @@ function updateFetchCount() {
   });
   const hasChanges = uncheckedExists.length > 0 || addCount > 0 || appendCount > 0;
   document.getElementById('fetchCount').textContent = t('fetch.count', {checked: checked.length, total: all.length});
+  const overridden = checked.filter((cb) => {
+    if (cb.dataset.exists === 'true') return false;
+    const meta = _fetchRowMeta(cb.value);
+    return !!(meta.typeEdited || meta.capsEdited || meta.aliasEdited || meta.mode);
+  }).length;
+  const overrideEl = document.getElementById('fetchBatchOverrides');
+  if (overrideEl) {
+    overrideEl.textContent = overridden > 0
+      ? t('fetch.batchOverrideCount', {count: overridden})
+      : '';
+  }
   const btn = document.getElementById('fetchAddBtn');
   btn.disabled = !hasChanges || invalid.size > 0;
   btn.textContent = t('btn.applyChanges');
 }
+
+function startFetchReAdd(event, modelId) {
+  event?.stopPropagation?.();
+  if (!modelId) return;
+  _setFetchRowMeta(modelId, {
+    reAdd: true,
+    checked: true,
+    mode: 'new',
+    alias: '',
+    aliasEdited: true,
+  });
+  const list = document.getElementById('fetchModelsList');
+  const top = list ? list.scrollTop : 0;
+  renderFetchedModels();
+  if (list) list.scrollTop = top;
+}
+window.startFetchReAdd = startFetchReAdd;
+
+function toggleFetchBatch(force) {
+  const wrap = document.getElementById('fetchBatch');
+  if (!wrap) return;
+  const collapsed = wrap.classList.contains('is-collapsed');
+  const open = typeof force === 'boolean' ? force : collapsed;
+  wrap.classList.toggle('is-collapsed', !open);
+  document.getElementById('fetchBatchToggle')?.setAttribute('aria-expanded', String(open));
+}
+window.toggleFetchBatch = toggleFetchBatch;
 
 async function bulkAddFetchedModels() {
   const prefix = document.getElementById('fetchPrefix').value || '';
@@ -669,6 +736,7 @@ async function bulkAddFetchedModels() {
 }
 
 Object.assign(window, {
+  startFetchReAdd,
   openFetchModelsModal, onFetchTypeChange, onFetchGlobalCapsChange,
   onFetchPrefixChange, onFetchModelToggle, onFetchAliasInput,
   onFetchRowCap, onFetchModeChange, doFetchModels,

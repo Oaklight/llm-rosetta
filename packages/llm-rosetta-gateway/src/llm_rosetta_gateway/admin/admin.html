@@ -129,7 +129,7 @@
     <div class="sb-clock"><span class="sb-clock-k" id="clockLabel" role="button" tabindex="0" data-i18n-title="hint.clockToggle" onclick="toggleClockSource()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleClockSource();}">Server Time</span><span class="sb-clock-v"><span id="systemClock" role="button" tabindex="0" data-i18n-title="hint.clockToggle" onclick="toggleClockSource()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleClockSource();}" style="font-family:var(--mono)"></span><span class="sb-clock-zone" id="clockZone" role="button" tabindex="0" data-i18n-title="hint.clockZone" onclick="toggleClockZone()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleClockZone();}"></span></span></div>
     <div class="sb-actions">
       <button type="button" class="icon-btn" id="railModeBtn" onclick="toggleAppMode()"
-              title="Light / Dark" data-i18n-title="rail.themeToggle" aria-label="Light / Dark">&#9790;</button>
+              title="Light / Dark" data-i18n-title="rail.themeToggle" aria-label="Light / Dark" data-i18n-aria-label="rail.themeToggle">&#9790;</button>
       <button type="button" class="icon-btn" id="railLangBtn" onclick="toggleAppLang()"
               title="English / 中文" aria-label="Language" data-i18n-aria-label="rail.langToggle">EN</button>
       <button type="button" class="icon-btn" id="railSettingsBtn" onclick="goToTab('settings')"
@@ -203,11 +203,11 @@
           </colgroup>
           <thead><tr>
             <th data-i18n="col.provider">Provider</th>
-            <th class="pc-col-cap" data-i18n="col.capabilities">Capabilities</th>
-            <th class="pc-col-toggle" data-i18n="label.enabled">Enabled</th>
+            <th class="pc-col-cap col-center" data-i18n="col.capabilities">Capabilities</th>
+            <th class="pc-col-toggle col-center" data-i18n="label.enabled">Enabled</th>
             <th class="pc-col-num" data-i18n="col.models">Models</th>
-            <th class="pc-col-quota" style="text-align:center" data-i18n="label.quota">Quota</th>
-            <th style="text-align:center" data-i18n="col.actions">Actions</th>
+            <th class="pc-col-quota col-center" data-i18n="label.quota">Quota</th>
+            <th class="col-actions" data-i18n="col.actions">Actions</th>
           </tr></thead>
           <tbody id="providerTableBody"></tbody>
         </table></div>
@@ -255,7 +255,7 @@
               <span class="logo-select-chevron" aria-hidden="true">&#9662;</span>
             </button>
             <div class="logo-select-panel" id="modelProviderFilterList" role="listbox"
-                 aria-label="Filter by provider" tabindex="-1"></div>
+                 aria-label="Filter by provider" data-i18n-aria-label="aria.providerFilter" tabindex="-1"></div>
           </div>
         </div>
         <div class="mt-row">
@@ -266,7 +266,7 @@
         </div>
         <div class="mt-row">
           <span class="facet-label" data-i18n="modelFilter.type">Type</span>
-          <div class="facet-chips" id="modelTypeSeg" role="radiogroup" aria-label="Model type filter">
+          <div class="facet-chips" id="modelTypeSeg" role="radiogroup" aria-label="Model type filter" data-i18n-aria-label="aria.modelTypeFilter">
             <!-- Populated by models.js::_buildTypeSegControls() from model_types metadata -->
           </div>
           <button class="btn btn-sm btn-reset" id="modelResetBtn" onclick="resetModelFilters()" data-i18n="btn.resetFilters">✕ Reset</button>
@@ -282,10 +282,10 @@
       </div>
       <div class="table-scroll"><table>
         <thead><tr>
-          <th id="thModelSelect" style="width:3%"><input type="checkbox" class="row-check" onchange="selectAllModels(this)"></th>
+          <th id="thModelSelect" class="col-check"><input type="checkbox" class="row-check" onchange="selectAllModels(this)"></th>
           <th class="sortable" onclick="sortModels('name')" id="sortName" data-i18n="col.model" style="width:46%">Model</th>
           <th class="sortable" onclick="sortModels('provider')" id="sortProvider" data-i18n="col.provider" style="width:30%">Provider</th>
-          <th class="sortable" onclick="sortModels('enabled')" id="sortEnabled" style="width:20%;text-align:right" data-i18n="col.actions">Actions</th>
+          <th class="sortable col-actions" onclick="sortModels('enabled')" id="sortEnabled" style="width:20%" data-i18n="col.actions">Actions</th>
         </tr></thead>
         <tbody id="modelTable"></tbody>
       </table></div>
@@ -336,11 +336,11 @@
               </div>
             </div>
             <div class="mt-row">
-              <span class="routing-live" title="Refreshes every second"><span class="dot conn-ok" aria-hidden="true"></span><span data-i18n="routing.live">Live</span></span>
+              <span class="routing-live" title="Refreshes every second" data-i18n-title="hint.liveRefresh"><span class="dot conn-ok" aria-hidden="true"></span><span data-i18n="routing.live">Live</span></span>
               <button type="button" class="btn btn-sm btn-reset" id="routingResetBtn" onclick="resetRoutingFilters()" data-i18n="btn.resetFilters">✕ Reset</button>
             </div>
           </div>
-          <div class="routing-model-list" id="routingModelList" role="listbox" aria-label="Models"></div>
+          <div class="routing-model-list" id="routingModelList" role="listbox" aria-label="Models" data-i18n-aria-label="aria.models"></div>
         </aside>
         <div class="routing-split" id="routingSplit">
           <div class="routing-col" id="routingBoardCol">
@@ -438,16 +438,16 @@
         <!-- Keys: check 28px / actions 72px fixed ends, middle by % (label 20%, dates 11%, nums 8%).
                Trade-off: fixed ends prevent stretch on wide viewports; resizable/fold deferred (≤9 cols). -->
         <thead><tr>
-          <th style="width:28px; min-width:28px; max-width:28px"><input type="checkbox" class="row-check" onchange="selectAllKeys(this)"></th>
+          <th class="col-check"><input type="checkbox" class="row-check" onchange="selectAllKeys(this)"></th>
           <th class="sortable" id="keySortLabel" onclick="sortKeys('label')" style="width:16%" data-i18n="col.label">Label</th>
           <th data-i18n="col.apiKey" style="width:14%">Key</th>
           <th class="sortable" id="keySortCreated" onclick="sortKeys('created')" style="width:10%" data-i18n="col.created">Created</th>
           <th class="sortable" id="keySortLastUsed" onclick="sortKeys('last_used')" style="width:10%" data-i18n="col.lastUsed">Last Used</th>
-          <th class="sortable" id="keySortRequests" onclick="sortKeys('requests')" style="width:8%;text-align:right" data-i18n="col.requests">Requests</th>
-          <th class="sortable" id="keySortInput" onclick="sortKeys('input')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.input">Input</th>
-          <th class="sortable" id="keySortOutput" onclick="sortKeys('output')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.output">Output</th>
-          <th class="sortable" id="keySortTotal" onclick="sortKeys('total')" style="width:8%;text-align:right" data-i18n="tokenUsage.col.total">Total</th>
-          <th style="text-align:right; width:72px" data-i18n="col.actions">Actions</th>
+          <th class="sortable col-num" id="keySortRequests" onclick="sortKeys('requests')" style="width:8%" data-i18n="col.requests">Requests</th>
+          <th class="sortable col-num" id="keySortInput" onclick="sortKeys('input')" style="width:8%" data-i18n="tokenUsage.col.input">Input</th>
+          <th class="sortable col-num" id="keySortOutput" onclick="sortKeys('output')" style="width:8%" data-i18n="tokenUsage.col.output">Output</th>
+          <th class="sortable col-num" id="keySortTotal" onclick="sortKeys('total')" style="width:8%" data-i18n="tokenUsage.col.total">Total</th>
+          <th class="col-actions" style="width:72px" data-i18n="col.actions">Actions</th>
         </tr></thead>
         <tbody id="keysTable"></tbody>
       </table></div>
@@ -495,10 +495,10 @@
           </div>
         </div>
       </div>
-      <div class="activity-heatmap" id="activityHeatmap" role="img" aria-label="Daily activity heatmap"></div>
+      <div class="activity-heatmap" id="activityHeatmap" role="img" aria-label="Daily activity heatmap" data-i18n-aria-label="aria.dailyActivity"></div>
       <div class="activity-histogram" id="activityHistogram" hidden>
         <div class="rq-wrap">
-          <div class="hist-plot" id="requestHistogramPlot" role="img" aria-label="Request volume"></div>
+          <div class="hist-plot" id="requestHistogramPlot" role="img" aria-label="Request volume" data-i18n-aria-label="aria.requestVolume"></div>
           <div class="rq-axis" id="requestHistogramAxis" aria-hidden="true"></div>
         </div>
       </div>
@@ -674,7 +674,7 @@
         </div>
       </div>
       <div class="table-scroll"><table id="requestLogTable">
-        <thead><tr><th id="thLogTime" data-i18n="col.requestTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Request time</th><th id="thLogModel" data-i18n="col.model">Model</th><th id="thLogSourceTarget" data-i18n="col.sourceTarget">Source &rarr; Target</th><th id="thLogMode" data-i18n="col.mode">Mode</th><th id="thLogApiKey" data-i18n="col.apiKey">API Key</th><th id="thLogClientIp" data-i18n="col.clientIp">Client IP</th><th id="thLogStatus" data-i18n="col.status">Status</th><th id="thLogTokens" data-i18n="col.tokens">Tokens</th><th id="thLogDuration" data-i18n="col.duration">Duration</th><th id="thLogTps" data-i18n="col.tokensPerSec">Tok/s</th></tr></thead>
+        <thead><tr><th id="thLogTime" data-i18n="col.requestTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Request time</th><th id="thLogModel" data-i18n="col.model">Model</th><th id="thLogSourceTarget" data-i18n="col.sourceTarget">Source &rarr; Target</th><th id="thLogMode" class="col-center" data-i18n="col.mode">Mode</th><th id="thLogApiKey" data-i18n="col.apiKey">API Key</th><th id="thLogClientIp" data-i18n="col.clientIp">Client IP</th><th id="thLogStatus" class="col-center" data-i18n="col.status">Status</th><th id="thLogTokens" class="col-num" data-i18n="col.tokens">Tokens</th><th id="thLogDuration" class="col-num" data-i18n="col.duration">Duration</th><th id="thLogTps" class="col-num" data-i18n="col.tokensPerSec">Tok/s</th></tr></thead>
         <tbody id="logTable"></tbody>
       </table></div>
       <div class="pagination">
@@ -714,7 +714,7 @@
         </div>
       </div>
       <div class="table-scroll"><table id="opsLogTableEl">
-        <thead><tr><th id="thOpsTime" data-i18n="col.eventTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Event time</th><th id="thOpsEvent" data-i18n="col.eventType">Event</th><th id="thOpsSeverity" data-i18n="col.severity">Severity</th><th id="thOpsMessage" data-i18n="col.message">Message</th><th id="thOpsSource" data-i18n="col.source">Source</th></tr></thead>
+        <thead><tr><th id="thOpsTime" data-i18n="col.eventTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Event time</th><th id="thOpsEvent" class="col-center" data-i18n="col.eventType">Event</th><th id="thOpsSeverity" class="col-center" data-i18n="col.severity">Severity</th><th id="thOpsMessage" data-i18n="col.message">Message</th><th id="thOpsSource" data-i18n="col.source">Source</th></tr></thead>
         <tbody id="opsLogTable"></tbody>
       </table></div>
       <div class="pagination">
@@ -756,14 +756,14 @@
         </div>
         <div class="table-scroll"><table>
           <thead><tr>
-            <th style="width:3%"><input type="checkbox" class="row-check" onchange="selectAllProfiling(this)"></th>
+            <th class="col-check"><input type="checkbox" class="row-check" onchange="selectAllProfiling(this)"></th>
             <th data-i18n="col.recordTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Captured</th>
             <th data-i18n="col.model">Model</th>
             <th data-i18n="col.sourceTarget">Source &rarr; Target</th>
-            <th data-i18n="col.mode">Mode</th>
-            <th data-i18n="col.duration">Duration</th>
-            <th data-i18n="profiling.type">Type</th>
-            <th data-i18n="profiling.flamegraph">Flamegraph</th>
+            <th class="col-center" data-i18n="col.mode">Mode</th>
+            <th class="col-num" data-i18n="col.duration">Duration</th>
+            <th class="col-center" data-i18n="profiling.type">Type</th>
+            <th class="col-actions" data-i18n="profiling.flamegraph">Flamegraph</th>
           </tr></thead>
           <tbody id="profilingResults"></tbody>
         </table></div>
@@ -796,13 +796,13 @@
         </div>
         <div class="table-scroll"><table>
           <thead><tr>
-            <th style="width:3%"><input type="checkbox" class="row-check" onchange="selectAllCapture(this)"></th>
+            <th class="col-check"><input type="checkbox" class="row-check" onchange="selectAllCapture(this)"></th>
             <th data-i18n="col.recordTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Captured</th>
             <th data-i18n="col.model">Model</th>
             <th data-i18n="col.sourceTarget">Source &rarr; Target</th>
-            <th data-i18n="capture.mode">Mode</th>
-            <th data-i18n="col.status">Status</th>
-            <th data-i18n="capture.detail">Detail</th>
+            <th class="col-center" data-i18n="capture.mode">Mode</th>
+            <th class="col-center" data-i18n="col.status">Status</th>
+            <th class="col-actions" data-i18n="capture.detail">Detail</th>
           </tr></thead>
           <tbody id="captureResults"></tbody>
         </table></div>
@@ -906,14 +906,14 @@
         </div>
         <div class="table-scroll"><table id="dumpTableEl">
           <thead><tr>
-            <th id="dumpThSelect"><input type="checkbox" id="dumpSelectAll" class="row-check" onchange="selectAllDumps(this)"><label for="dumpSelectAll" class="dump-select-all-label" data-i18n="btn.selectAll">Select All</label></th>
+            <th id="dumpThSelect" class="col-check"><input type="checkbox" id="dumpSelectAll" class="row-check" onchange="selectAllDumps(this)"><label for="dumpSelectAll" class="dump-select-all-label" data-i18n="btn.selectAll">Select All</label></th>
             <th id="dumpThTime" data-i18n="col.dumpTime" data-i18n-title="hint.timeLocal" title="Server timestamp (UTC), shown in your local timezone">Error time</th>
             <th id="dumpThModel" data-i18n="col.model">Model</th>
             <th id="dumpThSourceTarget" data-i18n="col.sourceTarget">Source &rarr; Target</th>
-            <th id="dumpThPhase" data-i18n="col.phase">Phase</th>
-            <th id="dumpThStatus" data-i18n="col.status">Status</th>
+            <th id="dumpThPhase" class="col-center" data-i18n="col.phase">Phase</th>
+            <th id="dumpThStatus" class="col-center" data-i18n="col.status">Status</th>
             <th id="dumpThError" data-i18n="col.error">Error</th>
-            <th id="dumpThActions" style="width:90px" data-i18n="col.actions">Actions</th>
+            <th id="dumpThActions" class="col-actions" style="width:90px" data-i18n="col.actions">Actions</th>
           </tr></thead>
           <tbody id="dumpTable"></tbody>
         </table></div>
@@ -922,9 +922,9 @@
           <div class="empty-state-text" data-i18n="dump.empty">No error dumps recorded.</div>
         </div>
         <div class="pagination">
-          <button class="btn btn-sm" onclick="changeDumpPage(-1)" id="dumpPrevPage" disabled>← Prev</button>
+          <button class="btn btn-sm" onclick="changeDumpPage(-1)" id="dumpPrevPage" disabled data-i18n="btn.prev">← Prev</button>
           <span class="info" id="dumpPageInfo">Page 1 / 1</span>
-          <button class="btn btn-sm" onclick="changeDumpPage(1)" id="dumpNextPage" disabled>Next →</button>
+          <button class="btn btn-sm" onclick="changeDumpPage(1)" id="dumpNextPage" disabled data-i18n="btn.next">Next →</button>
           <span class="page-jump-group">
             <input type="number" id="dumpPageJump" class="page-jump" min="1" step="1" inputmode="numeric" disabled
                    data-i18n-placeholder="page.number" data-i18n-aria-label="page.number" placeholder="Page"
@@ -963,12 +963,12 @@
           <option value="remote" data-i18n="shimPage.originExternal">External</option>
         </select>
         <span class="facet-label" data-i18n="filter.type">Type</span>
-        <select id="shimTypeFilter" onchange="renderShimsPage()" aria-label="Model type">
+        <select id="shimTypeFilter" onchange="renderShimsPage()" aria-label="Model type" data-i18n-aria-label="aria.modelType">
           <option value="" data-i18n="shimPage.allTypes">All model types</option>
-          <option value="llm">LLM</option>
-          <option value="embeddings">Embeddings</option>
-          <option value="rerank">Rerank</option>
-          <option value="decisions">Decisions</option>
+          <option value="llm" data-i18n="label.llm">LLM</option>
+          <option value="embeddings" data-i18n="label.embeddings">Embeddings</option>
+          <option value="rerank" data-i18n="label.rerank">Rerank</option>
+          <option value="decisions" data-i18n="label.decisions">Decisions</option>
         </select>
         <span class="facet-label" data-i18n="shimPage.tierFilter">Resource tier</span>
         <select id="shimTierFilter" onchange="renderShimsPage()" aria-label="Resource tier" data-i18n-aria-label="shimPage.tierFilter">
@@ -987,7 +987,7 @@
       <div class="shim-section-head">
         <span data-i18n="shim.inventory.title">Loaded shims</span>
         <button type="button" class="btn btn-sm" id="shimCheckAllBtn" onclick="checkAllShims(this)" data-i18n="extMgr.checkAll">Check all for updates</button>
-        <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory">
+        <label class="shims-sources-toggle" id="shimShowBuiltinWrap" title="List built-in shims in the inventory" data-i18n-title="shim.showBuiltinHint">
           <span data-i18n="shim.showBuiltin">Built-in shims</span>
           <span class="toggle"><input type="checkbox" id="shimPageShowBuiltin" role="switch" checked onchange="renderShimsPage()"><span class="slider"></span></span>
         </label>
@@ -1096,11 +1096,11 @@
         <thead><tr>
           <th data-i18n="jobs.col.id">Job</th>
           <th data-i18n="jobs.col.kind">Operation</th>
-          <th data-i18n="jobs.col.status">Status</th>
-          <th data-i18n="jobs.col.progress">Progress</th>
+          <th class="col-center" data-i18n="jobs.col.status">Status</th>
+          <th class="col-center" data-i18n="jobs.col.progress">Progress</th>
           <th data-i18n="jobs.col.created">Created</th>
           <th data-i18n="jobs.col.message">Result</th>
-          <th data-i18n="jobs.col.actions">Actions</th>
+          <th class="col-actions" data-i18n="jobs.col.actions">Actions</th>
         </tr></thead>
         <tbody id="jobsBody"><tr><td colspan="7" style="color:var(--text-dim)" data-i18n="jobs.empty">No background jobs yet.</td></tr></tbody>
       </table></div>
@@ -1136,7 +1136,7 @@
               <span class="scheme-label" id="schemeTriggerLabel"></span>
               <span class="scheme-chevron" aria-hidden="true">&#9662;</span>
             </button>
-            <div class="menu scheme-menu" id="schemeMenu" role="listbox" aria-label="Theme"></div>
+            <div class="menu scheme-menu" id="schemeMenu" role="listbox" aria-label="Theme" data-i18n-aria-label="aria.theme"></div>
             <select id="settingsSchemeSelect" onchange="setScheme(this.value)" hidden></select>
           </div>
         </div>
@@ -1319,21 +1319,21 @@
           <div class="settings-popup-item">
             <label data-i18n="label.rlPerIp">Per IP</label>
             <div class="quota-input-wrap">
-              <input type="text" id="rlPerIp" placeholder="e.g. 120/m or 60/m, 1000/h">
+              <input type="text" id="rlPerIp" placeholder="e.g. 120/m or 60/m, 1000/h" data-i18n-placeholder="placeholder.rateLimit">
               <span class="quota-hint" data-i18n="hint.rlPerIp">Per client IP address</span>
             </div>
           </div>
           <div class="settings-popup-item">
             <label data-i18n="label.rlPerKey">Per API Key</label>
             <div class="quota-input-wrap">
-              <input type="text" id="rlPerKey" placeholder="e.g. 60/m or 30/m, 500/h">
+              <input type="text" id="rlPerKey" placeholder="e.g. 60/m or 30/m, 500/h" data-i18n-placeholder="placeholder.rateLimit">
               <span class="quota-hint" data-i18n="hint.rlPerKey">Per gateway API key</span>
             </div>
           </div>
           <div class="settings-popup-item">
             <label data-i18n="label.rlPerModel">Per Model</label>
             <div class="quota-input-wrap">
-              <input type="text" id="rlPerModel" placeholder="e.g. 30/m or 10/m, 200/h">
+              <input type="text" id="rlPerModel" placeholder="e.g. 30/m or 10/m, 200/h" data-i18n-placeholder="placeholder.rateLimit">
               <span class="quota-hint" data-i18n="hint.rlPerModel">Per upstream model name</span>
             </div>
           </div>
@@ -1450,10 +1450,10 @@
               <label data-i18n="label.rotateInterval">Auto-rotate</label>
               <div class="settings-token-value">
                 <select id="settingsRotateInterval" onchange="localStorage.setItem('tokenRotateMinutes',this.value)">
-                  <option value="5">5 min</option>
-                  <option value="15" selected>15 min</option>
-                  <option value="30">30 min</option>
-                  <option value="60">60 min</option>
+                  <option value="5" data-i18n="duration.5min">5 min</option>
+                  <option value="15" selected data-i18n="duration.15min">15 min</option>
+                  <option value="30" data-i18n="duration.30min">30 min</option>
+                  <option value="60" data-i18n="duration.60min">60 min</option>
                 </select>
                 <span class="countdown" id="tokenCountdown"></span>
               </div>
@@ -1502,21 +1502,21 @@
             <div class="settings-popup-item">
               <label data-i18n="label.sessionIdle">Sign out after inactivity</label>
               <select id="settingsSessionIdle" onchange="saveSessionSettings()">
-                <option value="15">15 min</option>
-                <option value="30">30 min</option>
-                <option value="60">1 h</option>
-                <option value="240">4 h</option>
-                <option value="480">8 h</option>
+                <option value="15" data-i18n="duration.15min">15 min</option>
+                <option value="30" data-i18n="duration.30min">30 min</option>
+                <option value="60" data-i18n="duration.60min">1 h</option>
+                <option value="240" data-i18n="duration.240min">4 h</option>
+                <option value="480" data-i18n="duration.480min">8 h</option>
                 <option value="0" data-i18n="session.never">Never</option>
               </select>
             </div>
             <div class="settings-popup-item">
               <label data-i18n="label.sessionRemember">Stay signed in for</label>
               <select id="settingsSessionRemember" onchange="saveSessionSettings()">
-                <option value="1">1 day</option>
-                <option value="7">7 days</option>
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
+                <option value="1" data-i18n="duration.1day">1 day</option>
+                <option value="7" data-i18n="duration.7days">7 days</option>
+                <option value="30" data-i18n="duration.30days">30 days</option>
+                <option value="90" data-i18n="duration.90days">90 days</option>
                 <option value="0" data-i18n="session.off">Off</option>
               </select>
             </div>
@@ -1740,12 +1740,12 @@
           <input type="hidden" id="provShim_llm">
         </div>
         <div class="form-group">
-          <label><span data-i18n="label.urlTemplate">URL Template</span> <span style="font-weight:normal;color:var(--text-dim)">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.urlTemplate">Override the endpoint path. Placeholders: {base_url}, {model}. A model value takes precedence over the provider.</span></span></label>
+          <label><span data-i18n="label.urlTemplate">URL Template</span> <span style="font-weight:normal;color:var(--text-dim)" data-i18n="label.optional">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.urlTemplate">Override the endpoint path. Placeholders: {base_url}, {model}. A model value takes precedence over the provider.</span></span></label>
           <input id="provUrlTemplate" placeholder="{base_url}/v1/chat/completions">
           <div style="font-size:0.8em;color:var(--text-dim);margin-top:2px" data-i18n="label.urlTemplateHint">Override the endpoint path. Placeholders: {base_url}, {model}</div>
         </div>
         <div class="form-group">
-          <label data-i18n="label.streamUrlTemplate">Stream URL Template <span style="font-weight:normal;color:var(--text-dim)">(optional)</span></label>
+          <label><span data-i18n="label.streamUrlTemplate">Stream URL Template</span> <span style="font-weight:normal;color:var(--text-dim)" data-i18n="label.optional">(optional)</span></label>
           <input id="provStreamUrlTemplate" placeholder="Leave blank to use URL Template above" data-i18n-placeholder="label.streamUrlHint">
         </div>
         <div class="form-group">
@@ -1968,7 +1968,7 @@
         </div>
       </div>
       <div class="form-group">
-        <label><span data-i18n="label.upstreamModel">Upstream Model</span> <span style="font-weight:normal;color:var(--text-dim)">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.upstreamModel">The model id the provider receives. Leave blank when it equals the model alias; pick one from the provider's model list with Fetch.</span></span></label>
+        <label><span data-i18n="label.upstreamModel">Upstream Model</span> <span style="font-weight:normal;color:var(--text-dim)" data-i18n="label.optional">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.upstreamModel">The model id the provider receives. Leave blank when it equals the model alias; pick one from the provider's model list with Fetch.</span></span></label>
         <div class="lane-upstream-row">
           <input id="modelUpstream" placeholder="e.g. claudeopus45 (leave blank if same as model name)" data-i18n-placeholder="placeholder.upstreamModel" oninput="onModelFieldInput()">
           <button type="button" class="btn btn-sm" id="modelUpstreamFetchBtn" onclick="toggleUpstreamModelMenu(this)" data-i18n="btn.fetchModels">&#x2B07; Fetch from Provider</button>
@@ -2024,7 +2024,7 @@
     <!-- Tab: Routing -->
     <div class="model-tab-content" id="modelTab-routing">
       <div class="form-group">
-        <label data-i18n="label.urlTemplate">URL Template <span style="font-weight:normal;color:var(--text-dim)">(optional)</span></label>
+        <label><span data-i18n="label.urlTemplate">URL Template</span> <span style="font-weight:normal;color:var(--text-dim)" data-i18n="label.optional">(optional)</span></label>
         <input id="modelUrlTemplate" placeholder="{base_url}/v1/chat/completions">
         <div style="font-size:0.8em;color:var(--text-dim);margin-top:4px" data-i18n="label.urlTemplateHint">Override the endpoint path. Placeholders: {base_url}, {model}</div>
         <div class="expand-link" onclick="toggleStreamUrl(this)">
@@ -2106,55 +2106,55 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.thinkingType">Thinking Type</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningThinkingType">How the upstream expresses reasoning being enabled. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningThinkingType" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
-              <option value="enabled">enabled</option>
-              <option value="adaptive">adaptive</option>
+              <option value="enabled" data-i18n="opt.enabled">enabled</option>
+              <option value="adaptive" data-i18n="opt.adaptive">adaptive</option>
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.budgetRatio">Budget Tokens Ratio</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningBudgetRatio">Share of the output token budget spent on reasoning (0-1). Inherit uses the provider or shim value.</span></span></label>
-            <input id="reasoningBudgetRatio" type="number" step="0.1" min="0" max="1" placeholder="(inherit)" style="flex:1">
+            <input id="reasoningBudgetRatio" type="number" step="0.1" min="0" max="1" placeholder="(inherit)" data-i18n-placeholder="placeholder.inherit" style="flex:1">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.disabledStrategy">Disabled Strategy</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningDisabled">How to express reasoning turned off. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningDisabled" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
-              <option value="omit">omit</option>
-              <option value="thinking_disabled">thinking_disabled</option>
-              <option value="thinking_budget_zero">thinking_budget_zero</option>
+              <option value="omit" data-i18n="opt.omit">omit</option>
+              <option value="thinking_disabled" data-i18n="opt.thinkingDisabled">thinking_disabled</option>
+              <option value="thinking_budget_zero" data-i18n="opt.thinkingBudgetZero">thinking_budget_zero</option>
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.replayMissing">Replayed Reasoning</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningReplayMissing">How to handle assistant reasoning blocks that are missing on replay. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningReplayMissing" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
-              <option value="as_is">as_is</option>
-              <option value="fill_empty">fill_empty</option>
+              <option value="as_is" data-i18n="opt.asIs">as_is</option>
+              <option value="fill_empty" data-i18n="opt.fillEmpty">fill_empty</option>
             </select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.effortField">Effort Field</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningEffortField">Request field that carries the reasoning effort. Inherit uses the provider or shim value.</span></span></label>
-            <input id="reasoningEffortField" type="text" placeholder="(inherit)" style="flex:1">
+            <input id="reasoningEffortField" type="text" placeholder="(inherit)" data-i18n-placeholder="placeholder.inherit" style="flex:1">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.effortRange">Effort Range</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningEffortRange">Allowed minimum and maximum effort values, as a pair. Both blank to inherit.</span></span></label>
-            <input id="reasoningEffortMin" type="text" placeholder="(min)" style="width:110px">
-            <input id="reasoningEffortMax" type="text" placeholder="(max)" style="width:110px">
+            <input id="reasoningEffortMin" type="text" placeholder="(min)" data-i18n-placeholder="placeholder.min" style="width:110px">
+            <input id="reasoningEffortMax" type="text" placeholder="(max)" data-i18n-placeholder="placeholder.max" style="width:110px">
           </div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="min-width:140px;margin:0;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.unsignedBlocks">Unsigned Blocks</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningUnsignedBlocks">Whether to preserve or strip unsigned reasoning blocks. Inherit uses the provider or shim value.</span></span></label>
             <select id="reasoningUnsignedBlocks" style="flex:1">
               <option value="" data-i18n="label.inheritProvider">(inherit from provider)</option>
-              <option value="preserve">preserve</option>
-              <option value="strip">strip</option>
+              <option value="preserve" data-i18n="opt.preserve">preserve</option>
+              <option value="strip" data-i18n="opt.strip">strip</option>
             </select>
           </div>
           <div class="form-group" style="margin:0">
             <label style="margin:0 0 4px;font-size:0.85em;color:var(--text-dim);text-transform:none;letter-spacing:0"><span data-i18n="label.visibilityModes">Visibility Modes</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.reasoningVisibility">Visibility mapping for each effort mode. Inherit uses the provider or shim value.</span></span></label>
             <div class="vis-grid">
-              <label>auto<select id="reasoningVisAuto"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
-              <label>concise<select id="reasoningVisConcise"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
-              <label>detailed<select id="reasoningVisDetailed"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
-              <label>none<select id="reasoningVisNone"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized">summarized</option><option value="detailed">detailed</option><option value="omitted">omitted</option></select></label>
+              <label><span data-i18n="opt.auto">auto</span><select id="reasoningVisAuto"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized" data-i18n="opt.summarized">summarized</option><option value="detailed" data-i18n="opt.detailed">detailed</option><option value="omitted" data-i18n="opt.omitted">omitted</option></select></label>
+              <label><span data-i18n="opt.concise">concise</span><select id="reasoningVisConcise"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized" data-i18n="opt.summarized">summarized</option><option value="detailed" data-i18n="opt.detailed">detailed</option><option value="omitted" data-i18n="opt.omitted">omitted</option></select></label>
+              <label><span data-i18n="opt.detailed">detailed</span><select id="reasoningVisDetailed"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized" data-i18n="opt.summarized">summarized</option><option value="detailed" data-i18n="opt.detailed">detailed</option><option value="omitted" data-i18n="opt.omitted">omitted</option></select></label>
+              <label><span data-i18n="opt.none">none</span><select id="reasoningVisNone"><option value="" data-i18n="label.inheritProvider">(inherit)</option><option value="summarized" data-i18n="opt.summarized">summarized</option><option value="detailed" data-i18n="opt.detailed">detailed</option><option value="omitted" data-i18n="opt.omitted">omitted</option></select></label>
             </div>
           </div>
           <div id="reasoningEffective" style="display:flex;flex-direction:column;gap:4px;font-size:0.85em;color:var(--text-dim)"></div>
@@ -2212,32 +2212,40 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
         <span class="fetch-count" id="fetchCount"></span>
       </div>
       <div class="fetch-models-list" id="fetchModelsList" data-dialog-edits="selection"></div>
-      <div class="fetch-batch-head">
-        <span class="fetch-batch-title" data-i18n="fetch.batchTitle">Batch settings</span>
-        <span class="fetch-batch-hint" data-i18n="fetch.batchHint">Applied to all selected models. Prefix applies to every selected row; type and capabilities act as defaults for rows without their own override.</span>
-      </div>
-      <div class="prefix-group">
-        <label data-i18n="label.modelPrefix">Prefix:</label>
-        <input id="fetchPrefix" placeholder="e.g. myprefix/" oninput="onFetchPrefixChange()">
-      </div>
-      <div class="fetch-type-group">
-        <label data-i18n="label.modelType">Model Type</label>
-        <div class="fetch-type-radios" id="fetchTypeRadios">
-          <!-- Populated dynamically from model_types metadata by fetch-models.js -->
+      <div class="fetch-batch" id="fetchBatch">
+        <div class="fetch-batch-head">
+          <button type="button" class="fetch-batch-toggle" id="fetchBatchToggle" onclick="toggleFetchBatch()" aria-expanded="true" aria-controls="fetchBatchBody">
+            <span class="fetch-batch-caret" aria-hidden="true">▾</span>
+            <span class="fetch-batch-title" data-i18n="fetch.batchTitle">Batch settings</span>
+          </button>
+          <span class="fetch-batch-hint" data-i18n="fetch.batchHint">Applied to all selected models. Prefix applies to every selected row; type and capabilities act as defaults for rows without their own override.</span>
+          <span class="fetch-batch-overrides" id="fetchBatchOverrides"></span>
         </div>
-      </div>
-      <div class="fetch-caps-row" id="fetchCapsRow">
-        <label data-i18n="label.capabilities">Capabilities</label>
-        <div class="fetch-global-caps" id="fetchGlobalCaps">
-          <label class="chip cap-chip cap-badge-text fetch-global-cap active"><input type="checkbox" id="fetchCapText" checked onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M12 4v16"/><path d="M8 20h8"/></svg></span><span data-i18n="cap.text">text</span></label>
-          <label class="chip cap-chip cap-badge-vision fetch-global-cap"><input type="checkbox" id="fetchCapVision" onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span><span data-i18n="cap.vision">vision</span></label>
-          <label class="chip cap-chip cap-badge-tools fetch-global-cap active"><input type="checkbox" id="fetchCapTools" checked onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg></span><span data-i18n="cap.tools">tools</span></label>
-          <label class="chip cap-chip cap-badge-reasoning fetch-global-cap"><input type="checkbox" id="fetchCapReasoning" onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg></span><span data-i18n="cap.reasoning">reasoning</span></label>
+        <div class="fetch-batch-body" id="fetchBatchBody">
+          <div class="prefix-group">
+            <label data-i18n="label.modelPrefix">Prefix:</label>
+            <input id="fetchPrefix" placeholder="e.g. myprefix/" data-i18n-placeholder="placeholder.prefix" oninput="onFetchPrefixChange()">
+          </div>
+          <div class="fetch-type-group">
+            <label data-i18n="label.modelType">Model Type</label>
+            <div class="fetch-type-radios" id="fetchTypeRadios">
+              <!-- Populated dynamically from model_types metadata by fetch-models.js -->
+            </div>
+          </div>
+          <div class="fetch-caps-row" id="fetchCapsRow">
+            <label data-i18n="label.capabilities">Capabilities</label>
+            <div class="fetch-global-caps" id="fetchGlobalCaps">
+              <label class="chip cap-chip cap-badge-text fetch-global-cap active"><input type="checkbox" id="fetchCapText" checked onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M12 4v16"/><path d="M8 20h8"/></svg></span><span data-i18n="cap.text">text</span></label>
+              <label class="chip cap-chip cap-badge-vision fetch-global-cap"><input type="checkbox" id="fetchCapVision" onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span><span data-i18n="cap.vision">vision</span></label>
+              <label class="chip cap-chip cap-badge-tools fetch-global-cap active"><input type="checkbox" id="fetchCapTools" checked onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg></span><span data-i18n="cap.tools">tools</span></label>
+              <label class="chip cap-chip cap-badge-reasoning fetch-global-cap"><input type="checkbox" id="fetchCapReasoning" onchange="onFetchGlobalCapsChange()"><span class="cap-chip-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg></span><span data-i18n="cap.reasoning">reasoning</span></label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-    <div id="fetchModelsLoading" style="display:none;text-align:center;padding:20px;color:var(--text-dim)">
-      Loading models...
+    <div id="fetchModelsLoading" style="display:none;text-align:center;padding:20px;color:var(--text-dim)" data-i18n="fetch.loading">
+      Fetching models...
     </div>
     <div id="fetchModelsError" style="display:none;color:var(--neg);padding:8px 0;font-size:13px"></div>
     <div class="panel-foot">
@@ -2375,7 +2383,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     <input type="hidden" id="gcOriginal">
     <div class="form-group">
       <label for="gcChannel" data-i18n="group.channelId">Channel id</label>
-      <input id="gcChannel" placeholder="e.g. claude" oninput="onGroupChannelIdInput()">
+      <input id="gcChannel" placeholder="e.g. claude" data-i18n-placeholder="placeholder.channelId" oninput="onGroupChannelIdInput()">
       <p class="field-hint" id="gcRenameImpact"></p>
     </div>
     <div class="form-group">
@@ -2507,7 +2515,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     </div>
     <div class="form-group">
       <label data-i18n="label.keyManual">Manual key (leave empty to auto-generate)</label>
-      <input id="keyManual" placeholder="rsk-... (auto-generated if empty)" style="font-family:var(--mono)">
+      <input id="keyManual" placeholder="rsk-... (auto-generated if empty)" data-i18n-placeholder="placeholder.manualKey" style="font-family:var(--mono)">
     </div>
     <div class="form-group" id="keyModelsGroup">
       <label data-i18n="label.keyModels">Allowed models (blank = every model)</label>
@@ -2523,7 +2531,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     </div>
     <div class="form-group" id="keyRateGroup">
       <label data-i18n="label.keyRate">Rate limit (blank = no limit)</label>
-      <input id="keyRate" placeholder="e.g. 60/m or 30/m, 500/h" style="font-family:var(--mono)" autocomplete="off" oninput="validateKeyRate('keyRate')">
+      <input id="keyRate" placeholder="e.g. 60/m or 30/m, 500/h" data-i18n-placeholder="placeholder.rateLimit" style="font-family:var(--mono)" autocomplete="off" oninput="validateKeyRate('keyRate')">
       <p class="field-error" id="keyRateError" hidden></p>
       <p class="hint" data-i18n="hint.keyRate">N/unit, as in Settings. Enforced for this key even when global rate limiting is off.</p>
     </div>
@@ -2571,7 +2579,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     </div>
     <div class="form-group" id="keyRateInputGroup">
       <label data-i18n="label.keyRate">Rate limit (blank = no limit)</label>
-      <input id="keyRateInput" placeholder="e.g. 60/m or 30/m, 500/h" style="font-family:var(--mono)" autocomplete="off" oninput="validateKeyRate('keyRateInput')">
+      <input id="keyRateInput" placeholder="e.g. 60/m or 30/m, 500/h" data-i18n-placeholder="placeholder.rateLimit" style="font-family:var(--mono)" autocomplete="off" oninput="validateKeyRate('keyRateInput')">
       <p class="field-error" id="keyRateInputError" hidden></p>
       <p class="hint" data-i18n="hint.keyRate">N/unit, as in Settings. Enforced for this key even when global rate limiting is off.</p>
     </div>
@@ -2604,13 +2612,13 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
       <table>
         <thead><tr>
           <th data-i18n="tokenUsage.col.date">Date</th>
-          <th data-i18n="tokenUsage.col.requests">Requests</th>
-          <th data-i18n="tokenUsage.col.input">Input</th>
-          <th data-i18n="tokenUsage.col.output">Output</th>
-          <th data-i18n="tokenUsage.col.cacheRead">Cache↓</th>
-          <th data-i18n="tokenUsage.col.cacheWrite">Cache↑</th>
-          <th data-i18n="tokenUsage.col.reasoning">Reasoning</th>
-          <th data-i18n="tokenUsage.col.total">Total</th>
+          <th class="col-num" data-i18n="tokenUsage.col.requests">Requests</th>
+          <th class="col-num" data-i18n="tokenUsage.col.input">Input</th>
+          <th class="col-num" data-i18n="tokenUsage.col.output">Output</th>
+          <th class="col-num" data-i18n="tokenUsage.col.cacheRead">Cache↓</th>
+          <th class="col-num" data-i18n="tokenUsage.col.cacheWrite">Cache↑</th>
+          <th class="col-num" data-i18n="tokenUsage.col.reasoning">Reasoning</th>
+          <th class="col-num" data-i18n="tokenUsage.col.total">Total</th>
         </tr></thead>
         <tbody id="tokenUsageTable"></tbody>
       </table>
@@ -2622,7 +2630,7 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
 <div class="dump-page" id="dumpPage" hidden>
   <div class="dp-head">
     <button class="btn btn-sm" onclick="exitDumpPage()">&larr; <span data-i18n="btn.back">Back</span></button>
-    <h2 id="dumpPageTitle">Error dump</h2>
+    <h2 id="dumpPageTitle" data-i18n="dump.pageHeading">Error dump</h2>
     <div class="dp-actions">
       <button class="btn btn-sm" id="dumpPageLogBtn" onclick="openDumpPageLog()" data-i18n="dump.viewInLog">Request log</button>
       <button class="btn btn-sm" id="dumpPageCopyBtn" onclick="copyDumpPageJson()" data-i18n="btn.copyJson">Copy JSON</button>

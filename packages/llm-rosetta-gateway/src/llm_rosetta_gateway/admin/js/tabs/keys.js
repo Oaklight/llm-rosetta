@@ -107,11 +107,11 @@ function attributedUsageRow(label, win, tip, counts) {
     <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)">—</td>
     <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}">—</td>
     <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}">—</td>
-    <td class="key-requests-cell" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${title}">${(w.request_count || 0).toLocaleString()}</td>
-    <td class="key-input-cell" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${title}">${fmtTokens(w.input_tokens || 0)}</td>
-    <td class="key-output-cell" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${title}">${fmtTokens(w.output_tokens || 0)}</td>
-    <td class="key-total-cell" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${title}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
-    <td class="key-actions-cell" role="cell"></td>
+    <td class="key-requests-cell col-num" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${title}">${(w.request_count || 0).toLocaleString()}</td>
+    <td class="key-input-cell col-num" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${title}">${fmtTokens(w.input_tokens || 0)}</td>
+    <td class="key-output-cell col-num" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${title}">${fmtTokens(w.output_tokens || 0)}</td>
+    <td class="key-total-cell col-num" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${title}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
+    <td class="key-actions-cell col-actions" role="cell"></td>
   </tr>`;
 }
 
@@ -320,11 +320,11 @@ function renderKeys() {
       <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)" title="${k.id}"><code style="font-size:12px">rsk-…${k.id.slice(-4)}</code></td>
       <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}" title="${createdFull}">${created}</td>
       <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}" title="${lastUsedFull}">${lastUsed}</td>
-      <td class="key-requests-cell" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${usageTip}">${reqs}</td>
-      <td class="key-input-cell" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${usageTip}">${fmtTokens(w.input_tokens || 0)}</td>
-      <td class="key-output-cell" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${usageTip}">${fmtTokens(w.output_tokens || 0)}</td>
-      <td class="key-total-cell" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${usageTip}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
-      <td class="key-actions-cell" role="cell" style="white-space:nowrap"><button class="icon-btn" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.rotate')}" aria-label="${t('btn.rotate')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button> <button class="icon-btn is-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.delete')}" aria-label="${t('btn.delete')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button></td>
+      <td class="key-requests-cell col-num" role="cell" aria-labelledby="keySortRequests" data-label="${t('col.requests')}" title="${usageTip}">${reqs}</td>
+      <td class="key-input-cell col-num" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${usageTip}">${fmtTokens(w.input_tokens || 0)}</td>
+      <td class="key-output-cell col-num" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${usageTip}">${fmtTokens(w.output_tokens || 0)}</td>
+      <td class="key-total-cell col-num" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${usageTip}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
+      <td class="key-actions-cell col-actions" role="cell"><button class="icon-btn" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.rotate')}" aria-label="${t('btn.rotate')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button> <button class="icon-btn is-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.delete')}" aria-label="${t('btn.delete')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button></td>
     </tr>`;
   })}${extraRows}`);
   // Pagination (pager.js shared helper).
@@ -441,9 +441,15 @@ function validateKeyModels(id) {
 }
 
 /** True when the rate field may be saved; marks it when it may not. */
+function _quotaErrorText(v) {
+  if (v.code === 'unit') return t('rl.errorUnit', {unit: v.unit || ''});
+  if (v.code === 'floor') return t('rl.errorFloor', {part: v.part || ''});
+  return t('rl.errorFormat');
+}
+
 function validateKeyRate(id) {
   const v = validateQuotas(document.getElementById(id).value);
-  return _markKeyField(id, v.ok ? null : t('keys.badRate', {error: v.error}));
+  return _markKeyField(id, v.ok ? null : t('keys.badRate', {error: _quotaErrorText(v)}));
 }
 
 function _renderKeyModelMenu(inputId) {

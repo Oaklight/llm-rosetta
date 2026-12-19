@@ -212,3 +212,33 @@ test('the unresolved t(...) expressions are known and listed', () => {
     JSON.stringify(unresolved.slice(0, 3)),
   );
 });
+
+
+test('every data-i18n key in admin.html exists in both dictionaries', () => {
+  const sections = dictionarySections(readFileSync(I18N, 'utf8'));
+  const dictionaries = { en: keysIn(sections.en), zh: keysIn(sections.zh) };
+  const html = readFileSync(
+    join(ADMIN_JS, '..', 'admin.html'),
+    'utf8',
+  );
+  const keys = new Set();
+  for (const attr of ['data-i18n', 'data-i18n-html', 'data-i18n-placeholder',
+    'data-i18n-title', 'data-i18n-aria-label']) {
+    const re = new RegExp(`${attr}="([^"]+)"`, 'g');
+    for (const match of html.matchAll(re)) keys.add(match[1]);
+  }
+  const missing = [];
+  for (const key of keys) {
+    const langs = ['en', 'zh'].filter((lang) => !dictionaries[lang].has(key));
+    if (langs.length) missing.push(`${key} (missing in ${langs.join(', ')})`);
+  }
+  assert.deepEqual(missing.sort(), []);
+  const enBlock = sections.en;
+  const zhBlock = sections.zh;
+  // Previously untranslated user-facing strings caught by the audit.
+  assert.match(zhBlock, /'fetch\.batchTitle':'批量设置'/);
+  assert.match(zhBlock, /'fetch\.batchHint':'应用于所有选中的模型/);
+  assert.match(zhBlock, /'label\.modelsListingPath':'模型列表路径'/);
+  assert.match(zhBlock, /'scheme\.typesafe':'玫瑰'/);
+  assert.match(enBlock, /'scheme\.typesafe':'Rose'/);
+});

@@ -14,6 +14,15 @@ const REGISTRY_ID = 'adminThemes';
 const SHEET_ID = 'themeSheet';
 const LEGACY_NAME = 'minimal';
 
+// Compatibility fallback for a server whose injected registry predates the
+// `swatch` field: keep the shipped schemes distinguishable until the gateway
+// is restarted on the new registry.  The registry's own values win when set.
+const FALLBACK_SWATCHES = {
+  minimal: { light: '#171717', dark: '#c9ced6' },
+  emerald: { light: '#34d59a', dark: '#2fbf93' },
+  typesafe: { light: '#d45bb6', dark: '#df7f98' },
+};
+
 let _registry = null;
 
 /**
@@ -36,6 +45,8 @@ export function parseRegistry(raw) {
         if (sw && typeof sw === 'object'
           && typeof sw.light === 'string' && typeof sw.dark === 'string') {
           item.swatch = { light: sw.light, dark: sw.dark };
+        } else if (FALLBACK_SWATCHES[theme.name]) {
+          item.swatch = { ...FALLBACK_SWATCHES[theme.name] };
         }
         return item;
       })
@@ -191,6 +202,7 @@ export function refreshSchemePicker() {
   const name = resolveScheme(select.value);
   const theme = themeByName(name);
   const swatch = theme && theme.swatch ? theme.swatch : null;
+  if (triggerSwatch && triggerSwatch.dataset) triggerSwatch.dataset.scheme = name;
   _swatchVars(triggerSwatch, swatch);
   if (triggerLabel) {
     const label = theme ? (labelFor ? labelFor(name, theme.label) : theme.label) : name;
@@ -209,7 +221,9 @@ export function refreshSchemePicker() {
       text.dataset.i18nFallback = option.label;
       text.textContent = labelFor ? labelFor(option.name, option.label) : option.label;
     }
-    _swatchVars(item.querySelector('.scheme-swatch'), option ? option.swatch : null);
+    const dot = item.querySelector('.scheme-swatch');
+    if (dot && dot.dataset) dot.dataset.scheme = item.dataset.scheme;
+    _swatchVars(dot, option ? option.swatch : null);
   }
 }
 
@@ -231,6 +245,7 @@ export function initSchemePicker(select, labelFor) {
     btn.setAttribute('role', 'option');
     const dot = document.createElement('span');
     dot.className = 'scheme-swatch';
+    dot.dataset.scheme = name;
     _swatchVars(dot, swatch);
     const text = document.createElement('span');
     text.className = 'scheme-option-label';

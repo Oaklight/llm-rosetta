@@ -111,3 +111,53 @@ test('duplicate upstream aliases are hinted and alias collisions prompt a merge'
     assert.ok(occurrences >= 2, `${key} is in both dictionaries`);
   }
 });
+
+
+test('existing rows are read-only markers with an add-again action', () => {
+  const render = bodyOf(FETCH, 'function renderFetchedModels()');
+  assert.match(render, /const reAdd = entryExists && meta\.reAdd === true/);
+  assert.match(render, /const exists = entryExists && !reAdd/);
+  assert.match(render, /fetch\.addAgainHint/);
+  assert.match(render, /startFetchReAdd\(event,/);
+  assert.match(render, /data-ro="\$\{esc\(exists \? 'true' : 'false'\)\}"/);
+  assert.match(render, /is-readonly/);
+  const toggle = bodyOf(FETCH, 'function toggleFetchRowExpand(');
+  assert.match(toggle, /dataset\.ro === 'true'/);
+  const readd = bodyOf(FETCH, 'function startFetchReAdd(');
+  assert.match(readd, /reAdd: true/);
+  assert.match(readd, /mode: 'new'/);
+  assert.match(readd, /aliasEdited: true/);
+  assert.match(CSS, /\.fetch-row\.is-readonly \.fetch-row-options \{ display:none; \}/);
+  for (const key of ['fetch.addAgain', 'fetch.addAgainHint', 'fetch.existsReadOnly']) {
+    assert.ok(I18N.split(`'${key}':`).length - 1 >= 2, `${key} is in both dictionaries`);
+  }
+});
+
+test('editing a row auto-checks it and the batch panel stays pinned/collapsible', () => {
+  const auto = bodyOf(FETCH, 'function _autoCheckFetchRow(');
+  assert.match(auto, /cb\.checked = true/);
+  assert.match(auto, /checked: true/);
+  for (const fn of ['function onFetchAliasInput(', 'function onFetchRowCap(', 'function onFetchRowTypeChange(']) {
+    assert.match(bodyOf(FETCH, fn), /_autoCheckFetchRow\(/);
+  }
+  const mode = bodyOf(FETCH, 'function onFetchModeChange(');
+  assert.match(mode, /dataset\.exists === 'true' \? !!checked : true/);
+  const toggle = bodyOf(FETCH, 'function toggleFetchBatch(');
+  assert.match(toggle, /is-collapsed/);
+  assert.match(FETCH, /fetchModelsContent'\).style\.display = 'flex'/);
+  assert.match(CSS, /\.fetch-batch \{[^}]*flex:0 0 auto/);
+  assert.match(CSS, /\.fetch-batch\.is-collapsed \.fetch-batch-body \{ display:none; \}/);
+  assert.match(I18N, /'fetch\.batchTitle':'批量设置'/);
+  assert.match(I18N, /'fetch\.batchHint':'应用于所有选中的模型/);
+  for (const key of ['fetch.customBadge', 'fetch.batchOverrideCount', 'fetch.toggleBatch']) {
+    assert.ok(I18N.split(`'${key}':`).length - 1 >= 2, `${key} is in both dictionaries`);
+  }
+});
+
+test('fetch modal header keeps its column alignment classes', () => {
+  const html = read('admin.html');
+  assert.match(html, /id="fetchBatch"/);
+  assert.match(html, /id="fetchBatchToggle"/);
+  assert.match(html, /id="fetchBatchOverrides"/);
+  assert.match(html, /id="fetchModelsLoading"[^>]*data-i18n="fetch\.loading"/);
+});

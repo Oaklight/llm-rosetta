@@ -33,8 +33,13 @@ const REGISTRY = {
 
 // ---- parseRegistry ------------------------------------------------------
 
-test('parseRegistry keeps a well-formed registry', () => {
-  assert.deepEqual(parseRegistry(REGISTRY), REGISTRY);
+test('parseRegistry keeps a well-formed registry and fills legacy swatches', () => {
+  const parsed = parseRegistry(REGISTRY);
+  assert.equal(parsed.default, REGISTRY.default);
+  assert.deepEqual(parsed.themes.map((t) => [t.name, t.label, t.url]), REGISTRY.themes.map((t) => [t.name, t.label, t.url]));
+  // A pre-swatch server payload still gets a distinct colour per shipped scheme.
+  assert.deepEqual(parsed.themes[0].swatch, { light: '#171717', dark: '#c9ced6' });
+  assert.deepEqual(parsed.themes[1].swatch, { light: '#34d59a', dark: '#2fbf93' });
 });
 
 test('parseRegistry fills what the page needs and drops what it cannot use', () => {
@@ -160,6 +165,7 @@ test('the scheme picker carries a swatch, a Jade label and i18n fallback', () =>
   const themesPy = readFileSync(
     join(ADMIN, '../../../../llm-rosetta-gateway/src/llm_rosetta_gateway/admin/themes.py'), 'utf8');
   assert.match(themesPy, /Theme\(\s*"emerald",\s*"Jade"/);
+  assert.match(themesPy, /Theme\(\s*"typesafe",\s*"Rose"/);
   assert.match(themesPy, /"swatch": \{"light": theme\.swatch_light, "dark": theme\.swatch_dark\}/);
   const parsed = parseRegistry({
     default: 'emerald',
@@ -176,6 +182,8 @@ test('the scheme picker carries a swatch, a Jade label and i18n fallback', () =>
   const i18n = readFileSync(join(ADMIN, 'js/core/i18n.js'), 'utf8');
   assert.match(i18n, /'scheme\.emerald':'Jade'/);
   assert.match(i18n, /'scheme\.emerald':'青玉'/);
+  assert.match(i18n, /'scheme\.typesafe':'Rose'/);
+  assert.match(i18n, /'scheme\.typesafe':'玫瑰'/);
   const utils = readFileSync(join(ADMIN, 'js/core/utils.js'), 'utf8');
   assert.match(utils, /window\.refreshSchemePicker\?\.\(\)/);
 });

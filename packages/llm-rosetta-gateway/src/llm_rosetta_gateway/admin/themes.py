@@ -60,7 +60,7 @@ THEMES: tuple[Theme, ...] = (
     ),
     Theme(
         "typesafe",
-        "TypeSafe",
+        "Rose",
         "css/themes/typesafe.css",
         swatch_light="#d45bb6",
         swatch_dark="#df7f98",

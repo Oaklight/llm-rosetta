@@ -261,12 +261,12 @@ async function runTest(model, type, extraParam, provider) {
             if (statusCode >= 400) {
               const errMsg = body?.error?.message || JSON.stringify(body?.error || body);
               output.textContent = t('test.errorStatus', {status: statusCode, msg: errMsg});
-              meta.innerHTML += `<div class="meta-item"><strong>Time:</strong> ${elapsed}s</div><div class="meta-item"><strong>Status:</strong> <span style="color:var(--neg)">${esc(statusCode)}</span></div>`;
+              meta.innerHTML += `<div class="meta-item"><strong>${esc(t('test.timeLabel'))}</strong> ${elapsed}s</div><div class="meta-item"><strong>${esc(t('test.statusLabel'))}</strong> <span style="color:var(--neg)">${esc(statusCode)}</span></div>`;
               resolve();
               return;
             }
 
-            meta.innerHTML += `<div class="meta-item"><strong>Time:</strong> ${elapsed}s</div><div class="meta-item"><strong>Status:</strong> <span style="color:var(--pos)">200 OK</span></div>`;
+            meta.innerHTML += `<div class="meta-item"><strong>${esc(t('test.timeLabel'))}</strong> ${elapsed}s</div><div class="meta-item"><strong>${esc(t('test.statusLabel'))}</strong> <span style="color:var(--pos)">200 OK</span></div>`;
 
             // Delegate to registered renderer if available, otherwise LLM
             if (regSpec && regSpec.renderResult) {
@@ -274,13 +274,13 @@ async function runTest(model, type, extraParam, provider) {
             } else {
               // Chat completion result
               if (body?.usage) {
-                meta.innerHTML += `<div class="meta-item"><strong>Tokens:</strong> ${esc(body.usage.prompt_tokens || '?')} in / ${esc(body.usage.completion_tokens || '?')} out</div>`;
+                meta.innerHTML += `<div class="meta-item"><strong>${esc(t('test.tokensLabel'))}</strong> ${esc(body.usage.prompt_tokens || '?')} in / ${esc(body.usage.completion_tokens || '?')} out</div>`;
               }
               const choice = body?.choices?.[0];
               if (type === 'tools' && choice?.message?.tool_calls) {
                 const tc = choice.message.tool_calls[0];
                 output.textContent = t('test.toolCall', {name: `${tc.function?.name || tc.name || '?'}(${tc.function?.arguments || JSON.stringify(tc.arguments) || '{}'})`});
-                if (choice.message.content) output.textContent += '\n\nContent: ' + choice.message.content;
+                if (choice.message.content) output.textContent += '\n\n' + t('test.contentLabel') + ' ' + choice.message.content;
               } else {
                 const content = choice?.message?.content;
                 output.textContent = (content != null && content !== '') ? content : t('test.emptyResponse');
@@ -325,7 +325,7 @@ async function runTest(model, type, extraParam, provider) {
       const errText = await res.text();
       output.className = 'test-output';
       output.textContent = t('test.errorStatus', {status: res.status, msg: errText});
-      meta.innerHTML += `<div class="meta-item"><strong>Time:</strong> ${((performance.now()-t0)/1000).toFixed(2)}s</div><div class="meta-item"><strong>Status:</strong> <span style="color:var(--neg)">${esc(res.status)}</span></div>`;
+      meta.innerHTML += `<div class="meta-item"><strong>${esc(t('test.timeLabel'))}</strong> ${((performance.now()-t0)/1000).toFixed(2)}s</div><div class="meta-item"><strong>${esc(t('test.statusLabel'))}</strong> <span style="color:var(--neg)">${esc(res.status)}</span></div>`;
       resDetails.style.display = '';
       resBody.textContent = errText;
       return;
@@ -359,12 +359,12 @@ async function runTest(model, type, extraParam, provider) {
     output.className = 'test-output';
     if (!fullText) output.textContent = t('test.emptyResponse');
     const elapsed = ((performance.now() - t0)/1000).toFixed(2);
-    meta.innerHTML += `<div class="meta-item"><strong>Time:</strong> ${elapsed}s</div><div class="meta-item"><strong>Status:</strong> <span style="color:var(--pos)">OK (stream)</span></div>`;
+    meta.innerHTML += `<div class="meta-item"><strong>${esc(t('test.timeLabel'))}</strong> ${elapsed}s</div><div class="meta-item"><strong>${esc(t('test.statusLabel'))}</strong> <span style="color:var(--pos)">${esc(t('test.statusStreamOk'))}</span></div>`;
     resDetails.style.display = '';
     resBody.textContent = rawChunks.map(c => c === '[DONE]' ? c : JSON.stringify(JSON.parse(c), null, 2)).join('\n---\n');
   } catch(e) {
     output.className = 'test-output';
-    output.textContent = e.name === 'AbortError' ? 'Request aborted (timeout or cancelled)' : t('test.networkError', {msg: e.message});
+    output.textContent = e.name === 'AbortError' ? t('test.aborted') : t('test.networkError', {msg: e.message});
   }
 }
 
@@ -380,10 +380,10 @@ registerTestType('embedding', {
   },
   renderResult: (body, outputEl, metaEl) => {
     if (body?.usage) {
-      metaEl.innerHTML += `<div class="meta-item"><strong>Tokens:</strong> ${esc(body.usage.prompt_tokens || '?')} in</div>`;
+      metaEl.innerHTML += `<div class="meta-item"><strong>${esc(t('test.tokensLabel'))}</strong> ${esc(body.usage.prompt_tokens || '?')} in</div>`;
     }
     const dim = body?.data?.[0]?.embedding?.length;
-    outputEl.textContent = dim ? `Embedding OK — ${dim} dimensions` : t('test.emptyResponse');
+    outputEl.textContent = dim ? t('test.embeddingOk', {dim}) : t('test.emptyResponse');
   },
 });
 
@@ -411,7 +411,7 @@ registerTestType('decision', {
   },
   renderResult: (body, outputEl, metaEl) => {
     if (body?.usage) {
-      metaEl.innerHTML += `<div class="meta-item"><strong>${t('test.tokensLabel')}</strong> ${t('test.tokens', {in: body.usage.input_tokens || '?', out: body.usage.output_tokens || '?'})}</div>`;
+      metaEl.innerHTML += `<div class="meta-item"><strong>${esc(t('test.tokensLabel'))}</strong> ${t('test.tokens', {in: body.usage.input_tokens || '?', out: body.usage.output_tokens || '?'})}</div>`;
     }
     const answers = body?.answers || {};
     const keys = Object.keys(answers);

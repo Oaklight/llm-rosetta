@@ -3744,13 +3744,13 @@ function renderProviders() {
         <div class="pc-name" title="${esc(p.nameTitle)}">${p.logoHtml}<span class="pc-name-text">${esc(p.title)}</span>${p.autoDisabled ? `<span class="pc-row-warning" title="${esc(p.autoWarningHover)}">&#9888;</span>` : ''}</div>
         ${p.degradedHtml}
       </td>
-      <td class="pc-col-cap"><div class="pc-badges">${p.capsHtml}</div></td>
-      <td class="pc-col-toggle">${p.toggleHtml}</td>
+      <td class="pc-col-cap col-center"><div class="pc-badges">${p.capsHtml}</div></td>
+      <td class="pc-col-toggle col-center">${p.toggleHtml}</td>
       <td class="pc-col-num">${p.modelCount > 0
         ? `<span class="pc-models" onclick="goToModelsForProvider(${jsArg(name)})" title="${esc(p.modelStatsTitle)}">${p.modelCount}</span>`
         : ''}</td>
-      <td class="pc-col-quota" data-quota="${esc(name)}"></td>
-      <td class="pc-col-actions">${p.actionsHtml}</td>
+      <td class="pc-col-quota col-center" data-quota="${esc(name)}"></td>
+      <td class="pc-col-actions col-actions">${p.actionsHtml}</td>
     </tr>`;
   };
 

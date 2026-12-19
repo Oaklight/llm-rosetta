@@ -375,14 +375,14 @@ async function loadProfilingResults() {
       const mode = r.is_stream ? 'stream' : 'sync';
       const dur = typeof r.duration_ms === 'number' ? r.duration_ms.toFixed(0) + ' ms' : '-';
       return `<tr>
-        <td><input type="checkbox" class="row-check" data-index="${i}" onchange="updateProfilingBulk()"></td>
+        <td class="col-check"><input type="checkbox" class="row-check" data-index="${i}" onchange="updateProfilingBulk()"></td>
         <td>${esc(ts)}</td>
         <td>${esc(r.model || '-')}</td>
         <td>${esc(r.source || '-')} → ${esc(r.target || '-')}</td>
-        <td>${mode}</td>
-        <td>${dur}</td>
-        <td>${raw(r.tracing ? '<span class="trace-tag">trace</span>' : 'cProfile')}</td>
-        <td style="white-space:nowrap"><button class="btn btn-sm" onclick="viewFlamegraph(${i})" title="${esc(t('btn.view'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 14c-2.5 0-5-1.5-5-5 0-2 1-3.5 2.5-5.5C7 1.5 8 1 8 1s1 .5 2.5 2.5C12 5.5 13 7 13 9c0 3.5-2.5 5-5 5z"/><path d="M8 14c-1.5 0-2.5-1-2.5-3 0-1 .5-2 1.5-3 .5-.5 1-1 1-1s.5.5 1 1c1 1 1.5 2 1.5 3 0 2-1 3-2.5 3z"/></svg></button> <button class="btn btn-sm" onclick="downloadFlamegraph(${i}, ${jsArg(r.model||'profile')})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button></td>
+        <td class="col-center">${mode}</td>
+        <td class="col-num">${dur}</td>
+        <td class="col-center">${raw(r.tracing ? '<span class="trace-tag">trace</span>' : 'cProfile')}</td>
+        <td class="col-actions"><button class="btn btn-sm" onclick="viewFlamegraph(${i})" title="${esc(t('btn.view'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 14c-2.5 0-5-1.5-5-5 0-2 1-3.5 2.5-5.5C7 1.5 8 1 8 1s1 .5 2.5 2.5C12 5.5 13 7 13 9c0 3.5-2.5 5-5 5z"/><path d="M8 14c-1.5 0-2.5-1-2.5-3 0-1 .5-2 1.5-3 .5-.5 1-1 1-1s.5.5 1 1c1 1 1.5 2 1.5 3 0 2-1 3-2.5 3z"/></svg></button> <button class="btn btn-sm" onclick="downloadFlamegraph(${i}, ${jsArg(r.model||'profile')})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button></td>
       </tr>`;
     }).join('');
   } catch (e) { /* ignore */ }
@@ -505,13 +505,13 @@ async function loadCaptureResults() {
       const mode = r.is_stream ? 'stream' : 'sync';
       const st = r.status_code != null ? r.status_code : '-';
       return `<tr>
-        <td><input type="checkbox" class="row-check" data-index="${i}" onchange="updateCaptureBulk()"></td>
+        <td class="col-check"><input type="checkbox" class="row-check" data-index="${i}" onchange="updateCaptureBulk()"></td>
         <td>${esc(ts)}</td>
         <td>${esc(r.model || '-')}</td>
         <td>${esc(r.source_provider || '-')} → ${esc(r.target_provider || '-')}</td>
-        <td>${mode}</td>
-        <td>${st}</td>
-        <td><button class="btn btn-sm" onclick="viewCapture(${i})" title="${esc(t('btn.view'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button> <button class="btn btn-sm" onclick="downloadCapture(${i})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button></td>
+        <td class="col-center">${mode}</td>
+        <td class="col-center">${st}</td>
+        <td class="col-actions"><button class="btn btn-sm" onclick="viewCapture(${i})" title="${esc(t('btn.view'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button> <button class="btn btn-sm" onclick="downloadCapture(${i})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button></td>
       </tr>`;
     }).join('');
   } catch (e) { /* ignore */ }
@@ -797,14 +797,14 @@ async function renderDumps() {
       const chk = S._selectedDumpIds && S._selectedDumpIds.has(rawDid) ? ' checked' : '';
       const dumpHlStyle = S._highlightDumpId === rawDid ? ' style="background:color-mix(in srgb, var(--accent) 20%, transparent)"' : '';
       return `<tr role="row"${dumpHlStyle}>
-        <td class="dump-check" role="cell" aria-labelledby="dumpThSelect"><input type="checkbox" class="row-check" data-id="${did}" onchange="updateDumpBulk()"${chk}></td>
+        <td class="dump-check col-check" role="cell" aria-labelledby="dumpThSelect"><input type="checkbox" class="row-check" data-id="${did}" onchange="updateDumpBulk()"${chk}></td>
         <td class="dump-time" role="cell" aria-labelledby="dumpThTime">${time}</td>
         <td class="dump-model" role="cell" aria-labelledby="dumpThModel"><code>${esc(e.model||'-')}</code></td>
         <td class="dump-route" role="cell" aria-labelledby="dumpThSourceTarget">${esc(e.source_provider||'-')} → ${esc(e.target_provider||'-')}</td>
-        <td class="dump-phase" role="cell" aria-labelledby="dumpThPhase"><span class="tag is-pill tag-stream">${esc(e.error_phase||'-')}</span></td>
-        <td class="dump-status" role="cell" aria-labelledby="dumpThStatus"><span class="tag is-pill tag-error">${esc(e.status_code||'-')}</span></td>
+        <td class="dump-phase col-center" role="cell" aria-labelledby="dumpThPhase"><span class="tag is-pill tag-stream">${esc(e.error_phase||'-')}</span></td>
+        <td class="dump-status col-center" role="cell" aria-labelledby="dumpThStatus"><span class="tag is-pill tag-error">${esc(e.status_code||'-')}</span></td>
         <td class="dump-error" role="cell" aria-labelledby="dumpThError"><span class="dump-error-text" title="${esc(e.response_text||'')}">${esc(errPreview)}</span></td>
-        <td class="dump-actions" role="cell" aria-labelledby="dumpThActions" style="white-space:nowrap">
+        <td class="dump-actions col-actions" role="cell" aria-labelledby="dumpThActions">
           <button class="btn btn-sm" onclick="viewDump(${jsArg(e.dump_id||e.id)})" title="${esc(t('btn.view'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
           <button class="btn btn-sm" onclick="downloadDump(${jsArg(e.dump_id||e.id)})" title="${esc(t('btn.downloadFile'))}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:middle"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 12h10"/></svg></button>
         </td>
@@ -2265,13 +2265,13 @@ function renderTokenUsageTable(data) {
 
   tbody.innerHTML = days.map(d => `<tr>
     <td>${esc(d.day)}</td>
-    <td>${d.request_count.toLocaleString()}</td>
-    <td>${fmtTokens(d.input_tokens)}</td>
-    <td>${fmtTokens(d.output_tokens)}</td>
-    <td>${fmtTokens(d.cache_read_tokens)}</td>
-    <td>${fmtTokens(d.cache_creation_tokens)}</td>
-    <td>${fmtTokens(d.reasoning_tokens)}</td>
-    <td><strong>${fmtTokens(d.total_tokens)}</strong></td>
+    <td class="col-num">${d.request_count.toLocaleString()}</td>
+    <td class="col-num">${fmtTokens(d.input_tokens)}</td>
+    <td class="col-num">${fmtTokens(d.output_tokens)}</td>
+    <td class="col-num">${fmtTokens(d.cache_read_tokens)}</td>
+    <td class="col-num">${fmtTokens(d.cache_creation_tokens)}</td>
+    <td class="col-num">${fmtTokens(d.reasoning_tokens)}</td>
+    <td class="col-num"><strong>${fmtTokens(d.total_tokens)}</strong></td>
   </tr>`).join('');
 }
 
