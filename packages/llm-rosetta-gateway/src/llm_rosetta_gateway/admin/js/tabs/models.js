@@ -1327,9 +1327,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // A click outside the panel closes it — except on another row, which switches
-// the panel to that model instead of closing it.  The rule about typed input is
-// `dialog.js`'s: a click may throw away a panel nobody has typed into, and must
-// not throw away one that has been edited.
+// the panel to that model instead of closing it.  A side drawer dismisses on
+// an outside click even after inner interactions, so its way out never
+// silently disappears.
 document.addEventListener('click', (e) => {
   const el = document.getElementById('modelDrawer');
   if (!el || !el.classList.contains('open')) return;
@@ -1338,7 +1338,6 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('.modal-overlay.open')) return;
   // A control that opens the panel is, by definition, outside it.
   if (e.target.closest('.drawer-trigger')) return;
-  if (!isDialogPristine(el)) return;
   closeModelDrawer();
 });
 
