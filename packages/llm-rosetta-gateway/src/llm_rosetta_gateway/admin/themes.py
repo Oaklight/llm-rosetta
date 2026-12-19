@@ -32,14 +32,39 @@ class Theme:
     file: str
     """Path under the admin package, e.g. ``css/themes/minimal.css``."""
 
+    swatch_light: str = "#171717"
+    """Primary accent colour shown in the Settings swatch for light mode."""
+
+    swatch_dark: str = "#d6d9dd"
+    """Primary accent colour shown in the Settings swatch for dark mode."""
+
     default: bool = False
     """Whether this is the theme the panel uses when nothing is stored."""
 
 
 THEMES: tuple[Theme, ...] = (
-    Theme("minimal", "Minimal", "css/themes/minimal.css", default=True),
-    Theme("emerald", "Emerald", "css/themes/emerald.css"),
-    Theme("typesafe", "TypeSafe", "css/themes/typesafe.css"),
+    Theme(
+        "minimal",
+        "Minimal",
+        "css/themes/minimal.css",
+        swatch_light="#171717",
+        swatch_dark="#c9ced6",
+        default=True,
+    ),
+    Theme(
+        "emerald",
+        "Jade",
+        "css/themes/emerald.css",
+        swatch_light="#34d59a",
+        swatch_dark="#2fbf93",
+    ),
+    Theme(
+        "typesafe",
+        "TypeSafe",
+        "css/themes/typesafe.css",
+        swatch_light="#d45bb6",
+        swatch_dark="#df7f98",
+    ),
 )
 
 #: URL prefix the panel serves static files under (``static.py``).
@@ -78,7 +103,12 @@ def registry_payload() -> dict[str, object]:
     return {
         "default": default_theme().name,
         "themes": [
-            {"name": theme.name, "label": theme.label, "url": theme_url(theme)}
+            {
+                "name": theme.name,
+                "label": theme.label,
+                "url": theme_url(theme),
+                "swatch": {"light": theme.swatch_light, "dark": theme.swatch_dark},
+            }
             for theme in THEMES
         ],
     }

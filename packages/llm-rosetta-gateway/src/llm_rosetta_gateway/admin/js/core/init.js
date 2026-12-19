@@ -26,6 +26,7 @@ import { loadExtensionsPage } from '../tabs/extensions-page.js';
 import { loadRouting, stopRoutingTimer } from '../tabs/routing.js';
 import '../components/test-runner.js';
 import { initLogoPicker } from '../components/logo-picker.js';
+import { initSchemePicker } from './themes.js';
 import { initTypePicker } from '../components/type-picker.js';
 import { initUpdates } from './updates.js';
 import { syncTopbarTitle } from './topbar.js';
@@ -899,11 +900,14 @@ initTypePicker();
 // theme needs no HTML change; a theme without a `scheme.<name>` translation
 // keeps the registry's own label.  The fallback keeps the panel styled when a
 // theme file does not load.
-populateSchemeSelect(document.getElementById('settingsSchemeSelect'), (name, label) => {
+const _schemeLabel = (name, label) => {
   const key = 'scheme.' + name;
   const text = t(key);
   return text === key ? label : text;
-});
+};
+const _schemeSelect = document.getElementById('settingsSchemeSelect');
+populateSchemeSelect(_schemeSelect, _schemeLabel);
+initSchemePicker(_schemeSelect, _schemeLabel);
 installThemeFallback();
 setLang(S.currentLang);
 syncTopbarTitle();

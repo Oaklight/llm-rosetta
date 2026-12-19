@@ -102,31 +102,31 @@ Values only: components own where these land (epic #1154, issue #1471). */
 
 [data-scheme="emerald"][data-mode="dark"] {
   --overlay: rgba(0, 0, 0, .70);
-  --bg: #0a0a0b;
-  --surface: #131315;
-  --surface-2: #1a1a1c;
-  --hairline: #242628;
+  --bg: #111214;
+  --surface: #191a1d;
+  --surface-2: #222327;
+  --hairline: #2c2e33;
   --hairline-strong: color-mix(in srgb, var(--text) 22%, var(--hairline));
-  --text: #e4e5e7;
-  --text-dim: #a9acae;
-  --text-muted: #8a8d90;
-  --accent: #34d59a;
-  --accent-hover: #4de0ab;
-  --accent-subtle: rgba(52,213,154,.08);
-  --accent-on: #0a0a0b;
-  --pos: #34d399;
-  --pos-subtle: rgba(52,211,153,.08);
+  --text: #cfd1d4;
+  --text-dim: #a0a3a7;
+  --text-muted: #8f9297;
+  --accent: #2fbf93;
+  --accent-hover: #3bd1a4;
+  --accent-subtle: rgba(47,191,147,.08);
+  --accent-on: #111214;
+  --pos: #2fbf93;
+  --pos-subtle: rgba(47,191,147,.08);
   --pos-bg: #1a2e26;
   --pos-border: color-mix(in srgb, var(--pos) 30%, transparent);
-  --green-deep: #34d399;
-  --neg: #ff5647;
-  --neg-subtle: rgba(255,86,71,.08);
+  --green-deep: #2fbf93;
+  --neg: #e85a4f;
+  --neg-subtle: rgba(232,90,79,.08);
   --neg-bg: color-mix(in srgb, var(--neg) 8%, var(--surface));
   --neg-border: color-mix(in srgb, var(--neg) 30%, transparent);
-  --warn: #fbbf24;
+  --warn: #e0ad3c;
   --warn-bg: color-mix(in srgb, var(--warn) 8%, var(--surface));
   --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
-  --info: #60a5fa;
+  --info: #5b9be8;
   --info-bg: color-mix(in srgb, var(--info) 8%, var(--surface));
   --info-border: color-mix(in srgb, var(--info) 30%, transparent);
   /* Text inks for the semantic colours: a semantic token is a fill or a
@@ -147,16 +147,16 @@ Values only: components own where these land (epic #1154, issue #1471). */
      ink — not the semantic colour above — is what clears 4.5:1 against the
      composited fill.  The semantic tokens stay free for dots, borders,
      danger fills and the focus ring.  Measured on `--bg`, `--surface` and `--surface-2` (a hovered row), the strictest of the three. */
-  --tag-pos: #34d399;
-  --tag-neg: #ff5647;
-  --tag-warn: #fbbf24;
-  --tag-info: #60a5fa;
-  --tag-accent: #34d59a;
+  --tag-pos: #2fbf93;
+  --tag-neg: #f06a5e;
+  --tag-warn: #e0ad3c;
+  --tag-info: #5b9be8;
+  --tag-accent: #2fbf93;
   --tag-purple: #a78bfa;
   --tag-magenta: #f0abfc;
   --tag-tools: #22d3ee;
   --tag-lime: #a3e635;
-  --tag-decision: #9b72f7;
+  --tag-decision: #a784f8;
   --dot: rgba(255,255,255,.025);
   --grid: rgba(255,255,255,.025);
 }

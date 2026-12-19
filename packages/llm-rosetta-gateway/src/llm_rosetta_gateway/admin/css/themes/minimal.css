@@ -103,18 +103,18 @@ Values only: components own where these land (epic #1154, issue #1471). */
   /* A near-black charcoal scale instead of absolute #000: the page, card and
      hover surfaces now separate by elevation, while the neutral monochrome
      accent still keeps data (and the activity heatmap) the focus. */
-  --bg: #0e1013;
-  --surface: #16191d;
-  --surface-2: #1e2228;
-  --hairline: #2b3038;
+  --bg: #121417;
+  --surface: #1a1d22;
+  --surface-2: #23272e;
+  --hairline: #30353e;
   --hairline-strong: color-mix(in srgb, var(--text) 22%, var(--hairline));
-  --text: #eceef1;
-  --text-dim: #a6abb3;
-  --text-muted: #8b9199;
-  --accent: #eceef1;
-  --accent-hover: #fff;
-  --accent-subtle: rgba(255,255,255,.06);
-  --accent-on: #0e1013;
+  --text: #d6d9dd;
+  --text-dim: #9da2aa;
+  --text-muted: #9097a0;
+  --accent: #c9ced6;
+  --accent-hover: #dfe3e8;
+  --accent-subtle: rgba(255,255,255,.05);
+  --accent-on: #121417;
   --pos: #45a557;
   --pos-subtle: rgba(69,165,87,.08);
   --pos-bg: #0d1f12;
@@ -148,11 +148,11 @@ Values only: components own where these land (epic #1154, issue #1471). */
      ink — not the semantic colour above — is what clears 4.5:1 against the
      composited fill.  The semantic tokens stay free for dots, borders,
      danger fills and the focus ring.  Measured on `--bg`, `--surface` and `--surface-2` (a hovered row), the strictest of the three. */
-  --tag-pos: #45a557;
+  --tag-pos: #4fb862;
   --tag-neg: #ff6268;
   --tag-warn: #f1a10d;
-  --tag-info: #3291ff;
-  --tag-accent: #ededed;
+  --tag-info: #4a9dff;
+  --tag-accent: #c9ced6;
   --tag-purple: #a78bfa;
   --tag-magenta: #f0abfc;
   --tag-tools: #22d3ee;

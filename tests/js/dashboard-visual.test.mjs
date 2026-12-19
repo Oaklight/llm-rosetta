@@ -115,10 +115,10 @@ test('the dashboard visual strings exist in both languages', () => {
 });
 
 test('the minimal dark theme uses layered charcoal surfaces', () => {
-  assert.match(THEME, /\[data-scheme="minimal"\]\[data-mode="dark"\][\s\S]*--bg:\s*#0e1013;/);
-  assert.match(THEME, /--surface:\s*#16191d;/);
-  assert.match(THEME, /--surface-2:\s*#1e2228;/);
-  assert.match(HTML, /html\[data-mode="dark"\] \{ --bg: #0e1013; --text: #eceef1; --accent: #eceef1;/);
+  assert.match(THEME, /\[data-scheme="minimal"\]\[data-mode="dark"\][\s\S]*--bg:\s*#121417;/);
+  assert.match(THEME, /--surface:\s*#1a1d22;/);
+  assert.match(THEME, /--surface-2:\s*#23272e;/);
+  assert.match(HTML, /html\[data-mode="dark"\] \{ --bg: #121417; --text: #d6d9dd; --accent: #c9ced6;/);
 });
 
 
