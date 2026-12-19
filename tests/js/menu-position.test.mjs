@@ -51,6 +51,16 @@ test('the phone width is the containing block\'s, not 100vw', () => {
   );
 });
 
+test('the layout viewport width excludes the reserved scrollbar gutter', () => {
+  const body = positionMenuBody();
+  assert.match(
+    body,
+    /const vw = root\.getBoundingClientRect\(\)\.width \|\| root\.clientWidth;/,
+    'clientWidth includes the stable scrollbar gutter; the fixed containing block does not',
+  );
+  assert.match(body, /const vh = root\.clientHeight;/);
+});
+
 test('the placement guard measures the box it placed', () => {
   const body = positionMenuBody();
   assert.match(
