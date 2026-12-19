@@ -725,8 +725,18 @@ async def test_check_routing_loops() -> None:
     assert _body(response) == {"warnings": []}
 
     config = SimpleNamespace(
-        models={"a": SimpleNamespace(providers=[]), "b": SimpleNamespace(providers=[])},
+        models={
+            "a": SimpleNamespace(
+                providers=[SimpleNamespace(name="p", upstream_model=None)]
+            ),
+            "b": SimpleNamespace(providers=[]),
+        },
         model_upstream_names={"a": "b"},
+        providers={
+            "p": SimpleNamespace(base_url="http://127.0.0.1:8765/v1"),
+        },
+        host="0.0.0.0",
+        port=8765,
     )
     app = fake_app(gateway_config=config)
     response = await upstream.check_routing_loops(_request(app, method="GET"))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from ..routing import (
     ModelRoute,
@@ -468,33 +469,101 @@ def resolve(
     return route, pinfo
 
 
+def _points_at_gateway(base_url: str | None, host: str, port: int | None) -> bool:
+    """Whether *base_url* addresses this gateway's own listen address."""
+    if not base_url:
+        return False
+    try:
+        parts = urlsplit(base_url)
+        base_host = (parts.hostname or "").lower()
+        base_port = parts.port
+    except ValueError:
+        return False
+    if not base_host:
+        return False
+    host = (host or "").lower()
+    loopback = base_host in ("localhost", "::1") or base_host.startswith("127.")
+    same_host = host not in ("", "0.0.0.0", "::", "*") and base_host == host
+    if not (loopback or same_host):
+        return False
+    if base_port is None:
+        base_port = (
+            443 if parts.scheme == "https" else 80 if parts.scheme == "http" else None
+        )
+    if base_port is not None and port is not None:
+        return base_port == int(port)
+    return True
+
+
+def provider_base_urls(config: Any) -> dict[str, str]:
+    """Every provider's upstream base URL, from raw entries and live infos."""
+    urls: dict[str, str] = {}
+    raw = getattr(config, "_raw_providers", None) or {}
+    for name, cfg in raw.items():
+        if isinstance(cfg, dict):
+            base = cfg.get("base_url")
+            if isinstance(base, str) and base:
+                urls[name] = base
+    infos = getattr(config, "providers", None) or {}
+    for name, info in infos.items():
+        base = getattr(info, "base_url", None)
+        if isinstance(base, str) and base:
+            urls[name] = base
+    return urls
+
+
+def routing_loop_warnings(config: GatewayConfig) -> list[str]:
+    """Loop warnings for *config*, judged against each provider's base URL."""
+    return detect_routing_loops(
+        config.models,
+        config.model_upstream_names,
+        providers=provider_base_urls(config),
+        host=getattr(config, "host", "0.0.0.0"),
+        port=getattr(config, "port", 8765),
+    )
+
+
 def detect_routing_loops(
     models: dict[str, ModelRoute],
     upstream_names: dict[str, str],
+    *,
+    providers: dict[str, str] | None = None,
+    host: str = "0.0.0.0",
+    port: int | None = 8765,
 ) -> list[str]:
     """Detect potential routing loops in the model configuration.
 
     A loop risk exists when model A's upstream_model is also a registered
-    model name — if the upstream provider's base_url points back at this
-    gateway, the request would be re-routed internally.  Also detects
-    transitive chains (A → B → C → A).
+    model name and the provider serving that lane points back at this
+    gateway: the request would be re-routed internally.  A collision on an
+    external provider is an ordinary alias, not a loop.
 
-    Returns a list of human-readable warning strings (empty if clean).
+    When *providers* maps provider names to base URLs, only lanes whose
+    URL addresses this gateway (*host*:*port* or loopback on that port) are
+    considered.  Without it every collision is reported, which keeps the
+    function useful for callers that only have routes.
+
+    Also detects transitive chains (A → B → C → A).
+
+    Returns:
+        Human-readable warning strings (empty if clean).
     """
     warnings: list[str] = []
 
     # Collect all edges: model_name → upstream_model (where upstream is
-    # also a model key).  Include both model-level and per-entry overrides.
+    # also a model key and the lane's provider can route back here).
     edges: dict[str, str] = {}
     for model_name, route in models.items():
-        up = upstream_names.get(model_name)
-        if up and up in models:
-            edges[model_name] = up
-            continue
         for entry in route.providers:
-            if entry.upstream_model and entry.upstream_model in models:
-                edges[model_name] = entry.upstream_model
-                break
+            up = entry.upstream_model or upstream_names.get(model_name)
+            if not up or up not in models:
+                continue
+            if providers is not None and not _points_at_gateway(
+                providers.get(entry.name, ""), host, port
+            ):
+                continue
+            edges[model_name] = up
+            break
 
     # Report every edge as a potential loop — even non-cyclic chains like
     # A→B are dangerous when the upstream provider points back at this

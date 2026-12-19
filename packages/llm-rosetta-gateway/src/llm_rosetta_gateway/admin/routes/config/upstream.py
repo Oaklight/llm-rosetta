@@ -239,7 +239,16 @@ async def check_routing_loops(request: Any) -> Response:
     if config is None:
         return JSONResponse({"warnings": []})
 
+    providers = {
+        name: info.base_url
+        for name, info in getattr(config, "providers", {}).items()
+        if getattr(info, "base_url", None)
+    }
     warnings = catalogue().detect_routing_loops(
-        config.models, config.model_upstream_names
+        config.models,
+        config.model_upstream_names,
+        providers=providers,
+        host=getattr(config, "host", "0.0.0.0"),
+        port=getattr(config, "port", 8765),
     )
     return JSONResponse({"warnings": warnings})

@@ -390,10 +390,17 @@ class TestTheConfigTheRoutingLoopCheckReads:
     async def test_the_served_config_is_checked_for_loops(self):
         config = SimpleNamespace(
             models={
-                "a": SimpleNamespace(providers=[]),
+                "a": SimpleNamespace(
+                    providers=[SimpleNamespace(name="p", upstream_model=None)]
+                ),
                 "b": SimpleNamespace(providers=[]),
             },
             model_upstream_names={"a": "b"},
+            providers={
+                "p": SimpleNamespace(base_url="http://127.0.0.1:8765/v1"),
+            },
+            host="0.0.0.0",
+            port=8765,
         )
 
         response = await upstream.check_routing_loops(

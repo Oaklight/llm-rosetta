@@ -15,7 +15,7 @@ from llm_rosetta_gateway.transport.defaults import DEFAULT_UPSTREAM_TIMEOUT
 
 from .io import _ENV_VAR_RE
 from .parse import declared_model_type
-from .resolve import detect_routing_loops
+from .resolve import routing_loop_warnings
 
 if TYPE_CHECKING:
     from .core import GatewayConfig
@@ -673,7 +673,7 @@ def validate(config: GatewayConfig, raw_models: dict[str, Any]) -> None:
                 )
 
     # Warn about potential routing loops.
-    for warning in detect_routing_loops(config.models, config.model_upstream_names):
+    for warning in routing_loop_warnings(config):
         logger.warning("config: %s", warning)
 
 
