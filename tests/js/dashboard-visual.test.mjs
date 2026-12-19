@@ -136,3 +136,27 @@ test('monitor charts offer shared longer ranges and show legend bounds', () => {
   assert.match(I18N, /'chart\.latencyAggTip'/);
   assert.match(I18N, /'aria\.monitorRange'/);
 });
+
+test('monitor ranges, axis ticks and legends are localized', () => {
+  for (const key of [
+    'chart.range60s', 'chart.range5m', 'chart.range1h', 'chart.range24h',
+    'chart.axisNow', 'chart.secondsAgo',
+    'chart.axis60sStart', 'chart.axis60sMid',
+    'chart.axis5mStart', 'chart.axis5mMid',
+    'chart.axis1hStart', 'chart.axis1hMid',
+    'chart.axis24hStart', 'chart.axis24hMid',
+    'chart.latencyFast', 'chart.latencyMid', 'chart.latencySlow',
+    'chart.latencyFastBand', 'chart.latencyMidBand', 'chart.latencySlowBand',
+    'chart.latencyP95Floor',
+  ]) {
+    assert.equal((I18N.match(new RegExp(`'${key}':`, 'g')) || []).length, 2, `${key} in both dictionaries`);
+  }
+  assert.match(JS, /function _monitorAxisLabels\(/);
+  assert.match(JS, /cfg\.axis\.map\(/);
+  assert.match(JS, /t\('chart\.secondsAgo'/);
+  assert.doesNotMatch(JS, /labels:\s*\['-60s'/);
+  assert.doesNotMatch(JS, /\? 'now' :/);
+  // The Chinese range labels carry units instead of copying the bare English abbreviations.
+  assert.match(I18N, /'chart\.range60s':'60 \\u79d2'/);
+  assert.match(I18N, /'chart\.latencyP95Floor':'p95 \\u4f4e\\u4e8e 500 ms'/);
+});

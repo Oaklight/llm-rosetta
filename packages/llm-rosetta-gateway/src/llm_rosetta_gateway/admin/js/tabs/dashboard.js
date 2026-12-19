@@ -17,14 +17,19 @@ import { loadingRowHtml } from '../core/loading-state.js';
 
 const MONITOR_RANGE_KEY = 'llm-rosetta-monitor-range';
 const MONITOR_RANGES = {
-  '60s': { seconds: 60, labels: ['-60s', '-30s', 'now'] },
-  '5m': { minutes: 5, buckets: 60, labels: ['-5m', '-2.5m', 'now'] },
-  '1h': { minutes: 60, buckets: 60, labels: ['-1h', '-30m', 'now'] },
-  '24h': { minutes: 1440, buckets: 48, labels: ['-24h', '-12h', 'now'] },
+  '60s': { seconds: 60, axis: ['chart.axis60sStart', 'chart.axis60sMid', 'chart.axisNow'] },
+  '5m': { minutes: 5, buckets: 60, axis: ['chart.axis5mStart', 'chart.axis5mMid', 'chart.axisNow'] },
+  '1h': { minutes: 60, buckets: 60, axis: ['chart.axis1hStart', 'chart.axis1hMid', 'chart.axisNow'] },
+  '24h': { minutes: 1440, buckets: 48, axis: ['chart.axis24hStart', 'chart.axis24hMid', 'chart.axisNow'] },
 };
 let _monitorRange = MONITOR_RANGES[localStorage.getItem(MONITOR_RANGE_KEY)]
   ? localStorage.getItem(MONITOR_RANGE_KEY) : '60s';
 let _monitorToken = 0;
+
+function _monitorAxisLabels(range) {
+  const cfg = MONITOR_RANGES[range] || MONITOR_RANGES['60s'];
+  return cfg.axis.map((key) => t(key));
+}
 
 function _syncMonitorRangeControls() {
   document.querySelectorAll('[data-monitor-range]').forEach((btn) => {
@@ -46,11 +51,11 @@ window.setMonitorRange = setMonitorRange;
 async function _renderMonitorCharts(liveSeries) {
   const range = _monitorRange;
   _syncMonitorRangeControls();
+  const labels = _monitorAxisLabels(range);
   if (range === '60s') {
     _monitorToken++;
-    const cfg = MONITOR_RANGES['60s'];
-    drawThroughputChart('chartThroughput', liveSeries, 1, cfg.labels);
-    drawLatencyChart('chartLatency', liveSeries, -1, false, cfg.labels);
+    drawThroughputChart('chartThroughput', liveSeries, 1, labels);
+    drawLatencyChart('chartLatency', liveSeries, -1, false, labels);
     return;
   }
   const cfg = MONITOR_RANGES[range];
@@ -59,12 +64,12 @@ async function _renderMonitorCharts(liveSeries) {
     const res = await api.get(`/admin/api/metrics/monitor?minutes=${cfg.minutes}&buckets=${cfg.buckets}`);
     if (token !== _monitorToken || _monitorRange !== range) return;
     const buckets = res.buckets || [];
-    drawThroughputChart('chartThroughput', buckets, res.bucket_seconds || 1, cfg.labels);
-    drawLatencyChart('chartLatency', buckets, -1, true, cfg.labels);
+    drawThroughputChart('chartThroughput', buckets, res.bucket_seconds || 1, labels);
+    drawLatencyChart('chartLatency', buckets, -1, true, labels);
   } catch {
     if (token !== _monitorToken || _monitorRange !== range) return;
-    drawThroughputChart('chartThroughput', [], 1, cfg.labels);
-    drawLatencyChart('chartLatency', [], -1, true, cfg.labels);
+    drawThroughputChart('chartThroughput', [], 1, labels);
+    drawLatencyChart('chartLatency', [], -1, true, labels);
   }
 }
 
@@ -1766,7 +1771,9 @@ function _drawAxes(ctx, w, h, cs, maxVal, padL, padR, padT, padB, opts = {}) {
 
   // A chart with its own time span draws its own marks.
   if (opts.labels === false) return;
-  const labels = Array.isArray(opts.labels) ? opts.labels : ['-60s', '-30s', 'now'];
+  const labels = Array.isArray(opts.labels)
+    ? opts.labels
+    : [t('chart.axis60sStart'), t('chart.axis60sMid'), t('chart.axisNow')];
   ctx.textAlign = 'center';
   ctx.fillText(labels[0], padL, h - 4);
   ctx.fillText(labels[1], padL + chartW / 2, h - 4);
@@ -2174,7 +2181,9 @@ function _wireLatencyHover(canvas) {
         count: String(p.count),
       });
     } else {
-      const when = p.t === 0 ? 'now' : `${p.t}s`;
+      const when = p.t === 0
+        ? t('chart.axisNow')
+        : t('chart.secondsAgo', { n: String(Math.abs(Number(p.t) || 0)) });
       tip.textContent = t('chart.latencyTip', { when, ms: String(Math.round(p.ms)) });
     }
     tip.classList.add('show');
@@ -2240,11 +2249,73 @@ async function loadTokenUsage() {
   } catch { /* ignore */ }
 }
 
+function renderTokenUsageChart(days) {
+  const host = document.getElementById('tokenUsageChart');
+  if (!host) return;
+  host.replaceChildren();
+  if (!days.length) {
+    const empty = document.createElement('div');
+    empty.className = 'heatmap-empty';
+    empty.textContent = t('tokenUsage.noData');
+    host.appendChild(empty);
+    return;
+  }
+  // Newest first from the API; the chart reads left to right in time order.
+  const ordered = days.slice().reverse();
+  const values = ordered.map((d) => Number(d.total_tokens) || 0);
+  const max = Math.max(1, ...values);
+  const wrap = document.createElement('div');
+  wrap.className = 'rq-wrap';
+  const plot = document.createElement('div');
+  plot.className = 'hist-plot';
+  ordered.forEach((d, i) => {
+    const value = values[i];
+    const bar = document.createElement('div');
+    bar.className = 'hist-bar';
+    bar.dataset.level = String(_activityLevel(value, max));
+    const tip = t('chart.activityTipTokens', {
+      date: d.day,
+      requests: (Number(d.request_count) || 0).toLocaleString(),
+      tokens: fmtTokens(Number(d.total_tokens) || 0),
+    });
+    bar.title = tip;
+    bar.setAttribute('aria-label', tip);
+    if (value > 0) {
+      const stack = document.createElement('div');
+      stack.className = 'hist-stack';
+      stack.style.height = `${Math.max(2, (value / max) * 100)}%`;
+      const ok = document.createElement('div');
+      ok.className = 'hist-seg-ok';
+      ok.style.flex = '1 1 auto';
+      stack.appendChild(ok);
+      bar.appendChild(stack);
+    }
+    plot.appendChild(bar);
+  });
+  const axis = document.createElement('div');
+  axis.className = 'rq-axis';
+  const marks = Math.min(5, ordered.length);
+  const seen = new Set();
+  for (let k = 0; k < marks; k++) {
+    const idx = marks === 1 ? 0 : Math.round((k * (ordered.length - 1)) / (marks - 1));
+    if (seen.has(idx)) continue;
+    seen.add(idx);
+    const span = document.createElement('span');
+    span.textContent = String(ordered[idx].day || '').slice(5);
+    axis.appendChild(span);
+  }
+  wrap.appendChild(plot);
+  wrap.appendChild(axis);
+  host.appendChild(wrap);
+}
+
 function renderTokenUsageTable(data) {
   const tbody = document.getElementById('tokenUsageTable');
   const summaryEl = document.getElementById('tokenUsageSummary');
   const days = data.days || [];
   const totals = data.totals || {};
+
+  renderTokenUsageChart(days);
 
   if (days.length === 0) {
     tbody.innerHTML = `<tr><td colspan="8" style="color:var(--text-dim)">${t('tokenUsage.noData')}</td></tr>`;

@@ -38,13 +38,13 @@ const HTML = readFileSync(
     The marker is the table's own id, or its tbody's id for the four tables
     a tab builds without one. */
 const COLUMNS = {
-  // 4 = "Models", a count — `.pc-col-num` on the header and the cell.
-  providerTable: { count: 6, aligned: { 4: 'Models' } },
+  // 5 = "Models", a count — `.pc-col-num` on the header and the cell.
+  providerTable: { count: 7, aligned: { 5: 'Models' } },
   modelTable: { count: 4, aligned: {} },
-  // 5–8 = "Requests", "Input", "Output", "Total" — `.key-*-cell`.
+  // 7–10 = "Requests", "Input", "Output", "Total" — `.key-*-cell`.
   keysTableEl: {
-    count: 10,
-    aligned: { 6: 'Requests', 7: 'Input', 8: 'Output', 9: 'Total' },
+    count: 11,
+    aligned: { 7: 'Requests', 8: 'Input', 9: 'Output', 10: 'Total' },
   },
   // 8 = "Tokens", 9 = "Duration", 10 = "Tok/s" — `.log-tokens`, `.log-duration`, `.log-tps-cell`.
   requestLogTable: { count: 10, aligned: { 8: 'Tokens', 9: 'Duration', 10: 'Tok/s' } },

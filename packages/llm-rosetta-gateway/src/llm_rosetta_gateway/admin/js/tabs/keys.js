@@ -104,6 +104,7 @@ function attributedUsageRow(label, win, tip, counts) {
   return html`<tr style="color:var(--text-dim)" role="row">
     <td class="col-check" role="cell"></td>
     <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel" title="${title}">${label}</td>
+    <td class="key-limits-cell" role="cell" data-label="${t('col.limits')}">—</td>
     <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)">—</td>
     <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}">—</td>
     <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}">—</td>
@@ -290,12 +291,12 @@ function renderKeys() {
     // carries the value the gateway resolved, so the page and the startup
     // warning cannot disagree (#1502 §2.2).
     const openOnNoKeys = !!(S.configData && S.configData.server && S.configData.server.open_on_no_keys);
-    render(tbody, html`<tr><td colspan="10" style="color:var(--text-dim)">${t(keysEmptyMessageKey(openOnNoKeys))}</td></tr>`);
+    render(tbody, html`<tr><td colspan="11" style="color:var(--text-dim)">${t(keysEmptyMessageKey(openOnNoKeys))}</td></tr>`);
     return;
   }
   if (keys.length === 0 && extraRows.length === 0) {
     // The list holds keys; the search does not match them (#1519).
-    render(tbody, raw(filteredEmptyRowHtml('clearKeySearch()', 9)));
+    render(tbody, raw(filteredEmptyRowHtml('clearKeySearch()', 11)));
     return;
   }
   const usageKeys = (S.keyUsage && S.keyUsage.keys) || {};
@@ -315,8 +316,9 @@ function renderKeys() {
       : '';
     return html`<tr role="row">
       <td class="col-check" role="cell"><input type="checkbox" class="row-check key-check" data-key="${k.id}" onchange="updateKeyBulk()"${raw((S._selectedKeyIds || new Set()).has(String(k.id)) ? ' checked' : '')}></td>
-      <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel"><span class="key-label-text" id="label-${k.id}">${k.label || '—'}</span>${raw(_keyLimitsMark(k))}
+      <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel"><span class="key-label-text" id="label-${k.id}">${k.label || '—'}</span>
         <button class="icon-btn" style="margin-left:4px" onclick="editKeyLabel(${raw(jsArg(k.id))})" title="${t('btn.edit')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>${sharedMark}</td>
+      <td class="key-limits-cell" role="cell" data-label="${t('col.limits')}">${raw(_keyLimitsMark(k))}</td>
       <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)" title="${k.id}"><code style="font-size:12px">rsk-…${k.id.slice(-4)}</code></td>
       <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}" title="${createdFull}">${created}</td>
       <td class="key-lastused-cell" role="cell" aria-labelledby="keySortLastUsed" data-label="${t('col.lastUsed')}" title="${lastUsedFull}">${lastUsed}</td>

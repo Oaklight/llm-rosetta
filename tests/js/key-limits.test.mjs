@@ -250,3 +250,35 @@ test('the dialog hands the loaded list to the save', () => {
     'the save sends the loaded list back',
   );
 });
+
+const ADMIN_ROOT = new URL(
+  '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/',
+  import.meta.url,
+);
+const adminFile = (rel) => fs.readFileSync(new URL(rel, ADMIN_ROOT), 'utf8');
+
+test('key limits have their own narrow column, separate from the label', () => {
+  const html = adminFile('admin.html');
+  const keys = adminFile('js/tabs/keys.js');
+  const css = adminFile('css/components.css');
+  const i18n = adminFile('js/core/i18n.js');
+
+  assert.match(html, /<th class="key-limits-head"[^>]*data-i18n="col\.limits"/);
+  assert.match(keys, /<td class="key-limits-cell"[^>]*>\$\{raw\(_keyLimitsMark\(k\)\)\}<\/td>/);
+  assert.doesNotMatch(keys, /key-label-cell[^\n]*_keyLimitsMark/);
+  assert.equal((keys.match(/<td class="key-limits-cell"/g) || []).length, 2,
+    'both key rows and synthetic usage rows carry the limits cell');
+  assert.match(css, /#keysTableEl th\.key-limits-head, #keysTableEl td\.key-limits-cell \{ width: 96px; \}/);
+  assert.match(css, /#keysTable \.key-limits-cell \{ grid-area:limits;/);
+  assert.ok(i18n.includes("'col.limits':'Limits'"), 'English limits header');
+  assert.ok(i18n.includes("'col.limits':'\\u9650\\u5236'"), 'Chinese limits header');
+});
+
+test('the allowed-models picker reads as a styled checklist', () => {
+  const css = adminFile('css/components.css');
+  const panel = css.slice(css.indexOf('.combo-panel {'), css.indexOf('.combo-empty'));
+  assert.match(panel, /box-shadow: 0 8px 24px rgba\(0,0,0,\.15\)/);
+  assert.match(panel, /\.combo-field \.combo-option:has\(input:checked\)/);
+  assert.match(panel, /\.combo-option input\[type="checkbox"\] \{[\s\S]*appearance: none/);
+  assert.match(panel, /\.combo-option input\[type="checkbox"\]:checked::after/);
+});

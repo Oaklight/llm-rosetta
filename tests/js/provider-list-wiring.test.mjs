@@ -148,7 +148,7 @@ test('Providers restores, changes and clears the filters in a shared route', () 
   api.setProviderStatus('off');
   assert.deepEqual(params, { status: 'off', q: 'a', type: 'llm' });
   api.clearProviderSearch();
-  assert.deepEqual(params, { status: '', q: '', type: '' });
+  assert.deepEqual(params, { status: '', q: '', type: '', shim: '' });
   api.applyProviderRoute({ params: { status: 'unknown' } });
   assert.equal(S._providerStatus, 'all');
 });
