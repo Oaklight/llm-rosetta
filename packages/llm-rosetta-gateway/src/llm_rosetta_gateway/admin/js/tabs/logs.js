@@ -34,7 +34,7 @@ async function loadLogs() {
 
   const tbody = document.getElementById('logTable');
   if (tbody && !tbody.children.length) {
-    tbody.innerHTML = raw(loadingRowHtml(9));
+    tbody.innerHTML = raw(loadingRowHtml(10));
   }
   const data = await api.get(url);
   renderLogs(data.entries, data.total);
@@ -102,12 +102,12 @@ function _durationCell(e) {
  *  tokens, or no duration, means no rate. */
 function _tokensPerSecond(e) {
   const out = Number(e.output_tokens);
-  if (!out) return '';
+  if (!out) return '—';
   const profile = e.profile || {};
   const spanMs = e.is_stream
     ? Number(profile.stream_duration_ms) || Number(e.duration_ms)
     : Number(e.duration_ms);
-  if (!spanMs || spanMs <= 0) return '';
+  if (!spanMs || spanMs <= 0) return '—';
   const rawTtft = e.ttft_ms != null ? e.ttft_ms : profile.stream_ttfb_ms;
   const ttft = Number(rawTtft);
   const hasTtft = Number.isFinite(ttft) && ttft > 0 && ttft < spanMs;
@@ -117,13 +117,13 @@ function _tokensPerSecond(e) {
   const tip = hasTtft
     ? t('log.tokPerSecGen', {ttft: String(Math.round(ttft))})
     : t('log.tokPerSec');
-  return ` <span class="log-tps" title="${esc(tip)}">${esc(t('unit.tokPerSec', {n: shown}))}</span>`;
+  return `<span class="log-tps" title="${esc(tip)}">${esc(t('unit.tokPerSec', {n: shown}))}</span>`;
 }
 
 function renderLogs(entries, total) {
   const tbody = document.getElementById('logTable');
   if (entries.length === 0) {
-    tbody.innerHTML = `<tr class="log-empty-row" role="row"><td colspan="9" role="cell" style="color:var(--text-dim)">${esc(t('empty.logs'))}</td></tr>`;
+    tbody.innerHTML = `<tr class="log-empty-row" role="row"><td colspan="10" role="cell" style="color:var(--text-dim)">${esc(t('empty.logs'))}</td></tr>`;
   } else {
     tbody.innerHTML = entries.map((e, idx) => {
       const time = new Date(e.timestamp).toLocaleString(undefined, {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'});
@@ -172,6 +172,8 @@ function renderLogs(entries, total) {
       const rowKeyboard = hasDetail
         ? ` tabindex="0" aria-expanded="${isExpanded}" aria-controls="${detailId}" onkeydown="rowToggleKey(event,this)"`
         : '';
+      const totalTokenText = e.total_tokens != null ? fmtTokens(e.total_tokens) : '—';
+      const tokenCell = `${esc(totalTokenText)}${e.cache_read_tokens ? ` <span class="log-token-sub is-cache" title="${esc(t('token.cacheRead'))}">C↓ ${esc(fmtTokens(e.cache_read_tokens))}</span>` : ''}${e.reasoning_tokens ? ` <span class="log-token-sub is-reasoning" title="${esc(t('token.reasoning'))}">R ${esc(fmtTokens(e.reasoning_tokens))}</span>` : ''}`;
       let rows = `<tr data-log-id="${esc(e.id)}" role="row"${styleAttr}${rowClick}${rowKeyboard}${expandHint}>
         <td class="log-time" role="cell" aria-labelledby="thLogTime">${time}</td>
         <td class="log-model" role="cell" aria-labelledby="thLogModel"><code>${esc(e.model)}</code></td>
@@ -180,8 +182,9 @@ function renderLogs(entries, total) {
         <td class="log-key" role="cell" aria-labelledby="thLogApiKey">${esc(keyLabel)}</td>
         <td class="log-ip" role="cell" aria-labelledby="thLogClientIp"${raw(clientTitleAttr)}>${raw(clientCell)}</td>
         <td class="log-status" role="cell" aria-labelledby="thLogStatus"><span class="tag is-pill ${statusCls}">${esc(e.status_code)}${hasDetail ? ' ▸' : ''}</span>${e.status_code >= 400 ? ` <button class="btn btn-sm" onclick="event.stopPropagation();jumpToErrorDump(${jsArg(e.id)})" title="${esc(t('btn.viewErrorDump'))}" style="padding:2px 4px;margin-left:2px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>` : ''}</td>
-        <td class="log-tokens" role="cell" aria-labelledby="thLogTokens" style="font-size:12px">${e.total_tokens != null ? fmtTokens(e.total_tokens) : '—'}${e.cache_read_tokens ? `<br><span title="${esc(t('token.cacheRead'))}" style="color:var(--info);font-size:10px;cursor:help">C↓ ${fmtTokens(e.cache_read_tokens)}</span>` : ''}${e.reasoning_tokens ? `<br><span title="${esc(t('token.reasoning'))}" style="color:var(--neg);font-size:10px;cursor:help">R ${fmtTokens(e.reasoning_tokens)}</span>` : ''}</td>
-        <td class="log-duration" role="cell" aria-labelledby="thLogDuration">${_durationCell(e)}${_tokensPerSecond(e)}</td>
+        <td class="log-tokens" role="cell" aria-labelledby="thLogTokens">${raw(tokenCell)}</td>
+        <td class="log-duration" role="cell" aria-labelledby="thLogDuration">${_durationCell(e)}</td>
+        <td class="log-tps-cell" role="cell" aria-labelledby="thLogTps">${raw(_tokensPerSecond(e))}</td>
       </tr>`;
       if (hasDetail) {
         const parts = [];
@@ -191,7 +194,7 @@ function renderLogs(entries, total) {
         if (injectedText) {
           parts.push(`<pre style="margin:0;padding:8px;background:var(--bg);border-radius:6px;font-size:11px;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all">${esc(injectedText)}</pre>`);
         }
-        rows += `<tr class="log-error-row" id="${detailId}" role="row"${isExpanded ? '' : ' hidden'}><td colspan="9" role="cell">${parts.join('')}</td></tr>`;
+        rows += `<tr class="log-error-row" id="${detailId}" role="row"${isExpanded ? '' : ' hidden'}><td colspan="10" role="cell">${parts.join('')}</td></tr>`;
       }
       return rows;
     }).join('');

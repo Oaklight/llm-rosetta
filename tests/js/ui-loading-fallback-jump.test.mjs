@@ -28,6 +28,7 @@ const SHIMS = read('js/tabs/shims-page.js');
 const LOGS = read('js/tabs/logs.js');
 const OPS = read('js/tabs/ops-log.js');
 const JOBS = read('js/tabs/jobs.js');
+const LOGS_JS = read('js/tabs/logs.js');
 
 test('breakdown rows jump to current provider/model entries', () => {
   assert.match(DASHBOARD, /function jumpToBreakdownEntry\(name\)/);
@@ -57,7 +58,7 @@ test('database-backed panels render a loading placeholder', () => {
   assert.match(EXTENSIONS, /if \(_loading && !_loaded\)/);
   assert.match(SHIMS, /loadingStateHtml/);
   assert.match(SHIMS, /if \(_loading && !_loaded\)/);
-  assert.match(LOGS, /loadingRowHtml\(9\)/);
+  assert.match(LOGS, /loadingRowHtml\(10\)/);
   assert.match(OPS, /loadingRowHtml\(5\)/);
   assert.match(JOBS, /loadingRowHtml\(7\)/);
   assert.match(JOBS, /_jobsLoaded = false/);
@@ -72,4 +73,13 @@ test('provider card type badges compact to icons above three types', () => {
   assert.match(PROVIDERS, /compact: _getProviderCaps\(cfg, name\)\.length > 3/);
   assert.match(PROVIDERS, /aria-label="\$\{esc\(label\)\}"/);
   assert.match(CSS, /\.provider-card \.pc-badges \{ margin-bottom: 8px; flex-wrap: nowrap; \}/);
+});
+
+
+test('request log token cells stay on one line', () => {
+  assert.doesNotMatch(LOGS_JS, /log-tokens[\s\S]{0,500}<br>/);
+  assert.match(LOGS_JS, /class="log-tps-cell"/);
+  assert.match(LOGS_JS, /class="log-token-sub is-cache"/);
+  assert.match(LOGS_JS, /class="log-token-sub is-reasoning"/);
+  assert.match(CSS, /#requestLogTable \.log-tokens \{ font-size:12px; white-space:nowrap; \}/);
 });
