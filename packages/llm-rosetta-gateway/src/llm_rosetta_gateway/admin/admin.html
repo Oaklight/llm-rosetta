@@ -1892,7 +1892,7 @@
       <div class="form-row">
         <div class="form-group">
           <label><span data-i18n="label.modelName">Model Name</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.modelAlias">The client-facing model name. Renaming moves this entry to the new alias; if that name exists you will be asked to merge.</span></span></label>
-          <input id="modelName" placeholder="e.g. gpt-4o, claude-sonnet-4-20250514" data-i18n-placeholder="placeholder.modelName">
+          <input id="modelName" placeholder="e.g. gpt-4o, claude-sonnet-4-20250514" data-i18n-placeholder="placeholder.modelName" oninput="onModelFieldInput()">
         </div>
         <div class="form-group">
           <label data-i18n="label.provider">Provider</label>
@@ -1909,10 +1909,11 @@
       <div class="form-group">
         <label><span data-i18n="label.upstreamModel">Upstream Model</span> <span style="font-weight:normal;color:var(--text-dim)">(optional)</span> <span class="hint-icon">i<span class="menu hint-popup" style="width:320px;text-align:left" data-i18n-html="hint.upstreamModel">The model id the provider receives. Leave blank when it equals the model alias; pick one from the provider's model list with Fetch.</span></span></label>
         <div class="lane-upstream-row">
-          <input id="modelUpstream" placeholder="e.g. claudeopus45 (leave blank if same as model name)" data-i18n-placeholder="placeholder.upstreamModel">
+          <input id="modelUpstream" placeholder="e.g. claudeopus45 (leave blank if same as model name)" data-i18n-placeholder="placeholder.upstreamModel" oninput="onModelFieldInput()">
           <button type="button" class="btn btn-sm" id="modelUpstreamFetchBtn" onclick="toggleUpstreamModelMenu(this)" data-i18n="btn.fetchModels">&#x2B07; Fetch from Provider</button>
         </div>
         <div class="menu more-menu lane-model-menu" id="modelUpstreamMenu" role="listbox"></div>
+        <div id="modelDuplicateWarning" class="model-dup-warning" style="display:none"></div>
       </div>
       <div class="form-group">
         <label data-i18n="label.modelType">Type</label>

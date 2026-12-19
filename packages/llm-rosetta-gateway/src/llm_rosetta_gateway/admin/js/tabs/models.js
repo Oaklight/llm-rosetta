@@ -247,6 +247,7 @@ function selectModelProvider(name) {
   _syncModelProviderBtn(name);
   closeMenus();
   _refreshModelTransformHints();
+  _updateModelDuplicateWarning();
 }
 window.selectModelProvider = selectModelProvider;
 
@@ -298,6 +299,61 @@ function _setTransformSelect(id, value) {
   if (!el) return;
   el.value = value === null || value === undefined ? '' : (value ? 'true' : 'false');
 }
+
+/** Existing routing lanes declared by one model entry. */
+function _modelEntryLanes(entry) {
+  if (!entry) return [];
+  if (typeof entry === 'string') return [{provider: entry, upstream: null}];
+  if (Array.isArray(entry.providers)) {
+    return entry.providers.map((p) => (
+      typeof p === 'string'
+        ? {provider: p, upstream: null}
+        : {provider: p?.name || '', upstream: p?.upstream_model || null}
+    )).filter((lane) => lane.provider);
+  }
+  if (entry.provider) return [{provider: entry.provider, upstream: entry.upstream_model || null}];
+  return [];
+}
+
+/** Warn when another alias already asks the same provider for the same upstream. */
+function _updateModelDuplicateWarning() {
+  const el = document.getElementById('modelDuplicateWarning');
+  if (!el) return;
+  const nameInput = document.getElementById('modelName');
+  const name = nameInput.value.trim();
+  const provider = document.getElementById('modelProvider').value || '';
+  const upstream = document.getElementById('modelUpstream').value.trim() || name;
+  const original = nameInput.dataset.originalName || '';
+  const aliases = [];
+  if (name && provider && upstream) {
+    const models = (S.configData && S.configData.models) || {};
+    const excluded = new Set([name, original].filter(Boolean));
+    for (const [alias, entry] of Object.entries(models)) {
+      if (excluded.has(alias)) continue;
+      for (const lane of _modelEntryLanes(entry)) {
+        if (lane.provider !== provider) continue;
+        if (String(lane.upstream || alias) === String(upstream)) {
+          aliases.push(alias);
+          break;
+        }
+      }
+    }
+  }
+  if (aliases.length) {
+    el.textContent = t('model.sameUpstreamWarning', {
+      provider, upstream, aliases: aliases.join(', '),
+    });
+    el.style.display = '';
+  } else {
+    el.textContent = '';
+    el.style.display = 'none';
+  }
+}
+
+function onModelFieldInput() {
+  _updateModelDuplicateWarning();
+}
+window.onModelFieldInput = onModelFieldInput;
 
 /** Refresh the inherited placeholders and option labels for the chosen provider. */
 function _refreshModelTransformHints() {
@@ -457,6 +513,7 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
     const ei = modal.querySelector('.expand-link span:first-child');
     if (ei) ei.textContent = '−';
   }
+  _updateModelDuplicateWarning();
   onModelTypeChange();
 
   // Populate reasoning config section.
@@ -1589,6 +1646,7 @@ function toggleUpstreamModelMenu(btn) {
 function selectUpstreamModel(upstream) {
   document.getElementById('modelUpstream').value = upstream || '';
   closeMenus();
+  _updateModelDuplicateWarning();
 }
 window.toggleUpstreamModelMenu = toggleUpstreamModelMenu;
 window.selectUpstreamModel = selectUpstreamModel;
@@ -2075,11 +2133,30 @@ async function _saveModel() {
     closeModelDrawer();
     window.loadConfig();
   } else if (res.merge_possible && res.existing_provider) {
-    if (await confirmDialog(t('confirm.mergeModel', {name, provider: res.existing_provider}))) {
+    const preview = res.merge_preview || {};
+    const source = preview.source || originalName || '';
+    const added = Array.isArray(preview.lanes_to_add) ? preview.lanes_to_add.length : 0;
+    const skipped = Array.isArray(preview.duplicate_lanes) ? preview.duplicate_lanes.length : 0;
+    const confirmMsg = res.merge_preview
+      ? t('confirm.mergeModelPreview', {source, name, added, skipped})
+      : t('confirm.mergeModel', {name, provider: res.existing_provider});
+    if (await confirmDialog(confirmMsg, {danger: true})) {
       body.merge = true;
       const res2 = await api.put(`/admin/api/config/models/${encodeURIComponent(name)}`, body);
-      if (res2.ok) { showToast(t('toast.modelMerged', {name, provider: body.provider})); closeModelDrawer(); window.loadConfig(); }
-      else { showToast(res2.error || t('toast.error'), 'error'); }
+      if (res2.ok) {
+        const result = res2.merge_result || {};
+        const msg = res2.merge_result
+          ? t('toast.modelMergedSummary', {
+              source: result.removed_source || source,
+              name,
+              added: (result.added_lanes || []).length,
+              skipped: (result.duplicate_lanes || []).length,
+            })
+          : t('toast.modelMerged', {name, provider: body.provider});
+        showToast(msg);
+        closeModelDrawer();
+        window.loadConfig();
+      } else { showToast(res2.error || t('toast.error'), 'error'); }
     }
   } else { showToast(res.error || t('toast.error'), 'error'); }
 }

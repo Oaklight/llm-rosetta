@@ -340,3 +340,66 @@ def test_the_handler_refuses_without_touching_the_models(
     left = json.loads(json.dumps(models, default=str))
     assert left[SOURCE] == before[SOURCE]
     assert left[TARGET] == before[TARGET]
+
+
+@pytest.mark.asyncio
+async def test_merge_preview_lists_added_and_skipped_lanes(tmp_path: Path):
+    """The confirmation names what changes: added lanes, duplicates, source."""
+    raw = {
+        "providers": {"opendesign-go": dict(PROVIDER), "backup-go": dict(PROVIDER)},
+        "models": {
+            TARGET: {"provider": "opendesign-go", "upstream_model": TARGET},
+            SOURCE: {
+                "providers": [
+                    {"name": "opendesign-go", "upstream_model": TARGET},
+                    {"name": "backup-go", "upstream_model": SOURCE},
+                ],
+                "capabilities": ["text"],
+            },
+        },
+    }
+    offer_request = _request(
+        tmp_path,
+        raw,
+        name=TARGET,
+        body={"provider": "backup-go", "rename_from": SOURCE},
+    )
+    offer = json.loads((await put_model(offer_request)).body)
+
+    assert offer["merge_possible"] is True
+    preview = offer["merge_preview"]
+    assert preview["target"] == TARGET
+    assert preview["source"] == SOURCE
+    assert preview["lanes_to_add"] == [
+        {"provider": "backup-go", "upstream_model": SOURCE}
+    ]
+    assert preview["duplicate_lanes"] == [
+        {"provider": "opendesign-go", "upstream_model": TARGET}
+    ]
+    assert preview["remove_source"] == SOURCE
+    assert preview["target_fields_preserved"] is True
+    assert _on_disk(offer_request)["models"] == raw["models"]
+
+    merge_request = _request(
+        tmp_path,
+        raw,
+        name=TARGET,
+        body={"provider": "backup-go", "rename_from": SOURCE, "merge": True},
+    )
+    payload = json.loads((await put_model(merge_request)).body)
+
+    assert payload["ok"] is True
+    assert payload["merge_result"] == {
+        "added_lanes": [{"provider": "backup-go", "upstream_model": SOURCE}],
+        "duplicate_lanes": [{"provider": "opendesign-go", "upstream_model": TARGET}],
+        "removed_source": SOURCE,
+    }
+    models = _on_disk(merge_request)["models"]
+    assert SOURCE not in models
+    assert "provider" not in models[TARGET]
+    assert [
+        (p["name"], p.get("upstream_model")) for p in models[TARGET]["providers"]
+    ] == [
+        ("opendesign-go", TARGET),
+        ("backup-go", SOURCE),
+    ]

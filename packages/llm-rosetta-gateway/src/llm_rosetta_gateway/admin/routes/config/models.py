@@ -457,6 +457,7 @@ async def put_model(request: Any, **kwargs: Any) -> Response:
         return JSONResponse({"error": "'provider' is required"}, status_code=400)
 
     merged = False
+    merge_summary: dict[str, Any] | None = None
 
     async with config_mutate(request) as ctx:
         if ctx.error:
@@ -482,8 +483,9 @@ async def put_model(request: Any, **kwargs: Any) -> Response:
                     status_code=404,
                 )
             if document.has_model(name):
+                merge_summary = {}
                 merge_err = _handle_rename_merge(
-                    document, name, rename_from, body, provider
+                    document, name, rename_from, body, provider, merge_summary
                 )
                 if merge_err is not None:
                     return merge_err
@@ -519,6 +521,8 @@ async def put_model(request: Any, **kwargs: Any) -> Response:
     }
     if merged:
         result["merged"] = True
+        if merge_summary:
+            result["merge_result"] = merge_summary
     return JSONResponse(result)
 
 

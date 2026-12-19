@@ -24,7 +24,7 @@ from .._shared import (
 )
 from .payload import _get_gateway_config
 
-from .bulk import Lane
+from .bulk import Lane, lane_key
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
@@ -646,61 +646,134 @@ def _rename_merge_conflict(
     )
 
 
+def _lane_records(lanes: list[Lane]) -> list[dict[str, str | None]]:
+    """Serialise lanes for a merge preview payload."""
+    return [{"provider": p, "upstream_model": u} for p, u in lanes]
+
+
+def _rename_merge_lanes(
+    document: Any,
+    rename_from: str,
+    provider: str,
+    raw_upstream: Any,
+) -> list[Lane]:
+    """The lanes a rename-merge carries from *rename_from* into the target.
+
+    Lanes of other providers are kept so a multi-provider source loses
+    nothing.  The edited form names one provider; its lane asks for an
+    explicit ``upstream_model`` when given, else for the source's own declared
+    upstream (or the source model name as the last resort).
+    """
+    source = document.model_entry(rename_from)
+    # A multi-provider source keeps its other providers; the lane for the
+    # provider the form names is the one being edited.  A single-provider
+    # source is being moved onto the named provider, so its old lane is
+    # replaced rather than kept alongside.
+    source_lanes = document.entry_lanes(source)
+    if isinstance(source, dict) and "providers" in source:
+        lanes = [lane for lane in source_lanes if lane[0] != provider]
+    else:
+        lanes = []
+    if raw_upstream is not None:
+        # An explicit field means the edited lane asks for this upstream.
+        lanes.append(lane_key(provider, raw_upstream))
+    else:
+        # Omitting the field means "keep what the source lane asked for".
+        upstream = _source_upstream(source, provider) or rename_from
+        lanes.append(lane_key(provider, upstream))
+    seen: set[Lane] = set()
+    unique: list[Lane] = []
+    for lane in lanes:
+        if lane in seen:
+            continue
+        seen.add(lane)
+        unique.append(lane)
+    return unique
+
+
 def _handle_rename_merge(
     document: Any,
     name: str,
     rename_from: str,
     body: dict[str, Any],
     provider: str,
+    summary: dict[str, Any] | None = None,
 ) -> JSONResponse | None:
     """Handle the merge branch of a rename collision.
 
     Returns a 409 JSONResponse if the merge cannot happen or was not
     requested, or ``None`` after performing the merge (caller should save and
-    reload).  A 409 leaves both models untouched.  The lane is judged and
-    written by the document layer, so the pre-check and the mutation cannot
-    disagree about which upstream model the new lane asks for.
+    reload).  A 409 leaves both models untouched.  Every source lane that the
+    target does not already have is added; identical ``(provider, upstream)``
+    lanes are skipped.  The source alias is deleted only after every addition
+    succeeds.  The pre-check and the mutation both go through the document
+    layer, so they cannot disagree about which lanes are new.
     """
     existing = document.model_entry(name)
-    # The lane this merge would add is decided once, here, and the same value
-    # is judged and then written — the pre-check and the mutation cannot
-    # disagree about which upstream model the new lane asks for.
     raw_upstream = body.get("upstream_model")
-    if raw_upstream is None:
-        # Omitting the field means "keep what the source lane asked for".  The
-        # source model's name is only the last resort, for a source that names
-        # no upstream at all — it is usually not a model the provider serves.
-        upstream = (
-            _source_upstream(document.model_entry(rename_from), provider) or rename_from
-        )
-    else:
-        upstream = raw_upstream
-    lane = (provider, upstream or None)
-    outcome = document.lane_outcome(name, provider, upstream)
-    if outcome != "merged":
+    lanes = _rename_merge_lanes(document, rename_from, provider, raw_upstream)
+    to_add: list[Lane] = []
+    duplicates: list[Lane] = []
+    for lane in lanes:
+        outcome = document.lane_outcome(name, lane[0], lane[1])
+        if outcome == "merged":
+            to_add.append(lane)
+        elif outcome == "skipped":
+            duplicates.append(lane)
+        else:
+            return _rename_merge_conflict(
+                name, rename_from, lane[0], existing, outcome, lane
+            )
+    if not to_add:
+        # A merge that adds nothing must refuse instead of deleting the source
+        # model (#1429).  Use the first duplicate so the message names the
+        # lane that could not appear twice.
+        lane = duplicates[0] if duplicates else (provider, raw_upstream or None)
+        outcome = "skipped" if duplicates else "ignored"
         return _rename_merge_conflict(
-            name, rename_from, provider, existing, outcome, lane
+            name, rename_from, lane[0], existing, outcome, lane
         )
     existing_provider = _get_existing_provider_label(existing)
     if not body.get("merge"):
+        preview: dict[str, Any] = {
+            "target": name,
+            "source": rename_from,
+            "lanes_to_add": _lane_records(to_add),
+            "duplicate_lanes": _lane_records(duplicates),
+            "remove_source": rename_from,
+            "target_fields_preserved": True,
+        }
         return JSONResponse(
             {
                 "error": f"Model '{name}' already exists",
                 "merge_possible": True,
                 "existing_provider": existing_provider,
+                "merge_preview": preview,
             },
             status_code=409,
         )
-    merged = document.add_lane(
-        name,
-        provider,
-        upstream=upstream,
-        weight=1,
-        string_capabilities=body.get("capabilities", ["text"]),
-    )
-    if merged != "merged":  # defensive: the entry changed shape under us
-        return _rename_merge_conflict(
-            name, rename_from, provider, existing, merged, lane
+    string_caps = body.get("capabilities", ["text"])
+    added: list[Lane] = []
+    for p, u in to_add:
+        merged = document.add_lane(
+            name,
+            p,
+            upstream=u,
+            weight=1,
+            string_capabilities=string_caps,
         )
+        if merged != "merged":  # defensive: the entry changed shape under us
+            return _rename_merge_conflict(
+                name, rename_from, p, existing, merged, (p, u)
+            )
+        added.append((p, u))
     document.delete_model(rename_from)
+    if summary is not None:
+        summary.update(
+            {
+                "added_lanes": _lane_records(added),
+                "duplicate_lanes": _lane_records(duplicates),
+                "removed_source": rename_from,
+            }
+        )
     return None
