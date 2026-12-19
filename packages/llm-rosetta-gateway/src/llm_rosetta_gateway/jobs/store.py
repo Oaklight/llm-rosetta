@@ -663,6 +663,7 @@ class JobStore:
         self,
         *,
         status: str | None = None,
+        statuses: tuple[str, ...] | None = None,
         kind: str | None = None,
         category: str | None = None,
         limit: int = 50,
@@ -678,7 +679,11 @@ class JobStore:
         """
         where: list[str] = []
         params: list[Any] = []
-        if status:
+        if statuses:
+            marks = ", ".join("?" for _ in statuses)
+            where.append(f"status IN ({marks})")
+            params.extend(statuses)
+        elif status:
             where.append("status = ?")
             params.append(status)
         if kind:

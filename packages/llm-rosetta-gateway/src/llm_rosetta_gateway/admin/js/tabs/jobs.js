@@ -8,11 +8,12 @@
  * that polls every two seconds forever is a request every two seconds.
  */
 
-import { S } from '../core/state.js';
+import { S, JOBS_PAGE_SIZE } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { api, esc } from '../core/utils.js';
 import { cssValue, jsArg, raw } from '../core/html.js';
 import { loadingRowHtml } from '../core/loading-state.js';
+import { createPager } from '../core/pager.js';
 import {
   jobActions,
   jobActiveCount,
@@ -70,14 +71,26 @@ function scheduleJobsPoll(active) {
  */
 export async function loadJobs() {
   const category = S._jobsCategory || 'ops';
+  const limit = S.jobsPageSize || JOBS_PAGE_SIZE;
+  const filter = S._jobsFilter || 'all';
   const body = document.getElementById('jobsBody');
   if (body && !_jobsLoaded) body.innerHTML = raw(loadingRowHtml(7));
   try {
-    const data = await api.get(
-      `/admin/api/jobs?limit=50&category=${encodeURIComponent(category)}`,
-    );
+    let url = `/admin/api/jobs?limit=${limit}&offset=${S.jobsOffset || 0}`
+      + `&category=${encodeURIComponent(category)}`;
+    if (filter === 'active') url += '&status=queued,running';
+    else if (filter === 'failed') url += '&status=failed';
+    const data = await api.get(url);
+    const jobs = data.jobs || [];
+    const total = Number.isFinite(data.total) ? data.total : jobs.length;
+    // A poll that shrinks the list past the current page snaps to the last
+    // page instead of showing a misleading empty table.
+    if (!jobs.length && total > 0 && (S.jobsOffset || 0) > 0) {
+      S.jobsOffset = Math.max(0, Math.floor((total - 1) / limit) * limit);
+      return loadJobs();
+    }
     _jobsLoaded = true;
-    renderJobs(data.jobs || [], data.total, data.active);
+    renderJobs(jobs, total, data.active);
     return data;
   } catch (e) {
     if (body && !_jobsLoaded) renderJobs([], 0, 0);
@@ -88,6 +101,7 @@ export async function loadJobs() {
 /** Pick the rows the segment shows; `all` keeps the board as it came. */
 export function setJobsFilter(view) {
   S._jobsFilter = view || 'all';
+  S.jobsOffset = 0;
   const seg = document.getElementById('jobsSeg');
   if (seg) {
     seg.querySelectorAll('[data-view]').forEach(el => {
@@ -103,6 +117,7 @@ export function setJobsFilter(view) {
 /** Pick the half of the board (request work or gateway maintenance). */
 export function setJobsCategory(view) {
   S._jobsCategory = view === 'requests' ? 'requests' : 'ops';
+  S.jobsOffset = 0;
   _jobsLoaded = false;
   const seg = document.getElementById('jobsKindSeg');
   if (seg) {
@@ -128,8 +143,9 @@ export function renderJobs(allJobs, total, activeCount) {
   // count would read "0 active" whenever the active job sat on page two.
   const active = jobActiveCount(activeCount, inCategory);
   const count = document.getElementById('jobsCount');
-  const shown = Number.isFinite(total) ? total : inCategory.length;
-  if (count) count.textContent = t('jobs.count', { count: shown, active });
+  S.jobsTotal = Number.isFinite(total) ? total : inCategory.length;
+  if (count) count.textContent = t('jobs.count', { count: S.jobsTotal, active });
+  _syncJobsPager();
   if (!jobs.length) {
     const empty = S._jobsFilter && S._jobsFilter !== 'all'
       ? t('jobs.emptyFiltered')
@@ -159,6 +175,42 @@ export function renderJobs(allJobs, total, activeCount) {
   scheduleJobsPoll(jobsHaveActive(jobs));
 }
 
+// ── Jobs paging ──
+
+let _jobsPager = null;
+
+function _ensureJobsPager() {
+  if (_jobsPager) return _jobsPager;
+  _jobsPager = createPager({
+    ids: {
+      prev: 'jobsPrevPage', next: 'jobsNextPage', info: 'jobsPageInfo',
+      jump: 'jobsPageJump', go: 'jobsPageGo',
+    },
+    getState: () => ({
+      total: S.jobsTotal || 0,
+      limit: S.jobsPageSize || JOBS_PAGE_SIZE,
+      offset: S.jobsOffset || 0,
+    }),
+    setOffset: (offset) => { S.jobsOffset = offset; },
+    onLoad: () => loadJobs(),
+  });
+  return _jobsPager;
+}
+
+function _syncJobsPager() {
+  _ensureJobsPager().sync();
+}
+
+function onJobsPageSizeChange() {
+  const sel = document.getElementById('jobsPageSize');
+  if (!sel) return;
+  const value = parseInt(sel.value, 10);
+  if (!Number.isFinite(value) || value <= 0) return;
+  S.jobsPageSize = value;
+  S.jobsOffset = 0;
+  loadJobs();
+}
+
 /** Run one of a row's actions, then refresh the board. */
 export async function jobAction(action, id) {
   const paths = {
@@ -177,6 +229,6 @@ export async function jobAction(action, id) {
   window.loadMetrics?.();
 }
 
-Object.assign(window, { loadJobs, jobAction, setJobsFilter, setJobsCategory, startJobsBoard, stopJobsTimer });
+Object.assign(window, { loadJobs, jobAction, setJobsFilter, setJobsCategory, onJobsPageSizeChange, startJobsBoard, stopJobsTimer });
 
 export { jobShortId };

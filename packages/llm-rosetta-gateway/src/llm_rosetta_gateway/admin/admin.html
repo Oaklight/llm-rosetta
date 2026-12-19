@@ -1104,6 +1104,23 @@
         </tr></thead>
         <tbody id="jobsBody"><tr><td colspan="7" style="color:var(--text-dim)" data-i18n="jobs.empty">No background jobs yet.</td></tr></tbody>
       </table></div>
+      <div class="pagination" id="jobsPager">
+        <button class="btn btn-sm" id="jobsPrevPage" data-i18n="btn.prev">Prev</button>
+        <span class="info" id="jobsPageInfo"></span>
+        <button class="btn btn-sm" id="jobsNextPage" data-i18n="btn.next">Next</button>
+        <span class="page-jump-group">
+          <input type="number" id="jobsPageJump" class="page-jump" min="1" step="1" inputmode="numeric" disabled
+                 data-i18n-placeholder="page.number" data-i18n-aria-label="page.number" placeholder="Page">
+          <button class="btn btn-sm" id="jobsPageGo" data-i18n="btn.go">Go</button>
+        </span>
+        <label class="info" for="jobsPageSize" data-i18n="page.rows">Rows/page</label>
+        <select id="jobsPageSize" onchange="onJobsPageSizeChange()">
+          <option value="20">20</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+          <option value="200">200</option>
+        </select>
+      </div>
     </div>
   </div>
 

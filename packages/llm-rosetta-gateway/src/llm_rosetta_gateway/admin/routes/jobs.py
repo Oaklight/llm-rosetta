@@ -42,8 +42,18 @@ async def get_jobs(request: Any) -> Response:
         return JSONResponse(
             {"error": "category must be requests or ops"}, status_code=400
         )
+    status = _qp(request, "status") or None
+    statuses: tuple[str, ...] | None = None
+    # The board's "active" view is the two in-flight states; a comma-separated
+    # list lets one page fetch both while its total still matches the filter.
+    if status and "," in status:
+        parts = tuple(part.strip() for part in status.split(",") if part.strip())
+        if parts:
+            statuses = parts
+            status = None
     jobs, total = await manager.store.list_jobs(
-        status=_qp(request, "status") or None,
+        status=status,
+        statuses=statuses,
         kind=_qp(request, "kind") or None,
         category=category,
         limit=max(1, min(limit, 200)),
