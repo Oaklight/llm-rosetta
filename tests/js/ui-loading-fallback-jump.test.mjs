@@ -51,6 +51,10 @@ test('missing or failed provider logos fall back to the stone svg', () => {
   assert.match(PROVIDERS, /logoMarkup\(\{logo: group\.logo \|\| '', logo_dark: group\.logo_dark \|\| ''\}, 'pc-logo'\)/);
   assert.match(MODELS, /logoMarkup\(_providerLogoPair\(name\), 'pm-logo'\)/);
   assert.match(CSS, /\.provider-logo-fallback \{/);
+  assert.match(LOGO, /_failedLogos = new Map\(\)/);
+  assert.match(LOGO, /if \(_isLogoFailed\(active\)\) return fallbackLogoHtml\(cls\)/);
+  assert.match(LOGO, /_rememberFailedLogo\(img\.getAttribute && img\.getAttribute\('src'\)\)/);
+  assert.match(LOGO, /_FAILURE_TTL_MS = 5 \* 60 \* 1000/);
 });
 
 test('database-backed panels render a loading placeholder', () => {

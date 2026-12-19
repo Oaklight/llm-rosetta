@@ -29,6 +29,9 @@ _BUILTIN_HOSTS = {"cdn.jsdelivr.net", "data.jsdelivr.com"}
 
 #: A fetched logo, kept for a day: a logo is not worth a request per paint.
 _TTL_SECONDS = 86_400
+#: A failed logo is remembered briefly: a re-render must not re-ask the host
+#: every few seconds (a blocked host would otherwise be hit on each paint).
+_FAILURE_TTL_SECONDS = 300
 #: Served from the admin origin, so the bytes may not run anything, and the
 #: browser may not re-sniff them into a type that would (#1522 review).
 _RESPONSE_HEADERS = {
@@ -37,7 +40,19 @@ _RESPONSE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 _MAX_BYTES = 512 * 1024
-_cache: dict[str, tuple[bytes, str, float]] = {}
+#: Success entries hold ``(bytes, content_type, stored_at)``; failure entries
+#: hold ``(None, (status_code, payload), stored_at)``.
+_cache: dict[str, tuple[bytes | None, Any, float]] = {}
+
+
+def _failure(src: str, status: int, message: str, now: float) -> JSONResponse:
+    payload = {"error": message}
+    _cache[src] = (None, (status, payload), now)
+    return JSONResponse(
+        payload,
+        status_code=status,
+        headers={"Cache-Control": f"private, max-age={_FAILURE_TTL_SECONDS}"},
+    )
 
 
 def _configured_logo_hosts(config: Any) -> set[str]:
@@ -75,36 +90,43 @@ async def get_logo(request: Any) -> Response:
 
     now = time.monotonic()
     cached = _cache.get(src)
-    if cached and now - cached[2] < _TTL_SECONDS:
-        data, content_type, _ = cached
-        return Response(
-            body=data,
-            status_code=200,
-            content_type=content_type,
-            headers=dict(_RESPONSE_HEADERS),
-        )
+    if cached:
+        data, info, stored_at = cached
+        if data is not None:
+            if now - stored_at < _TTL_SECONDS:
+                return Response(
+                    body=data,
+                    status_code=200,
+                    content_type=info,
+                    headers=dict(_RESPONSE_HEADERS),
+                )
+        elif now - stored_at < _FAILURE_TTL_SECONDS:
+            status, payload = info
+            return JSONResponse(
+                payload,
+                status_code=status,
+                headers={"Cache-Control": f"private, max-age={_FAILURE_TTL_SECONDS}"},
+            )
 
     try:
         async with catalogue().http_client(timeout=5) as client:
             answer = await client.get(src)
     except Exception as exc:  # pragma: no cover - network failure path
-        return JSONResponse({"error": f"Logo fetch failed: {exc}"}, status_code=502)
+        return _failure(src, 502, f"Logo fetch failed: {exc}", now)
     if not catalogue().is_http_response(answer):
-        return JSONResponse({"error": "Logo fetch failed"}, status_code=502)
+        return _failure(src, 502, "Logo fetch failed", now)
     # The allow-list has to hold for the URL the bytes came from, not the one
     # the caller asked for: an allowed host that redirects is still a door to
     # every host this gateway cannot name (#1522 review).
     if not _allowed(answer.url, admin_context(request).served_config()):
-        return JSONResponse(
-            {"error": "That host is not a logo source"}, status_code=403
-        )
+        return _failure(src, 403, "That host is not a logo source", now)
     if answer.status_code != 200 or not answer.content:
-        return JSONResponse({"error": "Logo fetch failed"}, status_code=502)
+        return _failure(src, 502, "Logo fetch failed", now)
     content_type = (answer.headers.get("content-type") or "image/svg+xml").split(";")[0]
     if not content_type.startswith(("image/", "application/octet-stream")):
-        return JSONResponse({"error": "That URL is not an image"}, status_code=415)
+        return _failure(src, 415, "That URL is not an image", now)
     if len(answer.content) > _MAX_BYTES:
-        return JSONResponse({"error": "That image is too large"}, status_code=413)
+        return _failure(src, 413, "That image is too large", now)
     _cache[src] = (answer.content, content_type, now)
     return Response(
         body=answer.content,
