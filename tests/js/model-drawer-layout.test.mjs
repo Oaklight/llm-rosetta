@@ -98,5 +98,5 @@ test('the fetch drawer uses its full height and keeps unselected rows compact', 
   assert.match(rule(css, '.fetch-models-list'), /max-height:\s*none/);
   assert.match(css, /\.fetch-models-list > label\s*\{/);
   assert.match(rule(css, '.fetch-row-options'), /display:\s*none/);
-  assert.match(css, /\.fetch-row:has\(\.fetch-row-check:checked\) \.fetch-row-options\s*\{ display:\s*flex; \}/);
+  assert.match(css, /\.fetch-row\.is-expanded \.fetch-row-options\s*\{ display:\s*flex; \}/);
 });

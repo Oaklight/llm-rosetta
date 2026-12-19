@@ -14,6 +14,8 @@ import {
 
 // ===================== Fetch Models from Provider =====================
 
+let _fetchExpanded = null;
+
 /**
  * Build fetch-models type radios dynamically from model_types metadata.
  * Replaces the previously hardcoded radio buttons in admin.html.
@@ -111,6 +113,7 @@ function openFetchModelsModal(presetProvider) {
   S._fetchUpstreamMap = {};
   S._fetchRowMeta = {};
   S._fetchProvider = '';
+  _fetchExpanded = null;
   document.getElementById('fetchModelsContent').style.display = 'none';
   document.getElementById('fetchModelsLoading').style.display = 'none';
   document.getElementById('fetchModelsError').style.display = 'none';
@@ -147,7 +150,7 @@ function onFetchGlobalCapsChange() {
   });
   document.querySelectorAll('#fetchModelsList .fetch-row').forEach((row) => {
     const meta = _fetchRowMeta(row.dataset.model);
-    if (meta.capsEdited) return;
+    if (meta.capsEdited || _fetchRowType(meta) !== 'llm') return;
     row.querySelectorAll('.fetch-row-cap').forEach((cb) => {
       cb.checked = caps.includes(cb.dataset.cap);
       cb.closest('.fetch-cap')?.classList.toggle('active', cb.checked);
@@ -164,8 +167,24 @@ function onFetchPrefixChange() {
 }
 function onFetchModelToggle(cb) {
   _setFetchRowMeta(cb.value, { checked: cb.checked });
+  setFetchExpanded(cb.checked ? cb.value : (_fetchExpanded === cb.value ? null : _fetchExpanded));
   updateFetchCount();
 }
+
+/** Open one row's options; opening another collapses the previous one. */
+function setFetchExpanded(modelId) {
+  _fetchExpanded = modelId || null;
+  document.querySelectorAll('#fetchModelsList .fetch-row').forEach((row) => {
+    const on = row.dataset.model === _fetchExpanded;
+    row.classList.toggle('is-expanded', on);
+    row.querySelector('.fetch-row-head')?.setAttribute('aria-expanded', String(on));
+  });
+}
+function toggleFetchRowExpand(event, modelId) {
+  if (event?.target?.closest?.('input,button,select,textarea,a')) return;
+  setFetchExpanded(_fetchExpanded === modelId ? null : modelId);
+}
+window.toggleFetchRowExpand = toggleFetchRowExpand;
 function onFetchAliasInput(input) {
   _setFetchRowMeta(input.dataset.model, { alias: input.value, aliasEdited: true });
   updateFetchCount();
@@ -273,9 +292,42 @@ function _setFetchRowMeta(modelId, patch) {
   S._fetchRowMeta[modelId] = { ...(S._fetchRowMeta[modelId] || {}), ...patch };
 }
 
-function _fetchRowCaps(meta) {
-  return Array.isArray(meta.capabilities) ? meta.capabilities : _getFetchCapabilities();
+function _fetchRowType(meta) {
+  return meta.type || _getFetchModelType();
 }
+
+function _fetchRowCaps(meta, rowType) {
+  if (Array.isArray(meta.capabilities)) return meta.capabilities;
+  if (rowType !== 'llm') return [rowType];
+  return _getFetchModelType() === 'llm' ? _getFetchCapabilities() : ['text'];
+}
+
+function _fetchRowTypeHtml(modelId, currentType) {
+  const types = (S.configData && S.configData.model_types) || [];
+  if (!types.length) return '';
+  const name = `fetch-row-type-${modelId}`;
+  const options = types.map((desc) => {
+    const cls = desc.badge_class || `cap-badge-${desc.name}`;
+    const on = desc.name === currentType;
+    return `<label class="fetch-type-option fetch-row-type ${esc(cls)}${on ? ' active' : ''}" title="${esc(typeLabelAlt(desc.name))}">`
+      + `<input type="radio" name="${esc(name)}" value="${esc(desc.name)}"${on ? ' checked' : ''} onchange="onFetchRowTypeChange(this)">`
+      + `${raw(typeMark(desc.name))}`
+      + `<span data-type-name="${esc(desc.name)}">${esc(typeLabel(desc.name))}</span></label>`;
+  }).join('');
+  return `<div class="fetch-row-types" role="radiogroup" aria-label="${esc(t('label.modelType'))}">${raw(options)}</div>`;
+}
+
+function onFetchRowTypeChange(input) {
+  const row = input.closest('.fetch-row');
+  if (!row) return;
+  const modelId = row.dataset.model;
+  _setFetchRowMeta(modelId, { type: input.value, typeEdited: true });
+  const list = document.getElementById('fetchModelsList');
+  const top = list ? list.scrollTop : 0;
+  renderFetchedModels();
+  if (list) list.scrollTop = top;
+}
+window.onFetchRowTypeChange = onFetchRowTypeChange;
 
 function _fetchCapHtml(cap, on) {
   return '<label class="fetch-cap chip cap-chip cap-badge-' + esc(cap) + (on ? ' active' : '') + '">' +
@@ -312,8 +364,10 @@ function renderFetchedModels() {
     const alias = (exists || (canAddProvider && choice === 'append'))
       ? displayName
       : (meta.aliasEdited ? (meta.alias || '') : displayName);
-    const caps = _fetchRowCaps(meta);
+    const rowType = _fetchRowType(meta);
+    const caps = _fetchRowCaps(meta, rowType);
     const locked = exists || (canAddProvider && choice === 'append');
+    const expanded = _fetchExpanded === m;
 
     let attrs = '';
     let tag = '';
@@ -346,19 +400,20 @@ function renderFetchedModels() {
         ['text', 'vision', 'tools', 'reasoning'].map(c => _fetchCapHtml(c, caps.includes(c))).join('') +
         '</div>'
       : '';
+    const typeHtml = _fetchRowTypeHtml(m, rowType);
     const placeholder = canAddProvider ? t('fetch.newAliasPlaceholder') : displayName;
     const aliasField = locked
       ? `<span class="fetch-alias-fixed">${esc(alias)}</span>`
       : `<input class="fetch-alias-input" data-model="${esc(m)}" value="${esc(alias)}" placeholder="${esc(placeholder)}" oninput="onFetchAliasInput(this)">`;
-    return `<div class="fetch-row" data-model="${esc(m)}"${style}>
-      <label class="fetch-row-head">
+    return `<div class="fetch-row${esc(expanded ? ' is-expanded' : '')}" data-model="${esc(m)}"${style}>
+      <div class="fetch-row-head" role="button" tabindex="0" aria-expanded="${esc(expanded ? 'true' : 'false')}" onclick="toggleFetchRowExpand(event,${jsArg(m)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFetchRowExpand(event,${jsArg(m)})}">
         <input type="checkbox" class="fetch-row-check" value="${esc(m)}" onchange="onFetchModelToggle(this)"${attrs}>
+        <span class="fetch-row-toggle" aria-hidden="true">▸</span>
         <span class="fetch-row-id">${esc(m)}</span>${upstreamHint}${tag}
-      </label>
+      </div>
       <div class="fetch-row-options">
-        ${raw(modeHtml)}
-        <label class="fetch-alias-wrap"><span>${esc(t('fetch.alias'))}</span>${raw(aliasField)}<span class="fetch-alias-error" data-alias-error></span></label>
-        ${raw(capsHtml)}
+        <div class="fetch-row-line">${raw(modeHtml)}<label class="fetch-alias-wrap"><span>${esc(t('fetch.alias'))}</span>${raw(aliasField)}<span class="fetch-alias-error" data-alias-error></span></label></div>
+        <div class="fetch-row-line">${raw(typeHtml)}${raw(capsHtml)}</div>
       </div>
     </div>`;
   }).join('');
@@ -473,9 +528,10 @@ async function bulkAddFetchedModels() {
       const meta = _fetchRowMeta(m);
       const row = cb.closest('.fetch-row');
       const caps = [...(row?.querySelectorAll('.fetch-row-cap:checked') || [])].map(x => x.dataset.cap);
-      const entry = { type: _getFetchModelType() };
+      const rowType = _fetchRowType(meta);
+      const entry = { type: rowType };
       if (meta.aliasEdited && (meta.alias || '').trim()) entry.alias = meta.alias.trim();
-      if (caps.length) entry.capabilities = caps;
+      entry.capabilities = rowType === 'llm' ? (caps.length ? caps : ['text']) : [rowType];
       metadata[m] = entry;
     };
     toAddBoxes.forEach(recordMeta);
