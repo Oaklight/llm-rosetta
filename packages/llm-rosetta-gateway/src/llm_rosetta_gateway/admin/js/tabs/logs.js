@@ -33,7 +33,7 @@ async function loadLogs() {
   if (bounds.until) url += `&until=${encodeURIComponent(bounds.until)}`;
 
   const tbody = document.getElementById('logTable');
-  if (tbody && !tbody.children.length) {
+  if (tbody && !(tbody.children?.length)) {
     tbody.innerHTML = raw(loadingRowHtml(10));
   }
   const data = await api.get(url);

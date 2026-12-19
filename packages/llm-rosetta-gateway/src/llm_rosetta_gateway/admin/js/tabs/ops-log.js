@@ -47,7 +47,7 @@ async function loadOpsLog() {
   if (source) url += `&source=${encodeURIComponent(source)}`;
 
   const tbody = document.getElementById('opsLogTable');
-  if (tbody && !tbody.children.length) {
+  if (tbody && !(tbody.children?.length)) {
     tbody.innerHTML = raw(loadingRowHtml(5));
   }
   try {
