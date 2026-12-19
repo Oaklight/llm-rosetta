@@ -538,31 +538,111 @@ def _downgrade_hint(fmt: dict[str, Any], spec: ToolSpec) -> str:
     return hint
 
 
-def _downgrade_custom_history(ir_request: dict[str, Any]) -> None:
-    """Replay custom calls and results as function pairs, even after a tool is removed."""
+def _report_history_downgrade(
+    name: Any,
+    declared_custom: set[Any],
+    reported: set[str],
+    warnings: WarningSink | None,
+) -> None:
+    """Report a replayed history call whose tool is no longer declared."""
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in declared_custom
+        or name in reported
+    ):
+        return
+    reported.add(name)
+    report_loss(
+        f"history call to custom tool {name!r} was replayed as a "
+        "function call, because the target has no custom tools",
+        code=DOWNGRADED,
+        subject=name,
+        leg="request",
+        warnings=warnings,
+    )
+
+
+def _downgrade_history_part(
+    part: Any,
+    structured: set[tuple[Any, Any]],
+    declared_custom: set[Any],
+    reported: set[str],
+    warnings: WarningSink | None,
+) -> dict[str, Any] | None:
+    """Rewrite one custom history part, or return ``None`` when it is not one."""
+    if not isinstance(part, dict) or part.get("tool_type") != "custom":
+        return None
+    kind = part.get("type")
+    if kind not in ("tool_call", "tool_result"):
+        return None
+    rewritten = dict(part)
+    if kind == "tool_call":
+        if (
+            rewritten.get("tool_name"),
+            tool_call_group(rewritten),
+        ) not in structured:
+            rewritten["tool_input"] = {
+                "input": custom_input_text(rewritten.get("tool_input"))
+            }
+        _report_history_downgrade(
+            rewritten.get("tool_name"), declared_custom, reported, warnings
+        )
+    rewritten["tool_type"] = "function"
+    return rewritten
+
+
+def _downgrade_custom_history(
+    ir_request: dict[str, Any], *, warnings: WarningSink | None = None
+) -> dict[str, Any]:
+    """Return the request with custom history replayed as function pairs.
+
+    The request's messages are copied rather than edited in place, so a caller
+    that keeps the IR it passed in sees no change.  A history call whose tool
+    is still declared as custom is covered by the definition downgrade's own
+    warning; a call replayed after the tool was removed reports its own.
+    """
+    tools = [tool for tool in ir_request.get("tools") or [] if isinstance(tool, dict)]
+    declared_custom = {
+        tool.get("name") for tool in tools if tool.get("type") == "custom"
+    }
     # A tool with its own parameter schema keeps its structured arguments.
     # Only the synthesized schema takes the custom input as a single string.
     structured = {
-        (tool.get("name"), tool.get("tool_group"))
-        for tool in ir_request.get("tools") or []
-        if isinstance(tool, dict)
-        and tool.get("type") == "custom"
-        and tool.get("parameters")
+        (tool.get("name"), tool.get("tool_group") or None)
+        for tool in tools
+        if tool.get("type") == "custom" and tool.get("parameters")
     }
-    for message in ir_request.get("messages") or []:
-        if not isinstance(message, dict):
+    messages = ir_request.get("messages")
+    if not isinstance(messages, list):
+        return ir_request
+    new_messages: list[Any] = []
+    changed = False
+    reported: set[str] = set()
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            new_messages.append(message)
             continue
-        for part in message.get("content") or []:
-            if not isinstance(part, dict) or part.get("tool_type") != "custom":
-                continue
-            if part["type"] == "tool_call":
-                if (part["tool_name"], tool_call_group(part)) not in structured:
-                    part["tool_input"] = {
-                        "input": custom_input_text(part["tool_input"])
-                    }
-            elif part["type"] != "tool_result":
-                continue
-            part["tool_type"] = "function"
+        new_content: list[Any] = []
+        message_changed = False
+        for part in content:
+            rewritten = _downgrade_history_part(
+                part, structured, declared_custom, reported, warnings
+            )
+            if rewritten is None:
+                new_content.append(part)
+            else:
+                new_content.append(rewritten)
+                message_changed = True
+        if message_changed:
+            new_messages.append({**message, "content": new_content})
+            changed = True
+        else:
+            new_messages.append(message)
+    if not changed:
+        return ir_request
+    return {**ir_request, "messages": new_messages}
 
 
 def enforce_custom_tools(
@@ -624,7 +704,7 @@ def enforce_custom_tools(
     if supports:
         return ir_request
 
-    _downgrade_custom_history(ir_request)
+    ir_request = _downgrade_custom_history(ir_request, warnings=warnings)
 
     tools = ir_request.get("tools")
     if not tools:
