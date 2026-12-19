@@ -78,10 +78,18 @@ tr:hover td { background: var(--surface-2); }
 
 /* Request log, column 8 of 9 = "Tokens", column 9 of 9 = "Duration".  The
    header cells carry ids; the body cells carry role classes. */
-#thLogTokens, #thLogDuration { text-align: right; }
-#requestLogTable .log-tokens, #requestLogTable .log-duration {
+#thLogTokens, #thLogDuration, #thLogTps { text-align: right; }
+#requestLogTable .log-tokens, #requestLogTable .log-duration,
+#requestLogTable .log-tps-cell {
   text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums;
 }
+#requestLogTable .log-tps-cell { white-space: nowrap; }
+/* Tokens stay one line so every request row keeps the same height; cache and
+   reasoning ride beside the total as compact secondary figures. */
+#requestLogTable .log-tokens { font-size:12px; white-space:nowrap; }
+.log-token-sub { margin-left:4px; font-size:10px; cursor:help; }
+.log-token-sub.is-cache { color:var(--info); }
+.log-token-sub.is-reasoning { color:var(--neg); }
 
 /* Profiling, column 6 of 8 = "Duration": select, Time, Model,
    Source → Target, Mode, Duration, Type, Flamegraph. */
@@ -2596,7 +2604,7 @@ button.lp-clear {
       "time   model  status"
       "source source source"
       "mode   key    ip"
-      "tokens tokens duration";
+      "tokens tps duration";
     gap:6px 8px;
     padding:12px;
     border-bottom:1px solid var(--hairline);
@@ -2613,6 +2621,7 @@ button.lp-clear {
   #logTable .log-ip { grid-area:ip; justify-self:end; align-self:center; }
   #logTable .log-tokens { grid-area:tokens; }
   #logTable .log-duration { grid-area:duration; justify-self:end; align-self:end; }
+  #logTable .log-tps-cell { grid-area:tps; justify-self:center; align-self:end; white-space:nowrap; }
   /* The expanded error detail is a block after its card, not a grid row. */
   #logTable tr.log-error-row { display:block; padding:0 12px 12px; }
   #logTable tr.log-error-row[hidden] { display:none; }

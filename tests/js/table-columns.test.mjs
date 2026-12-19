@@ -46,8 +46,8 @@ const COLUMNS = {
     count: 10,
     aligned: { 6: 'Requests', 7: 'Input', 8: 'Output', 9: 'Total' },
   },
-  // 8 = "Tokens", 9 = "Duration" — `.log-tokens`, `.log-duration`.
-  requestLogTable: { count: 9, aligned: { 8: 'Tokens', 9: 'Duration' } },
+  // 8 = "Tokens", 9 = "Duration", 10 = "Tok/s" — `.log-tokens`, `.log-duration`, `.log-tps-cell`.
+  requestLogTable: { count: 10, aligned: { 8: 'Tokens', 9: 'Duration', 10: 'Tok/s' } },
   opsLogTableEl: { count: 5, aligned: {} },
   // 6 = "Duration" — `#logView-profiling thead th:nth-child(6)`.
   profilingResults: { count: 8, aligned: { 6: 'Duration' } },
