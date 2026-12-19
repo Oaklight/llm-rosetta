@@ -70,3 +70,11 @@ test('fetch rows switch type per row and expand one at a time', () => {
   assert.match(CSS, /\.fetch-row\.is-expanded \.fetch-row-options/);
   assert.match(CSS, /\.fetch-row-type \{/);
 });
+
+
+test('fetch modal labels the batch-wide controls', () => {
+  assert.match(HTML, /class="fetch-batch-title" data-i18n="fetch\.batchTitle"/);
+  assert.match(HTML, /fetch\.batchHint/);
+  assert.match(HTML, /type and capabilities act as defaults/);
+  assert.match(CSS, /\.fetch-batch-head \{/);
+});

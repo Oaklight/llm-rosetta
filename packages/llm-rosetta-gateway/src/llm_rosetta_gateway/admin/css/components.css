@@ -2092,7 +2092,10 @@ input.is-host-mismatch { border-color: var(--neg); }
 #fetchModelsContent .toolbar input { flex:1;min-width:120px;max-width:200px;font-family:var(--mono); }
 #fetchModelsContent .toolbar .btn { flex-shrink:0; }
 .fetch-count { font-size:12px;color:var(--text-dim); }
-.prefix-group { display:flex;align-items:center;gap:8px;margin:8px 0; }
+.fetch-batch-head { display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:10px 0 2px;padding-top:8px;border-top:1px solid var(--hairline); }
+.fetch-batch-title { font-size:12px;font-weight:600;color:var(--text); }
+.fetch-batch-hint { font-size:11px;color:var(--text-dim);line-height:1.4; }
+.prefix-group { display:flex;align-items:center;gap:8px;margin:6px 0; }
 .prefix-group label { font-size:13px;white-space:nowrap; }
 .prefix-group input { flex:1;max-width:240px;font-family:var(--mono); }
 .prefix-preview { font-size:12px;color:var(--text-dim);margin:4px 0 8px 0;font-family:var(--mono); }
