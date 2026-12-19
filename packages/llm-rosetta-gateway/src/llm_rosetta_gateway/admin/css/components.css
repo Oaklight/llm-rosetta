@@ -139,7 +139,7 @@ tr:hover td { background: var(--surface-2); }
 /* Grid: relaxed rhythm (300px min + 14px gap) to reduce visual crowding. */
 .provider-card {
   background: var(--surface); border: 1px solid var(--hairline);
-  border-radius: 10px; padding: 16px 16px 14px;
+  border-radius: var(--radius); padding: 16px 16px 14px;
   box-shadow: 0 1px 2px rgba(0,0,0,.04); min-height: 169px;
 }
 .provider-card:hover { border-color: var(--border-strong, var(--hairline)); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
@@ -3909,7 +3909,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* Extensions page — installed packages, available releases and sources. */
 .shim-page-links { margin-left: auto; }
 .ext-page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-.ext-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface); }
+.ext-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--surface); }
 .ext-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ext-card-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
 .ext-card-title b { font-size: 14px; }
@@ -4076,3 +4076,35 @@ button.shim-update.unknown { color: var(--tag-warn); }
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Scheme picker: the registry row with a colour swatch, because a native
+   <select> cannot draw one inside its options. */
+.scheme-picker { position: relative; display: inline-block; min-width: 170px; justify-self: start; }
+.scheme-trigger {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  height: 30px; padding: 0 10px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--hairline); border-radius: var(--radius-control);
+  font: inherit; font-size: var(--fs-xs); cursor: pointer; text-align: left;
+}
+.scheme-trigger:hover { border-color: var(--text-dim); }
+.scheme-trigger:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+.scheme-swatch {
+  width: 13px; height: 13px; flex: 0 0 13px; border-radius: 50%;
+  background: var(--swatch-light, var(--accent));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+[data-mode="dark"] .scheme-swatch { background: var(--swatch-dark, var(--accent)); }
+.scheme-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scheme-chevron { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+.scheme-menu {
+  display: none; position: absolute; top: calc(100% + 4px); left: 0;
+  min-width: 180px; padding: 4px; z-index: 80;
+}
+.scheme-menu.open { display: block; }
+.scheme-option {
+  width: 100%; border: 0; background: none; color: var(--text);
+  border-radius: var(--radius-control); font: inherit; font-size: var(--fs-xs);
+  text-align: left; padding: 6px 8px;
+}
+.scheme-option.active { background: var(--surface-2); color: var(--accent); font-weight: 500; }

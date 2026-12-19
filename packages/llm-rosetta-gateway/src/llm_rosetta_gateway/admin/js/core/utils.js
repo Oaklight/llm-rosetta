@@ -30,6 +30,7 @@ function setScheme(scheme) {
   localStorage.setItem('llm-rosetta-scheme', scheme);
   const el = document.getElementById('settingsSchemeSelect');
   if (el) el.value = scheme;
+  window.refreshSchemePicker?.();
   window._syncRailPrefs?.();
   if (S.currentTab === 'dashboard') window.loadMetrics?.();
 }
@@ -45,6 +46,7 @@ function setMode(mode) {
   const el = document.getElementById('settingsModeSelect');
   if (el) el.value = mode;
   window._syncRailPrefs?.();
+  window.refreshSchemePicker?.();
   window.refreshLogoVariants?.();
   if (S.currentTab === 'dashboard') window.loadMetrics?.();
 }

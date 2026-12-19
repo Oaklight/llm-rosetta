@@ -26,11 +26,19 @@ export function parseRegistry(raw) {
   const themes = Array.isArray(raw && raw.themes)
     ? raw.themes
       .filter((theme) => theme && typeof theme.name === 'string' && theme.name)
-      .map((theme) => ({
-        name: theme.name,
-        label: typeof theme.label === 'string' && theme.label ? theme.label : theme.name,
-        url: typeof theme.url === 'string' ? theme.url : '',
-      }))
+      .map((theme) => {
+        const item = {
+          name: theme.name,
+          label: typeof theme.label === 'string' && theme.label ? theme.label : theme.name,
+          url: typeof theme.url === 'string' ? theme.url : '',
+        };
+        const sw = theme.swatch;
+        if (sw && typeof sw === 'object'
+          && typeof sw.light === 'string' && typeof sw.dark === 'string') {
+          item.swatch = { light: sw.light, dark: sw.dark };
+        }
+        return item;
+      })
     : [];
   const fallback = themes.length ? themes[0].name : '';
   const name = typeof (raw && raw.default) === 'string' ? raw.default : fallback;
@@ -77,7 +85,11 @@ export function resolveScheme(stored) { return resolveSchemeIn(registry(), store
 
 /** The Settings picker's options, in registry order. */
 export function schemeChoices() {
-  return registry().themes.map((theme) => ({ name: theme.name, label: theme.label }));
+  return registry().themes.map((theme) => ({
+    name: theme.name,
+    label: theme.label,
+    swatch: theme.swatch || null,
+  }));
 }
 
 /**
@@ -145,14 +157,115 @@ export function populateSchemeSelect(select, labelFor) {
   for (const { name, label } of schemeChoices()) {
     const option = document.createElement('option');
     option.value = name;
-    const text = labelFor ? labelFor(name, label) : label;
-    option.textContent = text;
-    // Only a real translation is re-applied on a language change; a theme
-    // without one keeps the registry's label rather than rendering its key.
-    if (text !== label) option.dataset.i18n = 'scheme.' + name;
+    // Always carry the i18n key plus the registry label as fallback: a
+    // language switch must retranslate an option even when the panel booted
+    // in English and its first label matched the registry text.
+    option.dataset.i18n = 'scheme.' + name;
+    option.dataset.i18nFallback = label;
+    option.textContent = labelFor ? labelFor(name, label) : label;
     select.appendChild(option);
   }
 }
 
 /** The legacy scheme name, for migrations that need a concrete default. */
 export const legacySchemeName = LEGACY_NAME;
+
+
+let _picker = null;
+
+function _swatchVars(el, swatch) {
+  if (!el || !el.style) return;
+  if (swatch && typeof el.style.setProperty === 'function') {
+    el.style.setProperty('--swatch-light', swatch.light);
+    el.style.setProperty('--swatch-dark', swatch.dark);
+  } else if (typeof el.style.removeProperty === 'function') {
+    el.style.removeProperty('--swatch-light');
+    el.style.removeProperty('--swatch-dark');
+  }
+}
+
+/** Paint the custom scheme picker from the hidden select and registry. */
+export function refreshSchemePicker() {
+  if (!_picker) return;
+  const { select, triggerSwatch, triggerLabel, menu, labelFor } = _picker;
+  const name = resolveScheme(select.value);
+  const theme = themeByName(name);
+  const swatch = theme && theme.swatch ? theme.swatch : null;
+  _swatchVars(triggerSwatch, swatch);
+  if (triggerLabel) {
+    const label = theme ? (labelFor ? labelFor(name, theme.label) : theme.label) : name;
+    triggerLabel.textContent = label;
+    triggerLabel.dataset.i18n = 'scheme.' + name;
+    triggerLabel.dataset.i18nFallback = theme ? theme.label : name;
+  }
+  for (const item of menu.querySelectorAll('.scheme-option')) {
+    const active = item.dataset.scheme === name;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-selected', String(active));
+    const text = item.querySelector('.scheme-option-label');
+    const option = registry().themes.find((theme) => theme.name === item.dataset.scheme);
+    if (text && option) {
+      text.dataset.i18n = 'scheme.' + option.name;
+      text.dataset.i18nFallback = option.label;
+      text.textContent = labelFor ? labelFor(option.name, option.label) : option.label;
+    }
+    _swatchVars(item.querySelector('.scheme-swatch'), option ? option.swatch : null);
+  }
+}
+
+/** Wire the custom scheme picker (swatch rows) over the hidden select. */
+export function initSchemePicker(select, labelFor) {
+  const root = document.getElementById('schemePicker');
+  const trigger = document.getElementById('schemeTrigger');
+  const menu = document.getElementById('schemeMenu');
+  if (!select || !root || !trigger || !menu) return;
+  const triggerSwatch = document.getElementById('schemeTriggerSwatch');
+  const triggerLabel = document.getElementById('schemeTriggerLabel');
+  _picker = { root, trigger, menu, triggerSwatch, triggerLabel, select, labelFor };
+  menu.textContent = '';
+  for (const { name, label, swatch } of schemeChoices()) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'menu-item scheme-option';
+    btn.dataset.scheme = name;
+    btn.setAttribute('role', 'option');
+    const dot = document.createElement('span');
+    dot.className = 'scheme-swatch';
+    _swatchVars(dot, swatch);
+    const text = document.createElement('span');
+    text.className = 'scheme-option-label';
+    text.textContent = label;
+    text.dataset.i18n = 'scheme.' + name;
+    text.dataset.i18nFallback = label;
+    btn.append(dot, text);
+    btn.addEventListener('click', () => {
+      select.value = name;
+      select.dispatchEvent(new Event('change'));
+      _closePicker();
+    });
+    menu.append(btn);
+  }
+  const close = () => _closePicker();
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = menu.classList.toggle('open');
+    trigger.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    if (!root.contains(e.target)) close();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menu.classList.contains('open')) {
+      close();
+      trigger.focus();
+    }
+  });
+  window.refreshSchemePicker = refreshSchemePicker;
+  refreshSchemePicker();
+}
+
+function _closePicker() {
+  if (!_picker) return;
+  _picker.menu.classList.remove('open');
+  _picker.trigger.setAttribute('aria-expanded', 'false');
+}

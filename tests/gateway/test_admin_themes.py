@@ -91,7 +91,12 @@ class TestRegistry:
         payload = registry.registry_payload()
         assert payload["default"] == registry.default_theme().name
         assert payload["themes"] == [
-            {"name": t.name, "label": t.label, "url": registry.theme_url(t)}
+            {
+                "name": t.name,
+                "label": t.label,
+                "url": registry.theme_url(t),
+                "swatch": {"light": t.swatch_light, "dark": t.swatch_dark},
+            }
             for t in registry.THEMES
         ]
         # It crosses the wire as JSON inside a script tag.

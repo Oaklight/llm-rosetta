@@ -154,3 +154,28 @@ test('the inline seed is exactly the default theme’s first frame', () => {
     assert.equal(dark.get(key), themeDark.get(key), `seed dark ${key}`);
   }
 });
+
+
+test('the scheme picker carries a swatch, a Jade label and i18n fallback', () => {
+  const themesPy = readFileSync(
+    join(ADMIN, '../../../../llm-rosetta-gateway/src/llm_rosetta_gateway/admin/themes.py'), 'utf8');
+  assert.match(themesPy, /Theme\(\s*"emerald",\s*"Jade"/);
+  assert.match(themesPy, /"swatch": \{"light": theme\.swatch_light, "dark": theme\.swatch_dark\}/);
+  const parsed = parseRegistry({
+    default: 'emerald',
+    themes: [{
+      name: 'emerald', label: 'Jade', url: '/x.css',
+      swatch: { light: '#34d59a', dark: '#2fbf93' },
+    }],
+  });
+  assert.deepEqual(parsed.themes[0].swatch, { light: '#34d59a', dark: '#2fbf93' });
+  assert.match(html, /id="schemePicker"/);
+  assert.match(html, /id="schemeTriggerSwatch"/);
+  assert.match(html, /id="schemeMenu"/);
+  assert.match(html, /<select id="settingsSchemeSelect"[^>]*hidden/);
+  const i18n = readFileSync(join(ADMIN, 'js/core/i18n.js'), 'utf8');
+  assert.match(i18n, /'scheme\.emerald':'Jade'/);
+  assert.match(i18n, /'scheme\.emerald':'青玉'/);
+  const utils = readFileSync(join(ADMIN, 'js/core/utils.js'), 'utf8');
+  assert.match(utils, /window\.refreshSchemePicker\?\.\(\)/);
+});
