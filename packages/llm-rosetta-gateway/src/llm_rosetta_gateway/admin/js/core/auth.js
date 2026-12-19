@@ -330,8 +330,19 @@ function onRlToggle() {
   document.getElementById('rlAlgorithm').disabled = !on;
 }
 
+function _quotaErrorText(v) {
+  if (v.code === 'unit') return t('rl.errorUnit', {unit: v.unit || ''});
+  if (v.code === 'floor') return t('rl.errorFloor', {part: v.part || ''});
+  return t('rl.errorFormat');
+}
+
 function _validateRlQuotas() {
-  const fields = [{id:'rlGlobal',name:'Global'},{id:'rlPerIp',name:'Per IP'},{id:'rlPerKey',name:'Per API Key'},{id:'rlPerModel',name:'Per Model'}];
+  const fields = [
+    {id:'rlGlobal',name:t('label.rlGlobal')},
+    {id:'rlPerIp',name:t('label.rlPerIp')},
+    {id:'rlPerKey',name:t('label.rlPerKey')},
+    {id:'rlPerModel',name:t('label.rlPerModel')},
+  ];
   const warnings = [], errors = [], parsed = {};
   for (const f of fields) {
     const raw = document.getElementById(f.id)?.value?.trim();
@@ -341,7 +352,7 @@ function _validateRlQuotas() {
     const allParsed = [];
     for (const part of parts) {
       const p = parseQuota(part);
-      if (p && p.error) { errors.push(f.name + ' ("' + part + '"): ' + p.error); hasError = true; }
+      if (p && p.error) { errors.push(f.name + ' ("' + part + '"): ' + _quotaErrorText(p)); hasError = true; }
       else if (p) { allParsed.push(p); }
     }
     if (hasError) { document.getElementById(f.id).style.borderColor = 'var(--neg)'; }
@@ -350,9 +361,9 @@ function _validateRlQuotas() {
   const rpm = {};
   for (const f of fields) if (parsed[f.id] && !Array.isArray(parsed[f.id])) rpm[f.id] = _toRpm(parsed[f.id]);
   if (rpm.rlGlobal && rpm.rlPerIp && rpm.rlPerIp > rpm.rlGlobal) warnings.push(t('rl.warnOrder', {a: t('rl.perIp'), av: _fmtRpm(rpm.rlPerIp), b: t('rl.perGlobal'), bv: _fmtRpm(rpm.rlGlobal)}));
-  if (rpm.rlPerIp && rpm.rlPerKey && rpm.rlPerKey > rpm.rlPerIp) warnings.push('Per API Key (' + _fmtRpm(rpm.rlPerKey) + ') > Per IP (' + _fmtRpm(rpm.rlPerIp) + ')');
+  if (rpm.rlPerIp && rpm.rlPerKey && rpm.rlPerKey > rpm.rlPerIp) warnings.push(t('rl.warnOrder', {a: t('rl.perKey'), av: _fmtRpm(rpm.rlPerKey), b: t('rl.perIp'), bv: _fmtRpm(rpm.rlPerIp)}));
   if (rpm.rlGlobal && rpm.rlPerKey && rpm.rlPerKey > rpm.rlGlobal) warnings.push(t('rl.warnOrder', {a: t('rl.perKey'), av: _fmtRpm(rpm.rlPerKey), b: t('rl.perGlobal'), bv: _fmtRpm(rpm.rlGlobal)}));
-  if (rpm.rlPerModel && rpm.rlPerKey && rpm.rlPerModel > rpm.rlPerKey) warnings.push('Per Model (' + _fmtRpm(rpm.rlPerModel) + ') > Per API Key (' + _fmtRpm(rpm.rlPerKey) + ')');
+  if (rpm.rlPerModel && rpm.rlPerKey && rpm.rlPerModel > rpm.rlPerKey) warnings.push(t('rl.warnOrder', {a: t('label.rlPerModel'), av: _fmtRpm(rpm.rlPerModel), b: t('rl.perKey'), bv: _fmtRpm(rpm.rlPerKey)}));
   const el = document.getElementById('rlWarning');
   if (errors.length) { el.innerHTML = '⛔ ' + errors.join('<br>⛔ '); el.classList.add('visible'); el.style.color = 'var(--neg)'; el.style.background = 'color-mix(in srgb, var(--neg) 6%, transparent)'; el.style.borderColor = 'color-mix(in srgb, var(--neg) 20%, transparent)'; return false; }
   else if (warnings.length) { el.innerHTML = '⚠ ' + warnings.join('<br>⚠ '); el.classList.add('visible'); el.style.color = ''; el.style.background = ''; el.style.borderColor = ''; return true; }

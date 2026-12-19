@@ -191,13 +191,13 @@ function renderLogs(entries, total) {
         <td class="log-time" role="cell" aria-labelledby="thLogTime">${time}</td>
         <td class="log-model" role="cell" aria-labelledby="thLogModel"><code>${esc(e.model)}</code></td>
         <td class="log-source" role="cell" aria-labelledby="thLogSourceTarget">${esc(e.source_provider)} &rarr; ${esc(e.target_provider_name || resolveProviderName(e.target_provider))}${e.upstream_model ? ` <small style="color:var(--text-dim)">${esc(e.upstream_model)}</small>` : ''}</td>
-        <td class="log-mode" role="cell" aria-labelledby="thLogMode">${modeBadge}</td>
+        <td class="log-mode col-center" role="cell" aria-labelledby="thLogMode">${modeBadge}</td>
         <td class="log-key" role="cell" aria-labelledby="thLogApiKey">${esc(keyLabel)}</td>
         <td class="log-ip" role="cell" aria-labelledby="thLogClientIp"${raw(clientTitleAttr)}>${raw(clientCell)}</td>
-        <td class="log-status" role="cell" aria-labelledby="thLogStatus"><span class="tag is-pill ${statusCls}">${esc(e.status_code)}${hasDetail ? ' ▸' : ''}</span>${e.status_code >= 400 ? ` <button class="btn btn-sm" onclick="event.stopPropagation();jumpToErrorDump(${jsArg(e.id)})" title="${esc(t('btn.viewErrorDump'))}" style="padding:2px 4px;margin-left:2px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>` : ''}</td>
-        <td class="log-tokens" role="cell" aria-labelledby="thLogTokens">${raw(tokenCell)}</td>
-        <td class="log-duration" role="cell" aria-labelledby="thLogDuration">${_durationCell(e)}</td>
-        <td class="log-tps-cell" role="cell" aria-labelledby="thLogTps">${raw(_tokensPerSecond(e))}</td>
+        <td class="log-status col-center" role="cell" aria-labelledby="thLogStatus"><span class="tag is-pill ${statusCls}">${esc(e.status_code)}${hasDetail ? ' ▸' : ''}</span>${e.status_code >= 400 ? ` <button class="btn btn-sm" onclick="event.stopPropagation();jumpToErrorDump(${jsArg(e.id)})" title="${esc(t('btn.viewErrorDump'))}" style="padding:2px 4px;margin-left:2px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>` : ''}</td>
+        <td class="log-tokens col-num" role="cell" aria-labelledby="thLogTokens">${raw(tokenCell)}</td>
+        <td class="log-duration col-num" role="cell" aria-labelledby="thLogDuration">${_durationCell(e)}</td>
+        <td class="log-tps-cell col-num" role="cell" aria-labelledby="thLogTps">${raw(_tokensPerSecond(e))}</td>
       </tr>`;
       if (hasDetail) {
         const parts = [];

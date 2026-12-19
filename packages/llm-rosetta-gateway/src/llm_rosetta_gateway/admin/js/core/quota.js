@@ -15,10 +15,10 @@ export const RL_UNIT_MAP = {
 export function parseQuota(q) {
   if (!q || !q.trim()) return null;
   const m = q.trim().match(/^(\d+)\s*(?:\/|per)\s*([a-z]+)(?:\s+burst\s+(\d+))?$/i);
-  if (!m) return {error: 'Invalid format. Use: N/unit (e.g. 100/m, 60/s, 10000/d)'};
+  if (!m) return {error: 'Invalid format. Use: N/unit (e.g. 100/m, 60/s, 10000/d)', code: 'format'};
   let unit = m[2].toLowerCase();
   if (unit.length > 1 && unit.endsWith('s')) unit = unit.slice(0, -1);
-  if (!(unit in RL_UNIT_MAP)) return {error: 'Unknown unit: ' + m[2]};
+  if (!(unit in RL_UNIT_MAP)) return {error: 'Unknown unit: ' + m[2], code: 'unit', unit: m[2]};
   return {limit: parseInt(m[1]), period: RL_UNIT_MAP[unit]};
 }
 
@@ -53,11 +53,13 @@ export function validateQuotas(raw) {
   const parts = splitQuotas(raw);
   for (const part of parts) {
     const p = parseQuota(part);
-    if (p && p.error) return {ok: false, parts, error: `"${part}": ${p.error}`};
+    if (p && p.error) return {ok: false, parts, code: p.code, unit: p.unit || null, part, error: `"${part}": ${p.error}`};
     if (p && p.limit < 1) {
       return {
         ok: false,
         parts,
+        code: 'floor',
+        part,
         error: `"${part}": allow at least one request, or leave the field blank`,
       };
     }

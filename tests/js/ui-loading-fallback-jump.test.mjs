@@ -78,7 +78,7 @@ test('provider card type badges compact to icons above three types', () => {
 
 test('request log token cells stay on one line', () => {
   assert.doesNotMatch(LOGS_JS, /log-tokens[\s\S]{0,500}<br>/);
-  assert.match(LOGS_JS, /class="log-tps-cell"/);
+  assert.match(LOGS_JS, /class="log-tps-cell[^"]*"/);
   assert.match(LOGS_JS, /class="log-token-sub is-cache"/);
   assert.match(LOGS_JS, /class="log-token-sub is-reasoning"/);
   assert.match(CSS, /#requestLogTable \.log-tokens \{ font-size:12px; white-space:nowrap; \}/);

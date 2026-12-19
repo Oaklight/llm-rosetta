@@ -59,30 +59,45 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 10px 12px; font-size: 13px; }
 tbody > tr { border-bottom: 1px solid var(--hairline); }
 tbody > tr:last-child { border-bottom: 0; }
-thead th { border-bottom: 1px solid var(--hairline-strong); }
+/* One header recipe for every table: same weight, frame, height rhythm and
+   no per-table overrides (the provider list keeps its denser row padding). */
+thead th {
+  border-bottom: 1px solid var(--hairline-strong);
+  padding-top: 8px; padding-bottom: 8px;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: transparent;
+  line-height: 1.3;
+}
 th { color: var(--th-color); font-weight: var(--th-weight); font-size: var(--th-size); text-transform: var(--th-transform); letter-spacing: var(--th-spacing); }
 tr:hover td { background: var(--surface-2); }
-/* ── Numeric columns (issue #1472 P3) ────────────────────────────────────
-   A magnitude reads right-aligned in tabular figures; a string — a label, a
-   timestamp, a status badge — stays left even when it is a column of digits.
-   Some renderers already tag their value cells with a role class; the rest
-   are addressed by position, and each positional rule names the header its
-   index lands on.  `tests/js/table-columns.test.mjs` pins the header text at
-   those indices, so inserting a column reds the suite instead of silently
-   shifting an alignment.
 
-   Providers, column 4 of 5 ("Models"): header and cell both carry
-   `.pc-col-num`, styled with the provider grid further down — no rule here.
-   API keys, columns 5–8 of 9 ("Requests", "Input", "Output", "Total"):
-   already right-aligned by `.key-*-cell` beside that table's own rules. */
-
-/* Request log, column 8 of 9 = "Tokens", column 9 of 9 = "Duration".  The
-   header cells carry ids; the body cells carry role classes. */
-#thLogTokens, #thLogDuration, #thLogTps { text-align: right; }
-#requestLogTable .log-tokens, #requestLogTable .log-duration,
-#requestLogTable .log-tps-cell {
-  text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums;
+/* ── Semantic column alignment ──────────────────────────────────────────
+   Every table puts one of these classes on both the header cell and the
+   body cells, so a column name and its values cannot drift apart:
+   - text, identifiers and timestamps stay left;
+   - magnitudes (`.col-num`) read right-aligned in tabular figures;
+   - checkboxes, switches, statuses and compact visual cells (`.col-center`)
+     are centred;
+   - row actions (`.col-actions`) sit at the right edge and never wrap.
+   `tests/js/table-columns.test.mjs` pins the class on the aligned headers. */
+.col-center { text-align: center; }
+.col-right, .col-actions { text-align: right; }
+.col-num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
+.col-actions { white-space: nowrap; }
+.col-check {
+  text-align: center;
+  padding-left: 0;
+  padding-right: 0;
+  width: 28px;
+  min-width: 28px;
+  max-width: 28px;
+}
+
 #requestLogTable .log-tps-cell { white-space: nowrap; }
 /* Tokens stay one line so every request row keeps the same height; cache and
    reasoning ride beside the total as compact secondary figures. */
@@ -90,21 +105,7 @@ tr:hover td { background: var(--surface-2); }
 .log-token-sub { margin-left:4px; font-size:10px; cursor:help; }
 .log-token-sub.is-cache { color:var(--info); }
 .log-token-sub.is-reasoning { color:var(--neg); }
-
-/* Profiling, column 6 of 8 = "Duration": select, Time, Model,
-   Source → Target, Mode, Duration, Type, Flamegraph. */
-#logView-profiling thead th:nth-child(6),
-#profilingResults td:nth-child(6) {
-  text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums;
-}
 .trace-tag { color: var(--warn, #f59e0b); font-weight: 500; }
-
-/* Token usage, columns 2–8 of 8 = "Requests", "Input", "Output", "Cache↓",
-   "Cache↑", "Reasoning", "Total"; column 1 = "Date" stays left. */
-#tokenUsageModal thead th:nth-child(n+2),
-#tokenUsageModal tbody td:nth-child(n+2) {
-  text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums;
-}
 /* Secondary cells: context, not values — one step down the scale and a shade
    back.  The key label and the client IP carried this as an inline style on
    every rendered row, so the value was copied 30 times per page. */
@@ -691,13 +692,13 @@ tr:hover td { background: var(--surface-2); }
 #providerTable { table-layout: fixed; }
 /* Keys table: check col tight left, actions right. Fixed ends via inline+CSS, middle by auto. */
 #keysTableEl { table-layout: fixed; width: 100%; }
-#keysTableEl th:first-child, #keysTableEl td.col-check { text-align: center; padding: 0 !important; width: 28px; min-width: 28px; max-width: 28px; }
+#keysTableEl th:first-child, #keysTableEl td.col-check { padding: 0 !important; }
 #keysTableEl th:nth-child(2), #keysTableEl td.key-label-cell { padding-left: 6px !important; min-width: 140px; }
 /* When paginated, the outer page scroll handles overflow; table-scroll stays horizontal-only. */
 #tab-models .table-scroll:has(+ .pagination),
 #tab-keys .table-scroll:has(+ .pagination) { max-height: none; overflow-y: visible; }
 #keysTableEl td.key-id-cell code { font-family: var(--mono); }
-#keysTableEl th:last-child, #keysTableEl td.key-actions-cell { text-align: right; padding-right: 8px; }
+#keysTableEl th:last-child, #keysTableEl td.key-actions-cell { padding-right: 8px; }
 #providerTable col.pc-w-cap { width: 150px; }
 #providerTable col.pc-w-quota { width: 110px; }
 #providerTable col.pc-w-toggle { width: 72px; }
@@ -705,8 +706,6 @@ tr:hover td { background: var(--surface-2); }
 #providerTable col.pc-w-actions { width: 184px; }
 #providerTable th, #providerTable td { padding: 5px 8px; vertical-align: middle; }
 #providerTable th:first-child, #providerTable td:first-child { padding-left: 12px; }
-#providerTable .pc-col-cap, #providerTable .pc-col-toggle { text-align: center; }
-#providerTable .pc-col-quota { text-align: left; }
 #providerTable .pc-col-quota { font-size: 11px; color: var(--text-dim); }
 
 #providerTable .pc-col-quota .pc-quota-compact{font-size:9px;color:var(--text-dim);cursor:default}
@@ -721,12 +720,12 @@ tr:hover td { background: var(--surface-2); }
 #providerTable .pc-col-quota .pc-quota-bars .q-bar.red i{background:#d33}
 
 #providerTable .pc-col-num {
-  /* The heading and the count share one centred axis in this narrow column. */
-  text-align: center; font-variant-numeric: tabular-nums; color: var(--text);
+  /* A magnitude: right-aligned in tabular figures like every `.col-num`. */
+  text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text);
 }
 #providerTable .pc-badges { justify-content: center; flex-wrap: nowrap; }
 #providerTable .pc-toggle { position: relative; }
-#providerTable .pc-actions { display: flex; justify-content: center; gap: 4px; flex-wrap: nowrap; white-space: nowrap; }
+#providerTable .pc-actions { display: flex; justify-content: flex-end; gap: 4px; flex-wrap: nowrap; white-space: nowrap; }
 /* A disabled row is dimmed, except its actions cell: the more-menu lives
    inside it and an ancestor's opacity is inherited by the floating panel
    (position: fixed does not escape it), so dimming the cell would make the
@@ -925,7 +924,7 @@ code.copyable:hover { background: var(--surface-2); }
 #fetchModelsModal > .modal > .form-group { flex: 0 0 auto; }
 #fetchModelsModal #fetchModelsContent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #fetchModelsModal #fetchModelsContent > * { flex: 0 0 auto; }
-#fetchModelsModal #fetchModelsContent > .fetch-models-list { flex: 1 1 auto; min-height: 0; }
+#fetchModelsModal #fetchModelsContent > .fetch-models-list { flex: 1 1 auto; min-height: 120px; }
 #providerModal.open > .modal,
 #fetchModelsModal.open > .modal { transform: translateX(0); }
 /* ── The panel head and foot ──────────────────────────────────────────
@@ -1915,12 +1914,7 @@ input.is-host-mismatch { border-color: var(--neg); }
     max-width: calc(100% - 170px);
   }
 }
-/* Numeric columns stay right-aligned; the card layout re-flows them. */
-#keysTable .key-requests-cell,
-#keysTable .key-input-cell,
-#keysTable .key-output-cell,
-#keysTable .key-total-cell,
-#keysTable .key-actions-cell { text-align:right; }
+/* Numeric columns carry `.col-num`; the card layout re-flows them. */
 /* The narrow-screen card layout has no visible column header to click, so
    the toolbar grows the same sort select + direction toggle as Models. */
 .key-sort-mobile { display:none;align-items:center;gap:6px; }
@@ -2106,9 +2100,23 @@ input.is-host-mismatch { border-color: var(--neg); }
 #fetchModelsContent .toolbar input { flex:1;min-width:120px;max-width:200px;font-family:var(--mono); }
 #fetchModelsContent .toolbar .btn { flex-shrink:0; }
 .fetch-count { font-size:12px;color:var(--text-dim); }
-.fetch-batch-head { display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:10px 0 2px;padding-top:8px;border-top:1px solid var(--hairline); }
+.fetch-batch { flex:0 0 auto; margin-top:8px; padding-top:6px; border-top:1px solid var(--hairline); }
+.fetch-batch-head { display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 0 2px; }
+.fetch-batch-toggle { display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text);font:inherit;cursor:pointer; }
+.fetch-batch-toggle:hover { color:var(--accent); }
+.fetch-batch-toggle:focus-visible { outline:2px solid var(--accent);outline-offset:1px; }
+.fetch-batch-caret { display:inline-block;font-size:10px;color:var(--text-dim);transition:transform .12s ease; }
+.fetch-batch.is-collapsed .fetch-batch-caret { transform:rotate(-90deg); }
+.fetch-batch.is-collapsed .fetch-batch-body { display:none; }
 .fetch-batch-title { font-size:12px;font-weight:600;color:var(--text); }
 .fetch-batch-hint { font-size:11px;color:var(--text-dim);line-height:1.4; }
+.fetch-batch-overrides { flex:1 0 100%; font-size:11px;color:var(--warn,var(--text-dim)); }
+.fetch-batch-overrides:empty { display:none; }
+.fetch-batch-body { flex:0 0 auto; }
+.fetch-custom-tag { font-size:10px;padding:0 4px;border:1px solid var(--hairline);border-radius:var(--radius-control);color:var(--accent); }
+.fetch-row.is-readonly .fetch-row-toggle { visibility:hidden; }
+.fetch-row.is-readonly .fetch-row-options { display:none; }
+.fetch-readd-btn { height:20px;padding:0 6px;font-size:10px;margin-left:2px; }
 .prefix-group { display:flex;align-items:center;gap:8px;margin:6px 0; }
 .prefix-group label { font-size:13px;white-space:nowrap; }
 .prefix-group input { flex:1;max-width:240px;font-family:var(--mono); }
@@ -4090,7 +4098,7 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .scheme-trigger:hover { border-color: var(--text-dim); }
 .scheme-trigger:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
 .scheme-swatch {
-  width: 13px; height: 13px; flex: 0 0 13px; border-radius: 50%;
+  width: 12px; height: 12px; flex: 0 0 12px; border-radius: var(--radius-control);
   background: var(--swatch-light, var(--accent));
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
 }

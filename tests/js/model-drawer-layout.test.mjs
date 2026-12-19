@@ -65,9 +65,9 @@ test('a lane name button only covers its label, not the whole identity cell', ()
   assert.match(rule(css, '.provider-menu-row .pm-name'), /flex:\s*0 1 auto/);
 });
 
-test('the provider list Models column heading and count share a centred axis', () => {
+test('the provider list Models column right-aligns its count like every numeric column', () => {
   const num = rule(css, '#providerTable .pc-col-num');
-  assert.match(num, /text-align:\s*center/);
+  assert.match(num, /text-align:\s*right/);
   const html = read('admin.html');
   assert.match(html, /<th class="pc-col-num" data-i18n="col.models">/);
   assert.match(html, /data-i18n="label.quota"/);

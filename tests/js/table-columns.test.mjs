@@ -138,3 +138,34 @@ test('each right-aligned column is still the one it was measured on', () => {
     }
   }
 });
+
+
+test('semantic alignment classes are used instead of positional column rules', () => {
+  const CSS = readFileSync(
+    join(
+      HERE,
+      '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css/components.css',
+    ),
+    'utf8',
+  );
+  assert.doesNotMatch(CSS, /#logView-profiling thead th:nth-child\(6\)/);
+  assert.doesNotMatch(CSS, /#tokenUsageModal thead th:nth-child\(n\+2\)/);
+  for (const cls of ['.col-center', '.col-num', '.col-actions', '.col-check']) {
+    assert.match(CSS, new RegExp(cls.replace('.', '\\.') + '\\s*\\{'));
+  }
+  const byMarker = Object.fromEntries(tables().map((t) => [t.marker, t]));
+  const html = HTML;
+  const tableHtml = (marker) => {
+    for (const m of html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/g)) {
+      if (m[0].includes(`id="${marker}"`)) return m[0];
+    }
+    return '';
+  };
+  assert.match(tableHtml('requestLogTable'), /id="thLogStatus" class="col-center"/);
+  assert.match(tableHtml('requestLogTable'), /id="thLogTokens" class="col-num"/);
+  assert.match(tableHtml('opsLogTableEl'), /id="thOpsEvent" class="col-center"/);
+  assert.match(tableHtml('keysTableEl'), /class="[^"]*col-num[^"]*" id="keySortTotal"/);
+  assert.match(tableHtml('modelTable'), /class="[^"]*col-actions[^"]*"[^>]*id="sortEnabled"/);
+  assert.match(tableHtml('dumpTableEl'), /id="dumpThActions" class="col-actions"/);
+  assert.ok(byMarker.providerTable);
+});

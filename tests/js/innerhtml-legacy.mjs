@@ -35,7 +35,6 @@ export const LEGACY = {
   "components/test-runner.js::t('test.sending')": 2,
   "components/test-runner.js::t('test.testImage')": 1,
   "components/test-runner.js::t('test.tokens', {in: body.usage.input_tokens || '?', out: body.usage.output_tokens || '?'})": 1,
-  "components/test-runner.js::t('test.tokensLabel')": 1,
   "core/auth.js::String(secs).padStart(2,'0')": 1,
   "core/auth.js::mins": 1,
   "core/init.js::t('shortcut.closePanel')": 1,

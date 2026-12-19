@@ -1004,7 +1004,7 @@ function _renderPolicy() {
     '<button type="button" class="btn btn-primary btn-sm routing-save" onclick="saveRouting()">' +
     esc(t('routing.save')) + '</button>' +
     '<div class="routing-rules-head">' + esc(t('routing.json')) + '</div>' +
-    codeBlockHtml(JSON.stringify(block, null, 2), 'json', {className: 'routing-json'});
+    codeBlockHtml(JSON.stringify(block, null, 2), 'json', {label: t('btn.copy'), className: 'routing-json'});
   el.querySelectorAll('.routing-preset').forEach((chip) => {
     chip.addEventListener('click', () => applyRoutingPreset(chip.dataset.preset));
     chip.addEventListener('keydown', (event) => {
