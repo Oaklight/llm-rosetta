@@ -44,3 +44,19 @@ test('the request-log status cell keeps its pill and dump button on one row', ()
     'the card status cell stacks or baseline-aligns its two controls',
   );
 });
+
+test('the error-dump jump icon lives inside the status pill', () => {
+  const logs = readFileSync(
+    join(
+      HERE,
+      '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/logs.js',
+    ),
+    'utf8',
+  );
+  assert.match(logs, /class="tag is-pill \$\{statusCls\}">\$\{esc\(e\.status_code\)\}/);
+  assert.match(logs, /class="log-status-jump"/);
+  assert.match(logs, /class="log-status-jump"[^>]*jumpToErrorDump/);
+  assert.doesNotMatch(logs, /<\/span>\$\{e\.status_code >= 400 \?/);
+  assert.match(CSS, /#requestLogTable \.log-status \.log-status-jump \{/);
+  assert.match(CSS, /#requestLogTable \.log-status \.log-status-jump svg \{/);
+});

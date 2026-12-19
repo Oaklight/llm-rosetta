@@ -282,3 +282,15 @@ test('the allowed-models picker reads as a styled checklist', () => {
   assert.match(panel, /\.combo-option input\[type="checkbox"\] \{[\s\S]*appearance: none/);
   assert.match(panel, /\.combo-option input\[type="checkbox"\]:checked::after/);
 });
+
+test('the keys table centres every column and zero-pads its dates', () => {
+  const css = adminFile('css/components.css');
+  const keys = adminFile('js/tabs/keys.js');
+  assert.match(css, /#keysTableEl th,\s*#keysTableEl td,[\s\S]*?text-align: center;/);
+  assert.match(css, /#keysTableEl td\.col-num,[\s\S]*?text-align: center;/);
+  assert.match(css, /#keysTableEl td\.col-actions \{ text-align: center; \}/);
+  assert.match(keys, /function _fmtKeyDate\(value\) \{/);
+  assert.match(keys, /year: 'numeric', month: '2-digit', day: '2-digit'/);
+  assert.match(keys, /const created = _fmtKeyDate\(k\.created\);/);
+  assert.match(keys, /const lastUsed = _fmtKeyDate\(k\.last_used\);/);
+});
