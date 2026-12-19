@@ -687,3 +687,56 @@ class TestCustomToolSupport:
         assert restored["mode"] == "tool"
         assert restored["tool_name"] == "apply_patch"
         assert restored["tool_type"] == "custom"
+
+
+class TestChatThoughtSignature:
+    """Gemini's Chat Completions extension carries thought signatures."""
+
+    def test_p_tool_call_to_ir_reads_extra_content(self):
+        part = ChatCompletionsToolOps.p_tool_call_to_ir(
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "read", "arguments": "{}"},
+                "extra_content": {"google": {"thought_signature": "sig-a"}},
+            }
+        )
+        assert part["provider_metadata"]["google"]["thought_signature"] == "sig-a"
+
+    def test_ir_tool_call_to_p_writes_extra_content(self):
+        ir_call = cast(
+            ToolCallPart,
+            {
+                "type": "tool_call",
+                "tool_call_id": "call_1",
+                "tool_name": "read",
+                "tool_input": {},
+                "tool_type": "function",
+                "provider_metadata": {"google": {"thought_signature": "sig-a"}},
+            },
+        )
+        call = ChatCompletionsToolOps.ir_tool_call_to_p(ir_call)
+        assert call["extra_content"] == {"google": {"thought_signature": "sig-a"}}
+
+    def test_roundtrip_without_signature_omits_extra_content(self):
+        ir_call = ChatCompletionsToolOps.p_tool_call_to_ir(
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "read", "arguments": "{}"},
+            }
+        )
+        call = ChatCompletionsToolOps.ir_tool_call_to_p(ir_call)
+        assert "extra_content" not in call
+
+    def test_custom_tool_roundtrips_signature(self):
+        provider_call = {
+            "id": "call_1",
+            "type": "custom",
+            "custom": {"name": "apply_patch", "input": "***"},
+            "extra_content": {"google": {"thought_signature": "sig-c"}},
+        }
+        ir_call = ChatCompletionsToolOps.p_tool_call_to_ir(provider_call)
+        assert ir_call["provider_metadata"]["google"]["thought_signature"] == "sig-c"
+        call = ChatCompletionsToolOps.ir_tool_call_to_p(ir_call)
+        assert call["extra_content"] == {"google": {"thought_signature": "sig-c"}}

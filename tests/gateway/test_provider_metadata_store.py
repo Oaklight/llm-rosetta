@@ -3,6 +3,10 @@
 import time
 
 from llm_rosetta_gateway.proxy import ProviderMetadataStore
+from llm_rosetta_gateway.proxy.metadata import (
+    metadata_store_or_default,
+    route_scope,
+)
 
 
 def _make_ir_response(tool_call_id: str, metadata: dict) -> dict:
@@ -277,3 +281,105 @@ class TestEvictionOrder:
         assert "provider_metadata" not in parts[1]
         assert parts[2]["provider_metadata"] == {"v": "c"}
         assert len(store) == 1
+
+
+class TestScopedSignatures:
+    def _request_with_signature(self, call_id: str, signature: str) -> dict:
+        return {
+            "messages": [
+                {
+                    "content": [
+                        {
+                            "type": "tool_call",
+                            "tool_call_id": call_id,
+                            "name": "fn",
+                            "arguments": "{}",
+                            "provider_metadata": {
+                                "google": {"thought_signature": signature}
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+
+    def test_foreign_explicit_signature_is_stripped(self):
+        store = ProviderMetadataStore()
+        store.cache_from_response(
+            _make_ir_response("call", {"google": {"thought_signature": "from-a"}}),
+            ("argo", "model-a"),
+        )
+        request = self._request_with_signature("call", "from-a")
+        store.inject_into_request(request, ("asksage", "model-b"))
+        google = request["messages"][0]["content"][0]["provider_metadata"]["google"]
+        assert "thought_signature" not in google
+
+    def test_unknown_explicit_signature_survives_cold_cache(self):
+        store = ProviderMetadataStore()
+        request = self._request_with_signature("call", "explicit")
+        store.inject_into_request(request, ("argo", "model-a"))
+        google = request["messages"][0]["content"][0]["provider_metadata"]["google"]
+        assert google["thought_signature"] == "explicit"
+
+    def test_stream_delta_merges_into_start_metadata(self):
+        store = ProviderMetadataStore()
+        store.cache_from_stream_event(
+            {
+                "type": "tool_call_start",
+                "tool_call_id": "call",
+                "provider_metadata": {"google": {"other": "kept"}},
+            },
+            ("argo", "model-a"),
+        )
+        store.cache_from_stream_event(
+            {
+                "type": "tool_call_delta",
+                "tool_call_id": "call",
+                "arguments_delta": "",
+                "provider_metadata": {"google": {"thought_signature": "late"}},
+            },
+            ("argo", "model-a"),
+        )
+        request = _make_ir_request(["call"])
+        store.inject_into_request(request, ("argo", "model-a"))
+        metadata = request["messages"][0]["content"][0]["provider_metadata"]
+        assert metadata == {"google": {"thought_signature": "late"}}
+
+    def test_start_without_metadata_keeps_cached_entry(self):
+        store = ProviderMetadataStore()
+        store.cache_from_response(
+            _make_ir_response("call", {"sig": "kept"}), ("argo", "model-a")
+        )
+        store.cache_from_stream_event(
+            {"type": "tool_call_start", "tool_call_id": "call"},
+            ("argo", "model-a"),
+        )
+        request = _make_ir_request(["call"])
+        store.inject_into_request(request, ("argo", "model-a"))
+        assert request["messages"][0]["content"][0]["provider_metadata"] == {
+            "sig": "kept"
+        }
+
+
+class TestStoreHelpers:
+    def test_empty_store_is_not_replaced_by_default(self):
+        store = ProviderMetadataStore()
+        assert metadata_store_or_default(store) is store
+
+    def test_none_store_returns_process_default(self):
+        default = metadata_store_or_default(None)
+        assert default is not None
+        assert metadata_store_or_default(None) is default
+
+    def test_route_scope_prefers_upstream_model(self):
+        class _Route:
+            provider_name = "argo"
+
+            def __init__(self, upstream_model: str | None) -> None:
+                self.upstream_model = upstream_model
+
+        assert route_scope(_Route("gemini-3"), "client-model") == (
+            "argo",
+            "gemini-3",
+        )
+        assert route_scope(_Route(None), "client-model") == ("argo", "client-model")
