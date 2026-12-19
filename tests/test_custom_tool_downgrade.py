@@ -18,6 +18,7 @@ from llm_rosetta.pipeline.enforcement import (
     restore_custom_tool_calls,
     unwrap_custom_tool_input,
 )
+from llm_rosetta.conversion_warnings import WarningSink
 from llm_rosetta.ir.context import StreamContext
 from llm_rosetta.pipeline import ConversionPipeline
 from llm_rosetta.contracts.shim import ProviderShim, ToolsConfig
@@ -276,6 +277,85 @@ class TestEnforceCustomTools:
         ir = {"tools": [tool]}
         result = enforce_custom_tools(ir, shim=shim)
         assert result["tools"][0]["type"] == "function"
+
+    def test_legacy_empty_group_keeps_explicit_parameters_structured(self):
+        tool = dict(CUSTOM_TOOL_IR)
+        tool["metadata"] = copy.deepcopy(CUSTOM_TOOL_IR.get("metadata", {}))
+        tool["parameters"] = {
+            "type": "object",
+            "properties": {"code": {"type": "string"}},
+        }
+        tool["tool_group"] = ""
+        call = {
+            "type": "tool_call",
+            "tool_type": "custom",
+            "tool_name": "apply_patch",
+            "tool_call_id": "call_1",
+            "tool_input": {"code": "print(1)"},
+            "tool_group": "",
+        }
+        ir = {"tools": [tool], "messages": [{"role": "assistant", "content": [call]}]}
+        result = enforce_custom_tools(ir, config_override=False)
+        assert result["messages"][0]["content"][0]["tool_input"] == {"code": "print(1)"}
+
+    def test_history_downgrade_reports_a_loss_when_the_tool_is_not_declared(self):
+        warnings = WarningSink(log=False)
+        call = {
+            "type": "tool_call",
+            "tool_type": "custom",
+            "tool_name": "apply_patch",
+            "tool_call_id": "call_1",
+            "tool_input": {"input": PATCH_TEXT},
+        }
+        result_part = {
+            "type": "tool_result",
+            "tool_type": "custom",
+            "tool_call_id": "call_1",
+            "result": "ok",
+        }
+        ir = {"messages": [{"role": "assistant", "content": [call, result_part]}]}
+        result = enforce_custom_tools(ir, config_override=False, warnings=warnings)
+        assert [p["tool_type"] for p in result["messages"][0]["content"]] == [
+            "function",
+            "function",
+        ]
+        assert len(warnings) == 1
+        assert warnings[0].code == "downgraded"
+        assert warnings[0].subject == "apply_patch"
+
+    def test_declared_custom_tool_reports_once_for_definition_and_history(self):
+        warnings = WarningSink(log=False)
+        tool = dict(CUSTOM_TOOL_IR)
+        tool["metadata"] = copy.deepcopy(CUSTOM_TOOL_IR.get("metadata", {}))
+        call = {
+            "type": "tool_call",
+            "tool_type": "custom",
+            "tool_name": "apply_patch",
+            "tool_call_id": "call_1",
+            "tool_input": {"input": PATCH_TEXT},
+        }
+        ir = {
+            "tools": [tool],
+            "messages": [{"role": "assistant", "content": [call]}],
+        }
+        enforce_custom_tools(ir, config_override=False, warnings=warnings)
+        assert len(warnings) == 1
+        assert warnings[0].subject == "apply_patch"
+
+    def test_history_rewrite_does_not_mutate_the_input(self):
+        call = {
+            "type": "tool_call",
+            "tool_type": "custom",
+            "tool_name": "apply_patch",
+            "tool_call_id": "call_1",
+            "tool_input": {"input": PATCH_TEXT},
+        }
+        ir = {"messages": [{"role": "assistant", "content": [call]}]}
+        result = enforce_custom_tools(ir, config_override=False)
+        assert result["messages"][0]["content"][0] is not call
+        assert result["messages"][0]["content"][0]["tool_type"] == "function"
+        assert call["tool_type"] == "custom"
+        assert ir["messages"][0]["content"][0] is call
 
 
 # ---------------------------------------------------------------------------
@@ -790,7 +870,9 @@ class TestPipelineStreamingRoundtrip:
 
     def test_streaming_emits_custom_tool_call(self):
         pipe = ConversionPipeline(
-            "openai--open_responses", "chat_completions", shim="__test_stream_custom__"
+            "openai--open_responses",
+            "chat_completions",
+            target_shim="__test_stream_custom__",
         )
         pipe.convert_request(self._request())
         proc = pipe.create_stream_processor()
