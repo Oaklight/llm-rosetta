@@ -456,14 +456,17 @@ function openMenu(menu, trigger) {
  * left below it, and clamped to an EDGE-px margin on both axes.
  *
  * The fixed containing block is the layout viewport, which excludes the
- * scrollbars — window.innerWidth/Height include them, so this reads
- * documentElement instead.
+ * scrollbars.  `html { scrollbar-gutter: stable }` reserves that gutter in
+ * `documentElement.clientWidth` too, so the width comes from the root box
+ * (the containing block) while the height still comes from the client box
+ * (the root box grows to the document height).
  */
 function positionMenu(menu, trigger) {
   const GAP = 4, EDGE = 8;
   const r = trigger.getBoundingClientRect();
-  const vw = document.documentElement.clientWidth;
-  const vh = document.documentElement.clientHeight;
+  const root = document.documentElement;
+  const vw = root.getBoundingClientRect().width || root.clientWidth;
+  const vh = root.clientHeight;
   const mh = menu.offsetHeight, mw = menu.offsetWidth;
   const below = vh - r.bottom - GAP;
   const above = r.top - GAP;
