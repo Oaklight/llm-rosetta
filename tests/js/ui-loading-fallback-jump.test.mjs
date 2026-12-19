@@ -91,3 +91,10 @@ test('dashboard polling pauses when hidden and polls do not overlap', () => {
   assert.match(DASHBOARD, /document\.addEventListener\('visibilitychange'/);
   assert.match(DASHBOARD, /Number\(entry\.avg_ms\)/);
 });
+
+
+test('error dump list drops the fragile request-log jump', () => {
+  assert.doesNotMatch(DASHBOARD, /request_log_id \? ` <button class="btn btn-sm" onclick="jumpToRequestLog/);
+  assert.match(DASHBOARD, /dump\.logPruned/);
+  assert.match(DASHBOARD, /logBtn\.hidden = !e\.request_log_id/);
+});
