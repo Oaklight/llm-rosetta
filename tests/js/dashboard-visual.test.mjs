@@ -160,3 +160,15 @@ test('monitor ranges, axis ticks and legends are localized', () => {
   assert.match(I18N, /'chart\.range60s':'60 \\u79d2'/);
   assert.match(I18N, /'chart\.latencyP95Floor':'p95 \\u4f4e\\u4e8e 500 ms'/);
 });
+
+test('monitor ranges keep their own refresh cadence and cache the last series', () => {
+  assert.match(JS, /'5m': \{ minutes: 5, buckets: 60, refreshMs: 5000/);
+  assert.match(JS, /'1h': \{ minutes: 60, buckets: 60, refreshMs: 120000/);
+  assert.match(JS, /'24h': \{ minutes: 1440, buckets: 48, refreshMs: 7200000/);
+  assert.match(JS, /const _monitorCache = new Map\(\)/);
+  assert.match(JS, /const _monitorFetching = new Set\(\)/);
+  assert.match(JS, /Date\.now\(\) - cached\.at < cfg\.refreshMs/);
+  assert.match(JS, /if \(_monitorFetching\.has\(range\)\) return;/);
+  assert.match(JS, /if \(cached\) _drawMonitorRange\(cached\.buckets/);
+  assert.doesNotMatch(JS, /_monitorToken/);
+});

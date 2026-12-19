@@ -23,8 +23,11 @@ would skip that repair for good.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping
 from typing import Any
+
+from ..monitor import MONITOR_MINUTES_RETAINED
 
 from ._common import (
     _BACKFILL_WATERMARK_KEY,
@@ -99,6 +102,19 @@ class _WatermarkMixin(_StoreState):
                 mark_saved = getattr(metrics, "mark_daily_activity_saved", None)
                 if callable(mark_saved):
                     mark_saved(changed.keys())
+        export_monitor = getattr(metrics, "export_dirty_monitor_minutes", None)
+        if callable(export_monitor):
+            changed_minutes = export_monitor()
+            if changed_minutes:
+                await self.save_monitor_buckets(changed_minutes)
+                mark_monitor_saved = getattr(
+                    metrics, "mark_monitor_minutes_saved", None
+                )
+                if callable(mark_monitor_saved):
+                    mark_monitor_saved(changed_minutes.keys())
+        await self.prune_monitor_buckets(
+            int(time.time()) // 60 - MONITOR_MINUTES_RETAINED - 1
+        )
         await self.save_counter_watermark(watermark)
         return watermark
 

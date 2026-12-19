@@ -48,6 +48,9 @@ class _Metrics:
     def snapshot(self, series_seconds: int = 60) -> dict[str, Any]:
         return {"series_seconds": series_seconds}
 
+    def monitor_series(self, minutes: int, buckets: int) -> dict[str, Any]:
+        return {"minutes": minutes, "buckets": buckets}
+
 
 class _Persistence:
     db_path = "/nonexistent/gateway.db"
@@ -131,21 +134,34 @@ async def test_histogram_passes_the_window_to_persistence() -> None:
 
 
 @pytest.mark.asyncio
-async def test_monitor_series_without_persistence_is_404() -> None:
+async def test_monitor_series_without_metrics_is_404() -> None:
     response = await observability.get_monitor_series(_request(fake_app()))
     assert response.status_code == 404
-    assert _body(response) == {"error": "Persistence is disabled"}
+    assert _body(response) == {"error": "Metrics are disabled"}
 
 
 @pytest.mark.asyncio
-async def test_monitor_series_passes_the_window_to_persistence() -> None:
-    app = fake_app(persistence=_Persistence())
+async def test_monitor_series_reads_the_in_memory_rollup() -> None:
+    app = fake_app(metrics=_Metrics(), persistence=_Persistence())
     response = await observability.get_monitor_series(
         _request(app, query={"minutes": "60", "buckets": "60"})
     )
     assert _body(response) == {"minutes": 60, "buckets": 60}
     bad = await observability.get_monitor_series(_request(app, query={"buckets": "x"}))
     assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_monitor_series_does_not_query_persistence() -> None:
+    class _ExplodingPersistence(_Persistence):
+        async def query_monitor_series(self, minutes: int, buckets: int) -> dict:
+            raise AssertionError("the monitor route must not scan the request log")
+
+    app = fake_app(metrics=_Metrics(), persistence=_ExplodingPersistence())
+    response = await observability.get_monitor_series(
+        _request(app, query={"minutes": "1440", "buckets": "48"})
+    )
+    assert _body(response) == {"minutes": 1440, "buckets": 48}
 
 
 @pytest.mark.asyncio
@@ -397,28 +413,3 @@ async def test_the_job_routes_say_when_there_is_no_manager() -> None:
     assert _body(response) == {"error": "Background jobs require persistence"}
     cleared = await observability.clear_requests(_request(fake_app()))
     assert cleared.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_monitor_series_cache_shares_repeated_polls() -> None:
-    class _CountingPersistence(_Persistence):
-        calls = 0
-
-        async def query_monitor_series(self, minutes: int, buckets: int) -> dict:
-            self.calls += 1
-            return {"minutes": minutes, "buckets": buckets, "calls": self.calls}
-
-    persistence = _CountingPersistence()
-    app = fake_app(persistence=persistence)
-    first = _body(
-        await observability.get_monitor_series(
-            _request(app, query={"minutes": "60", "buckets": "60"})
-        )
-    )
-    second = _body(
-        await observability.get_monitor_series(
-            _request(app, query={"minutes": "60", "buckets": "60"})
-        )
-    )
-    assert first == second
-    assert persistence.calls == 1

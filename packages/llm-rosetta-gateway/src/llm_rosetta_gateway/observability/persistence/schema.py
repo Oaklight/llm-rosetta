@@ -385,6 +385,24 @@ class _SchemaMixin(_StoreState):
                 "ON batch_emulated_items(client_batch_id, state)",
             ],
         ),
+        (
+            # The dashboard monitor reads 1h/24h throughput and latency from
+            # per-minute buckets instead of scanning the request log on every
+            # refresh.  Counts, sum and max stay exact; the sample column keeps
+            # a bounded latency sample for percentiles.
+            20,
+            "add monitor_rollup so monitor charts never scan the request log",
+            [
+                "CREATE TABLE IF NOT EXISTS monitor_rollup ("
+                "    minute  INTEGER PRIMARY KEY,"
+                "    count   INTEGER NOT NULL,"
+                "    errors  INTEGER NOT NULL,"
+                "    sum_ms  REAL NOT NULL,"
+                "    max_ms  REAL NOT NULL,"
+                "    samples TEXT NOT NULL"
+                ")",
+            ],
+        ),
     ]
 
     async def _run_migrations(self) -> None:

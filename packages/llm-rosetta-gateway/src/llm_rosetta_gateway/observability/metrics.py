@@ -17,6 +17,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .monitor import (
+    MONITOR_MINUTES_RETAINED,
+    MONITOR_SAMPLE_LIMIT,
+    fold_minute_rows,
+    fold_second_rows,
+)
+
 
 # ---------------------------------------------------------------------------
 # Rolling time-series window
@@ -38,12 +45,30 @@ _DAILY_DIMENSION_OVERFLOW = "other"
 
 @dataclass
 class _Bucket:
-    """Aggregation for a single second."""
+    """Aggregation for a single second or minute."""
 
     count: int = 0
     total_duration_ms: float = 0.0
     error_count: int = 0
+    max_duration_ms: float = 0.0
     latencies: list[float] = field(default_factory=list)
+
+
+def _add_to_bucket(bucket: _Bucket, duration_ms: float, *, is_error: bool) -> None:
+    """Add one request to *bucket*, keeping exact count/sum/max and a sample."""
+    bucket.count += 1
+    bucket.total_duration_ms += duration_ms
+    if duration_ms > bucket.max_duration_ms:
+        bucket.max_duration_ms = duration_ms
+    rounded = round(duration_ms, 2)
+    if len(bucket.latencies) < MONITOR_SAMPLE_LIMIT:
+        bucket.latencies.append(rounded)
+    else:
+        idx = randrange(bucket.count)
+        if idx < MONITOR_SAMPLE_LIMIT:
+            bucket.latencies[idx] = rounded
+    if is_error:
+        bucket.error_count += 1
 
 
 class _RollingWindow:
@@ -72,17 +97,7 @@ class _RollingWindow:
                 cutoff = key - self._window
                 for old_key in [k for k in self._buckets if k < cutoff]:
                     del self._buckets[old_key]
-        bucket.count += 1
-        bucket.total_duration_ms += duration_ms
-        rounded = round(duration_ms, 2)
-        if len(bucket.latencies) < _LATENCY_SAMPLE_LIMIT:
-            bucket.latencies.append(rounded)
-        else:
-            idx = randrange(bucket.count)
-            if idx < _LATENCY_SAMPLE_LIMIT:
-                bucket.latencies[idx] = rounded
-        if is_error:
-            bucket.error_count += 1
+        _add_to_bucket(bucket, duration_ms, is_error=is_error)
 
     def get_series(self, seconds: int = 60) -> list[dict]:
         """Return per-second datapoints for the last *seconds*.
@@ -112,6 +127,8 @@ class _RollingWindow:
                         "t": key - now,
                         "count": bucket.count,
                         "avg_ms": round(avg_ms, 2),
+                        "sum_ms": bucket.total_duration_ms,
+                        "max_ms": bucket.max_duration_ms,
                         "errors": bucket.error_count,
                         "latencies": bucket.latencies[:],
                     }
@@ -122,6 +139,8 @@ class _RollingWindow:
                         "t": key - now,
                         "count": 0,
                         "avg_ms": 0,
+                        "sum_ms": 0.0,
+                        "max_ms": 0.0,
                         "errors": 0,
                         "latencies": [],
                     }
@@ -242,6 +261,10 @@ class MetricsCollector:
 
     # Time-series
     _window: _RollingWindow = field(default_factory=_RollingWindow)
+    # Per-minute rollup for the 1h/24h monitor windows, kept for 24 hours and
+    # persisted with the other counters so restarts keep the history.
+    _monitor_minutes: dict[int, _Bucket] = field(default_factory=dict, repr=False)
+    _dirty_monitor_minutes: set[int] = field(default_factory=set, repr=False)
 
     # Per-provider rolling stats (keyed by provider_name)
     _provider_stats: dict[str, _ProviderStats] = field(default_factory=dict)
@@ -479,12 +502,97 @@ class MetricsCollector:
         )
 
         self._window.record(duration_ms, is_error=is_error)
+        self._record_monitor_minute(duration_ms, is_error=is_error)
 
         # Per-provider stats (use provider_name if available, fall back to target)
         pname = provider_name or target
         self._get_provider_stats(pname).record(
             duration_ms, is_error=is_error, error_detail=error_detail
         )
+
+    def _record_monitor_minute(self, duration_ms: float, *, is_error: bool) -> None:
+        """Add one request to the current UTC minute's monitor bucket."""
+        minute = int(time.time()) // 60
+        bucket = self._monitor_minutes.get(minute)
+        if bucket is None:
+            cutoff = minute - MONITOR_MINUTES_RETAINED - 1
+            for old_minute in [m for m in self._monitor_minutes if m < cutoff]:
+                del self._monitor_minutes[old_minute]
+                self._dirty_monitor_minutes.discard(old_minute)
+            bucket = _Bucket()
+            self._monitor_minutes[minute] = bucket
+        _add_to_bucket(bucket, duration_ms, is_error=is_error)
+        self._dirty_monitor_minutes.add(minute)
+
+    def monitor_series(
+        self,
+        minutes: int = 60,
+        buckets: int = 60,
+        *,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Return throughput and latency buckets for the dashboard monitor.
+
+        Windows up to five minutes fold the live per-second window; longer
+        windows fold the per-minute rollup kept in memory, so the request path
+        is O(1) and a dashboard read never scans the request log.
+        """
+        minutes = max(1, min(int(minutes), 7 * 24 * 60))
+        buckets = max(1, min(int(buckets), 240))
+        if minutes <= 5:
+            rows = self._window.get_series(minutes * 60)
+            return fold_second_rows(rows, minutes, buckets, now=now)
+        return fold_minute_rows(self._monitor_minutes, minutes, buckets, now=now)
+
+    def export_dirty_monitor_minutes(self) -> dict[int, dict[str, Any]]:
+        """Return monitor rollup rows changed since the last persisted save."""
+        rows: dict[int, dict[str, Any]] = {}
+        for minute in sorted(self._dirty_monitor_minutes):
+            bucket = self._monitor_minutes.get(minute)
+            if bucket is None:
+                continue
+            rows[minute] = {
+                "minute": minute,
+                "count": bucket.count,
+                "errors": bucket.error_count,
+                "sum_ms": bucket.total_duration_ms,
+                "max_ms": bucket.max_duration_ms,
+                "samples": list(bucket.latencies),
+            }
+        return rows
+
+    def mark_monitor_minutes_saved(self, minutes: Iterable[int]) -> None:
+        """Forget the dirty marks for *minutes* after a successful save."""
+        self._dirty_monitor_minutes.difference_update(minutes)
+
+    def load_monitor_minutes(self, rows: Mapping[int, Mapping[str, Any]]) -> None:
+        """Restore the monitor minute rollup from persisted rows."""
+        loaded: dict[int, _Bucket] = {}
+        for raw_minute, row in rows.items():
+            if not isinstance(row, Mapping):
+                continue
+            try:
+                minute = int(raw_minute)
+            except (TypeError, ValueError):
+                continue
+            bucket = _Bucket()
+            bucket.count = int(row.get("count", 0) or 0)
+            bucket.error_count = int(row.get("errors", 0) or 0)
+            bucket.total_duration_ms = float(row.get("sum_ms", 0.0) or 0.0)
+            bucket.max_duration_ms = float(row.get("max_ms", 0.0) or 0.0)
+            raw_samples = row.get("samples") or ()
+            samples: list[float] = []
+            for value in raw_samples:
+                try:
+                    samples.append(float(value))
+                except (TypeError, ValueError):
+                    continue
+                if len(samples) >= MONITOR_SAMPLE_LIMIT:
+                    break
+            bucket.latencies = samples
+            loaded[minute] = bucket
+        self._monitor_minutes = loaded
+        self._dirty_monitor_minutes.clear()
 
     def record_disconnect(self) -> None:
         """Record a client disconnect during response delivery."""

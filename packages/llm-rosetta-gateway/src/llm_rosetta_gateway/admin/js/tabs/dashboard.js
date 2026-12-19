@@ -17,14 +17,15 @@ import { loadingRowHtml } from '../core/loading-state.js';
 
 const MONITOR_RANGE_KEY = 'llm-rosetta-monitor-range';
 const MONITOR_RANGES = {
-  '60s': { seconds: 60, axis: ['chart.axis60sStart', 'chart.axis60sMid', 'chart.axisNow'] },
-  '5m': { minutes: 5, buckets: 60, axis: ['chart.axis5mStart', 'chart.axis5mMid', 'chart.axisNow'] },
-  '1h': { minutes: 60, buckets: 60, axis: ['chart.axis1hStart', 'chart.axis1hMid', 'chart.axisNow'] },
-  '24h': { minutes: 1440, buckets: 48, axis: ['chart.axis24hStart', 'chart.axis24hMid', 'chart.axisNow'] },
+  '60s': { seconds: 60, refreshMs: 0, axis: ['chart.axis60sStart', 'chart.axis60sMid', 'chart.axisNow'] },
+  '5m': { minutes: 5, buckets: 60, refreshMs: 5000, axis: ['chart.axis5mStart', 'chart.axis5mMid', 'chart.axisNow'] },
+  '1h': { minutes: 60, buckets: 60, refreshMs: 120000, axis: ['chart.axis1hStart', 'chart.axis1hMid', 'chart.axisNow'] },
+  '24h': { minutes: 1440, buckets: 48, refreshMs: 7200000, axis: ['chart.axis24hStart', 'chart.axis24hMid', 'chart.axisNow'] },
 };
 let _monitorRange = MONITOR_RANGES[localStorage.getItem(MONITOR_RANGE_KEY)]
   ? localStorage.getItem(MONITOR_RANGE_KEY) : '60s';
-let _monitorToken = 0;
+const _monitorCache = new Map();
+const _monitorFetching = new Set();
 
 function _monitorAxisLabels(range) {
   const cfg = MONITOR_RANGES[range] || MONITOR_RANGES['60s'];
@@ -48,28 +49,46 @@ function setMonitorRange(range) {
 }
 window.setMonitorRange = setMonitorRange;
 
+function _drawMonitorRange(buckets, bucketSeconds, labels) {
+  drawThroughputChart('chartThroughput', buckets, bucketSeconds, labels);
+  drawLatencyChart('chartLatency', buckets, -1, true, labels);
+}
+
 async function _renderMonitorCharts(liveSeries) {
   const range = _monitorRange;
   _syncMonitorRangeControls();
   const labels = _monitorAxisLabels(range);
   if (range === '60s') {
-    _monitorToken++;
     drawThroughputChart('chartThroughput', liveSeries, 1, labels);
     drawLatencyChart('chartLatency', liveSeries, -1, false, labels);
     return;
   }
   const cfg = MONITOR_RANGES[range];
-  const token = ++_monitorToken;
+  const cached = _monitorCache.get(range);
+  if (cached) _drawMonitorRange(cached.buckets, cached.bucketSeconds, labels);
+  if (cached && Date.now() - cached.at < cfg.refreshMs) return;
+  if (_monitorFetching.has(range)) return;
+  _monitorFetching.add(range);
   try {
     const res = await api.get(`/admin/api/metrics/monitor?minutes=${cfg.minutes}&buckets=${cfg.buckets}`);
-    if (token !== _monitorToken || _monitorRange !== range) return;
-    const buckets = res.buckets || [];
-    drawThroughputChart('chartThroughput', buckets, res.bucket_seconds || 1, labels);
-    drawLatencyChart('chartLatency', buckets, -1, true, labels);
+    const entry = {
+      at: Date.now(),
+      buckets: res.buckets || [],
+      bucketSeconds: res.bucket_seconds || 1,
+    };
+    _monitorCache.set(range, entry);
+    if (_monitorRange === range) {
+      _drawMonitorRange(entry.buckets, entry.bucketSeconds, _monitorAxisLabels(range));
+    }
   } catch {
-    if (token !== _monitorToken || _monitorRange !== range) return;
-    drawThroughputChart('chartThroughput', [], 1, labels);
-    drawLatencyChart('chartLatency', [], -1, true, labels);
+    if (cached) {
+      _monitorCache.set(range, { ...cached, at: Date.now() });
+    } else {
+      _monitorCache.set(range, { at: Date.now(), buckets: [], bucketSeconds: 1 });
+      if (_monitorRange === range) _drawMonitorRange([], 1, _monitorAxisLabels(range));
+    }
+  } finally {
+    _monitorFetching.delete(range);
   }
 }
 

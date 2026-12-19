@@ -271,18 +271,20 @@ async def get_request_histogram(request: Any) -> Response:
 
 
 async def get_monitor_series(request: Any) -> Response:
-    """Aggregate throughput and latency buckets over the request log.
+    """Return in-memory throughput and latency buckets for a window.
+
+    The collector keeps both the live per-second window (60s, 5m) and a
+    per-minute rollup for the longer windows (1h, 24h), so this read never
+    scans the request log; persistence is only used to restore the rollup
+    after a restart.
 
     Query params:
         minutes: Window length (default 60, at most 10080).
         buckets: Number of buckets (default 60, at most 240).
-
-    Used by the dashboard monitor cards for the 5m, 1h and 24h ranges; the
-    60s range reads the live in-memory series instead.
     """
-    persistence = admin_context(request).persistence()
-    if persistence is None:
-        return JSONResponse({"error": "Persistence is disabled"}, status_code=404)
+    metrics = admin_context(request).metrics()
+    if metrics is None:
+        return JSONResponse({"error": "Metrics are disabled"}, status_code=404)
     try:
         minutes = int(_qp(request, "minutes", "60"))
         buckets = int(_qp(request, "buckets", "60"))
@@ -290,13 +292,7 @@ async def get_monitor_series(request: Any) -> Response:
         return JSONResponse(
             {"error": "minutes and buckets must be integers"}, status_code=400
         )
-    return JSONResponse(
-        await _cached_query(
-            persistence,
-            ("monitor", minutes, buckets),
-            lambda: persistence.query_monitor_series(minutes, buckets),
-        )
-    )
+    return JSONResponse(metrics.monitor_series(minutes, buckets))
 
 
 async def get_circuit_breaker_states(request: Any) -> Response:
