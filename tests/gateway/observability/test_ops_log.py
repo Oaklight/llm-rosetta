@@ -15,6 +15,7 @@ from llm_rosetta_gateway.observability.ops_log import (
     EVENT_CAPTURE_CHANGE,
     EVENT_CONFIG_CHANGE,
     EVENT_CONFIG_RELOAD,
+    EVENT_CREDENTIAL_ACCESS,
     EVENT_CREDENTIAL_CHANGE,
     EVENT_DATA_BACKFILLED,
     EVENT_JOB_ACTION,
@@ -411,6 +412,7 @@ class TestConstants:
         assert EVENT_DATA_BACKFILLED in ALL_EVENT_TYPES
         for event in (
             EVENT_CONFIG_CHANGE,
+            EVENT_CREDENTIAL_ACCESS,
             EVENT_CREDENTIAL_CHANGE,
             EVENT_CAPTURE_CHANGE,
             EVENT_PROFILING_CHANGE,
@@ -418,7 +420,7 @@ class TestConstants:
             EVENT_ADMIN_LOGIN_FAILED,
         ):
             assert event in ALL_EVENT_TYPES
-        assert len(ALL_EVENT_TYPES) == 30
+        assert len(ALL_EVENT_TYPES) == 31
 
     def test_all_severities(self):
         assert SEVERITY_INFO in ALL_SEVERITIES
