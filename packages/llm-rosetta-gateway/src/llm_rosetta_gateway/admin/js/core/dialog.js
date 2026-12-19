@@ -101,7 +101,12 @@ export function isDialogPristine(el) {
 export function bindScrimDismiss(overlay, close) {
   overlay.addEventListener('click', event => {
     if (event.target !== overlay || overlay.dataset.dismiss === 'explicit') return;
-    if (isDialogPristine(overlay)) close(overlay.id);
+    // Side drawers always dismiss on an outside click: their content is one
+    // quick task, and an inner interaction must not silently disable the way
+    // out.  Centered forms keep the pristine guard for unsaved edits.
+    const drawer = overlay.querySelector?.('.modal.is-drawer');
+    if (!drawer && !isDialogPristine(overlay)) return;
+    close(overlay.id);
   });
 }
 
