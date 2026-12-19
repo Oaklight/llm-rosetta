@@ -35,6 +35,21 @@ def _resolver_for(request: Any) -> TransportResolver | None:
 logger = get_logger()
 
 
+def _input_modalities(capabilities: list[str]) -> list[str]:
+    """OpenAI/OpenRouter-style ``input_modalities`` for a capability list.
+
+    Gateways that publish modalities only as a vendor ``capabilities`` array
+    (llm-rosetta among them) are invisible to clients that discover modality
+    from the conventional field, so the catalogue is read as text-only. Emit
+    both spellings from the same source so those clients pick up vision.
+    """
+    lowered = {capability.lower() for capability in capabilities}
+    modalities = ["text"]
+    if "vision" in lowered or "image" in lowered:
+        modalities.append("image")
+    return modalities
+
+
 def _advertised_capabilities(config: Any, name: str, api_standard: str) -> list[str]:
     """What the listing shows for *name*: declared, or the one resolved default.
 
@@ -159,6 +174,7 @@ async def handle_list_models(request: Any) -> Response:
                 "owned_by": provider_name,
                 "api_standard": api_standard,
                 "capabilities": capabilities,
+                "input_modalities": _input_modalities(capabilities),
                 "type": "llm",
                 "display_name": name,
                 "created_at": "1970-01-01T00:00:00Z",

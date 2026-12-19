@@ -379,7 +379,9 @@ class TestOpenAiShapedListing:
         cfg = _config({"m": "a"})
         entry = _entry(handle_list_models, cfg, "m")
         caps = entry.pop("capabilities")
+        modalities = entry.pop("input_modalities")
         assert set(caps) == {"text", "vision", "tools", "reasoning"}
+        assert modalities == ["text", "image"]
         assert entry == {
             "id": "m",
             "object": "model",
