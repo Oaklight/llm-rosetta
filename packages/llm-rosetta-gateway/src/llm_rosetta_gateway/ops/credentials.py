@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from llm_rosetta_gateway.observability.ops_log import (
+    EVENT_CREDENTIAL_ACCESS,
     EVENT_CREDENTIAL_CHANGE,
     SEVERITY_INFO,
     SEVERITY_WARNING,
@@ -52,3 +53,31 @@ class OpsCredentialFailure(OpsCredentialChange):
     """
 
     severity: ClassVar[str] = SEVERITY_WARNING
+
+
+class OpsCredentialAccess(OpsBase):
+    """Record a high-risk read of a provider credential (reveal or copy).
+
+    The event names the provider and the action; the key value never reaches
+    the log.
+    """
+
+    event_type: ClassVar[str] = EVENT_CREDENTIAL_ACCESS
+    severity: ClassVar[str] = SEVERITY_WARNING
+    source: ClassVar[str] = SOURCE_AUTH
+
+    __slots__ = ("_provider", "_action")
+
+    def __init__(self, ctx: OpsContext, *, provider: str, action: str) -> None:
+        super().__init__(ctx)
+        self._provider = provider
+        self._action = action
+
+    async def _run(self) -> None:
+        return None
+
+    def _message(self, result: Any) -> str:
+        return f"Credential {self._action} for provider {self._provider}"
+
+    def _details(self, result: Any) -> dict[str, Any]:
+        return {"provider": self._provider, "action": self._action}

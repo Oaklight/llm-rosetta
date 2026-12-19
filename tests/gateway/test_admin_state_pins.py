@@ -293,6 +293,42 @@ async def test_the_provider_key_is_revealed_when_both_allow_it(tmp_path: Any) ->
 
 
 @pytest.mark.asyncio
+async def test_the_provider_key_reveal_and_copy_are_audited(tmp_path: Any) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from llm_rosetta_gateway.ops import OpsContext
+
+    app = _reveal_app(tmp_path, password="pw", visible=True)
+    log = MagicMock()
+    log.add = AsyncMock()
+    app.ops_ctx = OpsContext(ops_log=log)
+
+    ok = await observability.get_provider_key(_request(app, path_params={"name": "p"}))
+    assert _body(ok) == {"api_key": "sk-secret"}
+    first = log.add.call_args[0][0]
+    assert first.event_type == "credential_access"
+    assert first.severity == "warning"
+    assert first.source == "auth"
+    assert first.details == {"provider": "p", "action": "revealed"}
+    assert "sk-secret" not in json.dumps(first.to_dict())
+
+    copied = await observability.record_provider_key_copy(
+        _request(app, path_params={"name": "p"})
+    )
+    assert _body(copied) == {"ok": True}
+    second = log.add.call_args[0][0]
+    assert second.event_type == "credential_access"
+    assert second.details == {"provider": "p", "action": "copied"}
+    assert "sk-secret" not in json.dumps(second.to_dict())
+
+    missing = await observability.record_provider_key_copy(
+        _request(app, path_params={"name": "nope"})
+    )
+    assert missing.status_code == 404
+    assert log.add.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_diagnostics_use_the_served_configs_proxy(monkeypatch) -> None:
     seen: list[dict[str, Any]] = []
 

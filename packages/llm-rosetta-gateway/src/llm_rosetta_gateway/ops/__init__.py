@@ -11,7 +11,7 @@ audit recording.  Route handlers construct an Ops object and call
 
 from .base import OpsBase, OpsContext
 from .config import OpsConfigChange
-from .credentials import OpsCredentialChange, OpsCredentialFailure
+from .credentials import OpsCredentialAccess, OpsCredentialChange, OpsCredentialFailure
 from .diagnostics import OpsCaptureChange, OpsProfilingChange
 from .jobs import OpsJobAction
 from .proxy import OpsProxyRequest
@@ -59,6 +59,7 @@ __all__ = [
     "OpsBase",
     "OpsCleanupData",
     "OpsConfigChange",
+    "OpsCredentialAccess",
     "OpsCredentialChange",
     "OpsCredentialFailure",
     "OpsCaptureChange",

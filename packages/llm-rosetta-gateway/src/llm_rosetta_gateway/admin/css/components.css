@@ -975,7 +975,7 @@ code.copyable:hover { background: var(--surface-2); }
 /* Multi-key entry list (auto-switches from single input when comma-separated keys detected) */
 .multi-key-list { display:flex;flex-direction:column;gap:4px;margin-top:4px; }
 .multi-key-row { display:flex;gap:4px;align-items:center; }
-.multi-key-row input { flex:1;font-family:var(--mono); }
+.multi-key-row input { flex:1;font-family:var(--mono-key); }
 .multi-key-row input:focus { border-color:var(--accent); }
 .multi-key-row .icon-btn { flex-shrink:0; }
 .multi-key-footer { display:flex;align-items:center;gap:8px;margin-top:4px; }
@@ -4110,4 +4110,14 @@ button.shim-update.unknown { color: var(--tag-warn); }
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
   transition: box-shadow .3s, border-color .3s;
+}
+
+/* Provider key fields: hidden and visible text share one font so the masked
+   width matches the revealed key; hidden text cannot be selected or copied
+   from the input (use the explicit copy button). */
+#provApiKey, .multi-key-row input { font-family: var(--mono-key); }
+#provApiKey.key-input[type="password"],
+.multi-key-row input.key-input[type="password"] {
+  user-select: none;
+  -webkit-user-select: none;
 }

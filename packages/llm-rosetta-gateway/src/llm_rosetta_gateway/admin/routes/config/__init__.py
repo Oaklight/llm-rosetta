@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from .._shared import _guard
-from ..observability import get_provider_key
+from ..observability import get_provider_key, record_provider_key_copy
 from .model_providers import (
     remove_model_provider,
     reorder_model_providers,
@@ -173,6 +173,9 @@ def register_config_routes(app: Any) -> None:
     )
     app.route("/admin/api/config/providers/<name>/key", methods=["GET"])(
         get_provider_key
+    )
+    app.route("/admin/api/config/providers/<name>/key/copy", methods=["POST"])(
+        _guard("providers", record_provider_key_copy)
     )
     # Provider groups: one card per account, one route pair per channel.  The
     # compiled id carries ``/``, so the group and channel are separate path

@@ -16,6 +16,7 @@ const EVENT_KEYS = {
   config_reload: 'event.configReload',
   config_change: 'event.configChange',
   credential_change: 'event.credentialChange',
+  credential_access: 'event.credentialAccess',
   capture_change: 'event.captureChange',
   profiling_change: 'event.profilingChange',
   job_action: 'event.jobAction',

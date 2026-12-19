@@ -59,6 +59,11 @@ def test_the_event_is_registered_and_the_class_exported():
             ("server", "updated", ["server.admin_password", "server.port"]),
         ),
         (
+            {"providers": {"a": {"api_key": "secret-a"}}},
+            {"providers": {"a": {"api_key": "secret-b"}}},
+            ("provider", "updated", ["providers.a.api_key"]),
+        ),
+        (
             {"providers": {"a": {"credential": {"api_key": "secret-a"}}}},
             {"providers": {"a": {"credential": {"api_key": "secret-b"}}}},
             ("provider", "updated", ["providers.a.credential"]),

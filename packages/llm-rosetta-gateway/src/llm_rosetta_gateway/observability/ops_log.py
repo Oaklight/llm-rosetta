@@ -31,6 +31,7 @@ Never store raw API keys, tokens, or secrets.
 - ``config_change``: ``{"entity", "action", "changed_fields"}`` (paths only;
   values, including secrets, are never recorded)
 - ``credential_change``: ``{"provider", "action"}`` (no record or secret)
+- ``credential_access``: ``{"provider", "action"}`` (reveal/copy; no secret)
 - ``capture_change`` / ``profiling_change``: ``{"action"}`` plus counts where
   the state reports them
 - ``job_action``: ``{"job_id", "action"}``
@@ -60,6 +61,7 @@ EVENT_CONFIG_RELOAD = "config_reload"
 
 EVENT_CONFIG_CHANGE = "config_change"
 EVENT_CREDENTIAL_CHANGE = "credential_change"
+EVENT_CREDENTIAL_ACCESS = "credential_access"
 EVENT_CAPTURE_CHANGE = "capture_change"
 EVENT_PROFILING_CHANGE = "profiling_change"
 EVENT_JOB_ACTION = "job_action"
@@ -105,6 +107,7 @@ ALL_EVENT_TYPES = [
     # -- Admin mutation events (#1964) ---
     EVENT_CONFIG_CHANGE,
     EVENT_CREDENTIAL_CHANGE,
+    EVENT_CREDENTIAL_ACCESS,
     EVENT_CAPTURE_CHANGE,
     EVENT_PROFILING_CHANGE,
     EVENT_JOB_ACTION,
