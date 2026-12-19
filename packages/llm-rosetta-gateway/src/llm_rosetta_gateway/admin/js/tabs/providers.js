@@ -2714,6 +2714,69 @@ function setProviderStatus(value) {
 }
 window.setProviderStatus = setProviderStatus;
 
+/** The shim ids present in the current config, flat entries and group channels. */
+function _providerShimNames(entries, groups) {
+  const names = new Set();
+  for (const [name, cfg] of entries || []) {
+    const shim = providerTypeName(cfg, name);
+    if (shim) names.add(shim);
+  }
+  for (const [, group] of groups || []) {
+    for (const channel of Object.values((group && group.channels) || {})) {
+      if (!channel) continue;
+      const shim = providerTypeName(channel, channel.id || '');
+      if (shim) names.add(shim);
+    }
+  }
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** Rebuild the shim filter choices, keeping the selected one when it exists. */
+function _buildProviderShimFilter(entries, groups) {
+  const sel = document.getElementById('providerShimFilter');
+  if (!sel) return;
+  const names = _providerShimNames(entries, groups);
+  if (S._providerShimFilter && !names.includes(S._providerShimFilter)) {
+    S._providerShimFilter = '';
+  }
+  sel.innerHTML = `<option value="">${esc(t('providerFilter.allShims'))}</option>`
+    + names.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  sel.value = S._providerShimFilter || '';
+}
+
+function setProviderShimFilter(value) {
+  S._providerShimFilter = value || '';
+  if (S.currentTab === 'providers') {
+    window.writeRoute?.({ params: { shim: S._providerShimFilter } });
+  }
+  _pinnedOrder = null;
+  renderProviders();
+}
+window.setProviderShimFilter = setProviderShimFilter;
+
+function sortProviders(key) {
+  if (key !== 'shim') return;
+  if (S._providerSortKey === 'shim') {
+    S._providerSortDir = S._providerSortDir === 'asc' ? 'desc' : 'asc';
+  } else {
+    S._providerSortKey = 'shim';
+    S._providerSortDir = 'asc';
+  }
+  _pinnedOrder = null;
+  renderProviders();
+}
+window.sortProviders = sortProviders;
+
+function _syncProviderSortHeader() {
+  const el = document.getElementById('providerSortShim');
+  if (!el) return;
+  const active = S._providerSortKey === 'shim';
+  el.className = 'sortable pc-col-shim' + (active ? ` ${S._providerSortDir}` : '');
+  el.setAttribute('aria-sort', active
+    ? (S._providerSortDir === 'desc' ? 'descending' : 'ascending')
+    : 'none');
+}
+
 // The order currently on screen, pinned across a switch flip so the row does
 // not jump to the tail under the pointer.  A filter change or a fresh visit to
 // the tab clears it, which is when the sort is expected to run again.
@@ -2732,6 +2795,7 @@ export function applyProviderRoute(route) {
   const search = document.getElementById('providerSearch');
   if (search) search.value = route.params.q || '';
   S._providerFilter = route.params.type || 'all';
+  S._providerShimFilter = route.params.shim || '';
   const status = route.params.status;
   S._providerStatus = status === 'off' || status === 'problem' ? status : 'all';
   _pinnedOrder = null;
@@ -2759,6 +2823,7 @@ function _syncProviderFilterReset(query) {
   if (!btn) return;
   const active = !!query
     || (S._providerFilter || 'all') !== 'all'
+    || !!S._providerShimFilter
     || (S._providerStatus || 'all') !== 'all';
   btn.classList.toggle('visible', active);
 }
@@ -2768,11 +2833,12 @@ function clearProviderSearch() {
   const input = document.getElementById('providerSearch');
   if (input) input.value = '';
   S._providerFilter = 'all';
+  S._providerShimFilter = '';
   S._providerStatus = 'all';
   _pinnedOrder = null;
   _buildProviderSegControls();
   renderProviders();
-  if (S.currentTab === 'providers') window.writeRoute?.({ params: { q: '', type: '', status: '' } });
+  if (S.currentTab === 'providers') window.writeRoute?.({ params: { q: '', type: '', shim: '', status: '' } });
 }
 
 // Below this width a row layout has no room left, so list view falls back to
@@ -3116,7 +3182,7 @@ function _groupCardHtml([groupId, group]) {
 /** The group as a table row for the list view: one cell holding the card. */
 function _groupRowHtml(entry) {
   return `<tr class="provider-group-row" data-provider="${esc(entry[0])}">
-    <td colspan="5">${_groupCardHtml(entry)}</td>
+    <td colspan="7">${_groupCardHtml(entry)}</td>
   </tr>`;
 }
 
@@ -3549,6 +3615,9 @@ function renderProviders() {
     return;
   }
 
+  _buildProviderShimFilter(allEntries, allGroups);
+  _syncProviderSortHeader();
+
   // Filter by search query
   const query = (document.getElementById('providerSearch').value || '').trim().toLowerCase();
   _syncProviderFilterReset(query);
@@ -3577,6 +3646,14 @@ function renderProviders() {
     groups = groups.filter(([, group]) => groupCaps(group).includes(S._providerFilter));
   }
 
+  // Filter by shim type.  A group row stays when any of its channels uses it.
+  if (S._providerShimFilter) {
+    entries = entries.filter(([name, cfg]) => providerTypeName(cfg, name) === S._providerShimFilter);
+    groups = groups.filter(([, group]) =>
+      Object.values((group && group.channels) || {}).some((channel) =>
+        channel && providerTypeName(channel, channel.id || '') === S._providerShimFilter));
+  }
+
   // Status facet: counts answer "how many of the rows I am looking at", so
   // they are taken over the slice the other filters left (the same rule the
   // models page follows).  A group counts once, by its worst channel.
@@ -3599,11 +3676,20 @@ function renderProviders() {
   // stable sort keeps that order inside each group — except right after a
   // switch flip, when the on-screen order is pinned: re-sorting then is what
   // made the row jump to the tail and vanish from view.
-  entries = orderedProviders(
-    entries,
-    (cfg, name) => _getProviderCaps(cfg, name),
-    _pinnedOrder,
-  );
+  if (S._providerSortKey === 'shim') {
+    const dir = S._providerSortDir === 'desc' ? -1 : 1;
+    entries = entries.slice().sort((a, b) => {
+      const sa = providerTypeName(a[1], a[0]);
+      const sb = providerTypeName(b[1], b[0]);
+      return dir * sa.localeCompare(sb) || dir * a[0].localeCompare(b[0]);
+    });
+  } else {
+    entries = orderedProviders(
+      entries,
+      (cfg, name) => _getProviderCaps(cfg, name),
+      _pinnedOrder,
+    );
+  }
   const groupRank = (group) => {
     const facet = _groupStatusFacet(group);
     return facet === 'problem' ? 0 : facet === 'off' ? 2 : 1;
@@ -3710,7 +3796,7 @@ function renderProviders() {
       capsHtmlFull: _capBadgesHtml(_getProviderCaps(cfg, name), {
         compact: _getProviderCaps(cfg, name).length > 3, cfg,
       }),
-      toggleHtml, actionsHtml, modelCount, modelStatsTitle,
+      toggleHtml, actionsHtml, modelCount, modelStatsTitle, shimName: typeName,
     };
   };
 
@@ -3744,6 +3830,7 @@ function renderProviders() {
         <div class="pc-name" title="${esc(p.nameTitle)}">${p.logoHtml}<span class="pc-name-text">${esc(p.title)}</span>${p.autoDisabled ? `<span class="pc-row-warning" title="${esc(p.autoWarningHover)}">&#9888;</span>` : ''}</div>
         ${p.degradedHtml}
       </td>
+      <td class="pc-col-shim" title="${esc(p.shimName)}"><code>${esc(p.shimName)}</code></td>
       <td class="pc-col-cap col-center"><div class="pc-badges">${p.capsHtml}</div></td>
       <td class="pc-col-toggle col-center">${p.toggleHtml}</td>
       <td class="pc-col-num">${p.modelCount > 0
@@ -3760,7 +3847,7 @@ function renderProviders() {
   const isList = _isListView();
   const render = isList ? rowHtml : cardHtml;
   const sectionHead = label => isList
-    ? `<tr class="provider-section-row"><td colspan="5">${esc(label)}</td></tr>`
+    ? `<tr class="provider-section-row"><td colspan="7">${esc(label)}</td></tr>`
     : `<div class="provider-section-head">${esc(label)}</div>`;
   const parts = [];
   // Accounts first: a group is one object the operator configures, and its
@@ -4396,7 +4483,7 @@ Object.assign(window, {
   openProviderModal, openShimsForAdd, startBlankProvider, startProviderFromShim, clearProviderSearch,
   toggleProvCapSection, toggleModalKeyVisibility, copyModalKey,
   _syncKeyField, _promoteToMultiKey, _addKeyEntry, _removeKeyEntry,
-  switchProviderFilter, setProviderView, renderProviders,
+  switchProviderFilter, setProviderShimFilter, sortProviders, setProviderView, renderProviders,
   saveProvider, saveProviderAndManageCredential, deleteProvider, providerFormPristine,
   onDeleteConfirmInput, onDeleteConfirmClick, onDeleteCascadeModeChange,
   confirmDeleteProvider, toggleProvider, editProvider, copyProviderEntry,
