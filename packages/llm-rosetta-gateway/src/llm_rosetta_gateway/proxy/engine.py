@@ -68,7 +68,8 @@ from .fidelity import (
 )
 from .metadata import (
     ProviderMetadataStore,
-    _default_metadata_store,
+    metadata_store_or_default,
+    route_scope,
 )
 from ..transport.mcp_exec import ExecPolicy
 from ..transport.mcp_fetch import FetchPolicy
@@ -280,8 +281,7 @@ async def close_resources(
     """Close transport and clear metadata store (called on app shutdown)."""
     if transport is not None:
         await transport.close()
-    store = metadata_store if metadata_store is not None else _default_metadata_store
-    store.clear()
+    metadata_store_or_default(metadata_store).clear()
 
 
 def _stream_envelope(route: ResolvedRoute) -> dict[str, Any]:
@@ -655,11 +655,10 @@ async def _finish_buffered_response(
 ) -> tuple[Response, dict[str, Any]]:
     """Publish only the successful attempt’s folded events, metadata and usage."""
     # Publish metadata only from the attempt that produced a complete buffer.
-    store = metadata_store if metadata_store is not None else _default_metadata_store
+    store = metadata_store_or_default(metadata_store)
+    scope = route_scope(route, model)
     for event in buffered.ir_events:
-        store.cache_from_stream_event(
-            event, (route.provider_name, route.upstream_model or model)
-        )
+        store.cache_from_stream_event(event, scope)
 
     # One reassembly for every source dialect: the IR events the processor
     # produced are folded back into the response they describe, and the
@@ -901,9 +900,7 @@ async def _look_at_mcp(
             route,
             provider_info,
             body,
-            metadata_store=options["metadata_store"]
-            if options["metadata_store"] is not None
-            else _default_metadata_store,
+            metadata_store=metadata_store_or_default(options["metadata_store"]),
             persistence=options["persistence"],
             entry_id=options["entry_id"],
             selection=options["selection"],
@@ -1039,7 +1036,7 @@ async def _non_streaming_step(  # noqa: C901
         per-phase timing data merged from the conversion pipeline and
         gateway-level measurements (upstream latency).
     """
-    store = metadata_store if metadata_store is not None else _default_metadata_store
+    store = metadata_store_or_default(metadata_store)
     budget = _failover_budget or FailoverBudget()
     profile: dict[str, Any] = {}
     # model was already injected into body by app.py
@@ -1232,9 +1229,7 @@ async def _non_streaming_step(  # noqa: C901
     ir_usage: dict[str, Any] = {}
 
     def _capture_ir(ir_response: dict[str, Any]) -> None:
-        store.cache_from_response(
-            ir_response, (route.provider_name, route.upstream_model or model)
-        )
+        store.cache_from_response(ir_response, route_scope(route, model))
         u = ir_response.get("usage")
         if u:
             ir_usage.update(u)
