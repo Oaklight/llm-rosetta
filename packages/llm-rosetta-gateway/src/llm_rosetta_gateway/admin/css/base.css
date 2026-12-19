@@ -159,7 +159,7 @@ body.auth-pending > .db-footer { display: none !important; }
 html.pointer-focus :focus-visible { outline: none; }
 /* Typography unchanged from the `h1` this replaced: the UA weight (700)
    was not part of P2's change list, so it is stated, not re-decided. */
-.sb-brand #brandTitle { font-size: 15px; font-weight: 700; }
+.sb-brand #brandTitle { font-size: 15px; font-weight: 600; }
 .sb-brand #brandTitle span { display: block; font-size: 11px; margin-top: 2px; }
 .sidebar .tabs {
   flex-direction: column; align-items: stretch; gap: 4px;
@@ -176,34 +176,31 @@ html.pointer-focus :focus-visible { outline: none; }
 .sidebar .tab {
   position: relative;
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 10px 9px 10px;
+  padding: 7px 10px;
   border-radius: 0; border-bottom: none;
   border-left: 2px solid transparent;
-  font-size: 14px; color: var(--text-dim); white-space: normal;
+  font-size: 14px; line-height: 20px;
+  color: var(--text-dim); white-space: normal;
   transition: color .12s ease, background .12s ease;
 }
 .sidebar .tab:hover { background: var(--surface-2); color: var(--text); }
 .sidebar .tab.active {
-  background: var(--surface-2); color: var(--text); font-weight: 600;
+  background: var(--surface-2); color: var(--text); font-weight: 500;
   border-left-color: var(--accent); border-bottom-color: transparent;
   box-shadow: none;
 }
-/* A sub-entry belongs to the row above it: Shims is where provider identity
-   is defined, so it hangs off Providers instead of standing as a peer.
-   Indented one step, and joined by an elbow drawn from the parent row's
-   bottom edge into the label. */
-.sidebar .tab.tab-sub {
-  margin-top: -4px; padding-left: 30px; font-size: 13px;
-}
-.sidebar .tab.tab-sub .tab-ico svg { width: 14px; height: 14px; }
-.sidebar .tab.tab-sub::before {
-  content: '';
-  position: absolute; left: 17px; top: -6px; bottom: 50%;
-  width: 8px;
-  border-left: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-  border-bottom-left-radius: 4px;
-  pointer-events: none;
+/* Navigation groups: an unclickable label names a task cluster, and the
+   items inside stay full-width peers.  Providers, Shim Registry and
+   Extensions cross-link in both directions, so they sit side by side here
+   instead of one hanging off another as a child. */
+.sidebar .nav-group { display: flex; flex-direction: column; gap: 2px; }
+.sidebar .nav-group + .nav-group { margin-top: 10px; }
+.sidebar .tabs > .tab + .nav-group { margin-top: 8px; }
+.sidebar .nav-group-label {
+  padding: 5px 10px 2px;
+  font-size: 10px; line-height: 12px; font-weight: 500;
+  letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-dim); opacity: .7; user-select: none;
 }
 .sidebar .tabs-spacer { display: none; }
 .sidebar .config-path {
@@ -315,6 +312,10 @@ html.pointer-focus :focus-visible { outline: none; }
   /* The strip wraps instead of scrolling: eight items in 390 px used to cut
      the last one to "Observabil…" with nothing saying it scrolled (#1523). */
   .sidebar .tabs { flex-direction: row; flex-wrap: wrap; overflow: visible; }
+  /* A horizontal strip has no room for group labels; the rows flow as one
+     wrapping list, so the wrappers stop taking part in layout. */
+  .sidebar .nav-group { display: contents; }
+  .sidebar .nav-group-label { display: none; }
   .sidebar .tab { white-space: nowrap; border-radius: 0; padding: 8px 10px; min-height: 24px; }
   /* Horizontal strip: the mark is the underline, not the rail's left bar. */
   .sidebar .tab.active {
@@ -376,7 +377,7 @@ a { color: var(--accent); text-decoration: none; }
   transition: color .12s ease, background .12s ease;
 }
 .settings-nav-btn:hover { background: var(--surface-2); color: var(--text); }
-.settings-nav-btn.is-active { color: var(--accent); font-weight: 600; }
+.settings-nav-btn.is-active { color: var(--accent); font-weight: 500; }
 .settings-nav-btn.is-active::before {
   content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
   border-radius: 2px; background: var(--accent);
@@ -399,7 +400,7 @@ a { color: var(--accent); text-decoration: none; }
 .settings-group:last-of-type { padding-bottom: 0; }
 .settings-group-head { margin-bottom: 10px; }
 .settings-group-head h4 {
-  margin: 0 0 2px; font-size: var(--fs-xs); font-weight: 600;
+  margin: 0 0 2px; font-size: var(--fs-xs); font-weight: 500;
   color: var(--text-muted); letter-spacing: var(--tracking-label);
 }
 .settings-group-head p { margin: 0; }
@@ -485,7 +486,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 .settings-section:hover { border-color: var(--text-dim); }
 .settings-section-title {
-  font-size: 11px; font-weight: 700; color: var(--text-dim);
+  font-size: 11px; font-weight: 500; color: var(--text-dim);
   text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px;
   display: flex; align-items: center; gap: 6px;
 }
@@ -733,7 +734,7 @@ body::before {
   opacity: var(--card-texture-opacity); background-image: var(--card-texture);
 }
 .stat-card .label { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
-.stat-card .value { font-size: 28px; font-weight: 700; margin-top: 4px; }
+.stat-card .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
 .stat-card .value.green { color: var(--pos); }
 .stat-card .value.red { color: var(--neg); }
 .stat-card .value.blue { color: var(--info); }
@@ -756,7 +757,7 @@ body::before {
    The strip is a board-level component: the title of one board, sitting
    under a page and above that board's own controls.  Its brackets are drawn
    here rather than stored in the string, so no translated label changes and
-   the Chinese page reads `[ 服务方统计 ]`.  They are decoration only — the
+   the Chinese page reads `[ 提供方统计 ]`.  They are decoration only — the
    `content` alternative text is empty, so assistive technology speaks the
    title and not the punctuation. */
 :is(
@@ -783,7 +784,7 @@ body::before {
 h3 { font-size: var(--fs-base); font-weight: 600; }
 /* The release renderer rewrites this title and the changelog modal sizes it;
    it is outside the shell's scale and keeps the weight it had. */
-#changelogTitle { font-weight: 700; }
+#changelogTitle { font-weight: 600; }
 
 /* Section */
 .section { margin-bottom: 32px; }

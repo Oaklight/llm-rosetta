@@ -1,9 +1,10 @@
 // models.js — Model management: modal, CRUD, rendering, filtering, bulk ops
-import { S, _CAP_ICONS } from '../core/state.js';
+import { S, _CAP_ICONS, MODEL_PAGE_SIZE } from '../core/state.js';
+import { createPager } from '../core/pager.js';
 import { filteredEmptyRowHtml } from '../core/empty.js';
 import { parseHash, buildHash } from '../core/route.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, openModal, closeModal, esc, confirmDialog, closeMenus, openMenu, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton } from '../core/utils.js';
+import { api, showToast, openModal, closeModal, esc, confirmDialog, closeMenus, openMenu, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, flashTarget } from '../core/utils.js';
 import { syncAriaSort } from '../core/sort.js';
 import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
@@ -22,6 +23,7 @@ import { optimisticToggle } from '../core/optimistic-toggle.js';
 // ── helpers (module-private) ──
 
 let _loadedReasoningOverride = {};
+if (!(S._selectedModels instanceof Set)) S._selectedModels = new Set();
 
 function _activateSegChild(el) {
   el.parentElement.querySelectorAll(':scope > div').forEach(s => {
@@ -656,6 +658,7 @@ function resetModelFilters() {
   document.getElementById('modelProviderFilter').value = '';
   document.getElementById('modelSearch').value = '';
   S._modelStatus = 'all';
+  S.modelOffset = 0;
   renderModels();
 }
 
@@ -687,12 +690,14 @@ function goToModelsForProvider(provName) {
   const modelsTab = document.querySelector('[data-tab="models"]');
   if (modelsTab) { modelsTab.click(); }
   S._modelDomain = 'all';
+  S.modelOffset = 0;
   const allSeg = document.querySelector('#modelTypeSeg > div:first-child');
   if (allSeg) _activateSegChild(allSeg);
   renderModels();
   const filterSelect = document.getElementById('modelProviderFilter');
   filterSelect.value = provName;
   renderModels();
+  flashTarget(document.querySelector('#modelTable')?.closest('.table-scroll'));
 }
 
 // `goToProviderFromModel` lives in the providers tab, which knows how to land
@@ -1166,6 +1171,8 @@ function applyModelRoute(route) {
     try { history.replaceState({ tab: 'models' }, '', buildHash({ tab: 'models', params: route.params })); } catch { /* file:// */ }
     return;
   }
+  S._modelFocus = route.id;
+  renderModels();
   openModelDrawer(route.id, { push: false });
 }
 window.applyModelRoute = applyModelRoute;
@@ -1228,6 +1235,7 @@ function _modelDetailHtml(name, info, disabledProviders) {
       <div class="md-row"><span class="md-label">${t('label.capabilities')}</span><span class="md-caps">${capList}</span></div>
       <div class="md-providers">${_detailProviderRows(name, info, disabledProviders)}${_fallbackRowHtml(name, info)}${_addLaneHtml(name)}</div>
       <div class="md-actions">
+        <button class="btn btn-sm" onclick="goToModelRouting(${jsArg(name)})">${raw(t('btn.viewRouting'))}</button>
         <button class="btn btn-sm" onclick="toggleModel(${jsArg(name)})">${modelEnabled ? t('btn.disable') : t('btn.enable')}</button>
         <button class="btn btn-sm" onclick="editModel(${jsArg(name)},${jsArg(_getProviderDetails(info)[0]?.name || '')})">${t('btn.edit')}</button>
         <button class="btn btn-sm" onclick="cloneModel(${jsArg(name)})">${t('btn.clone')}</button>
@@ -1746,6 +1754,14 @@ function renderModels() {
 
   const tbody = document.getElementById('modelTable');
   const models = S.configData.models || {};
+  if (!(S._selectedModels instanceof Set)) S._selectedModels = new Set();
+  // A model removed elsewhere cannot stay selected through an unrelated
+  // reload: the next bulk action would name a row this config no longer has.
+  for (const selected of [...S._selectedModels]) {
+    if (!Object.prototype.hasOwnProperty.call(models, selected)) {
+      S._selectedModels.delete(selected);
+    }
+  }
   const totalCount = Object.keys(models).length;
 
   // Populate provider filter (preserve selection).  A native <select> cannot
@@ -1793,6 +1809,10 @@ function renderModels() {
   if (totalCount === 0) {
     tbody.innerHTML = `<tr role="row"><td colspan="4" role="cell" class="model-empty">${t('empty.models')}</td></tr>`;
     document.getElementById('modelCount').textContent = '';
+    S.modelTotal = 0;
+    S.modelOffset = 0;
+    _syncModelsPager();
+    updateModelBulk();
     return;
   }
 
@@ -1848,19 +1868,48 @@ function renderModels() {
     return va.localeCompare(vb) * dir;
   });
 
+  // Reset to the first page when the visible view changes.  Redraws that
+  // changed nothing (a language switch, a drawer sync) keep the operator's
+  // page; the signature covers every control that changes the row set/order.
+  const viewKey = JSON.stringify([
+    selectedProv, query, S._modelDomain, S._modelStatus || 'all',
+    S._modelSortKey, S._modelSortDir,
+  ]);
+  if (S._modelViewKey !== viewKey) {
+    S._modelViewKey = viewKey;
+    S.modelOffset = 0;
+  }
+
   // Update count
   const countEl = document.getElementById('modelCount');
   countEl.textContent = t('model.count', {shown: entries.length, total: totalCount});
+  S.modelTotal = entries.length;
+  const limit = S.modelPageSize || MODEL_PAGE_SIZE;
 
   if (entries.length === 0) {
     // Rows exist — this page is filtered, and says so, with the way back.
+    S.modelOffset = 0;
     tbody.innerHTML = filteredEmptyRowHtml('resetModelFilters()', 6);
+    _syncModelsPager();
+    updateModelBulk();
     return;
   }
 
+  // A cross-page jump or deep link names the model to bring into view; the
+  // page holding it wins over whatever page was open before.
+  if (S._modelFocus) {
+    const focus = S._modelFocus;
+    S._modelFocus = null;
+    const index = entries.findIndex(e => e.name === focus);
+    if (index >= 0) S.modelOffset = Math.floor(index / limit) * limit;
+  }
+  if (S.modelOffset >= S.modelTotal) {
+    S.modelOffset = Math.floor((S.modelTotal - 1) / limit) * limit;
+  }
+  if (S.modelOffset < 0) S.modelOffset = 0;
+  const pageEntries = entries.slice(S.modelOffset, S.modelOffset + limit);
 
-
-  tbody.innerHTML = entries.map(({name, prov, provs, info}) => {
+  tbody.innerHTML = pageEntries.map(({name, prov, provs, info}) => {
     const allProvsDisabled = provs.every(p => disabledProviders.has(p));
     const anyProvEnabled = provs.some(p => !disabledProviders.has(p));
     const modelEnabled = typeof info === 'object' ? info.enabled !== false : true;
@@ -1888,7 +1937,7 @@ function renderModels() {
     const urlTplTag = urlTpl ? ` <span class="tag is-square cap-badge-text" title="${t('label.urlTemplate')}: ${esc(urlTpl)}">⛓ url</span>` : '';
     return `<tr${rowDimmed ? ' class="model-disabled"' : ''} role="row"
       onclick="if(!event.target.closest('button,input,label,a,.more-menu,.provider-link'))openModelDrawer(${jsArg(name)})">
-      <td class="col-check" role="cell" aria-labelledby="thModelSelect"><input type="checkbox" class="row-check" data-model="${esc(name)}" onchange="updateModelBulk()"></td>
+      <td class="col-check" role="cell" aria-labelledby="thModelSelect"><input type="checkbox" class="row-check" data-model="${esc(name)}" onchange="updateModelBulk()"${raw(S._selectedModels.has(name) ? ' checked' : '')}></td>
       <td class="model-name-cell" role="cell" aria-labelledby="sortName">
         <div class="mn-inner">
           <code class="copyable" role="button" tabindex="0"
@@ -1904,6 +1953,7 @@ function renderModels() {
         ${_testGroup(name, modelType, {hasTools, hasVision, hasReasoning}, null, {extraClass: modelType !== 'llm' ? 'btn-test-embed' : '', inline: true})}
         <button class="icon-btn more-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${t('btn.more')} ${esc(name)}" onclick="toggleMoreMenu(this)">⋯</button>
         <div class="menu more-menu" role="menu">
+          <div class="menu-item" role="menuitem" aria-label="${raw(t('btn.viewRouting'))} ${esc(name)}" onclick="closeMenus();goToModelRouting(${jsArg(name)})">${raw(t('btn.viewRouting'))}</div>
           <div class="menu-item" role="menuitem" aria-label="${t('btn.edit')} ${esc(name)}" onclick="closeMenus();editModel(${jsArg(name)},${jsArg(prov)})">${t('btn.edit')}</div>
           <div class="menu-item" role="menuitem" aria-label="${t('btn.clone')} ${esc(name)}" onclick="closeMenus();cloneModel(${jsArg(name)})">${t('btn.clone')}</div>
           <div class="menu-sep" role="separator"></div>
@@ -1920,6 +1970,9 @@ function renderModels() {
 
   // Update filter dropdowns
   window.updateFilterOptions();
+
+  _syncModelsPager();
+  updateModelBulk();
 }
 
 // ── Model CRUD ──
@@ -2112,6 +2165,38 @@ function editModel(name, provider) {
   openModelModal(name, prov, caps, upstream, undefined, modelType);
 }
 
+/** Open the Routing page on this model's board. */
+function goToModelRouting(name) {
+  if (!name) return;
+  closeMenus();
+  window.goToTab?.('routing');
+  if (S.currentTab !== 'routing') return;
+  Promise.resolve(window.loadRouting?.(name)).then(() => {
+    flashTarget(document.getElementById('routingCurrent'), { scroll: false });
+    flashTarget(document.querySelector('#routingModelList .routing-model-item.is-selected'), { scroll: false });
+  });
+}
+
+/** Open this model's entry (its detail drawer) on the Models page. */
+function goToModelEntry(name) {
+  if (!name) return;
+  closeMenus();
+  window.goToTab?.('models');
+  if (S.currentTab !== 'models') return;
+  const models = (S.configData && S.configData.models) || {};
+  if (!Object.prototype.hasOwnProperty.call(models, name)) {
+    showToast(t('model.notFound', { name }), 'error');
+    return;
+  }
+  // The row behind the drawer must not be hidden by a filter left over from
+  // an earlier Models visit.
+  resetModelFilters();
+  S._modelFocus = name;
+  renderModels();
+  openModelDrawer(name);
+  flashTarget(document.getElementById('modelDrawer'), { scroll: false });
+}
+
 function cloneModel(name) {
   // Open the model modal pre-filled from an existing model, with a blank
   // name so the user picks a new one. Mirrors copyProviderEntry's behavior.
@@ -2125,29 +2210,84 @@ function cloneModel(name) {
   openModelModal('', provider, caps, upstream, name, modelType);
 }
 
+// ── Model-list paging ──
+
+let _modelsPager = null;
+
+function _ensureModelsPager() {
+  if (_modelsPager) return _modelsPager;
+  _modelsPager = createPager({
+    ids: {
+      prev: 'modelsPrevPage', next: 'modelsNextPage', info: 'modelsPageInfo',
+      jump: 'modelsPageJump', go: 'modelsPageGo',
+    },
+    getState: () => ({
+      total: S.modelTotal || 0,
+      limit: S.modelPageSize || MODEL_PAGE_SIZE,
+      offset: S.modelOffset || 0,
+    }),
+    setOffset: (offset) => { S.modelOffset = offset; },
+    onLoad: () => renderModels(),
+  });
+  return _modelsPager;
+}
+
+function _syncModelsPager() {
+  _ensureModelsPager().sync();
+}
+
+function onModelsPageSizeChange() {
+  const sel = document.getElementById('modelsPageSize');
+  if (!sel) return;
+  const value = parseInt(sel.value, 10);
+  if (!Number.isFinite(value) || value <= 0) return;
+  S.modelPageSize = value;
+  S.modelOffset = 0;
+  renderModels();
+}
+
 // ── Bulk operations ──
 
+function _modelsOnPage() {
+  return [...document.querySelectorAll('#modelTable .row-check')];
+}
+
+/** The header box means "every model on this page"; the Set keeps picks
+ *  from other pages when the operator pages away. */
 function selectAllModels(headerCb) {
-  document.querySelectorAll('#modelTable .row-check').forEach(cb => cb.checked = headerCb.checked);
+  _modelsOnPage().forEach(cb => {
+    cb.checked = headerCb.checked;
+    if (headerCb.checked) S._selectedModels.add(cb.dataset.model);
+    else S._selectedModels.delete(cb.dataset.model);
+  });
   updateModelBulk();
 }
 
 function updateModelBulk() {
-  const checked = document.querySelectorAll('#modelTable .row-check:checked');
+  if (!(S._selectedModels instanceof Set)) S._selectedModels = new Set();
+  const onPage = _modelsOnPage();
+  onPage.forEach(cb => {
+    if (cb.checked) S._selectedModels.add(cb.dataset.model);
+    else S._selectedModels.delete(cb.dataset.model);
+  });
+  const n = S._selectedModels.size;
   const bar = document.getElementById('modelBulkBar');
-  document.getElementById('modelBulkCount').textContent = checked.length;
-  bar.style.display = checked.length > 0 ? 'flex' : 'none';
+  const count = document.getElementById('modelBulkCount');
+  if (count) count.textContent = n;
+  if (bar) bar.style.display = n > 0 ? 'flex' : 'none';
+  const head = document.querySelector('#thModelSelect input.row-check');
+  if (head) head.checked = onPage.length > 0 && onPage.every(cb => cb.checked);
 }
 
 async function bulkModels(action) {
-  const checked = document.querySelectorAll('#modelTable .row-check:checked');
-  const names = [...checked].map(cb => cb.dataset.model);
+  const names = [...S._selectedModels];
   if (!names.length) return;
   if (action === 'delete' && !await confirmDialog(t('confirm.bulkDelete', {count: names.length}), { danger: true })) return;
   const res = await api.post('/admin/api/config/models/bulk', {action, models: names});
   if (res.ok) {
     showToast(t('toast.bulkDone', {action, count: res.affected.length}));
-    document.querySelectorAll('#modelTable .row-check:checked').forEach(cb => cb.checked = false);
+    S._selectedModels.clear();
+    _modelsOnPage().forEach(cb => { cb.checked = false; });
     updateModelBulk();
     window.loadConfig();
   } else { showToast(res.error || t('toast.error'), 'error'); }
@@ -2168,11 +2308,11 @@ Object.assign(window, {
   switchModelDomain, resetModelFilters, sortModels,
   renderModels, saveModel, toggleModel, editModel, cloneModel,
   selectAllModels, updateModelBulk, bulkModels, toggleMoreMenu,
-  deleteModel, goToModelsForProvider,
+  deleteModel, goToModelsForProvider, goToModelRouting, goToModelEntry,
   removeProviderFromModel, updateProviderWeight, toggleProviderCapability, toggleCapMenu,
   _buildTypeSegControls,
   toggleModelProvider,
-  setModelSortKey, toggleModelSortDir,
+  setModelSortKey, toggleModelSortDir, onModelsPageSizeChange,
 });
 
 export { renderModels, _providerLogo };

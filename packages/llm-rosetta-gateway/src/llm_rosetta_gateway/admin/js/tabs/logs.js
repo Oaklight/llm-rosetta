@@ -6,7 +6,7 @@
 import { S, LOG_LIMIT } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { pageCount, clampPage, offsetForPage, shouldResync } from '../core/pagination.js';
-import { api, esc, formatDuration, confirmDialog, showToast } from '../core/utils.js';
+import { api, esc, formatDuration, confirmDialog, showToast, flashTarget } from '../core/utils.js';
 import { closeMenus, openMenu } from '../core/utils.js';
 import { providerRowsHtml, providerLogoHtml, openPickerMenu } from '../components/provider-picker.js';
 import { jsArg, raw } from '../core/html.js';
@@ -195,7 +195,7 @@ function renderLogs(entries, total) {
   // Auto-highlight and scroll
   if (S._highlightLogId) {
     const hlRow = document.querySelector('#logTable tr[data-log-id="' + S._highlightLogId + '"]');
-    if (hlRow) hlRow.scrollIntoView({behavior:'smooth', block:'center'});
+    if (hlRow) flashTarget(hlRow);
     if (S._highlightLogIdTimer) clearTimeout(S._highlightLogIdTimer);
     S._highlightLogIdTimer = setTimeout(function() {
       S._highlightLogId = null;
@@ -458,7 +458,7 @@ function jumpToErrorDump(requestLogId) {
       if (dumpId) {
         const btn = document.querySelector('#dumpTable tr [onclick*="' + dumpId + '"]');
         if (btn && btn.closest('tr')) {
-          btn.closest('tr').scrollIntoView({behavior:'smooth', block:'center'});
+          flashTarget(btn.closest('tr'));
         }
       }
     }, 400);

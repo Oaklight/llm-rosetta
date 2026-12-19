@@ -6,7 +6,7 @@ import { initDateRanges } from './date-range.js';
 import { isSegActivationKey, segKeyTargetIndex } from './seg.js';
 import {
   setScheme, setMode, setTheme, api, showToast, closeModal, esc, closeMenus,
-  paintThemeButton,
+  paintThemeButton, disableFormHistory,
   _startInactivityTracking, _stopInactivityTracking,
 } from './utils.js';
 import { checkAuthAndInit, showLoginOverlay, openSettings } from './auth.js';
@@ -212,6 +212,11 @@ function activateTab(tab, opts = {}) {
   const id = tab.dataset.tab;
   document.getElementById('tab-' + id).classList.add('active');
   S.currentTab = id;
+  // A tab is a new page: start at its top instead of carrying the previous
+  // page's scroll offset into the new view.
+  if (id !== prevId && typeof window.scrollTo === 'function') {
+    window.scrollTo(0, 0);
+  }
   syncTopbarTitle();
   window._syncRailPrefs?.();
   // The model panel belongs to the models tab; it does not follow the operator
@@ -864,6 +869,18 @@ _scheduleOverflowHints();
 // Space run the same click handler; a renderer that builds a header row after
 // startup calls it on the new subtree.
 wireSortableHeaders();
+
+// Browser form-history suggestions are off for every free-text field, not
+// only the typed search boxes: the panel builds fields in static markup and
+// per-tab templates rather than through one input component.
+disableFormHistory();
+new MutationObserver((mutations) => {
+  for (const mutation of mutations) {
+    for (const node of mutation.addedNodes) {
+      if (node.nodeType === 1) disableFormHistory(node);
+    }
+  }
+}).observe(document.body, { childList: true, subtree: true });
 
 // ===================== Start =====================
 initLogoPicker();
