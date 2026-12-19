@@ -105,6 +105,8 @@ decision 端点。
 内置管理面板位于 `http://localhost:8765/admin/`，可管理提供方、模型、API 密钥和
 可观测性数据：
 
+筛选和搜索输入框设置 `autocomplete="off"` 以关闭浏览器表单历史。登录等凭据字段保留各自声明的 `autocomplete="username"` / `"current-password"`，浏览器密码管理器不受影响。
+
 ![管理面板](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/images/admin-dashboard.png)
 
 ## 为什么不用 LiteLLM 或 OpenRouter？
