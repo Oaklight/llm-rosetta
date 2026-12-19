@@ -14,9 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ..jobs.model import BATCH_CLEANUP_KIND
 from ..jobs.registry import Handler
-
-BATCH_CLEANUP_KIND = "batch.cleanup"
 
 
 def _cutoff(days: int) -> str:

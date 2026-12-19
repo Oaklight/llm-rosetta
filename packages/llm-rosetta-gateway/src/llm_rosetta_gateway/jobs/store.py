@@ -17,6 +17,7 @@ from typing import Any
 
 from ..observability.visibility import HIDDEN_TABLES, MAX_TS, MIN_TS
 from .model import (
+    BATCH_MAINTENANCE_KINDS,
     DEFAULT_LEASE_SECONDS,
     HIDING_KINDS,
     PRIORITY_DEFAULT,
@@ -645,12 +646,15 @@ class JobStore:
 
         One home for the ``batch.*`` namespace: the listing and the active
         count must answer the same question, or the header disagrees with the
-        table it sits above.
+        table it sits above.  ``batch.cleanup`` runs expired-result purges and
+        belongs with gateway maintenance, not client request work.
         """
+        maintenance = sorted(BATCH_MAINTENANCE_KINDS)
+        marks = ", ".join("?" for _ in maintenance)
         if category == "requests":
-            return "kind GLOB 'batch.*'", []
+            return f"kind GLOB 'batch.*' AND kind NOT IN ({marks})", [*maintenance]
         if category == "ops":
-            return "kind NOT GLOB 'batch.*'", []
+            return f"(kind NOT GLOB 'batch.*' OR kind IN ({marks}))", [*maintenance]
         if category is not None:
             raise ValueError(f"unknown job category {category!r}")
         return "", []
@@ -666,7 +670,8 @@ class JobStore:
     ) -> tuple[list[Job], int]:
         """Return jobs newest first, and the total matching the filters.
 
-        *category* is ``requests`` for the reserved ``batch.*`` namespace and
+        *category* is ``requests`` for client batch work in the ``batch.*``
+        namespace (except maintenance kinds such as ``batch.cleanup``) and
         ``ops`` for everything else.  The predicate is in SQL rather than the
         caller so one busy half of the board cannot push the other half out of
         the page.
