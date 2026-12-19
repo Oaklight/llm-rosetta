@@ -2052,6 +2052,9 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-row:last-child { border-bottom:none; }
 .fetch-row:hover { background:var(--surface-2); }
 .fetch-row-head { display:flex;align-items:center;gap:6px;min-height:22px;font-size:12px;font-family:var(--mono);cursor:pointer; }
+.fetch-row-head:focus-visible { outline:2px solid var(--accent);outline-offset:-2px; }
+.fetch-row-toggle { display:inline-flex;align-items:center;color:var(--text-dim);font-size:10px;transition:transform .12s ease;flex:0 0 auto;width:10px; }
+.fetch-row.is-expanded .fetch-row-toggle { transform:rotate(90deg);color:var(--accent); }
 .fetch-row-head input[type="checkbox"] { flex-shrink:0;width:15px;height:15px; }
 .fetch-row-id { font-family:var(--mono); }
 .fetch-upstream { font-size:11px;color:var(--text-dim); }
@@ -2063,10 +2066,14 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-mode input { margin:0; }
 .fetch-alias-error { color:var(--neg);font-size:10px;white-space:nowrap; }
 .fetch-row.is-invalid .fetch-alias-input { border-color:var(--neg); }
-/* Alias and per-row capabilities belong to a selected row: show them only
-   while its checkbox is checked so an unchecked entry is one compact line. */
-.fetch-row-options { display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 0 21px;font-size:11px;color:var(--text-dim); }
-.fetch-row:has(.fetch-row-check:checked) .fetch-row-options { display:flex; }
+/* One row's options are open at a time: clicking another row collapses the
+   previous one, so a long selected list stays compact. */
+.fetch-row-options { display:none;flex-direction:column;align-items:flex-start;gap:6px;margin:2px 0 4px 31px;font-size:11px;color:var(--text-dim); }
+.fetch-row.is-expanded .fetch-row-options { display:flex; }
+.fetch-row-line { display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0; }
+.fetch-row-types { display:flex;align-items:center;gap:4px;flex-wrap:wrap; }
+.fetch-row-type { height:22px;padding:0 6px;font-size:10px;line-height:1; }
+.fetch-row-type .seg-icon svg { width:11px;height:11px; }
 .fetch-alias-wrap { display:flex;align-items:center;gap:4px;margin:0;padding:0;border:0;font-size:11px;text-transform:none;letter-spacing:0;white-space:nowrap; }
 .fetch-alias-input { width:150px;padding:2px 4px;font-size:11px;font-family:var(--mono); }
 .fetch-alias-fixed { font-family:var(--mono);color:var(--text); }

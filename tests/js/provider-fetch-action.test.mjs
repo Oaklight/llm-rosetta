@@ -58,3 +58,15 @@ test('fetch modal uses coloured type chips and icon capability chips', () => {
   assert.match(CSS, /\.fetch-type-option:has\(input:checked\)/);
   assert.match(CSS, /\.fetch-cap\.cap-badge-tools/);
 });
+
+
+test('fetch rows switch type per row and expand one at a time', () => {
+  assert.match(FETCH, /function _fetchRowTypeHtml\(/);
+  assert.match(FETCH, /function onFetchRowTypeChange\(/);
+  assert.match(FETCH, /function setFetchExpanded\(/);
+  assert.match(FETCH, /toggleFetchRowExpand/);
+  assert.match(FETCH, /const rowType = _fetchRowType\(meta\);/);
+  assert.match(FETCH, /entry\.capabilities = rowType === 'llm'/);
+  assert.match(CSS, /\.fetch-row\.is-expanded \.fetch-row-options/);
+  assert.match(CSS, /\.fetch-row-type \{/);
+});
