@@ -67,6 +67,7 @@ _MANIFEST_KEYS: tuple[str, ...] = (
     "connection",
     "model_limits",
     "logo",
+    "logo_dark",
     "group",
     "group_label",
     "fields",

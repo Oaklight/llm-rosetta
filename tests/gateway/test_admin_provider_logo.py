@@ -32,3 +32,17 @@ def test_empty_logo_clears_the_stored_value() -> None:
     entry = _save({"base_url": "https://x", "logo": ""}, {"p": stored})
 
     assert "logo" not in entry
+
+
+def test_dark_logo_is_stored_and_cleared_like_the_light_logo() -> None:
+    stored = {"base_url": "https://x", "logo": "https://cdn.example/p.svg"}
+    entry = _save(
+        {"base_url": "https://x", "logo_dark": "https://cdn.example/p-dark.svg"},
+        {"p": stored},
+    )
+    assert entry["logo_dark"] == "https://cdn.example/p-dark.svg"
+    cleared = _save(
+        {"base_url": "https://x", "logo_dark": ""},
+        {"p": {**stored, "logo_dark": "https://cdn.example/p-dark.svg"}},
+    )
+    assert "logo_dark" not in cleared

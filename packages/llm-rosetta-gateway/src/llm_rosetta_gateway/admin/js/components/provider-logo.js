@@ -5,6 +5,11 @@
  *  neutral stone silhouette as the fallback so a missing logo never leaves an
  *  empty hole or a misleading initial.  The silhouette is the console brand
  *  mark, in the current text colour.
+ *
+ *  A logo may also declare a dark-theme variant (`logo_dark`).  The markup
+ *  keeps both URLs and swaps them when the console mode changes; without a
+ *  dark variant, a small canvas luminance check adds a contrasting chip only
+ *  when the mark would otherwise vanish against the current background.
  */
 import { logoUrl } from '../core/html.js';
 import { esc } from '../core/utils.js';
@@ -20,11 +25,52 @@ export function fallbackLogoHtml(cls = '') {
     + '<polygon points="' + STONE_POINTS + '"/></g></svg>';
 }
 
-/** An image for *src*, or the fallback stone when the source is empty. */
-export function logoMarkup(src, cls = '') {
-  if (!src) return fallbackLogoHtml(cls);
-  return `<img class="${esc(cls)}" src="${esc(logoUrl(src))}" alt=""`
+function _isDark() {
+  return typeof document !== 'undefined'
+    && document.documentElement?.getAttribute('data-mode') === 'dark';
+}
+
+function _pair(src, darkSrc) {
+  if (src && typeof src === 'object') {
+    return [src.logo || src.light || '', src.logo_dark || src.dark || darkSrc || ''];
+  }
+  return [src || '', darkSrc || ''];
+}
+
+/** An image for *src*, or the fallback stone when the source is empty.
+ *
+ *  `src` may be a URL or `{logo, logo_dark}`.  Both variants stay on the
+ *  element so a mode switch swaps the image without re-rendering the panel.
+ */
+export function logoMarkup(src, cls = '', darkSrc = '') {
+  const [lightRaw, darkRaw] = _pair(src, darkSrc);
+  const light = logoUrl(lightRaw || darkRaw);
+  const dark = logoUrl(darkRaw || '');
+  if (!light) return fallbackLogoHtml(cls);
+  const activeRaw = _isDark() && dark ? darkRaw || dark : lightRaw || darkRaw;
+  const variants = ` data-logo-light="${esc(light)}"${dark ? ` data-logo-dark="${esc(dark)}"` : ''}`;
+  return `<img class="${esc(cls)}" src="${esc(logoUrl(activeRaw))}"${variants} alt=""`
+    + ' onload="window.classifyProviderLogo&&window.classifyProviderLogo(this)"'
     + ' onerror="window.showProviderLogoFallback&&window.showProviderLogoFallback(this)">';
+}
+
+/** The URL that matches the current console mode. */
+export function logoVariantUrl(light, dark = '') {
+  const raw = _isDark() && dark ? dark : (light || dark || '');
+  return logoUrl(raw);
+}
+
+/** Point an existing `<img>` at the mode-aware logo pair. */
+export function applyLogoVariant(img, light, dark = '') {
+  if (!img) return;
+  const l = logoUrl(light || dark || '');
+  const d = dark ? logoUrl(dark) : '';
+  img.dataset.logoLight = l;
+  if (d) img.dataset.logoDark = d;
+  else delete img.dataset.logoDark;
+  img.onload = () => classifyProviderLogo(img);
+  img.onerror = () => showProviderLogoFallback(img);
+  img.src = _isDark() && d ? d : l;
 }
 
 /** Swap a failed image for the fallback stone, keeping its size class. */
@@ -37,4 +83,76 @@ export function showProviderLogoFallback(img) {
   if (mark) img.replaceWith(mark);
 }
 
-if (typeof window !== 'undefined') window.showProviderLogoFallback = showProviderLogoFallback;
+// The luminance cache is keyed by the resolved image URL: the same mark is
+// painted on many rows, and the canvas read is only needed once per URL.
+const _luminance = new Map();
+
+function _measureLuminance(img) {
+  const key = img.currentSrc || img.src;
+  if (_luminance.has(key)) return _luminance.get(key);
+  let value = null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 24;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 24, 24);
+    const data = ctx.getImageData(0, 0, 24, 24).data;
+    const linear = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    let sum = 0;
+    let weight = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3] / 255;
+      if (a < 0.15) continue;
+      const l = 0.2126 * linear(data[i] / 255)
+        + 0.7152 * linear(data[i + 1] / 255)
+        + 0.0722 * linear(data[i + 2] / 255);
+      sum += l * a;
+      weight += a;
+    }
+    value = weight > 0 ? sum / weight : null;
+  } catch (_) {
+    value = null;
+  }
+  _luminance.set(key, value);
+  return value;
+}
+
+/** Add the contrast chip only when the mark would blend into the background.
+ *
+ *  Colourful or already-contrasting marks stay on the page background with no
+ *  tile; a dark mark on dark mode gets a light chip, a light mark on light
+ *  mode a dark chip.  A canvas read is same-origin because provider logos are
+ *  served through `/admin/api/logo`; a failure leaves the image unadorned.
+ */
+export function classifyProviderLogo(img) {
+  if (!img || !img.complete || !img.naturalWidth) return;
+  img.classList.remove('logo-on-chip-light', 'logo-on-chip-dark');
+  const luma = _measureLuminance(img);
+  if (luma == null) return;
+  if (_isDark()) {
+    if (luma < 0.32) img.classList.add('logo-on-chip-light');
+  } else if (luma > 0.62) {
+    img.classList.add('logo-on-chip-dark');
+  }
+}
+
+/** Re-apply the active mode's variant and contrast chip to rendered logos. */
+export function refreshLogoVariants() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('img[data-logo-light]').forEach((img) => {
+    const want = _isDark() && img.dataset.logoDark ? img.dataset.logoDark : img.dataset.logoLight;
+    if (img.getAttribute('src') !== want) {
+      img.classList.remove('logo-on-chip-light', 'logo-on-chip-dark');
+      img.setAttribute('src', want);
+    } else if (img.complete) {
+      classifyProviderLogo(img);
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.showProviderLogoFallback = showProviderLogoFallback;
+  window.classifyProviderLogo = classifyProviderLogo;
+  window.refreshLogoVariants = refreshLogoVariants;
+}

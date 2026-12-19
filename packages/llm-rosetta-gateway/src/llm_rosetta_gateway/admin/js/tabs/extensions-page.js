@@ -182,13 +182,16 @@ function _markStyle(text) {
   return ` style="background:${cssValue(`hsl(${hash} 45% 90%)`)};color:${cssValue(`hsl(${hash} 55% 32%)`)}"`;
 }
 
-function logoHtml(url, vendor, alt = null) {
+function logoHtml(url, vendor, alt = null, dark = null) {
   const initials = esc(cap(vendor).slice(0, 2));
   const fallback = `<span class="shim-logo-fallback"${_markStyle(vendor)}>${initials}</span>`;
   const first = url || alt;
   if (!first) return fallback;
   const second = alt && alt !== first ? ` data-alt="${esc(logoUrl(alt))}"` : '';
-  return `<img class="shim-logo" src="${esc(logoUrl(first))}"${second} alt="" loading="lazy"`
+  const darkAttr = dark ? ` data-logo-dark="${esc(logoUrl(dark))}"` : '';
+  const active = dark && document.documentElement?.getAttribute('data-mode') === 'dark' ? dark : first;
+  return `<img class="shim-logo" src="${esc(logoUrl(active))}" data-logo-light="${esc(logoUrl(first))}"${darkAttr}${second} alt="" loading="lazy"`
+    + ` onload="window.classifyProviderLogo&&window.classifyProviderLogo(this)"`
     + ` onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt='';}`
     + `else{this.style.display='none';this.nextElementSibling.style.display='flex'}">`
     + `<span class="shim-logo-fallback" style="display:none"${_markStyle(vendor)}>${initials}</span>`;
@@ -262,7 +265,7 @@ function _extensionCard(ext) {
     : '';
   return `<article class="ext-card${actions.disabled ? ' is-disabled' : ''}" data-extension="${esc(ext.id)}" data-origin="${esc(actions.provenance)}">`
     + `<div class="ext-card-head">`
-    + `<span class="shim-vendor-logo">${logoHtml(ext.logo, vendorOf(ext.id), _catalogueOf(vendorOf(ext.id)).logo)}</span>`
+    + `<span class="shim-vendor-logo">${logoHtml(ext.logo, vendorOf(ext.id), _catalogueOf(vendorOf(ext.id)).logo, ext.logo_dark)}</span>`
     + `<span class="ext-card-title"><b>${esc(ext.id)}</b><span class="shim-vendor-meta">${esc(ext.version || '')}</span>`
     + `<span class="ext-chip">${esc(t('extMgr.provenance.' + actions.provenance))}</span>${_kindChips(ext)}</span>`
     + `<label class="toggle is-sm" title="${esc(blockedTitle || t('extPage.switchHint'))}">`
@@ -573,7 +576,7 @@ function _sourceVendorCard(src, vendor) {
   const actions = _vendorActions(src, vendor);
   return `<article class="shim-card shim-src-card${open ? ' is-open' : ''}" data-srcvendor="${esc(key)}">`
     + `<button type="button" class="shim-card-head" aria-expanded="${open}" aria-controls="${bodyId}" onclick="toggleExtSourceVendor(${jsArg(key)})">`
-    + `<span class="shim-vendor-logo">${logoHtml(vendor.logo || _vendorMeta(vendor.vendor).logo, vendor.vendor, _vendorMeta(vendor.vendor).logo)}</span>`
+    + `<span class="shim-vendor-logo">${logoHtml(vendor.logo || _vendorMeta(vendor.vendor).logo, vendor.vendor, _vendorMeta(vendor.vendor).logo, vendor.logo_dark || _vendorMeta(vendor.vendor).logo_dark)}</span>`
     + `<span class="shim-vendor-title"><span class="shim-vendor-name" title="${esc(name)}">${esc(name)}</span>${tier}${state}</span>`
     + `<span class="shim-vendor-meta" title="${esc(meta)}">${esc(meta)}</span>`
     + `<svg class="shim-vendor-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`

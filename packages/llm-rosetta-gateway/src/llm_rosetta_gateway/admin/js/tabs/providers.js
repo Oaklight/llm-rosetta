@@ -1845,7 +1845,8 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   document.getElementById('provModelsPath').value = (provCfg && provCfg.models_path) || '';
   // A new provider opened from the chooser, the shims page or the free-source
   // menu starts with the vendor's logo; an edit keeps what the entry stores.
-  setLogoPickerValue((provCfg && provCfg.logo) || (isNew && (_selShim.logo || '')) || '');
+  setLogoPickerValue((provCfg && provCfg.logo) || (isNew && (_selShim.logo || '')) || '', 'logoPicker');
+  setLogoPickerValue((provCfg && provCfg.logo_dark) || (isNew && (_selShim.logo_dark || '')) || '', 'logoPickerDark');
   if (window._detectedHostIp) document.getElementById('provProxy').placeholder = t('placeholder.proxyHost', {host: window._detectedHostIp});
   // Generate capability checkboxes from model_types metadata
   // A new provider starts with nothing selected: which capabilities it serves
@@ -3086,7 +3087,7 @@ function _groupChannelRowHtml(groupId, channelId, channel) {
 function _groupCardHtml([groupId, group]) {
   const status = groupStatus(group);
   const channels = Object.entries(group.channels || {});
-  const logo = logoMarkup(group.logo || '', 'pc-logo');
+  const logo = logoMarkup({logo: group.logo || '', logo_dark: group.logo_dark || ''}, 'pc-logo');
   const credential = group.keyless
     ? t('group.keyless')
     : (group.credential_source || '');
@@ -3621,7 +3622,7 @@ function renderProviders() {
   }
 
   const registeredShims = S.configData.registered_shims || [];
-  const shimLogo = Object.fromEntries(registeredShims.map(s => [s.name, s.logo]));
+  const shimLogo = Object.fromEntries(registeredShims.map(s => [s.name, {logo: s.logo, logo_dark: s.logo_dark}]));
   const shimDefaults = Object.fromEntries(registeredShims.map(s => [s.name, s]));
 
   if (entries.length === 0 && groups.length === 0) {
@@ -3664,10 +3665,12 @@ function renderProviders() {
         }).join('')}
       </div>`;
     const typeName = providerTypeName(cfg, name);
-    const logo = cfg.logo || shimLogo[name] || shimLogo[typeName] || '';
+    const shimLight = shimLogo[name] || shimLogo[typeName] || {};
+    const logoLight = cfg.logo || shimLight.logo || '';
+    const logoDark = cfg.logo_dark || shimLight.logo_dark || '';
     const logoHtml = autoDisabled
       ? `<span class="pc-logo pc-logo-warning" role="img" aria-label="${esc(t('provider.autoDisabled'))}" title="${esc(autoWarningHover)}">&#9888;</span>`
-      : logoMarkup(logo, 'pc-logo');
+      : logoMarkup({logo: logoLight, logo_dark: logoDark}, 'pc-logo');
     const shim = shimDefaults[typeName] || {};
     // The card names the provider and its capabilities only: the wire format
     // repeats what the capability badges and the base URL already say, and a
@@ -3997,7 +4000,8 @@ async function _saveProvider() {
   const maxToolDescVal = document.getElementById('provMaxToolDescLen').value.trim();
   body.max_tool_description_length = maxToolDescVal !== '' ? parseInt(maxToolDescVal, 10) : '';
   body.models_path = document.getElementById('provModelsPath').value.trim();
-  body.logo = getLogoPickerValue();
+  body.logo = getLogoPickerValue('logoPicker');
+  body.logo_dark = getLogoPickerValue('logoPickerDark');
   // The setup fields the shim's exchange declared.  They live in this entry
   // beside the key, so one Save writes both and the exchange can mint
   // immediately.  Sent even when the shim declares none: the backend reads an

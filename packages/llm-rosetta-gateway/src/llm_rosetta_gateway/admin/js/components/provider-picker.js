@@ -10,12 +10,12 @@ import { S } from '../core/state.js';
 import { esc } from '../core/utils.js';
 import { addMenuFilter } from '../core/searchable-select.js';
 import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
-import { _providerLogo } from '../tabs/models.js';
+import { _providerLogoPair } from '../tabs/models.js';
 import { logoMarkup } from './provider-logo.js';
 
 /** The logo for *name*, or an empty placeholder when it has none. */
 export function providerLogoHtml(name, cls = 'pp-logo') {
-  return logoMarkup(_providerLogo(name), cls);
+  return logoMarkup(_providerLogoPair(name), cls);
 }
 
 function _row(name, onclickJs, muted, label, title) {

@@ -364,6 +364,8 @@ class VendorManifest:
         auth: The exchange the vendor ships in ``auth.py`` beside the
             manifest, attached to every leaf.
         logo: The vendor's mark, inherited by every leaf that names none.
+        logo_dark: Optional dark-theme variant of :attr:`logo`, inherited the
+            same way.
         group: The vendor's top-level grouping key, inherited the same way.
             Without it the admin derives one from each shim's name, so a
             vendor whose shim names carry a deployment (``alcf_metis``)
@@ -395,6 +397,7 @@ class VendorManifest:
     connection: dict[str, Any] = field(default_factory=dict)
     auth: Any | None = None
     logo: str | None = None
+    logo_dark: str | None = None
     group: str | None = None
     group_label: str | None = None
     fields: tuple[dict[str, Any], ...] = ()
@@ -702,6 +705,8 @@ class ProviderShim:
             ``"chat_completions"``, ``"messages"``, ``"openai"``,
             ``"systemone"``).
         logo: URL to the provider's logo image (SVG preferred).
+        logo_dark: Optional URL to the logo for dark mode; falls back to
+            :attr:`logo` when absent.
         display_name: This shim's own human-readable label (e.g. ``"metis"``
             on ``"alcf_metis--chat_completions"``).  The admin UI renders it
             as the shim's row inside its group — for a shim that also declares
@@ -809,6 +814,7 @@ class ProviderShim:
     format: str
     model_type: str = "llm"
     logo: str | None = None
+    logo_dark: str | None = None
     display_name: str | None = None
     group: str | None = None
     group_label: str | None = None
@@ -909,6 +915,7 @@ class ProviderShim:
         _FIELD_DEFAULTS: dict[str, Any] = {
             "model_type": "llm",
             "logo": None,
+            "logo_dark": None,
             "display_name": None,
             "group": None,
             "group_label": None,

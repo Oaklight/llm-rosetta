@@ -45,6 +45,7 @@ function setMode(mode) {
   const el = document.getElementById('settingsModeSelect');
   if (el) el.value = mode;
   window._syncRailPrefs?.();
+  window.refreshLogoVariants?.();
   if (S.currentTab === 'dashboard') window.loadMetrics?.();
 }
 

@@ -46,7 +46,7 @@ function _getModelType(info) {
 /** Look up the badge CSS class for a model type from registry metadata. */
 /** The provider's logo, for a lane row; empty when the provider has none. */
 function _pmLogo(name) {
-  return logoMarkup(_providerLogo(name), 'pm-logo');
+  return logoMarkup(_providerLogoPair(name), 'pm-logo');
 }
 
 function _typeBadgeClass(typeName) {
@@ -1757,19 +1757,32 @@ window.addModelLane = addModelLane;
 // ── Model rendering ──
 
 /** The mark a provider card shows, resolved the same way (config > shim). */
-function _providerLogo(name) {
+function _providerLogoPair(name) {
   const cfg = (S.configData.providers || {})[name] || {};
   const shims = S.configData.registered_shims || [];
-  const shimLogo = Object.fromEntries(shims.map(s => [s.name, s.logo]));
+  const shimOf = (key) => shims.find(s => s.name === key) || {};
   const split = splitChannelId(name);
   const group = split ? (S.configData.provider_groups || {})[split.group] : null;
   const channel = group && group.channels ? group.channels[split.channel] : null;
-  return cfg.logo
-    || (group && group.logo)
-    || shimLogo[channel && channel.shim]
-    || shimLogo[name]
-    || shimLogo[providerTypeName(cfg, name)]
-    || '';
+  const shim = shimOf(channel && channel.shim) || shimOf(name) || shimOf(providerTypeName(cfg, name));
+  return {
+    logo: cfg.logo
+      || (group && group.logo)
+      || (channel && shimOf(channel.shim).logo)
+      || shimOf(name).logo
+      || shimOf(providerTypeName(cfg, name)).logo
+      || '',
+    logo_dark: cfg.logo_dark
+      || (group && group.logo_dark)
+      || (channel && shimOf(channel.shim).logo_dark)
+      || shimOf(name).logo_dark
+      || shimOf(providerTypeName(cfg, name)).logo_dark
+      || '',
+  };
+}
+
+function _providerLogo(name) {
+  return _providerLogoPair(name).logo;
 }
 
 const _capIcons = {
@@ -1839,7 +1852,7 @@ function renderModels() {
   setLogoSelectOptions('modelProviderFilter', [
     {value: '', label: t('filter.allProviders'), logo: ''},
     ...[...provSet].sort().map(p => ({
-      value: p, label: `${_providerLabel(p)} (${provCount[p] || 0})`, logo: _providerLogo(p),
+      value: p, label: `${_providerLabel(p)} (${provCount[p] || 0})`, ..._providerLogoPair(p),
     })),
   ], prevProv);
 
@@ -2391,4 +2404,4 @@ Object.assign(window, {
   setModelSortKey, toggleModelSortDir, onModelsPageSizeChange,
 });
 
-export { renderModels, _providerLogo };
+export { renderModels, _providerLogo, _providerLogoPair };

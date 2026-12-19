@@ -180,10 +180,8 @@ test('admin js: the style and URL census sees every site it saw when the lint wa
   // pinned per file.  A new site raises a count: add it here.
   const CENSUS = {
     'components/logo-picker.js::url': 2,
-    'components/logo-select.js::url': 1,
     'components/provider-logo.js::url': 1,
     'components/test-runner.js::url': 1,
-    'components/type-picker.js::url': 1,
     'core/updates.js::url': 1,
     'pc-quota.js::style': 1,
     'tabs/extensions-page.js::style': 2,

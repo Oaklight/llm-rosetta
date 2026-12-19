@@ -46,10 +46,10 @@ test('missing or failed provider logos fall back to the stone svg', () => {
   assert.match(LOGO, /<polygon points="/);
   assert.match(LOGO, /showProviderLogoFallback/);
   assert.match(LOGO, /logoMarkup/);
-  assert.match(PICKER, /logoMarkup\(_providerLogo\(name\), cls\)/);
-  assert.match(PROVIDERS, /logoMarkup\(logo, 'pc-logo'\)/);
-  assert.match(PROVIDERS, /logoMarkup\(group\.logo \|\| '', 'pc-logo'\)/);
-  assert.match(MODELS, /logoMarkup\(_providerLogo\(name\), 'pm-logo'\)/);
+  assert.match(PICKER, /logoMarkup\(_providerLogoPair\(name\), cls\)/);
+  assert.match(PROVIDERS, /logoMarkup\(\{logo: logoLight, logo_dark: logoDark\}, 'pc-logo'\)/);
+  assert.match(PROVIDERS, /logoMarkup\(\{logo: group\.logo \|\| '', logo_dark: group\.logo_dark \|\| ''\}, 'pc-logo'\)/);
+  assert.match(MODELS, /logoMarkup\(_providerLogoPair\(name\), 'pm-logo'\)/);
   assert.match(CSS, /\.provider-logo-fallback \{/);
 });
 

@@ -4,6 +4,10 @@
  * Renders as a clickable icon button. When clicked, opens a dropdown
  * with a search input and grid of lobehub icons from jsdelivr CDN.
  * Empty state shows an SVG placeholder.
+ *
+ * Two instances share this module: the light-mode logo (`logoPicker`) and
+ * the optional dark-mode variant (`logoPickerDark`).  Each keeps its own
+ * selection and DOM ids, while the fetched icon catalogue is shared.
  */
 
 import { t } from '../core/i18n.js';
@@ -26,48 +30,75 @@ const _POPULAR_ICONS = [
 
 let _allIcons = null;
 let _fetchPromise = null;
-let _pickerOpen = false;
-let _selectedName = '';
-let _customUrl = '';
-let _highlightIdx = -1;
+const _instances = new Map();
 
-export function initLogoPicker() {
-  const trigger = document.getElementById('logoPickerTrigger');
-  const input = document.getElementById('logoPickerInput');
-  const clear = document.getElementById('logoPickerClear');
+function _newState(prefix, hiddenId) {
+  return {
+    prefix,
+    hiddenId,
+    open: false,
+    selectedName: '',
+    customUrl: '',
+    highlightIdx: -1,
+  };
+}
+
+/** Element ids owned by one picker instance (default ids keep their names). */
+function _ids(prefix) {
+  return {
+    wrapper: `${prefix}Wrapper`,
+    trigger: `${prefix}Trigger`,
+    input: `${prefix}Input`,
+    clear: `${prefix}Clear`,
+    dropdown: `${prefix}Dropdown`,
+    placeholder: `${prefix}Placeholder`,
+    preview: `${prefix}PreviewImg`,
+  };
+}
+
+export function initLogoPicker(prefix = 'logoPicker', hiddenId = 'provLogo') {
+  const ids = _ids(prefix);
+  const trigger = document.getElementById(ids.trigger);
+  const input = document.getElementById(ids.input);
+  const clear = document.getElementById(ids.clear);
   if (!trigger || !input) return;
+  const inst = _newState(prefix, hiddenId);
+  _instances.set(prefix, inst);
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (_pickerOpen) _closeDropdown();
-    else _openDropdown();
+    if (inst.open) _closeDropdown(inst);
+    else _openDropdown(inst);
   });
-  input.addEventListener('input', _onInput);
-  input.addEventListener('keydown', _onKeydown);
-  clear.addEventListener('click', _onClear);
+  input.addEventListener('input', () => _onInput(inst));
+  input.addEventListener('keydown', (e) => _onKeydown(inst, e));
+  clear?.addEventListener('click', (e) => _onClear(inst, e));
 
   document.addEventListener('click', (e) => {
-    const wrapper = document.getElementById('logoPickerWrapper');
-    if (wrapper && !wrapper.contains(e.target)) _closeDropdown();
+    const wrapper = document.getElementById(ids.wrapper);
+    if (wrapper && !wrapper.contains(e.target)) _closeDropdown(inst);
   }, true);
-
 }
 
-export function setLogoPickerValue(url) {
-  _customUrl = '';
-  _selectedName = '';
-  _highlightIdx = -1;
+export function setLogoPickerValue(url, prefix = 'logoPicker') {
+  const inst = _instances.get(prefix);
+  if (!inst) return;
+  inst.customUrl = '';
+  inst.selectedName = '';
+  inst.highlightIdx = -1;
   if (url) {
     const m = url.match(/icons-static-svg[@/][^/]*\/icons\/([^/.]+)\.svg/);
-    if (m) _selectedName = m[1];
-    else _customUrl = url;
+    if (m) inst.selectedName = m[1];
+    else inst.customUrl = url;
   }
-  _syncUI();
+  _syncUI(inst);
 }
 
-export function getLogoPickerValue() {
-  if (_selectedName) return _ICON_URL(_selectedName);
-  return _customUrl;
+export function getLogoPickerValue(prefix = 'logoPicker') {
+  const inst = _instances.get(prefix);
+  if (!inst) return '';
+  if (inst.selectedName) return _ICON_URL(inst.selectedName);
+  return inst.customUrl;
 }
 
 async function _fetchAllIcons() {
@@ -103,33 +134,41 @@ function _findDir(node, name) {
   return null;
 }
 
-function _openDropdown() {
-  if (_pickerOpen) return;
-  _pickerOpen = true;
-  _highlightIdx = -1;
-  const dd = document.getElementById('logoPickerDropdown');
-  dd.classList.add('open');
-  _renderDropdown();
-  setTimeout(() => document.getElementById('logoPickerInput')?.focus(), 50);
+function _openDropdown(inst) {
+  if (inst.open) return;
+  for (const other of _instances.values()) {
+    if (other !== inst) _closeDropdown(other);
+  }
+  inst.open = true;
+  inst.highlightIdx = -1;
+  const dd = document.getElementById(_ids(inst.prefix).dropdown);
+  dd?.classList.add('open');
+  _renderDropdown(inst);
+  setTimeout(() => document.getElementById(_ids(inst.prefix).input)?.focus(), 50);
 }
 
 /** Load the full icon catalogue — the one action that contacts jsDelivr. */
 export function loadLogoCatalog() {
   if (_allIcons?.length) return;
-  _fetchAllIcons().then(() => { if (_pickerOpen) _renderDropdown(); });
+  _fetchAllIcons().then(() => {
+    for (const inst of _instances.values()) {
+      if (inst.open) _renderDropdown(inst);
+    }
+  });
 }
 window.loadLogoCatalog = loadLogoCatalog;
 
-function _closeDropdown() {
-  _pickerOpen = false;
-  _highlightIdx = -1;
-  document.getElementById('logoPickerDropdown')?.classList.remove('open');
+function _closeDropdown(inst) {
+  inst.open = false;
+  inst.highlightIdx = -1;
+  document.getElementById(_ids(inst.prefix).dropdown)?.classList.remove('open');
 }
 
-function _renderDropdown() {
-  const dd = document.getElementById('logoPickerDropdown');
-  if (!dd || !_pickerOpen) return;
-  const query = (document.getElementById('logoPickerInput')?.value || '').trim().toLowerCase();
+function _renderDropdown(inst) {
+  const ids = _ids(inst.prefix);
+  const dd = document.getElementById(ids.dropdown);
+  if (!dd || !inst.open) return;
+  const query = (document.getElementById(ids.input)?.value || '').trim().toLowerCase();
   const popSet = new Set(_POPULAR_ICONS);
   const pop = [], other = [];
   for (const n of _POPULAR_ICONS) if (!query || n.includes(query)) pop.push(n);
@@ -142,7 +181,7 @@ function _renderDropdown() {
   if (pop.length) {
     html += '<div class="lp-section-label">' + t('logo.popular') + '</div><div class="lp-grid">';
     for (const n of pop) {
-      const cls = (n === _selectedName ? ' lp-active' : '') + (idx === _highlightIdx ? ' lp-highlight' : '');
+      const cls = (n === inst.selectedName ? ' lp-active' : '') + (idx === inst.highlightIdx ? ' lp-highlight' : '');
       html += `<div class="lp-item${cls}" data-icon="${n}" data-idx="${idx}"><img class="lp-thumb" src="${_esc(logoUrl(_ICON_URL(n)))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span class="lp-label">${_esc(n)}</span></div>`;
       idx++;
     }
@@ -151,7 +190,7 @@ function _renderDropdown() {
   if (capped.length) {
     html += '<div class="lp-section-label">' + t('logo.other') + '</div><div class="lp-grid">';
     for (const n of capped) {
-      const cls = (n === _selectedName ? ' lp-active' : '') + (idx === _highlightIdx ? ' lp-highlight' : '');
+      const cls = (n === inst.selectedName ? ' lp-active' : '') + (idx === inst.highlightIdx ? ' lp-highlight' : '');
       html += `<div class="lp-item${cls}" data-icon="${n}" data-idx="${idx}"><img class="lp-thumb" src="${_esc(logoUrl(_ICON_URL(n)))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span class="lp-label">${_esc(n)}</span></div>`;
       idx++;
     }
@@ -164,7 +203,7 @@ function _renderDropdown() {
   }
   if (!pop.length && !capped.length) {
     html += query
-      ? `<div class="lp-empty">${t('logo.noMatch', {query: _esc(query)})}</div><div class="lp-custom-hint">${t('logo.customHint')}</div>`
+      ? `<div class="lp-empty">${t('logo.noMatch', {query})}</div><div class="lp-custom-hint">${t('logo.customHint')}</div>`
       : '<div class="lp-empty">' + t('logo.loading') + '</div>';
   }
 
@@ -177,107 +216,117 @@ function _renderDropdown() {
   while (frag.firstChild) dd.appendChild(frag.firstChild);
 
   for (const el of dd.querySelectorAll('.lp-item'))
-    el.addEventListener('click', () => _selectIcon(el.dataset.icon));
+    el.addEventListener('click', () => _selectIcon(inst, el.dataset.icon));
 }
 
-function _selectIcon(name) {
-  _selectedName = name;
-  _customUrl = '';
-  _closeDropdown();
-  _syncUI();
+function _selectIcon(inst, name) {
+  inst.selectedName = name;
+  inst.customUrl = '';
+  _closeDropdown(inst);
+  _syncUI(inst);
 }
 
-function _syncUI() {
-  const placeholder = document.getElementById('logoPickerPlaceholder');
-  const img = document.getElementById('logoPickerPreviewImg');
-  const clear = document.getElementById('logoPickerClear');
-  const hidden = document.getElementById('provLogo');
-  const input = document.getElementById('logoPickerInput');
+function _syncUI(inst) {
+  const ids = _ids(inst.prefix);
+  const placeholder = document.getElementById(ids.placeholder);
+  const img = document.getElementById(ids.preview);
+  const clear = document.getElementById(ids.clear);
+  const hidden = document.getElementById(inst.hiddenId);
+  const input = document.getElementById(ids.input);
 
-  const url = _selectedName ? _ICON_URL(_selectedName) : _customUrl;
+  const url = inst.selectedName ? _ICON_URL(inst.selectedName) : inst.customUrl;
   if (url) {
-    img.src = logoUrl(url);
-    img.style.display = '';
+    if (img) {
+      img.src = logoUrl(url);
+      img.style.display = '';
+    }
     if (placeholder) placeholder.style.display = 'none';
-    clear.style.display = '';
+    if (clear) clear.style.display = '';
     if (hidden) hidden.value = url;
-    if (input && !_pickerOpen) input.value = _selectedName || _customUrl;
+    if (input && !inst.open) input.value = inst.selectedName || inst.customUrl;
   } else {
-    img.src = '';
-    img.style.display = 'none';
+    if (img) {
+      img.src = '';
+      img.style.display = 'none';
+    }
     if (placeholder) placeholder.style.display = '';
-    clear.style.display = 'none';
+    if (clear) clear.style.display = 'none';
     if (hidden) hidden.value = '';
-    if (input && !_pickerOpen) input.value = '';
+    if (input && !inst.open) input.value = '';
   }
 }
 
-function _onInput() {
-  const val = (document.getElementById('logoPickerInput')?.value || '').trim();
+function _onInput(inst) {
+  const ids = _ids(inst.prefix);
+  const val = (document.getElementById(ids.input)?.value || '').trim();
   if (!val) {
     // Emptying the input is the operator deleting the chosen or custom URL,
     // not just a search with no matches; keep the hidden value in step so a
-    // save clears the provider's stored logo.
-    _selectedName = '';
-    _customUrl = '';
-    _highlightIdx = -1;
-    _syncUI();
-    if (_pickerOpen) _renderDropdown();
+    // save clears the stored logo.
+    inst.selectedName = '';
+    inst.customUrl = '';
+    inst.highlightIdx = -1;
+    _syncUI(inst);
+    if (inst.open) _renderDropdown(inst);
     return;
   }
   if (val.startsWith('http://') || val.startsWith('https://') || val.startsWith('data:')) {
-    _selectedName = '';
-    _customUrl = val;
-    _syncUI();
-    _closeDropdown();
+    inst.selectedName = '';
+    inst.customUrl = val;
+    _syncUI(inst);
+    _closeDropdown(inst);
     return;
   }
-  _selectedName = '';
-  _customUrl = '';
-  _highlightIdx = -1;
+  inst.selectedName = '';
+  inst.customUrl = '';
+  inst.highlightIdx = -1;
   // Keep the dropdown's search text; _syncUI only rewrites the input while
   // the dropdown is closed, so the preview and hidden value clear without
   // disturbing what is being typed.
-  if (_pickerOpen) _syncUI();
-  if (!_pickerOpen) _openDropdown();
+  if (inst.open) _syncUI(inst);
+  if (!inst.open) _openDropdown(inst);
   else {
-    _renderDropdown();
-    if (!_allIcons || !_allIcons.length) _fetchAllIcons().then(() => { if (_pickerOpen) _renderDropdown(); });
+    _renderDropdown(inst);
+    if (!_allIcons || !_allIcons.length) _fetchAllIcons().then(() => { if (inst.open) _renderDropdown(inst); });
   }
 }
 
-function _onClear(e) {
+function _onClear(inst, e) {
   e.stopPropagation();
-  _selectedName = '';
-  _customUrl = '';
-  _closeDropdown();
-  _syncUI();
+  inst.selectedName = '';
+  inst.customUrl = '';
+  _closeDropdown(inst);
+  _syncUI(inst);
 }
 
-function _onKeydown(e) {
-  if (!_pickerOpen) {
-    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); _openDropdown(); }
+function _onKeydown(inst, e) {
+  const ids = _ids(inst.prefix);
+  if (!inst.open) {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); _openDropdown(inst); }
     return;
   }
-  const items = document.querySelectorAll('#logoPickerDropdown .lp-item');
+  const items = document.querySelectorAll(`#${ids.dropdown} .lp-item`);
   const count = items.length;
-  if (e.key === 'ArrowDown') { e.preventDefault(); _highlightIdx = Math.min(_highlightIdx + 1, count - 1); _renderDropdown(); _scroll(); }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); _highlightIdx = Math.max(_highlightIdx - 1, 0); _renderDropdown(); _scroll(); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); inst.highlightIdx = Math.min(inst.highlightIdx + 1, count - 1); _renderDropdown(inst); _scroll(inst); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); inst.highlightIdx = Math.max(inst.highlightIdx - 1, 0); _renderDropdown(inst); _scroll(inst); }
   else if (e.key === 'Enter') {
     e.preventDefault();
-    if (_highlightIdx >= 0 && _highlightIdx < count) _selectIcon(items[_highlightIdx].dataset.icon);
+    if (inst.highlightIdx >= 0 && inst.highlightIdx < count) _selectIcon(inst, items[inst.highlightIdx].dataset.icon);
     else {
-      const val = document.getElementById('logoPickerInput')?.value?.trim();
+      const val = document.getElementById(ids.input)?.value?.trim();
       if (val) {
         const all = (_allIcons || []).concat(_POPULAR_ICONS);
-        if (all.includes(val)) { _selectIcon(val); return; }
-        _customUrl = val; _selectedName = ''; _closeDropdown(); _syncUI();
+        if (all.includes(val)) { _selectIcon(inst, val); return; }
+        inst.customUrl = val; inst.selectedName = ''; _closeDropdown(inst); _syncUI(inst);
       }
     }
-  } else if (e.key === 'Escape') { e.preventDefault(); _closeDropdown(); }
+  } else if (e.key === 'Escape') { e.preventDefault(); _closeDropdown(inst); }
 }
 
-function _scroll() {
-  document.getElementById('logoPickerDropdown')?.querySelector('.lp-highlight')?.scrollIntoView({ block: 'nearest' });
+function _scroll(inst) {
+  const ids = _ids(inst.prefix);
+  document.getElementById(ids.dropdown)?.querySelector('.lp-highlight')?.scrollIntoView({ block: 'nearest' });
 }
-function _esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+export { _ICON_URL, _ICON_SRC };

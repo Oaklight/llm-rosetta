@@ -86,7 +86,13 @@ _GROUP_SHARED_KEYS: tuple[str, ...] = (
 #: The keys only a group may declare: its label, its logo, its channels, and
 #: the shared keys above.  Typed faces are added from the model-type registry
 #: because their spelling is descriptor-driven.
-_GROUP_BASE_KEYS: tuple[str, ...] = ("label", "logo", "channels", *_GROUP_SHARED_KEYS)
+_GROUP_BASE_KEYS: tuple[str, ...] = (
+    "label",
+    "logo",
+    "logo_dark",
+    "channels",
+    *_GROUP_SHARED_KEYS,
+)
 
 #: The keys one channel may declare.  A channel owns its endpoint, not the
 #: account: it may name a shim/format, a host, its catalogue path, URL
@@ -351,6 +357,9 @@ def _compile_group(
     logo = group.get("logo")
     if logo is not None:
         logo = _non_empty_text(logo, f"{where}.logo")
+    logo_dark = group.get("logo_dark")
+    if logo_dark is not None:
+        logo_dark = _non_empty_text(logo_dark, f"{where}.logo_dark")
     raw_channels = _mapping(group.get("channels"), f"{where}.channels")
     if not raw_channels:
         raise ValueError(f"{where}.channels must declare at least one channel")
@@ -377,6 +386,7 @@ def _compile_group(
     compilation.groups[group_id] = {
         "label": label,
         "logo": logo,
+        "logo_dark": logo_dark,
         "models_path": group.get("models_path"),
         "channels": channel_metadata,
         "typed_faces": typed_faces,

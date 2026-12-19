@@ -21,6 +21,7 @@
  */
 
 import { t } from '../core/i18n.js';
+import { logoMarkup, applyLogoVariant } from './provider-logo.js';
 import { safeUrl } from '../core/html.js';
 
 const _VIEW_KEY = 'provider-type-view';
@@ -205,9 +206,11 @@ export function createTypePicker(cfg) {
       cfg.label.classList.toggle('tp-placeholder', !entry && !state.selected);
     }
     if (cfg.logo) {
-      const logo = entry && entry.root.logo;
-      if (logo) { cfg.logo.src = logo; cfg.logo.style.display = ''; }
-      else { cfg.logo.src = ''; cfg.logo.style.display = 'none'; }
+      const root = entry && entry.root;
+      if (root && (root.logo || root.logo_dark)) {
+        applyLogoVariant(cfg.logo, root.logo, root.logo_dark);
+        cfg.logo.style.display = '';
+      } else { cfg.logo.src = ''; cfg.logo.style.display = 'none'; }
     }
   }
 
@@ -219,7 +222,7 @@ export function createTypePicker(cfg) {
     const ownsSelection = !!selectedRoot && selectedRoot === root;
     const rootValue = ownsSelection ? state.selected : root.defaultValue;
     let html = `<div class="tp-item tp-root${ownsSelection ? ' tp-active' : ''}" role="option" tabindex="-1" aria-selected="${ownsSelection}" data-value="${_esc(rootValue)}">`
-      + _logoHtml(root.logo)
+      + _logoHtml(root.logo, root.logo_dark)
       + `<span class="tp-name">${_esc(root.label)}</span></div>`;
     if (state.view === 'tree' && root.children && root.children.length) {
       const last = root.children.length - 1;
@@ -292,11 +295,11 @@ export function createTypePicker(cfg) {
     }
   }
 
-  function _logoHtml(logo) {
+  function _logoHtml(logo, logoDark = '') {
     // On load failure (e.g. a cross-origin logo blocked by CORP) fall back to
     // the same dashed placeholder used for logo-less roots.
-    return logo
-      ? `<img class="tp-logo" src="${_esc(safeUrl(logo))}" alt="" loading="lazy" onerror="this.classList.add('tp-logo-empty');this.removeAttribute('src')">`
+    return (logo || logoDark)
+      ? logoMarkup({logo, logo_dark: logoDark}, 'tp-logo')
       : '<span class="tp-logo tp-logo-empty" aria-hidden="true"></span>';
   }
 
