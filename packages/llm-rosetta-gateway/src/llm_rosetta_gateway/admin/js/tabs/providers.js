@@ -4355,6 +4355,7 @@ function toggleProvider(name, desired) {
     done: (value) => {
       showToast(`${name}: ${t(value ? 'provider.enabled' : 'provider.disabled')}`);
       _refreshProvidersSoon();
+      if (value) setTimeout(() => window.refreshProviderQuota?.(name), 600);
     },
   });
 }

@@ -496,6 +496,7 @@ class _Config:
         self.provider_types = {n: "chat_completions" for n in providers}
         self.provider_shim_names: dict[str, str] = {}
         self._raw_providers: dict[str, Any] = {}
+        self.raw_providers: dict[str, Any] = {}
         self.models: dict[str, Any] = {}
         self.model_upstream_names: dict[str, Any] = {}
 
@@ -1574,3 +1575,19 @@ async def test_a_rate_limited_sign_in_writes_no_row(tmp_path, monkeypatch):
     # The failures that earned the block are already recorded; a blocked
     # request from an unauthenticated caller must not add another row.
     assert await _event_types(app.test_ops_log) == []
+
+
+async def test_provider_quota_reads_a_disabled_provider(monkeypatch) -> None:
+    seen: list[tuple[str, bool]] = []
+
+    async def read(config: Any, name: str, *, force: bool = False) -> dict[str, Any]:
+        seen.append((name, force))
+        return {"provider": name, "supported": True, "status": "ok"}
+
+    monkeypatch.setattr("llm_rosetta_gateway.quota.service.read_provider_quota", read)
+    config = _Config({})
+    config.raw_providers = {"off": {"enabled": False}}
+
+    response = await quota.get_provider_quota(_quota_request(config, "off"), "off")
+
+    assert response.status_code == 200

@@ -13,9 +13,9 @@ import { quotaWindowLabel } from './core/quota-window.js';
   const lastTry = {};
   const inflight = {};
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} }
-  async function fetchQuota(name){
+  async function fetchQuota(name, probe){
     try{
-      const r = await fetch(`/admin/api/config/providers/${encodeURIComponent(name)}/quota`);
+      const r = await fetch(`/admin/api/config/providers/${encodeURIComponent(name)}/quota${probe ? '?refresh=1' : ''}`);
       const d = await r.json();
       if(!d.supported) return null;
       for(const cred of (d.credentials||[])){
@@ -27,12 +27,12 @@ import { quotaWindowLabel } from './core/quota-window.js';
   }
   // Return the cached windows now; refresh in the background when stale.
   // A failed refresh keeps the previous value.
-  async function refresh(name, force){
+  async function refresh(name, force, probe){
     if(inflight[name]) return inflight[name];
     if(!force && Date.now() - (lastTry[name]||0) < REFRESH_MS) return false;
     lastTry[name] = Date.now();
     inflight[name] = (async()=>{
-      const wins = await fetchQuota(name);
+      const wins = await fetchQuota(name, probe);
       delete inflight[name];
       if(!wins) return false;
       store[name] = {windows: wins, ts: Date.now()};
@@ -119,4 +119,8 @@ import { quotaWindowLabel } from './core/quota-window.js';
     } else setTimeout(waitForGrid, 300);
   }
   waitForGrid();
+  // A provider that was just switched on is probed at once, not on the next tick.
+  window.refreshProviderQuota = async function(name){
+    if(await refresh(name, true, true)) for(const [host, n, cell] of targets()) if(n===name) paint(host, n, cell);
+  };
 })();
