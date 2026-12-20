@@ -4,15 +4,42 @@ import { quotaWindowLabel } from './core/quota-window.js';
 
 
 (function(){
-  const cache = {};
+  // Last good reading per provider, kept in localStorage so a reload, a failed
+  // probe or a slow response still shows the most recent numbers.
+  const KEY = 'llmr.quota.v1';
+  const REFRESH_MS = 60000;
+  let store = {};
+  try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) { store = {}; }
+  const lastTry = {};
+  const inflight = {};
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} }
   async function fetchQuota(name){
     try{
       const r = await fetch(`/admin/api/config/providers/${encodeURIComponent(name)}/quota`);
       const d = await r.json();
       if(!d.supported) return null;
-      const cred = (d.credentials||[])[0];
-      return cred?.reading?.windows || null;
+      for(const cred of (d.credentials||[])){
+        const w = cred?.reading?.windows;
+        if(w && w.length) return w;
+      }
+      return null;
     }catch(e){ return null; }
+  }
+  // Return the cached windows now; refresh in the background when stale.
+  // A failed refresh keeps the previous value.
+  async function refresh(name, force){
+    if(inflight[name]) return inflight[name];
+    if(!force && Date.now() - (lastTry[name]||0) < REFRESH_MS) return false;
+    lastTry[name] = Date.now();
+    inflight[name] = (async()=>{
+      const wins = await fetchQuota(name);
+      delete inflight[name];
+      if(!wins) return false;
+      store[name] = {windows: wins, ts: Date.now()};
+      save();
+      return true;
+    })();
+    return inflight[name];
   }
   function winColor(name){
     const n=(name||"").toLowerCase();
@@ -35,28 +62,35 @@ import { quotaWindowLabel } from './core/quota-window.js';
     }).join('');
     return `<div class="pc-quota-compact" title="${tip.replace(/"/g,'&quot;')}"><div class="pc-quota-bars">${detail}</div></div>`;
   }
-  async function injectAll(){
+  function paint(host, name, replaceCell){
+    const wins = store[name]?.windows;
+    const html = wins ? renderCompact(wins) : "";
+    const old = host.querySelector('.pc-quota-compact');
+    if(!html){ return; }
+    if(replaceCell){ if(host.innerHTML !== html) host.innerHTML = html; return; }
+    if(old){ if(old.outerHTML !== html) old.outerHTML = html; return; }
+    const anchor = host.querySelector('.pc-badges');
+    if(anchor) anchor.insertAdjacentHTML('afterend', html);
+  }
+  function targets(){
+    const out = [];
     for(const card of document.querySelectorAll('.provider-card')){
-      if(card.querySelector('.pc-quota-compact')) continue;
-      const name=card.querySelector('.pc-name-text')?.innerText.trim();
-      if(!name) continue;
-      let wins=cache[name];
-      if(wins===undefined){ wins=await fetchQuota(name); cache[name]=wins; }
-      if(!wins||!wins.length) continue;
-      const html=renderCompact(wins);
-      const anchor=card.querySelector('.pc-badges');
-      if(anchor) anchor.insertAdjacentHTML('afterend', html);
+      const name = card.querySelector('.pc-name-text')?.innerText.trim();
+      if(name) out.push([card, name, false]);
     }
     for(const row of document.querySelectorAll('#providerTable tr.provider-row')){
-      const cell=row.querySelector('.pc-col-quota');
-      if(!cell || cell.querySelector('.pc-quota-compact')) continue;
-      const name=row.querySelector('.pc-name-text')?.innerText.trim();
-      if(!name) continue;
-      let wins=cache[name];
-      if(wins===undefined){ wins=await fetchQuota(name); cache[name]=wins; }
-      if(!wins||!wins.length) continue;
-      cell.innerHTML=renderCompact(wins);
+      const cell = row.querySelector('.pc-col-quota');
+      const name = row.querySelector('.pc-name-text')?.innerText.trim();
+      if(cell && name) out.push([cell, name, true]);
     }
+    return out;
+  }
+  async function injectAll(force){
+    const items = targets();
+    for(const [host, name, cell] of items) paint(host, name, cell);   // cached values first
+    const names = [...new Set(items.map(i=>i[1]))];
+    const changed = await Promise.all(names.map(n=>refresh(n, force===true)));
+    if(changed.some(Boolean)) for(const [host, name, cell] of targets()) paint(host, name, cell);
   }
   const css = `.pc-quota-compact{font-size:10px;color:var(--text-dim);margin:2px 0 0;cursor:default}
 .pc-quota-bars{margin-top:1px}
@@ -78,9 +112,10 @@ import { quotaWindowLabel } from './core/quota-window.js';
       let injecting=false;
       const onMut=()=>{ if(injecting) return; injecting=true; injectAll(); setTimeout(()=>{ injecting=false; }, 200); };
       const obs=new MutationObserver(onMut);
-      obs.observe(grid,{childList:true});
-      if(list) obs.observe(list,{childList:true});
+      obs.observe(grid,{childList:true,subtree:true});
+      if(list) obs.observe(list,{childList:true,subtree:true});
       injectAll(); setTimeout(injectAll, 1200);
+      setInterval(()=>{ if(!document.hidden) injectAll(true); }, REFRESH_MS);
     } else setTimeout(waitForGrid, 300);
   }
   waitForGrid();
