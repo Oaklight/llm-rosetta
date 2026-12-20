@@ -118,3 +118,17 @@ export function blockRow(block, t) {
   const until = new Date(block.until).toLocaleString();
   return { tone: 'warn', text: t('quota.blocked', { until, reason }) };
 }
+
+/**
+ * The windows to draw on a card from one `/quota` payload: those of the first
+ * credential that has any.  `null` when the provider is unsupported or no
+ * credential has read a window yet, so a caller keeps what it last had.
+ */
+export function quotaWindows(payload) {
+  if (!payload || !payload.supported) return null;
+  for (const cred of payload.credentials || []) {
+    const windows = cred && cred.reading && cred.reading.windows;
+    if (windows && windows.length) return windows;
+  }
+  return null;
+}

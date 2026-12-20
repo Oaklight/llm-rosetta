@@ -34,3 +34,12 @@ export function quotaWindowLabel(name, short, t) {
   if (!kind) return String(name || '');
   return t(`quota.window.${kind}${short ? '.short' : ''}`);
 }
+
+/** Bar colour class for one window: red when nearly spent, else by its kind. */
+export function quotaBarClass(name, usedPercent) {
+  if (usedPercent >= 90) return 'red';
+  const kind = quotaWindowKind(name);
+  if (kind === 'h5' || kind === 'balance') return 'green';
+  if (kind === 'd7' || kind === 'w1' || kind === 'opus_week' || kind === 'sonnet_week') return 'gold';
+  return 'blue';
+}

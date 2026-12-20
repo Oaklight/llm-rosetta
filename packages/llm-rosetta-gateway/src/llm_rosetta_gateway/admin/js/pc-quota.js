@@ -1,6 +1,8 @@
 import { cssValue } from './core/html.js';
 import { t } from './core/i18n.js';
-import { quotaWindowLabel } from './core/quota-window.js';
+import { quotaWindowLabel, quotaBarClass } from './core/quota-window.js';
+import { quotaWindows } from './core/quota-lines.js';
+import { storageGetJson, storageSetJson } from './core/storage.js';
 
 
 (function(){
@@ -8,21 +10,14 @@ import { quotaWindowLabel } from './core/quota-window.js';
   // probe or a slow response still shows the most recent numbers.
   const KEY = 'llmr.quota.v1';
   const REFRESH_MS = 60000;
-  let store = {};
-  try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) { store = {}; }
+  const store = storageGetJson(KEY, {}) || {};
   const lastTry = {};
   const inflight = {};
-  function save(){ try { localStorage.setItem(KEY, JSON.stringify(store)); } catch(e) {} }
+  function save(){ storageSetJson(KEY, store); }
   async function fetchQuota(name, probe){
     try{
       const r = await fetch(`/admin/api/config/providers/${encodeURIComponent(name)}/quota${probe ? '?refresh=1' : ''}`);
-      const d = await r.json();
-      if(!d.supported) return null;
-      for(const cred of (d.credentials||[])){
-        const w = cred?.reading?.windows;
-        if(w && w.length) return w;
-      }
-      return null;
+      return quotaWindows(await r.json());
     }catch(e){ return null; }
   }
   // Return the cached windows now; refresh in the background when stale.
@@ -41,12 +36,6 @@ import { quotaWindowLabel } from './core/quota-window.js';
     })();
     return inflight[name];
   }
-  function winColor(name){
-    const n=(name||"").toLowerCase();
-    if(n.includes("5 hour") || n.includes("balance")) return "#1a7f37";
-    if(n.includes("7 days") || n.includes("week")) return "#c79c2a";
-    return "#2b6ef2";
-  }
   function renderCompact(windows){
     if(!windows||!windows.length) return "";
     const avail = windows.filter(w=>w.used_percent!=null);
@@ -54,7 +43,7 @@ import { quotaWindowLabel } from './core/quota-window.js';
     const tip = avail.map(w=>t('quota.window.tip', {name: quotaWindowLabel(w.name, false, t), percent: Math.round(w.used_percent), date: w.resets_at?new Date(w.resets_at).toLocaleDateString():"—"})).join("&#10;");
     const detail = avail.map(w=>{
       const used=Math.round(w.used_percent);
-      const cls = used>=90 ? "red" : w.name.toLowerCase().includes("5 hour")||w.name.toLowerCase().includes("balance") ? "green" : w.name.toLowerCase().includes("7") ? "gold" : "blue";
+      const cls = quotaBarClass(w.name, used);
       const isList = !!document.getElementById('providerTable')?.offsetParent;
     // list bars: minimal label
       const label=quotaWindowLabel(w.name, isList, t);
@@ -92,19 +81,6 @@ import { quotaWindowLabel } from './core/quota-window.js';
     const changed = await Promise.all(names.map(n=>refresh(n, force===true)));
     if(changed.some(Boolean)) for(const [host, name, cell] of targets()) paint(host, name, cell);
   }
-  const css = `.pc-quota-compact{font-size:10px;color:var(--text-dim);margin:2px 0 0;cursor:default}
-.pc-quota-bars{margin-top:1px}
-.q-microbar{display:inline-flex;gap:1px;align-items:center;height:6px;flex-shrink:0}
-.pc-quota-bars .q-row{display:flex;align-items:center;gap:4px;margin:0;font-size:10px;color:var(--text-dim);line-height:1.3}
-.pc-quota-bars .q-row span:first-child{width:44px;flex-shrink:0}
-.pc-quota-bars .q-bar{flex:1;height:2px;background:var(--hairline);border-radius:99px;overflow:hidden;position:relative}
-.pc-quota-bars .q-bar i{position:absolute;inset:0;transform-origin:left}
-.pc-quota-bars .q-bar.green i{background:#1a7f37}
-.pc-quota-bars .q-bar.gold i{background:#c79c2a}
-.pc-quota-bars .q-bar.blue i{background:#2b6ef2}
-.pc-quota-bars .q-bar.red i{background:#d33}
-.provider-card{position:relative}`;
-  const st=document.createElement('style'); st.textContent=css; document.documentElement.appendChild(st);
   function waitForGrid(){
     const grid=document.getElementById('providerGrid');
     const list=document.getElementById('providerTable');

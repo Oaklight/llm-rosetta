@@ -49,3 +49,14 @@ test('the quota bar script renders labels through the helper', () => {
   assert.match(script, /t\('quota\.window\.tip'/);
   assert.match(script, /import \{ t \} from '\.\/core\/i18n\.js'/);
 });
+
+import { quotaBarClass } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/quota-window.js';
+
+test('quotaBarClass: red when nearly spent, else by window kind', () => {
+  assert.equal(quotaBarClass('5 hours', 95), 'red');
+  assert.equal(quotaBarClass('5 hours', 10), 'green');
+  assert.equal(quotaBarClass('balance', 10), 'green');
+  assert.equal(quotaBarClass('7 days', 10), 'gold');
+  assert.equal(quotaBarClass('Opus week', 10), 'gold');
+  assert.equal(quotaBarClass('custom', 10), 'blue');
+});
