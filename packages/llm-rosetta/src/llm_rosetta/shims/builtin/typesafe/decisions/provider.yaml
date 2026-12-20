@@ -21,3 +21,4 @@ logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/typesa
 connection:
   base_url: https://api.typesafe.ai
   default_path: /v1/systemone
+  models_path: /v1/models
