@@ -32,6 +32,7 @@ import { initUpdates } from './updates.js';
 import { syncTopbarTitle } from './topbar.js';
 import { installThemeFallback, populateSchemeSelect } from './themes.js';
 import { parseHash, buildHash } from './route.js';
+import { storageGet, storageSet } from './storage.js';
 
 // A #dump/<id> link is its own screen in this app, so the session check that
 // guards every other screen guards it too.  Captured before any tab
@@ -549,8 +550,8 @@ document.querySelectorAll('.modal-overlay').forEach(m => bindScrimDismiss(m, clo
   const KEY = 'llm-rosetta-clock';
   const ZONE_KEY = 'llm-rosetta-clock-zone';
   const state = { source: 'server', offsetMs: 0, offsetMin: null, zoneName: null, showName: false };
-  try { if (localStorage.getItem(KEY) === 'local') state.source = 'local'; } catch { /* private window */ }
-  try { state.showName = localStorage.getItem(ZONE_KEY) === 'name'; } catch { /* private window */ }
+  if (storageGet(KEY) === 'local') state.source = 'local';
+  state.showName = storageGet(ZONE_KEY) === 'name';
 
   /** `offsetMin` as `GMT+8` / `GMT-5` / `GMT+5:30`. */
   function offsetLabel(offsetMin) {
@@ -593,13 +594,13 @@ document.querySelectorAll('.modal-overlay').forEach(m => bindScrimDismiss(m, clo
 
   window.toggleClockSource = () => {
     state.source = state.source === 'local' ? 'server' : 'local';
-    try { localStorage.setItem(KEY, state.source); } catch { /* private window */ }
+    storageSet(KEY, state.source);
     updateLabel();
     tick();
   };
   window.toggleClockZone = () => {
     state.showName = !state.showName;
-    try { localStorage.setItem(ZONE_KEY, state.showName ? 'name' : 'offset'); } catch { /* private window */ }
+    storageSet(ZONE_KEY, state.showName ? 'name' : 'offset');
     tick();
   };
   window.updateClockLabel = () => { updateLabel(); tick(); };
