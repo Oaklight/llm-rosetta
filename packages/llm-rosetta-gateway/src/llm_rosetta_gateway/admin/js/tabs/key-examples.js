@@ -10,6 +10,7 @@
 // gateway itself runs, so a sample cannot describe a call it would refuse.
 
 import { S } from '../core/state.js';
+import { storageGet, storageSet } from '../core/storage.js';
 import { t, typeLabel } from '../core/i18n.js';
 import { api, esc, copyText } from '../core/utils.js';
 import { jsArg } from '../core/html.js';
@@ -93,7 +94,7 @@ function _open() {
 
 function toggleAccessPanel() {
   S._accessOpen = !_open();
-  try { localStorage.setItem(OPEN_KEY, S._accessOpen ? '1' : '0'); } catch { /* private window */ }
+  storageSet(OPEN_KEY, S._accessOpen ? '1' : '0');
   _applyOpen();
 }
 
@@ -286,9 +287,7 @@ S._exampleLang = S._exampleLang || 'shell';
 S._examplePlatform = S._examplePlatform || 'unix';
 /** Collapsed until the reader opens it: the panel is for setting a tool up
  *  once, and it is the tallest thing on a tab whose job is the key list. */
-try {
-  S._accessOpen = localStorage.getItem(OPEN_KEY) === '1';
-} catch { S._accessOpen = false; }
+S._accessOpen = storageGet(OPEN_KEY) === '1';
 
 Object.assign(window, {
   loadKeyExamples, renderKeyExamples, setAccessDialect, toggleAccessPanel,

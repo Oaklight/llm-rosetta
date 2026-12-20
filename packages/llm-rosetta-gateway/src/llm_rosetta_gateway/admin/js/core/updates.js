@@ -9,6 +9,7 @@
  */
 
 import { S } from './state.js';
+import { storageGet, storageSet } from './storage.js';
 import { t } from './i18n.js';
 import { api, showToast, openModal, closeModal, confirmDialog, esc } from './utils.js';
 import { safeUrl } from './html.js';
@@ -24,11 +25,11 @@ let _changelog = {lang: null, markdown: ''};
 let _shownVersion = '';
 
 function _seen() {
-  try { return localStorage.getItem(SEEN_KEY) || ''; } catch { return ''; }
+  return storageGet(SEEN_KEY);
 }
 
 function _markSeen(version) {
-  try { localStorage.setItem(SEEN_KEY, version); } catch { /* private window */ }
+  storageSet(SEEN_KEY, version);
 }
 
 function _target() {
