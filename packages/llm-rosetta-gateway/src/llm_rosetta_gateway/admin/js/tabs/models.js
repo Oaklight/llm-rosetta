@@ -1861,9 +1861,14 @@ function renderModels() {
   const sortNameEl = document.getElementById('sortName');
   const sortProviderEl = document.getElementById('sortProvider');
   const sortEnabledEl = document.getElementById('sortEnabled');
-  sortNameEl.className = 'sortable' + (S._modelSortKey === 'name' ? ` ${S._modelSortDir}` : '');
-  sortProviderEl.className = 'sortable' + (S._modelSortKey === 'provider' ? ` ${S._modelSortDir}` : '');
-  if (sortEnabledEl) sortEnabledEl.className = 'sortable' + (S._modelSortKey === 'enabled' ? ` ${S._modelSortDir}` : '');
+  // Toggle only the sort state: a header also carries its alignment class
+  // (`col-actions`), and rewriting `className` would drop it.
+  for (const [el, key] of [[sortNameEl, 'name'], [sortProviderEl, 'provider'], [sortEnabledEl, 'enabled']]) {
+    if (!el) continue;
+    el.classList.add('sortable');
+    el.classList.toggle('asc', S._modelSortKey === key && S._modelSortDir === 'asc');
+    el.classList.toggle('desc', S._modelSortKey === key && S._modelSortDir === 'desc');
+  }
   syncAriaSort([
     [sortNameEl, 'name'],
     [sortProviderEl, 'provider'],
