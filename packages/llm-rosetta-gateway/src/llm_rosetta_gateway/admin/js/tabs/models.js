@@ -5,7 +5,7 @@ import { filteredEmptyRowHtml } from '../core/empty.js';
 import { parseHash, buildHash } from '../core/route.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, openModal, closeModal, esc, confirmDialog, closeMenus, openMenu, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, flashTarget } from '../core/utils.js';
-import { syncAriaSort } from '../core/sort.js';
+import { syncAriaSort, setSortClass } from '../core/sort.js';
 import { syncChipState } from '../core/chips.js';
 import { initLogoSelect, setLogoSelectOptions, syncLogoSelect } from '../components/logo-select.js';
 import { logoMarkup } from '../components/provider-logo.js';
@@ -1861,13 +1861,8 @@ function renderModels() {
   const sortNameEl = document.getElementById('sortName');
   const sortProviderEl = document.getElementById('sortProvider');
   const sortEnabledEl = document.getElementById('sortEnabled');
-  // Toggle only the sort state: a header also carries its alignment class
-  // (`col-actions`), and rewriting `className` would drop it.
   for (const [el, key] of [[sortNameEl, 'name'], [sortProviderEl, 'provider'], [sortEnabledEl, 'enabled']]) {
-    if (!el) continue;
-    el.classList.add('sortable');
-    el.classList.toggle('asc', S._modelSortKey === key && S._modelSortDir === 'asc');
-    el.classList.toggle('desc', S._modelSortKey === key && S._modelSortDir === 'desc');
+    setSortClass(el, S._modelSortKey === key, S._modelSortDir);
   }
   syncAriaSort([
     [sortNameEl, 'name'],

@@ -132,3 +132,26 @@ test('sortByKey compares string values with localeCompare', () => {
   const out = sortByKey(items, {key: 'id', dir: 'asc', valueOf: x => x.id, labelOf: x => x.id});
   assert.deepEqual(out.map(x => x.id), ['A', 'b']);
 });
+
+import { setSortClass } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/sort.js';
+
+function fakeEl(cls) {
+  const set = new Set(cls);
+  return {
+    classList: {
+      add: (c) => set.add(c),
+      toggle: (c, on) => (on ? set.add(c) : set.delete(c)),
+      contains: (c) => set.has(c),
+    },
+    has: (c) => set.has(c),
+  };
+}
+
+test('setSortClass keeps the alignment class and tracks only the direction', () => {
+  const el = fakeEl(['col-actions']);
+  setSortClass(el, true, 'desc');
+  assert.ok(el.has('col-actions') && el.has('sortable') && el.has('desc') && !el.has('asc'));
+  setSortClass(el, false, 'desc');
+  assert.ok(el.has('col-actions') && el.has('sortable') && !el.has('desc') && !el.has('asc'));
+  setSortClass(null, true, 'asc');
+});

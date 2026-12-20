@@ -35,6 +35,7 @@ import { providerFormError } from '../core/form-validate.js';
 import { hoistControlState } from '../core/hoist-lock.js';
 import { isDialogPristine, markDialogPristine } from '../core/dialog.js';
 import { typeOptionHtml } from '../core/type-switch.js';
+import { setSortClass } from '../core/sort.js';
 import {
   readFace,
   faceSaveBlock,
@@ -2774,9 +2775,7 @@ function _syncProviderSortHeader() {
   const el = document.getElementById('providerSortShim');
   if (!el) return;
   const active = S._providerSortKey === 'shim';
-  el.classList.add('sortable');
-  el.classList.toggle('asc', active && S._providerSortDir === 'asc');
-  el.classList.toggle('desc', active && S._providerSortDir === 'desc');
+  setSortClass(el, active, S._providerSortDir);
   el.setAttribute('aria-sort', active
     ? (S._providerSortDir === 'desc' ? 'descending' : 'ascending')
     : 'none');

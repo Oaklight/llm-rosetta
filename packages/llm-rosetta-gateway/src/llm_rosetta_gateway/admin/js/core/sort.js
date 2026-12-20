@@ -24,6 +24,22 @@ export function syncAriaSort(headers, activeKey, dir) {
 }
 
 /**
+ * Mark a header as sortable and show its direction when it is the active one.
+ * Only the sort classes change: a header also carries its alignment class
+ * (`col-actions`, `col-num`), and rewriting `className` would drop it.
+ *
+ * @param {HTMLElement|null} el - The header cell.
+ * @param {boolean} active - Whether this header's key is the sorted one.
+ * @param {'asc'|'desc'} dir - The current direction.
+ */
+export function setSortClass(el, active, dir) {
+  if (!el) return;
+  el.classList.add('sortable');
+  el.classList.toggle('asc', active && dir === 'asc');
+  el.classList.toggle('desc', active && dir === 'desc');
+}
+
+/**
  * Order *items* by one key.  An empty *key* returns a copy in the server's
  * order, which is what the mobile "Default" option means.  Ties break on the
  * label in ascending order, so equal usage does not depend on which column
