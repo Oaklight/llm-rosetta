@@ -299,7 +299,7 @@ class _UsageMixin(_StoreState):
             "model_type, "
             "COUNT(*) as request_count, "
             f"{sums} "
-            "FROM request_log WHERE timestamp >= ?"
+            "FROM request_log WHERE timestamp >= ? AND status_code < 400"
         )
         params: list[Any] = [cutoff]
         if api_key_label:
@@ -372,7 +372,7 @@ class _UsageMixin(_StoreState):
             "COALESCE(SUM(cache_creation_tokens), 0), "
             "COALESCE(SUM(reasoning_tokens), 0), "
             "COALESCE(SUM(total_tokens), 0) "
-            f"FROM request_log WHERE timestamp >= ?{_and(vis_sql)}",
+            f"FROM request_log WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)}",
             (cutoff, *vis_params),
         )
         return {
@@ -670,7 +670,7 @@ class _UsageMixin(_StoreState):
         vis_sql, vis_params = self._visible("request_log", since=since)
         rows = await self._conn.execute_fetchall(
             f"SELECT {select} FROM request_log "
-            f"WHERE timestamp >= ?{_and(vis_sql)} "
+            f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
             "GROUP BY api_key_bucket, api_key_label, model_type",
             [*params, since, *vis_params],
         )
@@ -767,8 +767,8 @@ class _UsageMixin(_StoreState):
         # sum is that window's total for the model.
         vis_sql, vis_params = self._visible("request_log", since=since)
         rows = await self._conn.execute_fetchall(
-            f"SELECT {select} FROM request_log WHERE timestamp >= ?"
-            f"{_and(vis_sql)} "
+            f"SELECT {select} FROM request_log "
+            f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
             "GROUP BY model, model_type ORDER BY SUM(total_tokens) DESC, model",
             [*params, since, *vis_params],
         )

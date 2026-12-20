@@ -348,3 +348,64 @@ class TestTheDailyTable:
         assert table["totals"]["total_tokens"] == 0
         assert table["totals"]["request_count"] == 0
         assert table["totals"]["by_model_type"] == {}
+
+
+class TestFailedRequestsAreNotUsage:
+    """A request the upstream refused is not billed, so no usage view counts it.
+
+    The error-rate views read the same table and must keep the failed rows.
+    """
+
+    @staticmethod
+    def _row(entry_id: str, status_code: int, total: int) -> dict[str, Any]:
+        return {
+            "id": entry_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "model": "m",
+            "source_provider": "openai",
+            "target_provider": "openai",
+            "is_stream": False,
+            "status_code": status_code,
+            "duration_ms": 1.0,
+            "api_key_label": "k",
+            "api_key_bucket": "b",
+            "input_tokens": total,
+            "total_tokens": total,
+        }
+
+    @pytest.fixture()
+    async def mixed(self, pm):
+        await pm.insert_log_entries(
+            [
+                self._row("ok1", 200, 10),
+                self._row("ok2", 200, 5),
+                self._row("bad", 500, 99),
+            ]
+        )
+        return pm
+
+    async def test_the_daily_table_skips_failed_rows(self, mixed):
+        table = await mixed.query_token_usage_by_day(days=7)
+        (day,) = table["days"]
+        assert day["request_count"] == 2
+        assert day["total_tokens"] == 15
+        assert table["totals"]["total_tokens"] == 15
+
+    async def test_the_rolling_24h_sum_skips_failed_rows(self, mixed):
+        sums = await mixed.query_rolling_24h_tokens()
+        assert sums["total_tokens_24h"] == 15
+
+    async def test_the_per_model_and_per_key_views_skip_failed_rows(self, mixed):
+        by_model = (await mixed.query_usage_by_model())["groups"]
+        groups = (await mixed.query_usage_groups())["groups"]
+        for view in (by_model, groups):
+            (group,) = view
+            window = next(iter(group["windows"].values()))
+            assert window["request_count"] == 2
+            assert window["total_tokens"] == 15
+
+    async def test_the_error_count_still_sees_the_failed_row(self, mixed):
+        activity = await mixed.aggregate_daily_activity_from_log()
+        (day,) = activity.values()
+        assert day["request_count"] == 3
+        assert day["error_count"] == 1
