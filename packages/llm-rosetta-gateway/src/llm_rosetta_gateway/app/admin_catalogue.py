@@ -332,10 +332,67 @@ class GatewayCatalogue:
     async def read_provider_quota(
         self, config: Any, name: str, *, force: bool = False
     ) -> dict[str, Any]:
-        """Probe (or read the cached probe of) one provider's usage allowance."""
+        """Probe (or read the cached probe of) one provider's usage allowance.
+
+        A provider that is switched off is not in the served pool, yet its
+        allowance is still worth showing.  It is read from the last reading
+        the process holds; only an explicit refresh (the operator pressing
+        Quota) sends a probe upstream.
+        """
         from ..quota.service import read_provider_quota
 
-        return await read_provider_quota(config, name, force=force)
+        if name in getattr(config, "providers", {}):
+            return await read_provider_quota(config, name, force=force)
+        view, reason = self._disabled_quota_view(config, name)
+        if view is None:
+            return {
+                "provider": name,
+                "supported": False,
+                "status": "unsupported",
+                "reason": reason,
+                "credentials": [],
+            }
+        return await read_provider_quota(view, name, force=force, cached_only=not force)
+
+    @staticmethod
+    def _disabled_quota_view(config: Any, name: str) -> tuple[Any, str | None]:
+        """A one-provider view of *config* for reading a disabled entry's quota.
+
+        The provider is built the way the loader builds it, so its probe and
+        credential come out the same, but it joins no pool and no route.
+        """
+        from types import SimpleNamespace
+
+        from ..config.providers import build_provider_info
+        from ..config.resolve import resolve_provider_identities
+        from ..quota.service import bind_provider_quota
+
+        cfg = (getattr(config, "raw_providers", None) or {}).get(name)
+        if not isinstance(cfg, dict):
+            return None, "provider is not loaded"
+        try:
+            identities, shim_names = resolve_provider_identities({name: cfg})
+            pinfo = build_provider_info(
+                identities[name].format,
+                cfg,
+                global_proxy=getattr(config, "proxy", None),
+                shim_name=shim_names.get(name),
+                config_name=name,
+                credential_scope=getattr(config, "credential_scopes", {}).get(name),
+                data_dir=getattr(config, "data_dir", None),
+                quiet=True,
+            )
+            bind_provider_quota(name, pinfo)
+        except Exception as exc:  # noqa: BLE001 - the reason is shown to the operator
+            return None, str(exc)
+        return (
+            SimpleNamespace(
+                providers={name: pinfo},
+                _raw_providers={name: cfg},
+                provider_shim_names=shim_names,
+            ),
+            None,
+        )
 
     def provider_allowance(self, pinfo: Any) -> Any:
         """One provider's allowance as a yes/no and a comparable number."""

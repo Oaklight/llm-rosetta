@@ -1194,3 +1194,69 @@ class TestTheBalancePark:
         )
 
         assert QUOTA_STATE.provider_block(self.IDENTITY) is not None
+
+
+class TestCachedOnlyQuota:
+    """A switched-off provider is read from cache; only a refresh probes."""
+
+    def _setup(self, monkeypatch):
+        from llm_rosetta_gateway.quota import service as quota_service
+        from llm_rosetta_gateway.transport.provider_info import ProviderInfo
+
+        pinfo = ProviderInfo(
+            "deepseek--chat_completions",
+            api_key="sk-cached-only",
+            base_url="https://api.deepseek.com/v1",
+            auth_header_fn=lambda key: {"Authorization": f"Bearer {key}"},
+            url_template="{base_url}/chat/completions",
+        )
+
+        class _Probe:
+            id = "cached-only-probe"
+
+        sent: list[str] = []
+
+        async def _probe_one(pinfo_arg, probe, url, key, *, demote_at):
+            sent.append(key)
+            return QuotaReading(
+                probe=probe.id,
+                credential=credential_fingerprint(key),
+                status="ok",
+                windows=[QuotaWindow(name="balance", status="ok")],
+            )
+
+        monkeypatch.setattr(
+            quota_service,
+            "resolve_provider_probe",
+            lambda config, name: (_Probe(), "https://example.test/usage", None),
+        )
+        monkeypatch.setattr(quota_service, "_probe_one", _probe_one)
+        monkeypatch.setattr(quota_service, "_quota_declaration", lambda c, n: {})
+        return quota_service, SimpleNamespace(providers={"off": pinfo}), sent
+
+    def test_cached_only_sends_nothing_upstream(self, monkeypatch):
+        import asyncio
+
+        service, config, sent = self._setup(monkeypatch)
+
+        payload = asyncio.run(
+            service.read_provider_quota(config, "off", cached_only=True)
+        )
+
+        assert sent == []
+        assert payload["supported"] is True
+        assert payload["refreshed"] is False
+        assert payload["credentials"][0]["reading"] is None
+
+    def test_a_refresh_probes_and_a_later_cached_read_returns_it(self, monkeypatch):
+        import asyncio
+
+        service, config, sent = self._setup(monkeypatch)
+
+        asyncio.run(service.read_provider_quota(config, "off", force=True))
+        cached = asyncio.run(
+            service.read_provider_quota(config, "off", cached_only=True)
+        )
+
+        assert len(sent) == 1
+        assert cached["credentials"][0]["reading"]["status"] == "ok"

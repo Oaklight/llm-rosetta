@@ -31,7 +31,10 @@ async def get_provider_quota(request: Any, name: str) -> Response:
     config = _get_gateway_config(request)
     if config is None:
         return JSONResponse({"error": "No config loaded"}, status_code=500)
-    if name not in getattr(config, "providers", {}):
+    # A switched-off provider is not served, but its allowance is still read.
+    if name not in getattr(config, "providers", {}) and name not in (
+        getattr(config, "raw_providers", None) or {}
+    ):
         return JSONResponse({"error": f"Provider '{name}' not found"}, status_code=404)
 
     try:

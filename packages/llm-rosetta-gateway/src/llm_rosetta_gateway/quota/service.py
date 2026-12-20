@@ -491,6 +491,7 @@ async def read_provider_quota(
     *,
     force: bool = False,
     ttl: float = DEFAULT_TTL_SECONDS,
+    cached_only: bool = False,
 ) -> dict[str, Any]:
     """Return the normalized quota of every credential of a provider.
 
@@ -499,6 +500,8 @@ async def read_provider_quota(
         name: Provider config key.
         force: Ignore cached readings.
         ttl: Maximum age of a cached reading, in seconds.
+        cached_only: Report what was last read and send nothing upstream, so a
+            provider that is switched off is not probed by a page poll.
 
     Returns:
         A JSON-ready payload.  ``supported`` is ``False`` with a ``reason``
@@ -506,7 +509,7 @@ async def read_provider_quota(
         key, only its fingerprint.
     """
     pinfo = getattr(config, "providers", {}).get(name)
-    if pinfo is not None and _lane_reports_its_own_quota(pinfo):
+    if pinfo is not None and not cached_only and _lane_reports_its_own_quota(pinfo):
         # A keyless agent lane is its own quota source: the agent sends its
         # windows during a turn, or a declared local command prints them.
         # There is no key ring and no HTTP endpoint to probe.
@@ -537,6 +540,8 @@ async def read_provider_quota(
     keys = pinfo.key_ring.keys()
     refreshed = False
     for key in keys:
+        if cached_only:
+            continue
         credential = credential_fingerprint(key)
         cached = QUOTA_STATE.get_reading(probe.id, credential)
         if not force and cached is not None and QUOTA_STATE.reading_age(cached) < ttl:
