@@ -194,7 +194,9 @@ function _syncKeySortHeaders() {
   for (const key of ['label', 'created', 'last_used', 'requests', 'input', 'output', 'total']) {
     const el = document.getElementById('keySort' + key.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join(''));
     if (!el) continue;
-    el.className = 'sortable' + (S._keysSortKey === key ? ' ' + S._keysSortDir : '');
+    el.classList.add('sortable');
+    el.classList.toggle('asc', S._keysSortKey === key && S._keysSortDir === 'asc');
+    el.classList.toggle('desc', S._keysSortKey === key && S._keysSortDir === 'desc');
     headers.push([el, key]);
   }
   syncAriaSort(headers, S._keysSortKey, S._keysSortDir);

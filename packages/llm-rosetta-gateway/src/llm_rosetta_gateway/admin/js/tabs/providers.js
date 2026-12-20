@@ -2774,7 +2774,9 @@ function _syncProviderSortHeader() {
   const el = document.getElementById('providerSortShim');
   if (!el) return;
   const active = S._providerSortKey === 'shim';
-  el.className = 'sortable pc-col-shim' + (active ? ` ${S._providerSortDir}` : '');
+  el.classList.add('sortable');
+  el.classList.toggle('asc', active && S._providerSortDir === 'asc');
+  el.classList.toggle('desc', active && S._providerSortDir === 'desc');
   el.setAttribute('aria-sort', active
     ? (S._providerSortDir === 'desc' ? 'descending' : 'ascending')
     : 'none');
