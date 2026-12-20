@@ -731,6 +731,11 @@ tr:hover td { background: var(--surface-2); }
 #providerTable col.pc-w-actions { width: 184px; }
 #providerTable th, #providerTable td { padding: 5px 8px; vertical-align: middle; }
 #providerTable th:first-child, #providerTable td:first-child { padding-left: 12px; }
+/* The other columns are fixed (726px), and a fixed layout ignores cell
+   min-widths, so on a narrow content area the name column collapsed to 0 and
+   the logo landed on the shim text.  Floor the whole table instead: the name
+   column keeps 190px and `.table-scroll` scrolls sideways. */
+#providerTable { min-width: 916px; }
 #providerTable .pc-col-quota { font-size: 11px; color: var(--text-dim); }
 
 #providerTable .pc-col-quota .pc-quota-compact{font-size:9px;color:var(--text-dim);cursor:default}
