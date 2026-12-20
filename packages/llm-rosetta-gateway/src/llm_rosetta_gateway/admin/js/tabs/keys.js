@@ -2,7 +2,7 @@ import { S } from '../core/state.js';
 import { filteredEmptyRowHtml } from '../core/empty.js';
 import { t } from '../core/i18n.js';
 import { api, showToast, closeModal, openModal, esc, fmtTokens, confirmDialog, withBusyButton } from '../core/utils.js';
-import { syncAriaSort, sortByKey } from '../core/sort.js';
+import { syncAriaSort, sortByKey, setSortClass } from '../core/sort.js';
 import { createPager } from '../core/pager.js';
 import { jsArg, html, raw, render } from '../core/html.js';
 import { keysEmptyMessageKey } from '../core/posture.js';
@@ -194,9 +194,7 @@ function _syncKeySortHeaders() {
   for (const key of ['label', 'created', 'last_used', 'requests', 'input', 'output', 'total']) {
     const el = document.getElementById('keySort' + key.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join(''));
     if (!el) continue;
-    el.classList.add('sortable');
-    el.classList.toggle('asc', S._keysSortKey === key && S._keysSortDir === 'asc');
-    el.classList.toggle('desc', S._keysSortKey === key && S._keysSortDir === 'desc');
+    setSortClass(el, S._keysSortKey === key, S._keysSortDir);
     headers.push([el, key]);
   }
   syncAriaSort(headers, S._keysSortKey, S._keysSortDir);
