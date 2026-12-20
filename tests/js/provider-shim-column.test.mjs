@@ -35,7 +35,8 @@ test('the provider list table carries a sortable Shim column', () => {
   assert.match(HTML, /id="providerShimFilter"[^>]*onchange="setProviderShimFilter\(this\.value\)"/);
   const row = bodyOf(JS, 'const rowHtml = ([name, cfg]) => {');
   assert.match(row, /<td class="pc-col-shim"[^>]*><code>\$\{esc\(p\.shimName\)\}<\/code><\/td>/);
-  assert.match(CSS, /#providerTable col\.pc-w-shim \{ width: 170px; \}/);
+  assert.match(CSS, /--pc-w-shim: 170px;/);
+  assert.match(CSS, /#providerTable col\.pc-w-shim \{ width: var\(--pc-w-shim\); \}/);
   assert.ok(I18N.includes("'col.shim':'Shim'"), 'English header');
   assert.ok(I18N.includes("'col.shim':'\\u9002\\u914d\\u6a21\\u5757'"), 'Chinese header');
 });

@@ -723,19 +723,28 @@ tr:hover td { background: var(--surface-2); }
 #tab-keys .table-scroll:has(+ .pagination) { max-height: none; overflow-y: visible; }
 #keysTableEl td.key-id-cell code { font-family: var(--mono); }
 #keysTableEl th:last-child, #keysTableEl td.key-actions-cell { padding-right: 8px; }
-#providerTable col.pc-w-shim { width: 170px; }
-#providerTable col.pc-w-cap { width: 150px; }
-#providerTable col.pc-w-quota { width: 110px; }
-#providerTable col.pc-w-toggle { width: 72px; }
-#providerTable col.pc-w-num { width: 40px; }
-#providerTable col.pc-w-actions { width: 184px; }
+#providerTable {
+  --pc-w-shim: 170px; --pc-w-cap: 150px; --pc-w-quota: 110px;
+  --pc-w-toggle: 72px; --pc-w-num: 40px; --pc-w-actions: 184px;
+  --pc-w-name-min: 190px;
+}
+#providerTable col.pc-w-shim { width: var(--pc-w-shim); }
+#providerTable col.pc-w-cap { width: var(--pc-w-cap); }
+#providerTable col.pc-w-quota { width: var(--pc-w-quota); }
+#providerTable col.pc-w-toggle { width: var(--pc-w-toggle); }
+#providerTable col.pc-w-num { width: var(--pc-w-num); }
+#providerTable col.pc-w-actions { width: var(--pc-w-actions); }
 #providerTable th, #providerTable td { padding: 5px 8px; vertical-align: middle; }
 #providerTable th:first-child, #providerTable td:first-child { padding-left: 12px; }
 /* The other columns are fixed (726px), and a fixed layout ignores cell
    min-widths, so on a narrow content area the name column collapsed to 0 and
    the logo landed on the shim text.  Floor the whole table instead: the name
-   column keeps 190px and `.table-scroll` scrolls sideways. */
-#providerTable { min-width: 916px; }
+   column keeps `--pc-w-name-min` and `.table-scroll` scrolls sideways.  The
+   floor sums the column variables above, so a column change moves it too. */
+#providerTable {
+  min-width: calc(var(--pc-w-name-min) + var(--pc-w-shim) + var(--pc-w-cap)
+    + var(--pc-w-quota) + var(--pc-w-toggle) + var(--pc-w-num) + var(--pc-w-actions));
+}
 #providerTable .pc-col-quota { font-size: 11px; color: var(--text-dim); }
 
 #providerTable .pc-col-quota .pc-quota-compact{font-size:9px;color:var(--text-dim);cursor:default}
@@ -4189,3 +4198,17 @@ button.shim-update.unknown { color: var(--tag-warn); }
   text-align: left; padding: 6px 8px;
 }
 .scheme-option.active { background: var(--surface-2); color: var(--accent); font-weight: 500; }
+
+/* Provider quota bars (drawn by js/pc-quota.js). */
+.pc-quota-compact{font-size:10px;color:var(--text-dim);margin:2px 0 0;cursor:default}
+.pc-quota-bars{margin-top:1px}
+.q-microbar{display:inline-flex;gap:1px;align-items:center;height:6px;flex-shrink:0}
+.pc-quota-bars .q-row{display:flex;align-items:center;gap:4px;margin:0;font-size:10px;color:var(--text-dim);line-height:1.3}
+.pc-quota-bars .q-row span:first-child{width:44px;flex-shrink:0}
+.pc-quota-bars .q-bar{flex:1;height:2px;background:var(--hairline);border-radius:99px;overflow:hidden;position:relative}
+.pc-quota-bars .q-bar i{position:absolute;inset:0;transform-origin:left}
+.pc-quota-bars .q-bar.green i{background:#1a7f37}
+.pc-quota-bars .q-bar.gold i{background:#c79c2a}
+.pc-quota-bars .q-bar.blue i{background:#2b6ef2}
+.pc-quota-bars .q-bar.red i{background:#d33}
+.provider-card{position:relative}

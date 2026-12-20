@@ -172,3 +172,13 @@ test('a dated block keeps the dated sentence', () => {
   assert.ok(calls.some(([key]) => key === 'quota.blocked'));
   assert.ok(!calls.some(([key]) => key === 'quota.blockedPermanent'));
 });
+
+import { quotaWindows } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/quota-lines.js';
+
+test('quotaWindows takes the first credential that has windows', () => {
+  const w = [{ name: 'balance', used_percent: 10 }];
+  assert.deepEqual(quotaWindows({ supported: true, credentials: [{ reading: { status: 'error' } }, { reading: { windows: w } }] }), w);
+  assert.equal(quotaWindows({ supported: false, credentials: [] }), null);
+  assert.equal(quotaWindows({ supported: true, credentials: [{ reading: { windows: [] } }] }), null);
+  assert.equal(quotaWindows(null), null);
+});
