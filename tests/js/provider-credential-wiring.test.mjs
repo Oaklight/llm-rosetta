@@ -551,3 +551,10 @@ test('a sign-out that only removed the local record says the vendor session live
   assert.equal(enBody.split("'label.signOutLocalOnly'").length - 1, 1);
   assert.equal(zhBody.split("'label.signOutLocalOnly'").length - 1, 1);
 });
+
+test('a device sign-in shows its code with a copy button and no paste field', () => {
+  const src = source;
+  assert.match(src, /result\.display_code/);
+  assert.match(src, /iconButton\('copy'/);
+  assert.match(src, /input\.hidden = true/);
+});

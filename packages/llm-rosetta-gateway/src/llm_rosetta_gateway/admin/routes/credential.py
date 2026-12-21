@@ -300,7 +300,10 @@ async def begin_provider_login(request: Any, name: str) -> Response:
     # loopback redirect hands over a callback URL, Globus hands over a code on
     # its own page.  The exchange says which, in its own words, and the panel
     # labels the box with it instead of always asking for a URL.
-    for key in ("paste_label", "paste_placeholder"):
+    # A device flow also hands over a short code the operator types on the
+    # vendor page.  Only a short code meant for human eyes belongs under
+    # `display_code`: never a device code, verifier or token.
+    for key in ("paste_label", "paste_placeholder", "display_code"):
         text = exchange_field_text(result.get(key))
         if text is not None:
             payload[key] = text
