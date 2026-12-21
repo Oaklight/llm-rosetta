@@ -111,6 +111,64 @@ class UpstreamStream(ABC):
         """Release underlying transport resources."""
 
 
+class BufferedChatStream(UpstreamStream):
+    """Expose a completed Chat Completions response as parsed stream chunks.
+
+    Use this after a non-streaming lane has translated its native reply to
+    Chat Completions. The host still owns serialization and the SSE terminator.
+    Error responses retain their upstream status and body and emit no chunks.
+    """
+
+    def __init__(self, response: UpstreamResponse) -> None:
+        self._response = response
+        self.status_code = response.status_code
+
+    async def read_error(self) -> str:
+        return self._response.error_text
+
+    async def __aiter__(self) -> AsyncIterator[dict[str, Any]]:
+        if self.is_error:
+            return
+        body = self._response.body
+        if body is None:
+            raise ValueError("A successful Chat Completions response needs a body")
+        header = {
+            k: body[k]
+            for k in ("id", "created", "model", "system_fingerprint", "service_tier")
+            if k in body
+        }
+        header["object"] = "chat.completion.chunk"
+        deltas, finishes = [], []
+        for choice in body["choices"]:
+            delta = dict(choice["message"])
+            if delta.get("tool_calls"):
+                delta["tool_calls"] = [
+                    dict(call, index=i) for i, call in enumerate(delta["tool_calls"])
+                ]
+            first = {"index": choice["index"], "delta": delta, "finish_reason": None}
+            if "logprobs" in choice:
+                first["logprobs"] = choice["logprobs"]
+            deltas.append(first)
+            finishes.append(
+                {
+                    "index": choice["index"],
+                    "delta": {},
+                    "finish_reason": choice["finish_reason"],
+                }
+            )
+        yield {**header, "choices": deltas}
+        yield {**header, "choices": finishes}
+        if body.get("usage") is not None:
+            yield {**header, "choices": [], "usage": body["usage"]}
+
+    async def close(self) -> None:
+        """The response has already been read; no upstream resource is held."""
+
+    def lane_profile(self) -> dict[str, Any]:
+        """Keep any native accounting supplied on the original response."""
+        return self._response.meta or {}
+
+
 class UpstreamConnectionError(Exception):
     """Raised when the transport cannot reach the upstream provider."""
 
@@ -287,6 +345,7 @@ class LaneReadingSink(Protocol):
 
 
 __all__ = [
+    "BufferedChatStream",
     "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
