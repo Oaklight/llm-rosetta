@@ -34,6 +34,30 @@ function bodyOf(text, signature) {
   return text.slice(start, end);
 }
 
+test('search boxes match substrings anywhere, not only from the first letter', () => {
+  const logoSelect = read('js/components/logo-select.js');
+  const fetchModels = read('js/components/fetch-models.js');
+  const logoPicker = read('js/components/logo-picker.js');
+  const models = read('js/tabs/models.js');
+  const providers = read('js/tabs/providers.js');
+  const keys = read('js/tabs/keys.js');
+  const shims = read('js/tabs/shims-page.js');
+  const routing = read('js/tabs/routing.js');
+
+  assert.match(logoSelect, /\.includes\(query\)/);
+  assert.doesNotMatch(logoSelect, /startsWith\(query\)/,
+    'type-ahead must find a label from any letter, not just the first');
+  assert.match(fetchModels, /m\.toLowerCase\(\)\.includes\(query\)/);
+  assert.match(SELECT, /row\.textContent\.toLowerCase\(\)\.includes\(q\)/);
+  assert.match(SELECT, /option\.textContent\.toLowerCase\(\)\.includes\(q\)/);
+  assert.match(logoPicker, /n\.includes\(query\)/);
+  assert.match(models, /e\.name\.toLowerCase\(\)\.includes\(query\)/);
+  assert.match(providers, /name\.toLowerCase\(\)\.includes\(query\)/);
+  assert.match(keys, /\.toLowerCase\(\)\.includes\(query\)/);
+  assert.match(shims, /\.toLowerCase\(\)\.includes\(filter\.q\)/);
+  assert.match(routing, /name\.toLowerCase\(\)\.includes\(needle\)/);
+});
+
 test('the model, provider, key and code filters use the shared control', () => {
   for (const id of [
     'filterModel', 'filterApiKey', 'filterStatus', 'dumpStatusFilter',

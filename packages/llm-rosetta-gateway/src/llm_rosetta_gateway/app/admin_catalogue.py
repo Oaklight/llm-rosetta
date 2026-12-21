@@ -75,6 +75,20 @@ class GatewayCatalogue:
         name = getattr(shim, "name", None) if shim is not None else None
         return name if isinstance(name, str) else None
 
+    def declares_typed_endpoint(
+        self, entry: Mapping[str, Any], *, type_name: str
+    ) -> bool:
+        """Whether *entry* declares the typed endpoint *type_name*."""
+        from ..config.typed import declares_typed_endpoint
+
+        desc = next(
+            (d for d in self.model_types() if getattr(d, "name", None) == type_name),
+            None,
+        )
+        if desc is None or getattr(desc, "is_llm", False):
+            return False
+        return bool(declares_typed_endpoint(dict(entry), desc))
+
     def base_formats(self) -> tuple[str, ...]:
         """The base formats a provider may use, in picker order."""
         from ..config.providers import BASE_FORMATS
