@@ -1103,6 +1103,39 @@ def _update_notice(payload: dict[str, Any]) -> str | None:
     return line
 
 
+def _compat_notice() -> str | None:
+    """The warning ``serve`` prints when the core is outside the gateway's range.
+
+    The two packages are installed and updated one at a time, so a pair can
+    drift apart.  The answer is read from local metadata, so it costs no
+    request and is shown even when the update check is off or the build is a
+    development build.
+    """
+    from .. import updates
+
+    compat = updates.core_compat()
+    if compat.get("ok") is not False:
+        return None
+    return (
+        f"  warning: llm-rosetta {compat['core']} is outside the range "
+        f"{compat['requirement']} that llm-rosetta-gateway {compat['gateway']} "
+        "declares; update both packages together"
+    )
+
+
+def _print_startup_notices(config: Any) -> None:
+    """The lines ``serve`` prints about the installation, never about a request.
+
+    A pair out of range is local knowledge and is always said; the index is
+    asked only when the config leaves ``update_check`` on.
+    """
+    notice = _compat_notice()
+    if notice:
+        print(notice, flush=True)
+    if getattr(config, "update_check", True):
+        _start_update_check(getattr(config, "proxy", None))
+
+
 def _start_update_check(proxy: str | None) -> None:
     """Ask the index once, in the background; never hold up the server.
 
@@ -1226,8 +1259,8 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     if config.log_bodies:
         logger.info("Request/response body logging enabled")
 
-    if not args.no_banner and getattr(config, "update_check", True):
-        _start_update_check(getattr(config, "proxy", None))
+    if not args.no_banner:
+        _print_startup_notices(config)
 
     async def _run() -> None:
         app = await create_app(
@@ -1269,6 +1302,12 @@ def update_main(argv: Sequence[str] | None = None) -> int:
     channel = payload.get("channel") or "stable"
     print(f"running   {running} (llm-rosetta {current.get('core') or '?'})")
     print(f"channel   {channel}")
+    compat = payload.get("compat") or {}
+    if compat.get("ok") is False:
+        print(
+            f"warning   core {compat.get('core')} is outside the range "
+            f"{compat.get('requirement')} this gateway declares"
+        )
     if channel == "dev":
         print("development build: releases are not offered as updates")
         return 0

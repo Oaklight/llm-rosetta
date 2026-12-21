@@ -90,14 +90,91 @@ export async function initUpdates() {
   try { payload = await api.get('/admin/api/updates'); } catch { return; }
   _payload = payload;
   _paintBadge();
+  renderAboutVersions();
   await _offerChangelog();
 }
 
 export async function refreshUpdates() {
   try { _payload = await api.get('/admin/api/updates?force=1'); } catch { return; }
   _paintBadge();
+  renderAboutVersions();
   const pop = document.getElementById('updatePopover');
   if (pop && !pop.hidden) _renderPopover();
+}
+
+// ===================== The About pane =====================
+
+/**
+ * What the About pane says about one package.
+ *
+ * `update` wins over everything: a newer release exists.  A development build
+ * is never asked about, so it says so rather than claiming to be current, and
+ * an unanswered check says nothing instead of "up to date".
+ */
+export function packageStatus(payload, key) {
+  const offered = payload && payload.updates && payload.updates[key];
+  if (offered) return {kind: 'update', version: offered};
+  if (!payload) return {kind: 'unknown'};
+  if (payload.channel === 'dev') return {kind: 'dev'};
+  if (payload.checked) return {kind: 'latest'};
+  return {kind: 'unknown'};
+}
+
+/** Whether the pair the gateway runs is outside the core range it declares. */
+export function compatBroken(payload) {
+  return !!(payload && payload.compat && payload.compat.ok === false);
+}
+
+function _statusTag(status) {
+  if (status.kind === 'update') {
+    return `<span class="tag is-square is-state">${esc(t('about.status.update', {version: status.version}))}</span>`;
+  }
+  if (status.kind === 'dev') return `<span class="tag is-square is-plain">${esc(t('about.status.dev'))}</span>`;
+  if (status.kind === 'latest') return `<span class="tag is-square is-plain">${esc(t('about.status.latest'))}</span>`;
+  return '';
+}
+
+/**
+ * Paint the version block of the About pane: the two distributions on their
+ * own rows, each with what the index says about it, and a warning when the
+ * pair no longer fits the range the gateway was built for.
+ */
+export function renderAboutVersions() {
+  const el = document.getElementById('settingsVersion');
+  if (!el) return;
+  const cfg = S.configData || {};
+  const current = Object.assign(
+    {gateway: cfg.version || '', core: cfg.core_version || ''},
+    (_payload && _payload.current) || {},
+  );
+  const branded = typeof window !== 'undefined' && window.__branding && window.__branding.version;
+  const rows = [
+    ['gateway', 'llm-rosetta-gateway', branded || current.gateway],
+    ['core', 'llm-rosetta', current.core],
+  ].filter(([, , version]) => version).map(([key, name, version]) => `
+    <div class="about-pkg">
+      <span class="about-pkg-name">${esc(name)}</span>
+      <code>v${esc(String(version).replace(/^v/, ''))}</code>
+      ${_statusTag(packageStatus(_payload, key))}
+    </div>`).join('');
+  const broken = compatBroken(_payload);
+  const warn = broken
+    ? `<p class="about-compat-warn" role="alert">${esc(t('about.compatWarn', {
+      core: _payload.compat.core, requirement: _payload.compat.requirement,
+    }))}</p>`
+    : '';
+  const hasUpdate = !!_target();
+  const actions = `<div class="about-pkg-actions">`
+    + (hasUpdate ? `<button type="button" class="btn btn-sm btn-primary" onclick="toggleUpdatePopover()">${esc(t('about.viewUpdate'))}</button>` : '')
+    + `<button type="button" class="btn btn-sm" onclick="checkUpdatesNow(this)">${esc(t('about.checkNow'))}</button></div>`;
+  el.innerHTML = rows + warn + actions;
+  const dot = document.getElementById('aboutNavDot');
+  if (dot) dot.hidden = !(hasUpdate || broken);
+}
+
+export async function checkUpdatesNow(button) {
+  if (button) button.disabled = true;
+  try { await refreshUpdates(); } finally { if (button) button.disabled = false; }
 }
 
 function _paintBadge() {
@@ -129,6 +206,7 @@ export function closeUpdatePopover() {
 /** Repaint the labels after a language change; no request is made. */
 export function repaintUpdateLabels() {
   _paintBadge();
+  renderAboutVersions();
   const pop = document.getElementById('updatePopover');
   if (pop && !pop.hidden) _renderPopover();
 }
@@ -323,6 +401,8 @@ export function dismissChangelog() {
 Object.assign(window, {
   initUpdates,
   refreshUpdates,
+  renderAboutVersions,
+  checkUpdatesNow,
   repaintUpdateLabels,
   toggleUpdatePopover,
   closeUpdatePopover,

@@ -31,7 +31,15 @@ async def get_updates(request: Any) -> Response:
     """Report the running versions and the newest release PyPI lists."""
     config = _config(request)
     if config is not None and not getattr(config, "update_check", True):
-        return JSONResponse({"checked": False, "reason": "disabled"})
+        # The index is not asked, but what runs and whether the pair fits is
+        # local knowledge the About pane still needs.
+        return JSONResponse(
+            {
+                "checked": False,
+                "reason": "disabled",
+                **await catalogue().running_status(),
+            }
+        )
     force = (_qp(request, "force") or "") in ("1", "true")
     payload = await catalogue().check_for_update(
         getattr(config, "proxy", None), force=force

@@ -245,7 +245,9 @@ class TestTheUpdateSwitch:
 
         response = await updates.get_updates(_request(app))
 
-        assert json.loads(response.body) == {"checked": False, "reason": "disabled"}
+        body = json.loads(response.body)
+        assert (body["checked"], body["reason"]) == (False, "disabled")
+        assert set(body["compat"]) == {"ok", "core", "gateway", "requirement"}
 
 
 class _EditableIo:

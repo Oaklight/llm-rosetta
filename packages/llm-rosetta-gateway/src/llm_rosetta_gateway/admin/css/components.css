@@ -2982,6 +2982,16 @@ button.lp-clear {
 .update-note { margin: 8px 0 0; }
 .update-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .update-actions .btn { text-decoration: none; }
+.about-versions { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.about-pkg { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
+.about-pkg-name { flex: 0 0 150px; color: var(--text); }
+.about-pkg code { font-family: var(--mono); color: var(--text); }
+.about-compat-warn { margin: 2px 0 0; padding: 6px 10px; font-size: 12px; color: var(--ink-warn);
+  border: 1px solid var(--warn); border-radius: var(--radius-control); }
+.about-pkg-actions { display: flex; gap: 8px; margin-top: 4px; }
+.nav-dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%;
+  background: var(--accent); vertical-align: middle; }
+.nav-dot[hidden] { display: none; }
 .update-close {
   position: absolute; top: 4px; right: 8px; border: none; background: none;
   color: var(--text-dim); font-size: 17px; line-height: 1; cursor: pointer;

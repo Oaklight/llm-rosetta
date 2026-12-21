@@ -22,16 +22,8 @@ function openSettings() {
   if (ls) ls.value = S.currentLang;
   const tn = document.getElementById('settingsTypeNamesSelect');
   if (tn) tn.value = typeNamesMode();
-  // Version — the gateway's own, plus the core when they differ (they are
-  // versioned independently).
-  const ver = document.getElementById('settingsVersion');
-  if (ver) {
-    const gw = S.configData?.version;
-    const core = S.configData?.core_version;
-    ver.textContent = gw
-      ? ('v' + gw + (core && core !== gw ? t('settings.coreVersion', {v: core}) : ''))
-      : '';
-  }
+  // Version — one row per package, see updates.js.
+  window.renderAboutVersions?.();
   // Sync log level
   const ll = document.getElementById('settingsLogLevel');
   if (ll && S.configData?.server) {
