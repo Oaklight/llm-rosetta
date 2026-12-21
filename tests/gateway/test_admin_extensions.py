@@ -67,6 +67,7 @@ class TestTheListing:
 
         row = _by_id()["acme"]
 
+        assert row["name"] == "acme test extension"
         assert (row["version"], row["state"], row["reason"]) == (
             "0.1.0",
             "loaded",
@@ -116,6 +117,7 @@ class TestTheListing:
         row = _by_id()["acme"]
 
         assert row["state"] == "installed"
+        assert row["name"] == "acme test extension"
         assert row["source"] == "extensions directory"
         assert row["version"] == "0.1.0"
         assert "reload" in row["reason"]

@@ -4000,15 +4000,18 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* Extensions page — installed packages, available releases and sources. */
 .shim-page-links { margin-left: auto; }
 .ext-page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-.ext-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--surface); }
-.ext-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ext-card-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.ext-card-title b { font-size: 14px; }
+/* An installed card is the same disclosure as a shim source card: the toggle
+   sits beside the head so it does not become a nested button. */
+.ext-card { padding: 14px 16px; }
+.ext-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.ext-card-toggle { flex: 1; min-width: 0; }
+.ext-card-head > .toggle { flex: 0 0 auto; margin-top: 4px; }
+.shim-card-head .ext-chip { flex: 0 0 auto; }
 .ext-kind { padding: 1px 6px; border-radius: 4px; font-size: 10px; border: 1px solid var(--hairline); color: var(--text-muted); }
 .ext-card-shims { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .ext-card-shims .btn { margin-left: auto; }
 .ext-card-source { font-size: 11px; color: var(--text-muted); }
-.ext-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ext-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; }
 .ext-card-actions .sp { flex: 1; }
 .ext-card.is-disabled { opacity: .62; }
 .ext-card.is-flash, .shim-src-card.is-flash { outline: 2px solid var(--accent); outline-offset: 2px; animation: jump-flash 1.4s ease-out; }
@@ -4028,8 +4031,6 @@ button.shim-update.unknown { color: var(--tag-warn); }
   margin: 0; align-self: center; display: inline-flex; white-space: nowrap;
 }
 #tab-extensions .section-header > #extPageSeg { margin-left: auto; flex: 0 0 auto; }
-.ext-card { height: 100%; }
-.ext-card-actions { margin-top: auto; padding-top: 8px; }
 
 .shim-source-hits { grid-column: 1 / -1; display: grid; gap: 8px; }
 .shim-source-hit {

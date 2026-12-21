@@ -146,9 +146,23 @@ function _focusCard(id) {
     .find((el) => el.dataset.extension === id);
   document.querySelectorAll('.is-flash').forEach((el) => el.classList.remove('is-flash'));
   if (!card) return;
+  if (!_openCards.has(id)) {
+    _openCards.add(id);
+    card.classList.add('is-open');
+    card.querySelector('.ext-card-toggle')?.setAttribute('aria-expanded', 'true');
+    const body = card.querySelector('.shim-card-body');
+    if (body) body.hidden = false;
+  }
   card.scrollIntoView({ block: 'center' });
   card.classList.add('is-flash');
   window.setTimeout(() => card.classList.remove('is-flash'), 1400);
+}
+
+export function toggleExtCard(id) {
+  toggleCard({
+    root: '#extCardGrid', card: '.ext-card', attr: 'extension', key: id,
+    open: _openCards, head: '.ext-card-toggle', body: '.shim-card-body',
+  });
 }
 
 /** A hash deep link names one extension card. */
@@ -263,22 +277,35 @@ function _extensionCard(ext) {
       + actions.versions.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('')
       + `</select><button type="button" class="btn btn-sm" onclick="installExtensionVersion(this, ${jsArg(ext.id)})">${esc(t('extMgr.installVersion'))}</button>`
     : '';
-  return `<article class="ext-card${actions.disabled ? ' is-disabled' : ''}" data-extension="${esc(ext.id)}" data-origin="${esc(actions.provenance)}">`
+  const open = _openCards.has(ext.id);
+  const title = ext.name || ext.id;
+  const bodyId = esc(`extBody-${ext.id}`);
+  const meta = [
+    ext.version ? `v${ext.version}` : '',
+    plural(shims.length, 'extPage.kind.shims', 'extPage.kind.shimsOne'),
+  ].filter(Boolean).join(' · ');
+  return `<article class="shim-card ext-card${actions.disabled ? ' is-disabled' : ''}${open ? ' is-open' : ''}" data-extension="${esc(ext.id)}" data-origin="${esc(actions.provenance)}">`
     + `<div class="ext-card-head">`
+    + `<button type="button" class="shim-card-head ext-card-toggle" aria-expanded="${open}" aria-controls="${bodyId}" onclick="toggleExtCard(${jsArg(ext.id)})">`
     + `<span class="shim-vendor-logo">${logoHtml(ext.logo, vendorOf(ext.id), _catalogueOf(vendorOf(ext.id)).logo, ext.logo_dark)}</span>`
-    + `<span class="ext-card-title"><b>${esc(ext.id)}</b><span class="shim-vendor-meta">${esc(ext.version || '')}</span>`
+    + `<span class="shim-vendor-title"><span class="shim-vendor-name" title="${esc(title)}">${esc(title)}</span>`
     + `<span class="ext-chip">${esc(t('extMgr.provenance.' + actions.provenance))}</span>${_kindChips(ext)}</span>`
+    + `<span class="shim-vendor-meta" title="${esc(meta)}">${esc(meta)}</span>`
+    + `<svg class="shim-vendor-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`
+    + `</button>`
     + `<label class="toggle is-sm" title="${esc(blockedTitle || t('extPage.switchHint'))}">`
-    + `<input type="checkbox" role="switch" aria-label="${esc(t('extPage.switchLabel', { id: ext.id }))}"`
+    + `<input type="checkbox" role="switch" aria-label="${esc(t('extPage.switchLabel', { id: title }))}"`
     + `${actions.disabled ? '' : ' checked'}${blocked ? ' disabled' : ''}`
     + ` onchange="toggleExtension(this, ${jsArg(ext.id)}, this.checked)"><span class="slider"></span></label>`
     + `</div>`
-    + `<div class="ext-card-shims">${shims.slice(0, 6).map((name) => `<span class="ext-chip">${esc(name)}</span>`).join('')}`
-    + (shims.length > 6 ? `<span class="ext-chip">+${shims.length - 6}</span>` : '')
+    + `<div class="shim-card-body" id="${bodyId}"${open ? '' : ' hidden'}>`
+    + `<div class="ext-card-shims">${shims.slice(0, 12).map((name) => `<span class="ext-chip">${esc(name)}</span>`).join('')}`
+    + (shims.length > 12 ? `<span class="ext-chip">+${shims.length - 12}</span>` : '')
     + `<button type="button" class="btn btn-sm" onclick="jumpToShims(${jsArg(ext.id)})">${esc(t('extPage.viewShims'))}</button></div>`
-    + `<div class="ext-card-source">${esc(t('extPage.originLabel', { v: ext.source || actions.provenance }))}</div>`
+    + `<div class="ext-card-source">${esc(t('extPage.originLabel', { v: ext.source || actions.provenance }))}`
+    + (ext.id !== title ? ` · <code>${esc(ext.id)}</code>` : '') + `</div>`
     + notes + programs
-    + `<div class="ext-card-actions">${versions}<span class="sp"></span>${buttons}</div></article>`;
+    + `<div class="ext-card-actions">${versions}<span class="sp"></span>${buttons}</div></div></article>`;
 }
 
 // ── Updates and extension lifecycle ────────────────────────────────────────
@@ -813,7 +840,7 @@ Object.assign(window, {
   installExtensionProgram, copyExtensionCommand,
   askRemoveExtension, confirmRemoveExtension,
   selectShimSourceVendor, deselectShimSourceVendor,
-  pinShimSourceVendor, followShimSourceVendor, toggleExtSourceVendor,
+  pinShimSourceVendor, followShimSourceVendor, toggleExtSourceVendor, toggleExtCard,
   reloadExtensionCatalog,
   repaintExtensionCatalog: () => { if (_view === 'available') renderExtensionsPage(); },
 });
