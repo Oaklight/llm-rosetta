@@ -1437,16 +1437,16 @@ async function beginProviderBrowserLogin() {
     const hint = document.getElementById('provBrowserLoginHint');
     if (hint && result.paste_label) hint.textContent = result.paste_label;
     if (input && result.paste_placeholder) input.placeholder = result.paste_placeholder;
-    if (result.user_code) {
+    if (result.display_code) {
       // Device flow: nothing is pasted back, the code is typed on the vendor page.
       const codeRow = document.getElementById('provDeviceCodeRow');
       const codeEl = document.getElementById('provDeviceCode');
       const copyEl = document.getElementById('provDeviceCodeCopy');
-      if (codeEl) codeEl.textContent = result.user_code;
+      if (codeEl) codeEl.textContent = result.display_code;
       if (copyEl) {
         copyEl.innerHTML = iconButton('copy', {
           label: _credentialText('btn.copy', 'Copy'),
-          onclick: `copyText(${jsArg(result.user_code)})`,
+          onclick: `copyText(${jsArg(result.display_code)})`,
         });
       }
       if (codeRow) codeRow.hidden = false;
