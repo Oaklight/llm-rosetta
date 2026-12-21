@@ -137,7 +137,7 @@ test('a shim row opens the form as a create, not an edit', () => {
   // passed without `isNew` would edit whatever already holds that id.
   assert.match(
     pickFn,
-    /openProviderModal\([^;]*\{\s*isNew:\s*true\s*\}\s*\);/,
+    /openProviderModal\([^;]*\{\s*isNew:\s*true(?:\s*,\s*[^}]*)?\s*\}\s*\);/,
     'the pick must pass isNew: true',
   );
   assert.match(
@@ -160,6 +160,21 @@ test('a shim row opens the form as a create, not an edit', () => {
     1,
     'the shim row Add button calls the shared entry point',
   );
+});
+
+test('a typed shim row also prefills the provider preset', () => {
+  // The top-level Provider preset is the service; only the LLM face picker is
+  // chat-only.  Passing a typed shim as provType would poison that picker, so
+  // it travels as opts.preset and drives the preset picker (and the logo, hint
+  // and credential defaults that read the selected preset).
+  assert.match(pickFn, /openProviderModal\([^;]*\{\s*isNew:\s*true,\s*preset:\s*shim\.name\s*\}\s*\);/);
+  const openFn = providersSrc.slice(
+    providersSrc.indexOf('function openProviderModal('),
+    providersSrc.indexOf('function toggleProvCapSection('),
+  );
+  assert.match(openFn, /const initialPreset = \(opts && opts\.preset\)/);
+  assert.match(openFn, /setTypeTree\(typeModel\.roots, initialPreset\)/);
+  assert.match(openFn, /shimMap\[provType \|\| initialPreset\]/);
 });
 
 test('a shim row reveals the control that holds it', () => {
