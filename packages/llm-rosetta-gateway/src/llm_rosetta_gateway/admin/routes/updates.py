@@ -135,7 +135,9 @@ async def apply_update(request: Any) -> Response:
             {
                 "status": "restarting",
                 "version": target,
-                "targets": offered_targets,
+                # A binary carries its own core: the panel waits for the
+                # gateway number the install names, not the index's pair.
+                "targets": result.get("targets") or offered_targets,
                 "dists": result["dists"],
             }
         )
