@@ -2974,6 +2974,13 @@ button.lp-clear {
 .sb-update-ico { animation: sb-update-nudge 2.4s ease-in-out infinite; }
 @keyframes sb-update-nudge { 0%, 70%, 100% { transform: translateY(0); } 80% { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .sb-update-ico { animation: none; } }
+/* The brand's room follows the rail width and the language, so the tag asks
+   how much it has: with less than ~150px beside the mark it keeps only the
+   arrow, as a round chip, and the title says the rest. */
+@container sb-title (max-width: 150px) {
+  .sb-update { padding: 1px; width: 18px; height: 18px; justify-content: center; }
+  .sb-update-text { display: none; }
+}
 
 .update-popover {
   position: fixed; top: calc(var(--topbar-h) + 6px); left: 14px; z-index: 61; width: 300px; max-width: calc(100vw - 28px); padding: 14px;
