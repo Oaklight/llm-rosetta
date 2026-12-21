@@ -69,3 +69,12 @@ test('every label the pane paints exists in both languages', () => {
     assert.ok(source.split(`'${key}'`).length - 1 >= 2, key);
   }
 });
+
+test('the update tag is a word, hovers the version, and opens the About pane', () => {
+  const js = readFileSync(join(ADMIN, 'js/core/updates.js'), 'utf8');
+  const html = readFileSync(join(ADMIN, 'admin.html'), 'utf8');
+  assert.match(js, /textContent = t\('update\.tag'\)/);
+  assert.match(js, /badge\.title = t\('update\.badge'/);
+  assert.match(js, /setSettingsPane\?\.\('about'\)/);
+  assert.match(html, /id="updateBadge"[^>]*onclick="event\.stopPropagation\(\);openAboutUpdate\(\)"/);
+});

@@ -158,7 +158,7 @@ body.auth-pending > .db-footer { display: none !important; }
 }
 .sb-mark .logo-stone { display: block; width: 34px; height: 34px; }
 .sb-brand:hover .sb-mark { color: var(--accent); }
-.sb-title { min-width: 0; display: flex; flex-direction: column; line-height: 1.14; }
+.sb-title { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; line-height: 1.14; container: sb-title / inline-size; }
 .sb-name { font-size: 18px; font-weight: 600; letter-spacing: -.015em; color: var(--text); white-space: nowrap; }
 .sb-brand:hover .sb-name { color: var(--accent); }
 .sb-sub { margin-top: 3px; font-size: 11px; font-weight: 400; letter-spacing: .035em; color: var(--text-muted); white-space: nowrap; }

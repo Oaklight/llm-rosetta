@@ -183,10 +183,19 @@ function _paintBadge() {
   const target = _target();
   badge.hidden = !target;
   if (!target) return;
+  // The tag itself is a word, not a number: the version is the hover, and the
+  // click goes to the About pane, where both packages are listed.
   const text = document.getElementById('updateBadgeText');
-  if (text) text.textContent = t('update.badge', {version: target.version});
-  badge.title = t('update.hint');
+  if (text) text.textContent = t('update.tag');
+  badge.title = t('update.badge', {version: target.version});
   badge.setAttribute('aria-label', badge.title);
+}
+
+/** Open Settings on the About pane, where the update is described. */
+export function openAboutUpdate() {
+  closeUpdatePopover();
+  window.goToTab?.('settings');
+  window.setSettingsPane?.('about');
 }
 
 export function toggleUpdatePopover() {
@@ -405,6 +414,7 @@ Object.assign(window, {
   checkUpdatesNow,
   repaintUpdateLabels,
   toggleUpdatePopover,
+  openAboutUpdate,
   closeUpdatePopover,
   applyUpdate,
   restartGateway,
