@@ -11,6 +11,7 @@ from llm_rosetta_gateway.admin_api import admin_context, catalogue
 from llm_rosetta.api import get_model_list_transform, get_shim
 
 from .._shared import (
+    _qp,
     _resolve_models_path,
 )
 
@@ -116,6 +117,73 @@ def _extract_model_ids(
     return model_ids, upstream_map
 
 
+def _model_type_shim(
+    config: Any,
+    provider_name: str,
+    raw_cfg: dict[str, Any],
+    model_type: str | None,
+) -> tuple[str | None, str | None]:
+    """Return the shim a model listing is filtered through for *model_type*.
+
+    A provider is one account with several faces: its chat lane can be one
+    shim while its ``embeddings`` / ``decisions`` faces name others.  The
+    provider's identity shim alone would filter every listing with the chat
+    catalogue, hiding the typed faces' models (Cloudflare Workers AI lists
+    chat, embeddings and Clef decision models from one search endpoint).
+
+    Args:
+        config: The served gateway config.
+        provider_name: The runtime provider id.
+        raw_cfg: The provider's raw config entry (namespace of its faces).
+        model_type: The requested model type, or ``None`` for the identity
+            shim (the original behaviour).
+
+    Returns:
+        ``(shim_name, error)``.  *error* is a message for an unknown or
+        retired model type; otherwise the shim name may be ``None`` when the
+        provider has no face for the requested type.
+    """
+    identity = getattr(config, "provider_shim_names", {}).get(provider_name)
+    if not model_type:
+        return identity, None
+
+    desc = next(
+        (
+            d
+            for d in catalogue().model_types()
+            if getattr(d, "name", None) == model_type
+        ),
+        None,
+    )
+    if desc is None:
+        hint = catalogue().retired_type_message(model_type)
+        return None, hint or f"Unknown model type '{model_type}'"
+
+    if not desc.is_llm:
+        shim_key = desc.config_shim_key or f"{model_type}_shim"
+        face = catalogue().endpoint_shim_name(
+            raw_cfg if isinstance(raw_cfg, dict) else {},
+            type_name=model_type,
+            shim_key=shim_key,
+        )
+        if face:
+            return face, None
+
+    # With no face shim for the requested type, fall back to the provider's
+    # identity shim only when it actually serves that type; using a chat
+    # shim's catalogue for an embeddings fetch would return the wrong list.
+    candidates = [identity]
+    if isinstance(raw_cfg, dict):
+        candidates.extend([raw_cfg.get("shim"), raw_cfg.get("type")])
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        shim = get_shim(candidate)
+        if shim is not None and shim.model_type == model_type:
+            return shim.name, None
+    return None, None
+
+
 async def fetch_upstream_models(
     request: Any, name: str | None = None, **kwargs: Any
 ) -> Response:
@@ -140,13 +208,24 @@ async def fetch_upstream_models(
 
     pinfo = config.providers[provider_name]
     ptype = config.provider_types.get(provider_name, "unknown")
+    requested_type = _qp(request, "model_type")
+    # A typed face can sit on another host and credential scope than the
+    # provider's identity lane; its resolved ProviderInfo is what the listing
+    # must dial (its base_url, headers and path resolver already fold in the
+    # face block and shim).
+    face_info = pinfo
+    if requested_type and requested_type != "llm":
+        pool = getattr(config, f"{requested_type}_provider_infos", None)
+        candidate = pool.get(provider_name) if isinstance(pool, dict) else None
+        if candidate is not None:
+            face_info = candidate
 
     # A token_command provider whose initial fetch has not completed still
     # holds the pending sentinel.  Sending it would come back as an upstream
     # 401 that reads as "this provider may not support model listing", so
     # report the real state instead.  Asked of ``credentials_pending`` rather
     # than ``ready``: a provider that is merely cooling down can still list.
-    if pinfo.credentials_pending:
+    if face_info.credentials_pending:
         return JSONResponse(
             {
                 "error": (
@@ -182,14 +261,25 @@ async def fetch_upstream_models(
     # (e.g. ``/v1/models`` for Jina).  A lane may ignore the URL and read its
     # own catalogue; the HTTP lane appends it to ``base_url``.
     raw_cfg = getattr(config, "_raw_providers", {}).get(provider_name, {})
-    explicit_path = _resolve_models_path(raw_cfg, config, provider_name)
-    path = explicit_path or catalogue().default_models_path(ptype)
+    shim_name, type_error = _model_type_shim(
+        config, provider_name, raw_cfg, requested_type
+    )
+    if type_error is not None:
+        return JSONResponse({"error": type_error}, status_code=400)
+    explicit_path = _resolve_models_path(
+        raw_cfg, config, provider_name, shim_name or "" if requested_type else None
+    )
+    shim = get_shim(shim_name) if shim_name else None
+    extract_type = shim.format if requested_type and shim is not None else ptype
+    path = explicit_path or catalogue().default_models_path(extract_type)
     models_url = (
-        path if path.startswith(("https://", "http://")) else f"{pinfo.base_url}{path}"
+        path
+        if path.startswith(("https://", "http://"))
+        else f"{face_info.base_url}{path}"
     )
 
     try:
-        resp = await list_models(pinfo, path, timeout=10.0)
+        resp = await list_models(face_info, path, timeout=10.0)
     except Exception as exc:
         logger.warning("Failed to fetch models from %s: %s", provider_name, exc)
         msg = _format_connection_error(exc, models_url)
@@ -218,15 +308,15 @@ async def fetch_upstream_models(
         )
 
     # Resolve model_id_field from shim (e.g. "internal_id" instead of "model")
-    shim_name = config.provider_shim_names.get(provider_name)
-    shim = get_shim(shim_name) if shim_name else None
     id_field = (
         shim.connection.model_id_field
         if shim and shim.connection.model_id_field
         else None
     )
 
-    model_ids, upstream_map = _extract_model_ids(body, ptype, shim_name, id_field)
+    model_ids, upstream_map = _extract_model_ids(
+        body, extract_type, shim_name, id_field
+    )
 
     result: dict[str, Any] = {
         "provider": provider_name,

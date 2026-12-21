@@ -60,6 +60,21 @@ class GatewayCatalogue:
 
         return face_value(entry, key, type_name)
 
+    def endpoint_shim_name(
+        self, entry: Mapping[str, Any], *, type_name: str, shim_key: str
+    ) -> str | None:
+        """The shim name a typed endpoint resolves to, or ``None``."""
+        from ..config.typed import resolve_endpoint_shim
+
+        try:
+            shim = resolve_endpoint_shim(
+                dict(entry), type_name=type_name, shim_key=shim_key
+            )
+        except ValueError:
+            return None
+        name = getattr(shim, "name", None) if shim is not None else None
+        return name if isinstance(name, str) else None
+
     def base_formats(self) -> tuple[str, ...]:
         """The base formats a provider may use, in picker order."""
         from ..config.providers import BASE_FORMATS

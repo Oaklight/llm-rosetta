@@ -55,13 +55,15 @@ function _syncFetchProviderBtn(name) {
 }
 
 /** The model-list URL for one runtime id: a channel has its own group route. */
-function _modelsUrl(provider) {
+function _modelsUrl(provider, modelType) {
   const split = splitChannelId(provider);
-  if (!split) {
-    return `/admin/api/config/providers/${encodeURIComponent(provider)}/models`;
-  }
-  return '/admin/api/config/provider-groups/'
-    + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
+  const url = !split
+    ? `/admin/api/config/providers/${encodeURIComponent(provider)}/models`
+    : '/admin/api/config/provider-groups/'
+      + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
+  // A provider can carry one face per model type (chat, embeddings,
+  // decisions); the fetched catalogue depends on the selected type.
+  return modelType ? `${url}?model_type=${encodeURIComponent(modelType)}` : url;
 }
 
 /** Pick a provider from the roster menu. */
@@ -144,10 +146,19 @@ function _autoCheckFetchRow(row) {
 }
 
 function onFetchTypeChange() {
-  const isLLM = document.querySelector('input[name="fetchModelType"]:checked').value === 'llm';
+  const checked = document.querySelector('input[name="fetchModelType"]:checked');
+  const isLLM = !checked || checked.value === 'llm';
   document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
   if (document.getElementById('fetchModelsContent').style.display !== 'none') {
     renderFetchedModels();
+  }
+  // Each model type has its own face shim and catalogue; changing the type
+  // reloads the listing instead of showing the previous type's models.
+  if (
+    document.getElementById('fetchProvider').value
+    && document.getElementById('fetchModelsModal').classList.contains('open')
+  ) {
+    window.doFetchModels();
   }
 }
 
@@ -248,10 +259,14 @@ function _getFetchCapabilities() {
 }
 
 function _getFetchModelType() {
-  return document.querySelector('input[name="fetchModelType"]:checked').value;
+  const checked = document.querySelector('input[name="fetchModelType"]:checked');
+  return checked ? checked.value : '';
 }
 
+let _fetchSeq = 0;
+
 async function doFetchModels() {
+  const seq = ++_fetchSeq;
   const provider = document.getElementById('fetchProvider').value;
   // Callers other than the picker set the value directly; keep the trigger
   // showing whatever is about to be fetched.
@@ -267,7 +282,10 @@ async function doFetchModels() {
   document.getElementById('fetchModelsLoading').style.display = 'block';
 
   try {
-    const data = await api.get(_modelsUrl(provider));
+    const data = await api.get(_modelsUrl(provider, _getFetchModelType()));
+    // A type or provider change while this request was in flight started a
+    // newer fetch; its answer owns the rows, not this one.
+    if (seq !== _fetchSeq) return;
     document.getElementById('fetchModelsLoading').style.display = 'none';
     if (data.error) {
       document.getElementById('fetchModelsError').textContent = data.error;
@@ -284,6 +302,7 @@ async function doFetchModels() {
     document.getElementById('fetchModelsContent').style.display = 'flex';
     renderFetchedModels();
   } catch (e) {
+    if (seq !== _fetchSeq) return;
     document.getElementById('fetchModelsLoading').style.display = 'none';
     document.getElementById('fetchModelsError').textContent = e.message || String(e);
     document.getElementById('fetchModelsError').style.display = 'block';

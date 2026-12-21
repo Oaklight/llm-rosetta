@@ -160,7 +160,8 @@ def _guard(tab_id: str, handler: Any) -> Any:
 
 def _qp(request: Any, key: str, default: str | None = None) -> str | None:
     """Extract a single query param value (httpserver convenience)."""
-    vals = request.query_params.get(key)
+    params = getattr(request, "query_params", None)
+    vals = params.get(key) if params is not None else None
     if vals:
         return vals[0]
     return default
@@ -813,17 +814,24 @@ def _build_provider_entry(
     return entry
 
 
-def _resolve_models_path(provider_cfg: dict, config: Any, name: str) -> str | None:
-    """Return explicit models_path from provider config or shim, if any."""
+def _resolve_models_path(
+    provider_cfg: dict, config: Any, name: str, shim_name: str | None = None
+) -> str | None:
+    """Return explicit models_path from provider config or shim, if any.
+
+    *shim_name* selects the lane whose declaration is read; ``None`` keeps
+    the provider's identity shim (the original behaviour).
+    """
     path = provider_cfg.get("models_path")
     if not path:
         from llm_rosetta.api import get_shim
 
-        shim_name = (
-            config.provider_shim_names.get(name)
-            if hasattr(config, "provider_shim_names")
-            else None
-        )
+        if shim_name is None:
+            shim_name = (
+                config.provider_shim_names.get(name)
+                if hasattr(config, "provider_shim_names")
+                else None
+            )
         shim = get_shim(shim_name) if shim_name else None
         path = shim.connection.models_path if shim else None
     if path and path.startswith("http://"):

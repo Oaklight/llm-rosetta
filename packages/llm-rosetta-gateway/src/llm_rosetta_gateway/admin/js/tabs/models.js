@@ -1608,21 +1608,21 @@ async function updateProviderWeight(modelName, providerName, upstream, input) {
  *  The list is comma-separated in the row, which is the whole edit surface:
  *  the kernel vocabulary is small (text, vision, tools, reasoning). */
 
-function _upstreamModelsUrl(provider) {
+function _upstreamModelsUrl(provider, modelType) {
   const split = splitChannelId(provider);
-  if (!split) {
-    return `/admin/api/config/providers/${encodeURIComponent(provider)}/models`;
-  }
-  return '/admin/api/config/provider-groups/'
-    + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
+  const url = !split
+    ? `/admin/api/config/providers/${encodeURIComponent(provider)}/models`
+    : '/admin/api/config/provider-groups/'
+      + `${encodeURIComponent(split.group)}/channels/${encodeURIComponent(split.channel)}/models`;
+  return modelType ? `${url}?model_type=${encodeURIComponent(modelType)}` : url;
 }
 
 /** Fetch one provider's model ids and show them in a menu anchored at *btn*. */
-async function _openModelIdMenu(menu, btn, provider, onPick) {
+async function _openModelIdMenu(menu, btn, provider, onPick, modelType = '') {
   if (!provider) { showToast(t('fetch.selectProviderFirst'), 'error'); return; }
   if (menu.classList.contains('open')) { closeMenus(); return; }
   try {
-    const data = await api.get(_upstreamModelsUrl(provider));
+    const data = await api.get(_upstreamModelsUrl(provider, modelType));
     if (data.error) throw new Error(data.error);
     const models = data.models || [];
     if (!models.length) { showToast(t('fetch.noModels'), 'error'); return; }
@@ -1642,7 +1642,10 @@ window._openModelIdMenu = _openModelIdMenu;
 function toggleUpstreamModelMenu(btn) {
   const menu = document.getElementById('modelUpstreamMenu');
   const provider = document.getElementById('modelProvider').value || '';
-  _openModelIdMenu(menu, btn, provider, 'selectUpstreamModel');
+  const typeRadio = document.querySelector('input[name="modelType"]:checked');
+  _openModelIdMenu(
+    menu, btn, provider, 'selectUpstreamModel', typeRadio ? typeRadio.value : '',
+  );
 }
 function selectUpstreamModel(upstream) {
   document.getElementById('modelUpstream').value = upstream || '';
@@ -1700,7 +1703,9 @@ function fetchLaneModels(btn) {
   const provider = document.getElementById('laneEditProvider').value || '';
   const menu = document.getElementById('laneEditModelsMenu');
   const anchor = btn || document.querySelector('#laneEditModal .lane-upstream-row .btn');
-  _openModelIdMenu(menu, anchor, provider, 'selectLaneModel');
+  const model = document.getElementById('laneEditModel').value;
+  const info = S.configData?.models?.[model];
+  _openModelIdMenu(menu, anchor, provider, 'selectLaneModel', info ? _getModelType(info) : '');
 }
 function selectLaneModel(upstream) {
   document.getElementById('laneEditUpstream').value = upstream || '';

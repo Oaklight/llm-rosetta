@@ -78,3 +78,14 @@ test('fetch modal labels the batch-wide controls', () => {
   assert.match(HTML, /alias, type and capabilities take priority/);
   assert.match(CSS, /\.fetch-batch-head \{/);
 });
+
+
+test('fetching models follows the selected model type face', () => {
+  const MODELS = readFileSync(join(ADMIN_JS, 'tabs/models.js'), 'utf8');
+  assert.match(FETCH, /function _modelsUrl\(provider, modelType\)/);
+  assert.match(FETCH, /\?model_type=\$\{encodeURIComponent\(modelType\)\}/);
+  assert.match(FETCH, /api\.get\(_modelsUrl\(provider, _getFetchModelType\(\)\)\)/);
+  assert.match(FETCH, /window\.doFetchModels\(\)/);
+  assert.match(MODELS, /function _upstreamModelsUrl\(provider, modelType\)/);
+  assert.match(MODELS, /_openModelIdMenu\([^)]*'selectUpstreamModel'[^)]*typeRadio/);
+});
