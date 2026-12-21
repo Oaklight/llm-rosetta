@@ -22,7 +22,7 @@ from ..middleware.auth import (
 from llm_rosetta.contracts.routing import ResolvedRoute
 
 from ..config import GatewayConfig
-from .google_versions import google_route_paths
+from ..error_codes.envelopes import client_route_paths
 from ..routing import SelectionContext
 from ..proxy.failover import admit_route
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
@@ -481,8 +481,13 @@ async def _handle_llm(
     assert ctx is not None
 
     body = ctx.body
-    if body is None:
-        resp = error_response_for_source(source_provider, 400, "Invalid JSON body")
+    if body is None or (source_provider == "messages" and "messages" not in body):
+        detail = (
+            "Invalid JSON body"
+            if body is None
+            else "Missing 'messages' in request body"
+        )
+        resp = error_response_for_source(source_provider, 400, detail)
         resp.headers["x-request-id"] = ctx.request_id
         return resp
 
@@ -759,9 +764,7 @@ def _register_llm_routes(app: App) -> None:
                 f"{spec.source_format!r}"
             )
         route = _llm_route_handler(handler)
-        # The Gemini lane accepts both API-version prefixes (#1936); every
-        # other format's path is returned unchanged by the helper.
-        for path in google_route_paths(spec.path):
+        for path in client_route_paths(spec.path):
             app.route(path, methods=spec.methods)(route)
 
 

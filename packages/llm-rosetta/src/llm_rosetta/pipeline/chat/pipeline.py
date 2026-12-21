@@ -45,6 +45,7 @@ from llm_rosetta.contracts.resolver import (
 )
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 from .errors import ConversionError
+from .messages_reply import MessagesReplyReader
 from .introspection import PipelineIntrospection
 from .response_order import ResponseState, apply_body_stages
 from .ir_transforms import apply_ir_transforms
@@ -278,6 +279,13 @@ class ConversionPipeline(PipelineIntrospection):
 
         # Resolve body-level transforms from target shim
         resolved_target = self._resolved_target_shim
+        self._reply_reader = (
+            MessagesReplyReader(
+                self._target_converter, get_converter_for_provider("chat_completions")
+            )
+            if resolved_target and resolved_target.accepts_chat_response
+            else self._target_converter
+        )
         if resolved_target is not None:
             self._target_pre_ir_transforms = resolved_target.pre_ir_transforms
             self._target_post_ir_transforms = resolved_target.post_ir_transforms
@@ -979,7 +987,7 @@ class ConversionPipeline(PipelineIntrospection):
         ctx.options["store_default"] = self._target_store_default
         try:
             with recording_to(ctx.warnings):
-                ir_response = self._target_converter.response_from_provider(
+                ir_response = self._reply_reader.response_from_provider(
                     response, context=ctx
                 )
         except Exception as exc:
@@ -1237,7 +1245,7 @@ class ConversionPipeline(PipelineIntrospection):
         )
 
         return StreamProcessor(
-            target_converter=self._target_converter,
+            target_converter=self._reply_reader,
             source_converter=self._source_converter,
             from_ctx=from_ctx,
             to_ctx=to_ctx,

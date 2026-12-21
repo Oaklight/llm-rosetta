@@ -98,14 +98,18 @@ def _route_prefix(route_path: str) -> str:
 
 
 _GOOGLE_VERSION_PREFIX = "/v1beta/"
+_MESSAGES_ALIASES = {
+    "/v1/messages": "/messages",
+    "/v1/messages/count_tokens": "/messages/count_tokens",
+}
 
 
 def client_route_paths(path: str) -> tuple[str, ...]:
-    """The client paths one Gemini route is registered under.
+    """The client paths one inference route is registered under.
 
-    A path under ``/v1beta/`` gets an identical ``/v1/`` twin; every other
-    path is returned unchanged, so this is safe to apply to a whole route
-    table.
+    Messages and its counting endpoint also accept the unversioned path.
+    A path under ``/v1beta/`` gets an identical ``/v1/`` twin. Other paths
+    are returned unchanged.
 
     Args:
         path: A route path as declared by the catalog or a registration site.
@@ -113,6 +117,8 @@ def client_route_paths(path: str) -> tuple[str, ...]:
     Returns:
         The declared path first, then its alias.
     """
+    if path in _MESSAGES_ALIASES:
+        return (path, _MESSAGES_ALIASES[path])
     if path.startswith(_GOOGLE_VERSION_PREFIX):
         return (path, "/v1/" + path[len(_GOOGLE_VERSION_PREFIX) :])
     return (path,)
@@ -158,6 +164,8 @@ def detect_api_format(path: str) -> str:
         One of ``"openai"``, ``"anthropic"``, or ``"google"``.
         Defaults to ``"openai"`` for unrecognised paths.
     """
+    if path in _MESSAGES_ALIASES.values():
+        return "anthropic"
     for prefix, fmt, needs_tail in _PATH_FORMAT_TABLE:
         if not path.startswith(prefix):
             continue

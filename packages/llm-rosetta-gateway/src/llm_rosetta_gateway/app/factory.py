@@ -49,8 +49,7 @@ from .routes_compact import (
     route_responses_compact,
 )
 from .routes_count_tokens import (
-    COUNT_TOKENS_PATH,
-    route_messages_count_tokens,
+    register_messages_count_tokens,
 )
 from .routes_llm import (
     _register_llm_routes,
@@ -708,7 +707,7 @@ async def create_app(
 
         # Anthropic-format token counting: delegated to the target's own
         # counting endpoint, relayed rather than converted (see the module).
-        app.route(COUNT_TOKENS_PATH, methods=["POST"])(route_messages_count_tokens)
+        register_messages_count_tokens(app)
 
         # Utility / listing / health routes.  ``/v1/models`` serves both
         # shapes: a Google client (``x-goog-api-key``) gets the Google listing,

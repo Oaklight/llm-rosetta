@@ -35,12 +35,14 @@ import time
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import (
+    App,
     Response,
     StreamingResponse,
 )
 from llm_rosetta.api import ProviderType
 
 from ..config import GatewayConfig
+from ..error_codes.envelopes import client_route_paths
 from ..proxy.lifecycle import (
     begin_typed,
     current_lifecycle,
@@ -75,6 +77,12 @@ SOURCE_FORMAT: ProviderType = "messages"
 #: handler by ``source_format``, so a second route for ``messages`` cannot be
 #: expressed there without breaking that invariant.
 COUNT_TOKENS_PATH = "/v1/messages/count_tokens"
+
+
+def register_messages_count_tokens(app: App) -> None:
+    """Register both client spellings with the same lifecycle and counting policy."""
+    for path in client_route_paths(COUNT_TOKENS_PATH):
+        app.route(path, methods=["POST"])(route_messages_count_tokens)
 
 
 def _transport_failure(

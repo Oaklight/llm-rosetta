@@ -146,6 +146,15 @@ def _error_class_rules(raw: Any, yaml_path: Path) -> tuple[ErrorClassRule, ...]:
     return tuple(rules)
 
 
+def _accepts_chat_response(cfg: dict, fmt: str, yaml_path: Path) -> bool:
+    value = cfg.get("accepts_chat_response", False)
+    if not isinstance(value, bool) or (value and fmt != "messages"):
+        raise ValueError(
+            f"{yaml_path}: accepts_chat_response is a boolean for Messages lanes"
+        )
+    return value
+
+
 def _load_single_provider(
     provider_dir: Path,
     *,
@@ -391,6 +400,7 @@ def _load_single_provider(
         post_ir_transforms=post_t,
         ir_transforms=ir_t,
         response_body_transforms=resp_t,
+        accepts_chat_response=_accepts_chat_response(cfg, fmt, yaml_path),
         reasoning=reasoning_cap,
         model_reasoning=model_reasoning,
         model_limits=model_limits,
