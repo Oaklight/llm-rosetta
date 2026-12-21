@@ -343,8 +343,13 @@ def _parse_and_resolve(
     except Exception:
         return _error("Invalid JSON body", "invalid_request_error", 400)
 
+    if not isinstance(body, dict):
+        return _error(
+            "Request body must be a JSON object", "invalid_request_error", 400
+        )
+
     model = body.get("model")
-    if not model:
+    if not isinstance(model, str) or not model:
         return _error("Missing 'model' in request body", "invalid_request_error", 400)
 
     # The dialect is readable now, so a refusal from here on is answered in

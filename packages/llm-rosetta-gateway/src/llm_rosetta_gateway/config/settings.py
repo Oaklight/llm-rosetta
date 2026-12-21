@@ -257,6 +257,15 @@ def _parse_extension_install(value: Any) -> bool:
     return value
 
 
+def _optional_model(server: dict[str, Any], field: str) -> str | None:
+    value = server.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"server.{field} must be a non-empty model name")
+    return value
+
+
 def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> None:
     """Parse server section: host, port, proxy, timeouts, CORS, etc."""
     config.host = _server.get("host", "0.0.0.0")
@@ -274,6 +283,10 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
     # every request with 403 (False).  Defaults to False (secure by
     # default).  Set to True for trusted, localhost-only deployments.
     config.open_on_no_keys = bool(_server.get("open_on_no_keys", False))
+    config.default_chat_model = _optional_model(_server, "default_chat_model")
+    config.default_embeddings_model = _optional_model(
+        _server, "default_embeddings_model"
+    )
 
     # When a model has providers in multiple API formats, prefer the
     # one matching the client's format to avoid unnecessary cross-format

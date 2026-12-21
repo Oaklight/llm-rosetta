@@ -307,6 +307,40 @@ def _install_cors(app: App, admin_cors_origins: list[str]) -> None:
         return resp
 
 
+async def _apply_model_default(request: Any) -> None:
+    """Fill the cached JSON body before routing, only for opted-in endpoints."""
+    if request.method != "POST":
+        return
+    config = request.app.gateway_config
+    if request.path in ("/v1/chat/completions", "/chat/completions"):
+        default = config.default_chat_model
+    elif request.path in ("/v1/embeddings", "/embeddings"):
+        default = config.default_embeddings_model
+    else:
+        return
+    if default is None:
+        return
+    try:
+        body = request.json()
+    except ValueError:
+        return  # The route reports invalid JSON in the client's dialect.
+    if isinstance(body, dict) and (
+        "model" not in body
+        or (request.path.endswith("/embeddings") and body["model"] in (None, ""))
+    ):
+        body["model"] = default
+
+
+def _install_request_limits(
+    app: App, config: GatewayConfig, ext: GatewayExtensions
+) -> None:
+    """Set optional model defaults before per-model limiting reads the body."""
+    if not ext.skip_default_routes:
+        app.before_request(_apply_model_default)
+    if ext.enable_rate_limiting:
+        _install_rate_limiting(app, config)
+
+
 def _install_rate_limiting(app: App, config: GatewayConfig) -> None:
     """Set up rate-limiting before/after hooks and attach state to *app*."""
     from ..middleware.ratelimit import (
@@ -742,8 +776,7 @@ async def create_app(
         app.before_request(create_auth_hook(auth_state))
 
     # --- Rate Limiting (after auth so api_key_context_var is set) ---
-    if ext.enable_rate_limiting:
-        _install_rate_limiting(app, config)
+    _install_request_limits(app, config, ext)
 
     # --- Extension hooks (after built-in auth/rate-limit) ---
     for hook in ext.before_hooks:
