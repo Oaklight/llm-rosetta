@@ -158,10 +158,17 @@ class MessageItemState:
 
 @dataclass
 class InboundParts:
-    """The IR block and emitted refusal length for each Responses wire part."""
+    """Per-stream reader state for Responses wire parts and message items."""
 
     blocks: dict[tuple[int, int], int] = field(default_factory=dict)
     refusal_lengths: dict[tuple[int, int], int] = field(default_factory=dict)
+    #: The message item currently streaming inbound and its phase, with the
+    #: phase of every announced item by id.  Kept here rather than on the
+    #: context subclass so a caller supplying a base StreamContext still gets
+    #: item identity, and contexts sharing metadata stay independent.
+    message_item_id: str = ""
+    message_phase: str = ""
+    message_phases: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def for_context(cls, context: StreamContext) -> InboundParts:
@@ -311,6 +318,13 @@ class OpenResponsesStreamContext(StreamContext):
             for part in reversed(item.parts):
                 if part.block_index == block_index:
                     return item, part
+        return None
+
+    def message_item_for_source(self, source_item_id: str) -> MessageItemState | None:
+        """Return the outbound message item that mirrors an upstream item."""
+        for item in self._message_items:
+            if item.source_item_id == source_item_id:
+                return item
         return None
 
     @property

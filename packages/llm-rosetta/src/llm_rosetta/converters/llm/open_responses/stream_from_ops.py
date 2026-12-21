@@ -205,12 +205,17 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         """A streamed annotation is a citation of the text just sent."""
         annotation = chunk.get("annotation")
         if isinstance(annotation, dict):
-            events.append(
-                CitationDeltaEvent(
-                    type="citation_delta",
-                    citation=self.content_ops.p_citation_to_ir(annotation),
-                )
+            event = CitationDeltaEvent(
+                type="citation_delta",
+                citation=self.content_ops.p_citation_to_ir(annotation),
             )
+            if context is not None:
+                block_index = InboundParts.for_context(context).blocks.get(
+                    _part_key(chunk)
+                )
+                if block_index is not None:
+                    event["block_index"] = block_index
+            events.append(event)
 
     def _handle_p_reasoning_delta_to_ir(
         self,
@@ -284,27 +289,36 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
                     context._inbound_reasoning_item_id = item_id
 
             elif item_type == "message":
-                # Message-level output item — no IR event needed.
-                # The actual content block is signaled by the subsequent
-                # ``response.content_part.added`` event which produces its
-                # own ``ContentBlockStartEvent``.  Emitting a
-                # ``ContentBlockStartEvent`` here would cause duplicate
-                # ``response.content_part.added`` events on round-trip.
-                #
-                # Remember which item this is instead: the blocks that
-                # follow carry its id and phase, which is how the write leg
-                # tells a turn's several message items apart (#997).
-                if isinstance(context, OpenResponsesStreamContext):
-                    item_id = item.get("id", "")
-                    side = item.get("phase")
-                    phase = side if isinstance(side, str) else ""
-                    context._inbound_message_item_id = item_id
-                    context._inbound_message_phase = phase
-                    if item_id:
-                        context._inbound_message_phases[item_id] = phase
+                self._record_inbound_message_item(item, context)
 
             elif self._is_opaque_item(item):
                 events.append(self._opaque_item_event(chunk, item))
+
+    @staticmethod
+    def _record_inbound_message_item(
+        item: dict[str, Any], context: StreamContext | None
+    ) -> None:
+        """Remember the message item the following content blocks belong to.
+
+        Message-level output items emit no IR event of their own; the content
+        block that follows carries the item's id and phase, which is how the
+        write leg tells a turn's several message items apart (#997).
+        """
+        if context is None:
+            return
+        item_id = item.get("id", "")
+        side = item.get("phase")
+        phase = side if isinstance(side, str) else ""
+        state = InboundParts.for_context(context)
+        state.message_item_id = item_id
+        state.message_phase = phase
+        if item_id:
+            state.message_phases[item_id] = phase
+        if isinstance(context, OpenResponsesStreamContext):
+            context._inbound_message_item_id = item_id
+            context._inbound_message_phase = phase
+            if item_id:
+                context._inbound_message_phases[item_id] = phase
 
     @staticmethod
     def _emit_approval_request_ir(
@@ -550,9 +564,8 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             # A text or refusal block belongs to the message item that
             # announced it: carrying that item's id and phase keeps a turn's
             # several message items separable on the write leg (#997).
-            if block_type in ("text", "refusal") and isinstance(
-                context, OpenResponsesStreamContext
-            ):
+            if block_type in ("text", "refusal") and context is not None:
+                state = InboundParts.for_context(context)
                 # The chunk names its own item when several message items
                 # were announced before any content part opened; the latest
                 # announced item is only the fallback for a chunk without one.
@@ -560,13 +573,13 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
                 item_id = (
                     chunk_item_id
                     if isinstance(chunk_item_id, str) and chunk_item_id
-                    else context._inbound_message_item_id
+                    else state.message_item_id
                 )
                 if item_id:
                     metadata: dict[str, Any] = {"responses_item_id": item_id}
-                    phase = context._inbound_message_phases.get(item_id, "")
-                    if not phase and item_id == context._inbound_message_item_id:
-                        phase = context._inbound_message_phase
+                    phase = state.message_phases.get(item_id, "")
+                    if not phase and item_id == state.message_item_id:
+                        phase = state.message_phase
                     if phase:
                         metadata["responses_phase"] = phase
                     event["provider_metadata"] = metadata

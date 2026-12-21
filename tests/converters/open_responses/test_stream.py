@@ -4401,3 +4401,547 @@ class TestStreamingContentPartAndItemIdentity:
             [{"type": "refusal", "refusal": "Aa"}],
             [{"type": "refusal", "refusal": "Bb"}],
         ]
+
+
+class TestStreamingIdentityReviewFindings:
+    """Edge cases around multi-part message items (#2109 review)."""
+
+    @staticmethod
+    def _created() -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "response.created",
+                "response": {"id": "resp_1", "model": "m", "created_at": 1},
+            }
+        ]
+
+    @staticmethod
+    def _run(
+        converter: Any,
+        chunks: list[dict[str, Any]],
+        reader: Any | None = None,
+    ) -> tuple[list[Any], list[dict[str, Any]]]:
+        read_ctx = reader if reader is not None else converter.create_stream_context()
+        write_ctx = converter.create_stream_context()
+        ir = list(converter.iter_stream_from_provider(chunks, context=read_ctx))
+        wire: list[dict[str, Any]] = []
+        for event in ir:
+            produced = converter.stream_response_to_provider(event, context=write_ctx)
+            if isinstance(produced, list):
+                wire.extend(item for item in produced if item)
+            elif produced:
+                wire.append(produced)
+        return ir, wire
+
+    @pytest.mark.parametrize(
+        "converter_cls", [OpenResponsesConverter, OpenAIResponsesConverter]
+    )
+    def test_later_part_of_earlier_item_joins_that_item(
+        self, converter_cls: Any
+    ) -> None:
+        """A part opened for item A after item B started still belongs to A."""
+        converter = converter_cls()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.output_item.added",
+                "output_index": 1,
+                "item": {
+                    "id": "msg_B",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "A",
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "delta": "B",
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "R",
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "a",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "Aa", "annotations": []},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": "R"},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "B", "annotations": []},
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": "Aa", "annotations": []},
+                        {"type": "refusal", "refusal": "R"},
+                    ],
+                },
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 1,
+                "item": {
+                    "id": "msg_B",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": "B", "annotations": []}
+                    ],
+                },
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "Aa",
+                                    "annotations": [],
+                                },
+                                {"type": "refusal", "refusal": "R"},
+                            ],
+                        },
+                        {
+                            "id": "msg_B",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "B",
+                                    "annotations": [],
+                                }
+                            ],
+                        },
+                    ],
+                },
+            },
+        ]
+
+        ir, wire = self._run(converter, chunks)
+
+        starts = [e for e in ir if e["type"] == "content_block_start"]
+        assert [e["provider_metadata"]["responses_item_id"] for e in starts] == [
+            "msg_A",
+            "msg_B",
+            "msg_A",
+        ]
+
+        added = [
+            e
+            for e in wire
+            if e["type"] == "response.output_item.added"
+            and e["item"]["type"] == "message"
+        ]
+        assert [e["output_index"] for e in added] == [0, 1]
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        messages = completed["response"]["output"]
+        assert len(messages) == 2
+        assert messages[0]["content"] == [
+            {"type": "output_text", "text": "Aa"},
+            {"type": "refusal", "refusal": "R"},
+        ]
+        assert messages[1]["content"] == [{"type": "output_text", "text": "B"}]
+
+    def test_annotation_keeps_its_content_index(self) -> None:
+        """An annotation names the part it annotates, not part 0."""
+        converter = OpenResponsesConverter()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "No",
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "Hi",
+            },
+            {
+                "type": "response.output_text.annotation.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "annotation": {
+                    "type": "url_citation",
+                    "url": "https://a",
+                    "title": "A",
+                },
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "No"},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "output_text", "text": "Hi", "annotations": []},
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {"type": "refusal", "refusal": "No"},
+                                {
+                                    "type": "output_text",
+                                    "text": "Hi",
+                                    "annotations": [],
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+        ]
+
+        ir, wire = self._run(converter, chunks)
+        citation = next(e for e in ir if e["type"] == "citation_delta")
+        assert citation["block_index"] == 1
+        annotation = next(
+            e for e in wire if e["type"] == "response.output_text.annotation.added"
+        )
+        assert annotation["content_index"] == 1
+
+    def test_empty_content_part_keeps_its_slot(self) -> None:
+        """An empty part stays in completed content so indices still match."""
+        converter = OpenResponsesConverter()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "No",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": "No"},
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "",
+                                    "annotations": [],
+                                },
+                                {"type": "refusal", "refusal": "No"},
+                            ],
+                        }
+                    ],
+                },
+            },
+        ]
+
+        _ir, wire = self._run(converter, chunks)
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        assert completed["response"]["output"][0]["content"] == [
+            {"type": "output_text", "text": ""},
+            {"type": "refusal", "refusal": "No"},
+        ]
+        done = next(
+            e
+            for e in wire
+            if e["type"] == "response.output_item.done"
+            and e["item"]["type"] == "message"
+        )
+        assert done["item"]["content"] == [
+            {"type": "output_text", "text": "", "annotations": [], "logprobs": []},
+            {"type": "refusal", "refusal": "No"},
+        ]
+
+    def test_block_type_mismatch_closes_the_announced_part(self) -> None:
+        """A delta of another type closes the block's first part cleanly."""
+        converter = OpenResponsesConverter()
+        ctx = converter.create_stream_context()
+        events: list[Any] = [
+            {"type": "stream_start", "response_id": "r1", "model": "m", "created": 1},
+            {
+                "type": "content_block_start",
+                "block_index": 0,
+                "block_type": "text",
+            },
+            {"type": "text_delta", "text": "A", "block_index": 0},
+            {"type": "refusal_delta", "refusal": "R", "block_index": 0},
+            {"type": "content_block_end", "block_index": 0},
+            {"type": "finish", "finish_reason": {"reason": "stop"}},
+            {"type": "stream_end"},
+        ]
+        wire: list[dict[str, Any]] = []
+        for event in events:
+            produced = converter.stream_response_to_provider(event, context=ctx)
+            if isinstance(produced, list):
+                wire.extend(item for item in produced if item)
+            elif produced:
+                wire.append(produced)
+        text_done = [e for e in wire if e["type"] == "response.output_text.done"]
+        refusal_done = [e for e in wire if e["type"] == "response.refusal.done"]
+        assert [(e["content_index"], e["text"]) for e in text_done] == [(0, "A")]
+        assert [(e["content_index"], e["refusal"]) for e in refusal_done] == [(1, "R")]
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        assert completed["response"]["output"][0]["content"] == [
+            {"type": "output_text", "text": "A"},
+            {"type": "refusal", "refusal": "R"},
+        ]
+
+    def test_base_reader_context_still_carries_item_identity(self) -> None:
+        """A base StreamContext on the read leg tags message item identity."""
+        converter = OpenResponsesConverter()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.output_item.added",
+                "output_index": 1,
+                "item": {
+                    "id": "msg_B",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "Aa",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "delta": "Bb",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "Aa"},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "Bb"},
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [],
+                },
+            },
+        ]
+
+        ir, wire = self._run(converter, chunks, reader=StreamContext())
+        starts = [e for e in ir if e["type"] == "content_block_start"]
+        assert [e["provider_metadata"]["responses_item_id"] for e in starts] == [
+            "msg_A",
+            "msg_B",
+        ]
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        messages = completed["response"]["output"]
+        assert [m["content"] for m in messages] == [
+            [{"type": "refusal", "refusal": "Aa"}],
+            [{"type": "refusal", "refusal": "Bb"}],
+        ]
