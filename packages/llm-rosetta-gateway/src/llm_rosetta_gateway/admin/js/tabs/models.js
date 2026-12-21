@@ -241,6 +241,33 @@ function _syncModelProviderBtn(name) {
   );
 }
 
+/** Rebuild the model-provider roster for one model type.
+ *
+ * Group channels are LLM-only and hidden unless the feature is public, so a
+ * typed model only sees the flat providers.
+ */
+function _renderModelProviderMenu(modelType = 'llm') {
+  const menu = document.getElementById('modelProviderMenu');
+  if (!menu) return;
+  const providers = (S.configData && S.configData.providers) || {};
+  const groups = currentGroups(modelType);
+  const providerNames = S.configData ? runtimeProviderNames(providers, groups) : [];
+  const muted = new Set(
+    providerNames.filter((name) => providerIsDisabled(name, providers, groups)),
+  );
+  menu.innerHTML = providerRowsHtml(
+    providerNames,
+    n => `selectModelProvider(${jsArg(n)})`,
+    muted,
+    groups,
+  );
+  const current = document.getElementById('modelProvider').value || '';
+  if (current && !providerNames.includes(current)) {
+    document.getElementById('modelProvider').value = '';
+    _syncModelProviderBtn('');
+  }
+}
+
 /** Pick the provider from the form's roster menu. */
 function selectModelProvider(name) {
   document.getElementById('modelProvider').value = name;
@@ -403,21 +430,8 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
   document.getElementById('modelName').value = model || '';
   document.getElementById('modelName').dataset.originalName = model || '';
   document.getElementById('modelUpstream').value = upstreamModel || '';
-  // Populate the provider picker from config.  Every runtime provider is
-  // listed — the flat ones and each group channel — with the disabled ones
-  // dimmed: a model may still point at one.
-  const providers = (S.configData && S.configData.providers) || {};
-  const groups = currentGroups();
-  const providerNames = S.configData ? runtimeProviderNames(providers, groups) : [];
-  const muted = new Set(
-    providerNames.filter((name) => providerIsDisabled(name, providers, groups)),
-  );
-  document.getElementById('modelProviderMenu').innerHTML = providerRowsHtml(
-    providerNames,
-    n => `selectModelProvider(${jsArg(n)})`,
-    muted,
-    groups,
-  );
+  // The provider roster is rendered once the model type is known below:
+  // group channels are LLM-only and never offered to typed models.
   document.getElementById('modelProvider').value = provider || '';
   _syncModelProviderBtn(provider);
   // Multi-provider indicator
@@ -446,6 +460,7 @@ function openModelModal(model, provider, capabilities, upstreamModel, sourceMode
   // Set model type via seg-control (data-driven: find the matching radio)
   const caps = capabilities || ['text', 'tools'];
   const detectedType = modelType || 'llm';
+  _renderModelProviderMenu(detectedType);
   const segLabels = document.getElementById('modelModalTypeSeg').querySelectorAll(':scope > div');
   segLabels.forEach(l => l.classList.remove('active'));
   // Find the seg-control option matching detectedType
@@ -595,8 +610,11 @@ function _renderReasoningEffective(reasoning, override) {
 }
 
 function onModelTypeChange() {
-  const isLLM = document.querySelector('input[name="modelType"]:checked').value === 'llm';
+  const checked = document.querySelector('input[name="modelType"]:checked');
+  const type = checked ? checked.value : 'llm';
+  const isLLM = type === 'llm';
   document.getElementById('modelCapsGroup').style.display = isLLM ? '' : 'none';
+  _renderModelProviderMenu(type);
   updateReasoningVisibility();
 }
 
@@ -1661,7 +1679,7 @@ function openLaneEdit(model, provider, upstream = '') {
   if (!info) return;
   const detail = findLane(_getProviderDetails(info), provider, upstream);
   const providers = (S.configData && S.configData.providers) || {};
-  const groups = currentGroups();
+  const groups = currentGroups(_getModelType(info));
   const names = runtimeProviderNames(providers, groups);
   const muted = new Set(
     names.filter((name) => providerIsDisabled(name, providers, groups)),

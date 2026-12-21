@@ -34,6 +34,29 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
+#: Provider groups are still an internal development feature: the panel and
+#: its config payload stay hidden for ordinary deployments until the feature is
+#: ready.  Set this variable to run the feature locally (e.g. during
+#: development); the config loader itself keeps reading ``provider_groups``.
+_PROVIDER_GROUPS_DEV_ENV = "LLM_ROSETTA_DEV_PROVIDER_GROUPS"
+
+
+def provider_groups_enabled() -> bool:
+    """Whether the in-development provider-group UI/API is exposed."""
+    return os.environ.get(_PROVIDER_GROUPS_DEV_ENV, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _provider_groups_public_payload(gateway_config: Any) -> dict[str, Any]:
+    """The provider-group payload only when the development gate is on."""
+    if not provider_groups_enabled():
+        return {}
+    return _provider_groups_payload(gateway_config)
+
 
 def _base_formats_payload() -> list[dict[str, Any]]:
     """Payload for the base-format options in the provider-type picker.
@@ -703,7 +726,7 @@ async def get_config(request: Any) -> Response:
             "providers": masked_providers,
             # Groups are read from the live compiled view, never flattened
             # into ``providers``: the panel edits the grouped document.
-            "provider_groups": _provider_groups_payload(config),
+            "provider_groups": _provider_groups_public_payload(config),
             "models": models_normalized,
             "server": server,
             "mcp": mcp,

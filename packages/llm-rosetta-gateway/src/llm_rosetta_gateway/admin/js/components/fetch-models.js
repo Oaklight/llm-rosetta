@@ -88,25 +88,43 @@ function _clearFetchSelection() {
   document.getElementById('fetchAddBtn').disabled = true;
 }
 
-function openFetchModelsModal(presetProvider) {
-  // Populate the provider picker: one row per enabled provider, logo first.
-  const menu = document.getElementById('fetchProviderMenu');
+/** The fetchable provider names for one model type.
+ *
+ * Group channels are LLM-only (and the metadata is gated until the feature
+ * is public), so a non-LLM fetch never offers them.
+ */
+function _fetchProviderNames(modelType = 'llm') {
   const names = S.configData
     ? Object.entries(S.configData.providers)
         .filter(([, cfg]) => cfg.enabled !== false)
         .map(([name]) => name)
     : [];
-  // A group channel is not in the flat provider payload, but it is a real
-  // runtime id and its own fetch route exists.
-  for (const [groupId, group] of Object.entries(S.configData?.provider_groups || {})) {
-    for (const [channelId, channel] of Object.entries(group.channels || {})) {
-      if (channel.enabled === false) continue;
-      names.push(`${groupId}/${channelId}`);
+  const groups = currentGroups(modelType);
+  if (groups) {
+    for (const [groupId, group] of Object.entries(groups)) {
+      for (const [channelId, channel] of Object.entries(group.channels || {})) {
+        if (channel.enabled === false) continue;
+        const id = `${groupId}/${channelId}`;
+        if (!names.includes(id)) names.push(id);
+      }
     }
   }
+  return names;
+}
+
+function _renderFetchProviderMenu(modelType = 'llm') {
+  const menu = document.getElementById('fetchProviderMenu');
+  const names = _fetchProviderNames(modelType);
+  const groups = currentGroups(modelType);
   menu.innerHTML = providerRowsHtml(
-    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), currentGroups(),
+    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), groups,
   );
+  return names;
+}
+
+function openFetchModelsModal(presetProvider) {
+  // Populate the provider picker: one row per enabled provider, logo first.
+  _renderFetchProviderMenu('llm');
   document.getElementById('fetchProvider').value = '';
   _syncFetchProviderBtn('');
   // Reset state
@@ -147,17 +165,30 @@ function _autoCheckFetchRow(row) {
 
 function onFetchTypeChange() {
   const checked = document.querySelector('input[name="fetchModelType"]:checked');
-  const isLLM = !checked || checked.value === 'llm';
+  const modelType = checked ? checked.value : 'llm';
+  const isLLM = modelType === 'llm';
   document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
+  // The provider roster depends on the type (LLM-only group channels are
+  // absent for typed models); rebuild it and drop a channel that no longer
+  // applies before deciding whether to fetch.
+  const names = _renderFetchProviderMenu(modelType);
+  const providerEl = document.getElementById('fetchProvider');
+  if (providerEl.value && !names.includes(providerEl.value)) {
+    providerEl.value = '';
+    _syncFetchProviderBtn('');
+    _clearFetchSelection();
+    S._fetchedModels = [];
+    document.getElementById('fetchModelsContent').style.display = 'none';
+    document.getElementById('fetchModelsError').style.display = 'none';
+    document.getElementById('fetchModelsLoading').style.display = 'none';
+    return;
+  }
   if (document.getElementById('fetchModelsContent').style.display !== 'none') {
     renderFetchedModels();
   }
   // Each model type has its own face shim and catalogue; changing the type
   // reloads the listing instead of showing the previous type's models.
-  if (
-    document.getElementById('fetchProvider').value
-    && document.getElementById('fetchModelsModal').classList.contains('open')
-  ) {
+  if (providerEl.value && document.getElementById('fetchModelsModal').classList.contains('open')) {
     window.doFetchModels();
   }
 }
