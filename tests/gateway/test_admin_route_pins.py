@@ -1581,7 +1581,9 @@ async def test_get_updates_disabled_skips_the_probe(monkeypatch) -> None:
     response = await updates_routes.get_updates(_request(app, method="GET"))
 
     assert response.status_code == 200
-    assert _body(response) == {"checked": False, "reason": "disabled"}
+    body = _body(response)
+    assert (body["checked"], body["reason"]) == (False, "disabled")
+    assert set(body["compat"]) == {"ok", "core", "gateway", "requirement"}
 
 
 @pytest.mark.parametrize(
