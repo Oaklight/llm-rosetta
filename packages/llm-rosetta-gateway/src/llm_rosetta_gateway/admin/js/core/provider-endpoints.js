@@ -12,6 +12,8 @@
  * extraction; the caller owns the markup.
  */
 
+import { readFace } from './face-host.js';
+
 /** Categories the gateway classifies a failure into.
  *
  *  The first four come from the typed endpoint parser
@@ -213,4 +215,107 @@ export function nonLlmFormatType(modelTypes, formatName) {
   const match = descriptors.find(
     (d) => !d.is_llm && (d.formats || []).includes(formatName));
   return match ? match.name : null;
+}
+
+/**
+ * The model types one provider entry can serve.
+ *
+ * A provider is one account with several faces: its chat lane is named by
+ * `shim` / `type`, and each typed face by its `shim` / `format` block or flat
+ * key.  The fetch dialog uses this list to show only providers that have the
+ * selected type and to choose a typed-only provider's own type by default.
+ * The rules mirror the loader (`config/resolve.py`, `config/typed.py`): known
+ * shims map to their declared model type, base formats are chat, and a typed
+ * face needs its own shim or a format that type serves.
+ *
+ * Args:
+ *   name: the provider key (a synthetic `type` equals it).
+ *   cfg: the provider entry as the admin payload carries it.
+ *   shims: `S.configData.registered_shims`.
+ *   modelTypes: `S.configData.model_types`.
+ *   baseFormats: `S.configData.base_formats`.
+ *
+ * Returns:
+ *   Model type names in registry order.
+ */
+export function providerModelTypes({
+  name,
+  cfg,
+  shims = [],
+  modelTypes = [],
+  baseFormats = [],
+} = {}) {
+  const out = new Set();
+  if (!cfg || typeof cfg !== 'object' || cfg.enabled === false) return [];
+  const descriptors = modelTypes || [];
+  const llm = descriptors.find((d) => d.is_llm) || { name: 'llm', formats: [] };
+  const shimByName = new Map(
+    (shims || []).filter((s) => s && s.name).map((s) => [s.name, s]),
+  );
+  const baseNames = new Set(
+    (baseFormats || [])
+      .map((b) => (typeof b === 'string' ? b : b && b.name))
+      .filter(Boolean),
+  );
+  const shimType = (source) => {
+    const shim = shimByName.get(source);
+    return shim ? (shim.model_type || 'llm') : '';
+  };
+  const addSource = (source) => {
+    if (!source) return;
+    if (shimByName.has(source)) {
+      out.add(shimType(source));
+      return;
+    }
+    if (baseNames.has(source) || (llm.formats || []).includes(source)) {
+      out.add(llm.name);
+      return;
+    }
+    const typed = descriptors.find(
+      (d) => !d.is_llm && (d.formats || []).includes(source),
+    );
+    // An unknown bare type is still the provider's chat identity, matching
+    // the loader's fallback.
+    out.add(typed ? typed.name : llm.name);
+  };
+
+  const rawShim = typeof cfg.shim === 'string' ? cfg.shim : '';
+  const rawType = typeof cfg.type === 'string' ? cfg.type : '';
+  let identity = '';
+  if (rawShim) identity = rawShim;
+  else if (rawType && rawType !== name) identity = rawType;
+  else if (rawType && (shimByName.has(rawType) || baseNames.has(rawType))) {
+    identity = rawType;
+  }
+  if (!identity) {
+    for (const desc of descriptors) {
+      if (desc.is_llm) continue;
+      const shim = readFace(
+        cfg, desc.name, 'shim', desc.config_shim_key || `${desc.name}_shim`,
+      );
+      if (shim) { identity = shim; break; }
+    }
+  }
+  addSource(identity);
+
+  for (const desc of descriptors) {
+    if (desc.is_llm) continue;
+    if (cfg[`${desc.name}_enabled`] === false) continue;
+    if (readFace(cfg, desc.name, 'enabled', `${desc.name}_enabled`) === false) continue;
+    if (endpointState(cfg, desc.name) !== 'ok') continue;
+    const shim = readFace(
+      cfg, desc.name, 'shim', desc.config_shim_key || `${desc.name}_shim`,
+    );
+    const format = readFace(
+      cfg, desc.name, 'format', desc.config_format_key || `${desc.name}_format`,
+    );
+    if (shim) {
+      if (shimType(shim) === desc.name) out.add(desc.name);
+    } else if (format && (desc.formats || []).includes(format)) {
+      out.add(desc.name);
+    }
+  }
+
+  const order = descriptors.length ? descriptors.map((d) => d.name) : [...out];
+  return order.filter((typeName) => out.has(typeName));
 }

@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { degradedEndpoints, categoryKey } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-endpoints.js';
+import { degradedEndpoints, categoryKey, providerModelTypes } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-endpoints.js';
 
 test('a provider with no degraded endpoint yields nothing', () => {
   assert.deepEqual(degradedEndpoints({}), []);
@@ -71,4 +71,80 @@ test('the whole-provider marker does not become an endpoint marker', () => {
     _auto_disabled: { reason: 'unknown shim nope--llm', category: 'unknown_shim', shim: 'nope--llm' },
   };
   assert.deepEqual(degradedEndpoints(cfg), []);
+});
+
+const SHIMS = [
+  { name: 'openai--chat_completions', format: 'chat_completions', model_type: 'llm' },
+  { name: 'cloudflare--chat', format: 'chat_completions', model_type: 'llm' },
+  { name: 'cohere--embedding', format: 'openai', model_type: 'embeddings' },
+  { name: 'jina--rerank', format: 'jina', model_type: 'rerank' },
+  { name: 'nace--decisions', format: 'systemone', model_type: 'decisions' },
+];
+const MODEL_TYPES = [
+  { name: 'llm', is_llm: true, formats: ['chat_completions', 'openai'] },
+  {
+    name: 'embeddings', is_llm: false, formats: ['openai', 'cohere'],
+    config_shim_key: 'embeddings_shim', config_format_key: 'embeddings_format',
+  },
+  {
+    name: 'rerank', is_llm: false, formats: ['jina'],
+    config_shim_key: 'rerank_shim', config_format_key: 'rerank_format',
+  },
+  {
+    name: 'decisions', is_llm: false, formats: ['systemone'],
+    config_shim_key: 'decisions_shim', config_format_key: 'decisions_format',
+  },
+];
+const BASE_FORMATS = [{ name: 'openai' }, { name: 'chat_completions' }];
+const typesOf = (name, cfg) => providerModelTypes({
+  name, cfg, shims: SHIMS, modelTypes: MODEL_TYPES, baseFormats: BASE_FORMATS,
+});
+
+test('a chat provider serves llm, including a bare base format', () => {
+  assert.deepEqual(typesOf('chat', {
+    type: 'openai--chat_completions', base_url: 'https://x',
+  }), ['llm']);
+  assert.deepEqual(typesOf('bare', { type: 'openai', base_url: 'https://x' }), ['llm']);
+});
+
+test('a typed-only provider serves only its own face', () => {
+  assert.deepEqual(typesOf('embed', {
+    type: 'embed',
+    embeddings: { shim: 'cohere--embedding' },
+  }), ['embeddings']);
+  assert.deepEqual(typesOf('cohere--embedding', {
+    type: 'cohere--embedding',
+  }), ['embeddings']);
+});
+
+test('a multi-face provider lists every configured face, not others', () => {
+  assert.deepEqual(typesOf('cf', {
+    type: 'cloudflare--chat',
+    embeddings: { shim: 'cohere--embedding' },
+    decisions: { shim: 'nace--decisions' },
+  }), ['llm', 'embeddings', 'decisions']);
+});
+
+test('a bare face format counts; a disabled or invalid face does not', () => {
+  assert.deepEqual(typesOf('mixed', {
+    type: 'openai--chat_completions',
+    embeddings: { format: 'openai' },
+    rerank: { format: 'not-a-format' },
+    decisions: { shim: 'nace--decisions', enabled: false },
+  }), ['llm', 'embeddings']);
+  assert.deepEqual(typesOf('flat', {
+    type: 'openai--chat_completions',
+    embeddings_shim: 'cohere--embedding',
+  }), ['llm', 'embeddings']);
+  assert.deepEqual(typesOf('degraded', {
+    type: 'openai--chat_completions',
+    embeddings: { shim: 'cohere--embedding' },
+    _auto_disabled_endpoints: { embeddings: { reason: 'bad', category: 'unknown_shim' } },
+  }), ['llm']);
+});
+
+test('a disabled provider serves nothing', () => {
+  assert.deepEqual(typesOf('off', {
+    enabled: false, type: 'openai--chat_completions',
+  }), []);
 });

@@ -151,6 +151,17 @@ class AdminRegistries(Protocol):
         """
         ...
 
+    def declares_typed_endpoint(
+        self, entry: Mapping[str, Any], *, type_name: str
+    ) -> bool:
+        """Whether *entry* declares the typed endpoint *type_name*.
+
+        Uses the loader's participation rule: the face (or its provider-wide
+        shim) must name a shim or a format that the model type serves, and
+        must not be switched off.
+        """
+        ...
+
     def base_formats(self) -> tuple[str, ...]:
         """The base formats a provider may use, in picker order."""
         ...
@@ -1122,12 +1133,16 @@ class AdminRuntime(Protocol):
         """The non-HTTP transports by the name a provider declares."""
         ...
 
-    def transport_for(self, provider_name: str) -> Any | None:
+    def transport_for(
+        self, provider_name: str, model_type: str | None = None
+    ) -> Any | None:
         """The transport serving *provider_name*'s lane, or ``None``.
 
-        This is the admin panel's one lookup for a lane, HTTP included.  A
-        provider that is not configured, or whose named lane is not installed,
-        answers ``None``; the caller reports which one it was.
+        This is the admin panel's one lookup for a lane, HTTP included.  When
+        *model_type* names a typed face (not ``"llm"``), the transport of that
+        face's resolved provider info is returned instead of the provider's
+        identity lane.  A provider that is not configured, or whose named lane
+        is not installed, answers ``None``; the caller reports which one it was.
         """
         ...
 
@@ -1150,11 +1165,14 @@ class AdminRuntime(Protocol):
         """
         ...
 
-    def missing_lane_message(self, provider_name: str) -> str:
+    def missing_lane_message(
+        self, provider_name: str, model_type: str | None = None
+    ) -> str:
         """The sentence for a provider whose lane this app has no transport for.
 
-        Built from the provider's resolved lane key and the one shared
-        builder, so the chat routes and the panel report it identically.
+        Built from the provider's (or the requested face's) resolved lane key
+        and the one shared builder, so the chat routes and the panel report it
+        identically.
         """
         ...
 

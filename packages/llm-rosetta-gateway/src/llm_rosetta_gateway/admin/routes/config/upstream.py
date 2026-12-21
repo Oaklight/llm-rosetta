@@ -117,6 +117,96 @@ def _extract_model_ids(
     return model_ids, upstream_map
 
 
+def _has_typed_face(
+    config: Any,
+    provider_name: str,
+    raw_cfg: dict[str, Any],
+    desc: Any,
+) -> bool:
+    """Whether *provider_name* actually serves *desc*'s endpoint.
+
+    A parsed face is in the type's provider-info pool; a declared face with a
+    valid shim or format is accepted even when a test stand-in carries no pool.
+    """
+    pool = getattr(config, f"{desc.name}_provider_infos", None)
+    if isinstance(pool, dict) and provider_name in pool:
+        return True
+    return bool(catalogue().declares_typed_endpoint(raw_cfg, type_name=desc.name))
+
+
+def _known_llm_format(name: str) -> bool:
+    """Whether *name* is a bare LLM format or built-in provider type."""
+    return (
+        name in catalogue().base_formats() or name in catalogue().known_provider_types()
+    )
+
+
+def _typed_face_shim(
+    config: Any,
+    provider_name: str,
+    entry: dict[str, Any],
+    desc: Any,
+) -> tuple[str | None, str | None]:
+    """Resolve the shim for a typed face; reject a provider without the face."""
+    model_type = desc.name
+    shim_key = desc.config_shim_key or f"{model_type}_shim"
+    face = catalogue().endpoint_shim_name(
+        entry, type_name=model_type, shim_key=shim_key
+    )
+    if face:
+        return face, None
+    candidates: list[Any] = [
+        getattr(config, "provider_shim_names", {}).get(provider_name)
+    ]
+    candidates.extend([entry.get("shim"), entry.get("type")])
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        shim = get_shim(candidate)
+        if shim is not None and shim.model_type == model_type:
+            return shim.name, None
+    # A bare-format face is still a face; a provider with none must not
+    # silently return its identity shim's raw listing.
+    if _has_typed_face(config, provider_name, entry, desc):
+        return None, None
+    return (
+        None,
+        f"Provider '{provider_name}' has no '{model_type}' endpoint configured.",
+    )
+
+
+def _llm_face_shim(
+    config: Any,
+    provider_name: str,
+    entry: dict[str, Any],
+    identity: Any,
+) -> tuple[str | None, str | None]:
+    """Resolve the chat face shim; a typed-only identity does not count."""
+    if isinstance(identity, str) and identity:
+        identity_shim = get_shim(identity)
+        if identity_shim is not None:
+            if identity_shim.model_type == "llm":
+                return identity, None
+        elif _known_llm_format(identity):
+            return identity, None
+    candidates: list[Any] = [identity, entry.get("shim"), entry.get("type")]
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        shim = get_shim(candidate)
+        if shim is not None:
+            if shim.model_type == "llm":
+                return shim.name, None
+            continue
+        if _known_llm_format(candidate):
+            return candidate, None
+    identities = getattr(config, "provider_identities", None)
+    ident = identities.get(provider_name) if isinstance(identities, dict) else None
+    if getattr(ident, "model_type", None) == "llm":
+        return identity, None
+    return None, f"Provider '{provider_name}' has no 'llm' endpoint configured."
+
+
 def _model_type_shim(
     config: Any,
     provider_name: str,
@@ -140,8 +230,8 @@ def _model_type_shim(
 
     Returns:
         ``(shim_name, error)``.  *error* is a message for an unknown or
-        retired model type; otherwise the shim name may be ``None`` when the
-        provider has no face for the requested type.
+        retired model type, or a type the provider does not serve; otherwise
+        the shim name may be ``None`` when the face has a bare format.
     """
     identity = getattr(config, "provider_shim_names", {}).get(provider_name)
     if not model_type:
@@ -159,29 +249,43 @@ def _model_type_shim(
         hint = catalogue().retired_type_message(model_type)
         return None, hint or f"Unknown model type '{model_type}'"
 
+    entry = raw_cfg if isinstance(raw_cfg, dict) else {}
     if not desc.is_llm:
-        shim_key = desc.config_shim_key or f"{model_type}_shim"
-        face = catalogue().endpoint_shim_name(
-            raw_cfg if isinstance(raw_cfg, dict) else {},
-            type_name=model_type,
-            shim_key=shim_key,
-        )
-        if face:
-            return face, None
+        return _typed_face_shim(config, provider_name, entry, desc)
+    return _llm_face_shim(config, provider_name, entry, identity)
 
-    # With no face shim for the requested type, fall back to the provider's
-    # identity shim only when it actually serves that type; using a chat
-    # shim's catalogue for an embeddings fetch would return the wrong list.
-    candidates = [identity]
-    if isinstance(raw_cfg, dict):
-        candidates.extend([raw_cfg.get("shim"), raw_cfg.get("type")])
-    for candidate in candidates:
-        if not isinstance(candidate, str) or not candidate:
-            continue
-        shim = get_shim(candidate)
-        if shim is not None and shim.model_type == model_type:
-            return shim.name, None
-    return None, None
+
+def _face_extract_type(
+    requested_type: str | None,
+    shim: Any,
+    raw_cfg: dict[str, Any],
+    ptype: str,
+) -> str:
+    """The wire format whose model-list envelope the response uses."""
+    if not requested_type:
+        return ptype
+    if shim is not None:
+        return shim.format
+    if requested_type == "llm":
+        return ptype
+    desc = next(
+        (
+            d
+            for d in catalogue().model_types()
+            if getattr(d, "name", None) == requested_type
+        ),
+        None,
+    )
+    if desc is None:
+        return requested_type
+    face_format = catalogue().face_value(
+        raw_cfg if isinstance(raw_cfg, dict) else {},
+        desc.config_format_key or f"{requested_type}_format",
+        requested_type,
+    )
+    if isinstance(face_format, str) and face_format:
+        return face_format
+    return desc.default_format or requested_type
 
 
 async def fetch_upstream_models(
@@ -236,17 +340,22 @@ async def fetch_upstream_models(
         )
 
     # Model listing is a transport capability, not an HTTP-only admin
-    # feature.  The route asks the provider's lane for it, so HTTP and a
+    # feature.  The route asks the requested face's lane for it, so HTTP and a
     # process lane take the same path; a lane that cannot list says so in its
     # own answer.
-    transport = admin_context(request).transport_for(provider_name)
+    context = admin_context(request)
+    transport = context.transport_for(provider_name, requested_type or None)
     if transport is None:
         return JSONResponse(
-            {"error": admin_context(request).missing_lane_message(provider_name)}
+            {
+                "error": context.missing_lane_message(
+                    provider_name, requested_type or None
+                )
+            }
         )
     list_models = getattr(transport, "list_models", None)
     if not callable(list_models):
-        lane = admin_context(request).provider_transport_name(pinfo)
+        lane = context.provider_transport_name(face_info)
         return JSONResponse(
             {
                 "error": (
@@ -270,7 +379,7 @@ async def fetch_upstream_models(
         raw_cfg, config, provider_name, shim_name or "" if requested_type else None
     )
     shim = get_shim(shim_name) if shim_name else None
-    extract_type = shim.format if requested_type and shim is not None else ptype
+    extract_type = _face_extract_type(requested_type, shim, raw_cfg, ptype)
     path = explicit_path or catalogue().default_models_path(extract_type)
     models_url = (
         path

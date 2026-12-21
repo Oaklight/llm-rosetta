@@ -91,9 +91,25 @@ class _AppStateMembers:
     def transports(self) -> dict[str, Any]:
         return getattr(self._app, "transports", {}) or {}
 
-    def transport_for(self, provider_name: str) -> Any | None:
+    def _provider_info(
+        self, provider_name: str, model_type: str | None = None
+    ) -> Any | None:
+        """The resolved ProviderInfo for the requested lane or typed face."""
         config = getattr(self._app, "gateway_config", None)
-        info = config.providers.get(provider_name) if config is not None else None
+        if config is None:
+            return None
+        if model_type and model_type != "llm":
+            pool = getattr(config, f"{model_type}_provider_infos", None)
+            if isinstance(pool, dict):
+                face = pool.get(provider_name)
+                if face is not None:
+                    return face
+        return config.providers.get(provider_name)
+
+    def transport_for(
+        self, provider_name: str, model_type: str | None = None
+    ) -> Any | None:
+        info = self._provider_info(provider_name, model_type)
         if info is None:
             return None
         from ..transport import MissingLaneTransport, resolver_for_app
@@ -113,14 +129,15 @@ class _AppStateMembers:
 
         return _provider_transport_name(provider)
 
-    def missing_lane_message(self, provider_name: str) -> str:
+    def missing_lane_message(
+        self, provider_name: str, model_type: str | None = None
+    ) -> str:
         from ..transport import (
             lane_missing_message,
             provider_lane_key as _provider_lane_key,
         )
 
-        config = getattr(self._app, "gateway_config", None)
-        info = config.providers.get(provider_name) if config is not None else None
+        info = self._provider_info(provider_name, model_type)
         key = _provider_lane_key(info) if info is not None else "http"
         return lane_missing_message(provider_name, key)
 
