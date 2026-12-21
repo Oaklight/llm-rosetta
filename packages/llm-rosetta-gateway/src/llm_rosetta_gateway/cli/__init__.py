@@ -1123,6 +1123,19 @@ def _compat_notice() -> str | None:
     )
 
 
+def _print_startup_notices(config: Any) -> None:
+    """The lines ``serve`` prints about the installation, never about a request.
+
+    A pair out of range is local knowledge and is always said; the index is
+    asked only when the config leaves ``update_check`` on.
+    """
+    notice = _compat_notice()
+    if notice:
+        print(notice, flush=True)
+    if getattr(config, "update_check", True):
+        _start_update_check(getattr(config, "proxy", None))
+
+
 def _start_update_check(proxy: str | None) -> None:
     """Ask the index once, in the background; never hold up the server.
 
@@ -1247,11 +1260,7 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
         logger.info("Request/response body logging enabled")
 
     if not args.no_banner:
-        notice = _compat_notice()
-        if notice:
-            print(notice, flush=True)
-    if not args.no_banner and getattr(config, "update_check", True):
-        _start_update_check(getattr(config, "proxy", None))
+        _print_startup_notices(config)
 
     async def _run() -> None:
         app = await create_app(
