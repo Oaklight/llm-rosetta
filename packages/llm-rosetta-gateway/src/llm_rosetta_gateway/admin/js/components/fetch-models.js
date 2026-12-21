@@ -3,6 +3,7 @@ import { S } from '../core/state.js';
 import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, showToast, closeModal, confirmDialog, esc, openMenu, closeMenus } from '../core/utils.js';
 import { providerRowsHtml, syncPickerBtn, openPickerMenu, currentGroups } from './provider-picker.js';
+import { providerModelTypes } from '../core/provider-endpoints.js';
 import { typeMark } from '../core/type-switch.js';
 import { splitChannelId } from '../core/provider-groups.js';
 import { jsArg, raw } from '../core/html.js';
@@ -27,7 +28,7 @@ const _CAP_SVGS = {
   reasoning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg>',
 };
 
-function _buildFetchTypeRadios() {
+function _buildFetchTypeRadios(selectedType = 'llm') {
   const container = document.getElementById('fetchTypeRadios');
   if (!container || !S.configData?.model_types) return;
   container.innerHTML = '';
@@ -35,7 +36,7 @@ function _buildFetchTypeRadios() {
   for (let i = 0; i < types.length; i++) {
     const desc = types[i];
     const label = document.createElement('label');
-    const checked = desc.is_llm ? ' checked' : '';
+    const checked = desc.name === selectedType ? ' checked' : '';
     label.className = `fetch-type-option ${desc.badge_class || `cap-badge-${desc.name}`}`;
     // The type name follows the model-type vocabulary, not the interface
     // language: `data-type-name` is the same pass the badges and the model
@@ -54,6 +55,102 @@ function _syncFetchProviderBtn(name) {
   );
 }
 
+/** Model types each runtime provider can fetch, and their display order. */
+let _fetchProviderTypes = new Map();
+let _fetchProviderOrder = [];
+
+/** Fill the provider -> model types map for the modal from the payload. */
+function _collectFetchProviders() {
+  const data = S.configData || {};
+  const shims = data.registered_shims || [];
+  const modelTypes = data.model_types || [];
+  const baseFormats = data.base_formats || [];
+  const types = new Map();
+  const order = [];
+  const add = (name, cfg) => {
+    if (!name || types.has(name)) return;
+    order.push(name);
+    types.set(name, providerModelTypes({
+      name, cfg, shims, modelTypes, baseFormats,
+    }));
+  };
+  for (const [name, cfg] of Object.entries(data.providers || {})) {
+    if (cfg && cfg.enabled !== false) add(name, cfg);
+  }
+  // A group channel is a real runtime id and its own fetch route exists.
+  // Typed faces belong to the group account, so a channel serves chat only.
+  for (const [groupId, group] of Object.entries(currentGroups('llm') || {})) {
+    for (const [channelId, channel] of Object.entries(group.channels || {})) {
+      if (channel.enabled === false) continue;
+      add(`${groupId}/${channelId}`, {
+        ...channel,
+        type: channel.type || channel.shim || '',
+      });
+    }
+  }
+  _fetchProviderTypes = types;
+  _fetchProviderOrder = order;
+}
+
+/** The type the dialog starts on: the preset provider's type, else the first
+ *  type any configured provider serves. */
+function _defaultFetchType(presetProvider) {
+  const allTypes = (S.configData?.model_types || []).map((d) => d.name);
+  const presetTypes = presetProvider
+    ? (_fetchProviderTypes.get(presetProvider) || [])
+    : [];
+  if (presetTypes.length) {
+    return presetTypes.includes('llm') ? 'llm' : presetTypes[0];
+  }
+  const available = new Set();
+  for (const list of _fetchProviderTypes.values()) {
+    list.forEach((name) => available.add(name));
+  }
+  return allTypes.find((name) => available.has(name)) || allTypes[0] || 'llm';
+}
+
+/** Check one model-type radio and sync the chat-only controls. */
+function _setFetchTypeRadio(typeName) {
+  const radios = [...document.querySelectorAll('input[name="fetchModelType"]')];
+  const target = radios.find((r) => r.value === typeName) || radios[0];
+  if (!target) return;
+  target.checked = true;
+  _syncFetchCapsRow();
+}
+
+function _syncFetchCapsRow() {
+  const isLLM = _getFetchModelType() === 'llm';
+  document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
+}
+
+/** The fetchable runtime ids for one model type.
+ *
+ * Group channels are LLM-only (and the metadata is gated until the feature
+ * is public), so a non-LLM fetch never offers them.
+ */
+function _fetchProviderNames(modelType = 'llm') {
+  const type = modelType || 'llm';
+  const names = _fetchProviderOrder.filter(
+    (name) => (_fetchProviderTypes.get(name) || []).includes(type),
+  );
+  if (!currentGroups(modelType)) return names.filter((name) => !splitChannelId(name));
+  return names;
+}
+
+/** Fill the provider roster with the providers that serve the checked type. */
+function _renderFetchProviderMenu(modelType = '') {
+  const menu = document.getElementById('fetchProviderMenu');
+  if (!menu) return;
+  const type = modelType || _getFetchModelType();
+  const allowed = new Set(_fetchProviderNames(type));
+  const names = _fetchProviderOrder.filter(
+    (name) => (_fetchProviderTypes.get(name) || []).includes(type) && allowed.has(name),
+  );
+  menu.innerHTML = providerRowsHtml(
+    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), currentGroups(type),
+  );
+}
+
 /** The model-list URL for one runtime id: a channel has its own group route. */
 function _modelsUrl(provider, modelType) {
   const split = splitChannelId(provider);
@@ -69,6 +166,13 @@ function _modelsUrl(provider, modelType) {
 /** Pick a provider from the roster menu. */
 function selectFetchProvider(name) {
   const input = document.getElementById('fetchProvider');
+  const supported = _fetchProviderTypes.get(name) || [];
+  const current = _getFetchModelType();
+  if (supported.length && !supported.includes(current)) {
+    const next = supported.includes('llm') ? 'llm' : supported[0];
+    _setFetchTypeRadio(next);
+    _renderFetchProviderMenu();
+  }
   input.value = name;
   _syncFetchProviderBtn(name);
   closeMenus();
@@ -88,43 +192,10 @@ function _clearFetchSelection() {
   document.getElementById('fetchAddBtn').disabled = true;
 }
 
-/** The fetchable provider names for one model type.
- *
- * Group channels are LLM-only (and the metadata is gated until the feature
- * is public), so a non-LLM fetch never offers them.
- */
-function _fetchProviderNames(modelType = 'llm') {
-  const names = S.configData
-    ? Object.entries(S.configData.providers)
-        .filter(([, cfg]) => cfg.enabled !== false)
-        .map(([name]) => name)
-    : [];
-  const groups = currentGroups(modelType);
-  if (groups) {
-    for (const [groupId, group] of Object.entries(groups)) {
-      for (const [channelId, channel] of Object.entries(group.channels || {})) {
-        if (channel.enabled === false) continue;
-        const id = `${groupId}/${channelId}`;
-        if (!names.includes(id)) names.push(id);
-      }
-    }
-  }
-  return names;
-}
-
-function _renderFetchProviderMenu(modelType = 'llm') {
-  const menu = document.getElementById('fetchProviderMenu');
-  const names = _fetchProviderNames(modelType);
-  const groups = currentGroups(modelType);
-  menu.innerHTML = providerRowsHtml(
-    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), groups,
-  );
-  return names;
-}
-
 function openFetchModelsModal(presetProvider) {
-  // Populate the provider picker: one row per enabled provider, logo first.
-  _renderFetchProviderMenu('llm');
+  // Build the provider -> model types roster once; the menu is filtered to
+  // the selected type and rebuilt when the type changes.
+  _collectFetchProviders();
   document.getElementById('fetchProvider').value = '';
   _syncFetchProviderBtn('');
   // Reset state
@@ -140,15 +211,17 @@ function openFetchModelsModal(presetProvider) {
   document.getElementById('fetchModelsError').style.display = 'none';
   document.getElementById('fetchPrefix').value = '';
   document.getElementById('fetchModelSearch').value = '';
-  // Build type radios from metadata and reset selectors
-  _buildFetchTypeRadios();
-  const llmRadio = document.querySelector('input[name="fetchModelType"][value="llm"]');
-  if (llmRadio) llmRadio.checked = true;
+  // Build type radios from metadata and start on the preset provider's type
+  // (or the first type a configured provider serves).
+  const initialType = _defaultFetchType(presetProvider);
+  _buildFetchTypeRadios(initialType);
+  _setFetchTypeRadio(initialType);
+  const modelType = initialType;
+  _renderFetchProviderMenu(modelType);
   document.getElementById('fetchCapText').checked = true;
   document.getElementById('fetchCapVision').checked = false;
   document.getElementById('fetchCapTools').checked = true;
   document.getElementById('fetchCapReasoning').checked = false;
-  document.getElementById('fetchCapsRow').style.display = '';
   onFetchTypeChange();
   openModal('fetchModelsModal');
   // The group card's per-channel Fetch action opens this modal on its channel.
@@ -164,31 +237,34 @@ function _autoCheckFetchRow(row) {
 }
 
 function onFetchTypeChange() {
-  const checked = document.querySelector('input[name="fetchModelType"]:checked');
-  const modelType = checked ? checked.value : 'llm';
-  const isLLM = modelType === 'llm';
-  document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
-  // The provider roster depends on the type (LLM-only group channels are
-  // absent for typed models); rebuild it and drop a channel that no longer
-  // applies before deciding whether to fetch.
-  const names = _renderFetchProviderMenu(modelType);
-  const providerEl = document.getElementById('fetchProvider');
-  if (providerEl.value && !names.includes(providerEl.value)) {
-    providerEl.value = '';
+  _syncFetchCapsRow();
+  const input = document.getElementById('fetchProvider');
+  const provider = input.value;
+  const type = _getFetchModelType();
+  const supported = provider ? (_fetchProviderTypes.get(provider) || []) : [];
+  if (provider && !supported.includes(type)) {
+    // The selected provider has no face for the new type: clear it instead
+    // of fetching another type's raw listing.
+    ++_fetchSeq;
+    input.value = '';
     _syncFetchProviderBtn('');
-    _clearFetchSelection();
+    S._fetchProvider = '';
     S._fetchedModels = [];
+    _clearFetchSelection();
     document.getElementById('fetchModelsContent').style.display = 'none';
-    document.getElementById('fetchModelsError').style.display = 'none';
     document.getElementById('fetchModelsLoading').style.display = 'none';
-    return;
+    document.getElementById('fetchModelsError').style.display = 'none';
   }
+  _renderFetchProviderMenu();
   if (document.getElementById('fetchModelsContent').style.display !== 'none') {
     renderFetchedModels();
   }
   // Each model type has its own face shim and catalogue; changing the type
   // reloads the listing instead of showing the previous type's models.
-  if (providerEl.value && document.getElementById('fetchModelsModal').classList.contains('open')) {
+  if (
+    provider && supported.includes(type)
+    && document.getElementById('fetchModelsModal').classList.contains('open')
+  ) {
     window.doFetchModels();
   }
 }
@@ -305,6 +381,16 @@ async function doFetchModels() {
   _clearFetchSelection();
   if (!provider) {
     document.getElementById('fetchModelsContent').style.display = 'none';
+    return;
+  }
+  const modelType = _getFetchModelType();
+  const supported = _fetchProviderTypes.get(provider) || [];
+  if (modelType && supported.length && !supported.includes(modelType)) {
+    document.getElementById('fetchModelsContent').style.display = 'none';
+    document.getElementById('fetchModelsLoading').style.display = 'none';
+    document.getElementById('fetchModelsError').textContent =
+      `Provider '${provider}' has no '${modelType}' endpoint configured.`;
+    document.getElementById('fetchModelsError').style.display = 'block';
     return;
   }
   S._fetchProvider = provider;
@@ -559,6 +645,19 @@ function renderFetchedModels() {
   }
 
   const rowType = _getFetchModelType();
+  if (query && models.length === 0) {
+    const others = (_fetchProviderTypes.get(S._fetchProvider) || [])
+      .filter((name) => name !== rowType)
+      .map((name) => typeLabel(name));
+    const message = others.length
+      ? t('fetch.noMatchOtherTypes', {
+          type: typeLabel(rowType), types: others.join(', '),
+        })
+      : t('fetch.noMatch');
+    list.innerHTML = `<div class="fetch-empty">${esc(message)}</div>`;
+    updateFetchCount();
+    return;
+  }
   list.innerHTML = models.map(m => {
     const displayName = prefix ? prefix + m : m;
     const entry = existingModels[displayName];

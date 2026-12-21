@@ -124,3 +124,17 @@ test('a preset shim from a typed-only vendor does not claim the LLM face', () =>
   // A bare base format is still an LLM preset.
   assert.equal(presetShimFor(shims, LLM, 'messages'), 'messages');
 });
+
+test('an ambiguous same-type vendor offer stays empty and the exact typed preset wins', () => {
+  const shims = [
+    { name: 'copilot--chat_completions', model_type: 'llm' },
+    { name: 'copilot--openai_decisions', model_type: 'decisions' },
+    { name: 'copilot--systemone', model_type: 'decisions' },
+  ];
+  const DEC = { name: 'decisions' };
+  // Two decisions shims for one vendor: registration order must not pick one.
+  assert.equal(presetShimFor(shims, DEC, 'copilot--chat_completions'), null);
+  // A preset naming a shim of the face's own type offers exactly that shim.
+  assert.equal(presetShimFor(shims, DEC, 'copilot--systemone'), 'copilot--systemone');
+  assert.equal(presetShimFor(shims, DEC, 'copilot--openai_decisions'), 'copilot--openai_decisions');
+});

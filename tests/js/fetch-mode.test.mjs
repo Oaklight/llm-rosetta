@@ -169,3 +169,31 @@ test('batch settings start collapsed and reopen collapsed', () => {
   const open = bodyOf(FETCH, 'function openFetchModelsModal(');
   assert.match(open, /toggleFetchBatch\(false\)/);
 });
+
+test('the fetch dialog starts on an available type and filters the roster by face', () => {
+  assert.match(
+    FETCH,
+    /import \{ providerModelTypes \} from '\.\.\/core\/provider-endpoints\.js'/,
+  );
+  const open = bodyOf(FETCH, 'function openFetchModelsModal(');
+  assert.match(open, /_collectFetchProviders\(\)/);
+  assert.match(open, /const initialType = _defaultFetchType\(presetProvider\)/);
+  assert.match(open, /_buildFetchTypeRadios\(initialType\)/);
+  assert.doesNotMatch(open, /llmRadio/, 'the dialog must not force llm');
+
+  const menu = bodyOf(FETCH, 'function _renderFetchProviderMenu(');
+  assert.match(menu, /_fetchProviderTypes\.get\(name\)[\s\S]{0,80}\.includes\(type\)/);
+  assert.match(menu, /providerRowsHtml\(/);
+
+  const change = bodyOf(FETCH, 'function onFetchTypeChange(');
+  assert.match(change, /!supported\.includes\(type\)/);
+  assert.match(change, /_renderFetchProviderMenu\(\)/);
+  assert.match(change, /supported\.includes\(type\)/, 'only a provider with the face is fetched');
+
+  const select = bodyOf(FETCH, 'function selectFetchProvider(');
+  assert.match(select, /!supported\.includes\(current\)/);
+  assert.match(select, /_setFetchTypeRadio\(next\)/);
+
+  const fetchFn = bodyOf(FETCH, 'async function doFetchModels()');
+  assert.match(fetchFn, /supported\.length && !supported\.includes\(modelType\)/);
+});

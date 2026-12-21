@@ -98,9 +98,10 @@ function _select(inst, index) {
   if (changed) inst.onChange(item.value);
 }
 
-/** First-letter type-ahead, so a long list keeps the native select's
- *  affordance.  A fresh character starts after the active row, so repeated
- *  presses cycle through the rows that share it. */
+/** Substring type-ahead, so a long list stays quick to search: the typed
+ *  letters may occur anywhere in the row's label or value.  A fresh character
+ *  starts after the active row, so repeated presses cycle through the rows
+ *  that contain it. */
 function _typeAhead(inst, ch) {
   const now = Date.now();
   if (now - (inst.typedAt || 0) > 600) inst.typeBuffer = '';
@@ -111,7 +112,9 @@ function _typeAhead(inst, ch) {
   const start = query.length === 1 ? inst.active + 1 : inst.active;
   for (let k = 0; k < count; k++) {
     const i = (start + k + count) % count;
-    if (inst.items[i].label.toLowerCase().startsWith(query)) { _setActive(inst, i); return; }
+    const item = inst.items[i] || {};
+    const haystack = `${item.label || ''} ${item.value || ''}`.toLowerCase();
+    if (haystack.includes(query)) { _setActive(inst, i); return; }
   }
 }
 
