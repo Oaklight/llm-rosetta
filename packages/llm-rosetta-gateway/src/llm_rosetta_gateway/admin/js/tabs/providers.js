@@ -30,6 +30,7 @@ import { routingRows, blockRow } from '../core/quota-lines.js';
 import { shimHintText } from '../core/shim-hint.js';
 import { extensionForVendor, unreadyPrograms } from '../core/extension-manage.js';
 import { cssValue, html, jsArg, raw, render } from '../core/html.js';
+import { ROW_ICONS, iconButton } from '../core/row-icons.js';
 import { filteredEmptyHtml } from '../core/empty.js';
 import { providerFormError } from '../core/form-validate.js';
 import { hoistControlState } from '../core/hoist-lock.js';
@@ -3139,10 +3140,10 @@ function _groupChannelRowHtml(groupId, channelId, channel) {
     </div>
     ${failed ? `<div class="pg-ch-warning" role="status">${esc(reason || t('group.statusFailed'))}</div>` : ''}
     <div class="pg-ch-actions">
-      <button class="btn btn-sm" onclick="testGroupChannel(${g},${c},this)">${esc(t('btn.test'))}</button>
+      ${iconButton('test', { label: t('btn.test'), onclick: `testGroupChannel(${g},${c},this)`, cls: 'btn-test-conn' })}
       <button class="btn btn-sm" onclick="fetchGroupChannelModels(${g},${c})">${esc(t('btn.fetchModels'))}</button>
-      <button class="btn btn-sm" onclick="openGroupChannelModal(${g},${c})">${esc(t('btn.edit'))}</button>
-      <button class="btn btn-sm btn-danger-text" onclick="removeGroupChannel(${g},${c})">${esc(t('btn.remove'))}</button>
+      ${iconButton('edit', { label: t('btn.edit'), onclick: `openGroupChannelModal(${g},${c})` })}
+      ${iconButton('remove', { label: t('btn.remove'), onclick: `removeGroupChannel(${g},${c})`, cls: 'is-danger' })}
     </div>
   </div>`;
 }
@@ -3362,7 +3363,7 @@ async function testGroupChannel(groupId, channelId, btn) {
   } catch (e) {
     showToast(t('toast.testFailed', {msg: e.message || e}), 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = t('btn.test'); }
+    if (btn) { btn.disabled = false; btn.innerHTML = ROW_ICONS.test; }
   }
 }
 
@@ -3774,8 +3775,8 @@ function renderProviders() {
         <span class="slider"></span>
       </label>`;
     const actionsHtml = `<div class="pc-actions">
-          <button class="btn btn-sm" aria-label="${t('btn.edit')} ${esc(name)}" onclick="editProvider(${jsArg(name)})">${t('btn.edit')}</button>
-          <button class="btn btn-sm btn-test-conn" aria-label="${t('btn.test')} ${esc(name)}" onclick="testProviderConnectivity(${jsArg(name)})">${t('btn.test')}</button>
+          ${iconButton('edit', { label: `${t('btn.edit')} ${name}`, onclick: `editProvider(${jsArg(name)})` })}
+          ${iconButton('test', { label: `${t('btn.test')} ${name}`, onclick: `testProviderConnectivity(${jsArg(name)})`, cls: 'btn-test-conn' })}
           <button class="icon-btn btn-fetch-models" title="${esc(t('btn.fetchModels'))}" aria-label="${esc(t('btn.fetchModels'))} ${esc(name)}" onclick="openFetchModelsModal(${jsArg(name)})"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button>
           <button class="icon-btn more-menu-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${t('btn.more')} ${esc(name)}" onclick="toggleMoreMenu(this)">&#8943;</button>
           <div class="menu more-menu" role="menu">
@@ -4686,6 +4687,6 @@ async function testProviderConnectivity(name) {
   } catch (e) {
     showToast(t('toast.testFailed', {msg: e.message || e}), 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = t('btn.test'); }
+    if (btn) { btn.disabled = false; btn.innerHTML = ROW_ICONS.test; }
   }
 }
