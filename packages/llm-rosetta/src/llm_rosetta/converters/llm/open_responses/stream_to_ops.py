@@ -315,9 +315,16 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             phase, source_item_id = self._block_message_item(event)
             current = context.current_message_item
             results: list[dict[str, Any]] = []
-            if current is None or not self._continues_message_item(
+            target: MessageItemState | None = None
+            if current is not None and self._continues_message_item(
                 current, phase, source_item_id
             ):
+                target = current
+            elif source_item_id:
+                # An earlier item of this turn opened another part while a
+                # later item was current: the source id names the owner.
+                target = context.message_item_for_source(source_item_id)
+            if target is None:
                 # A new upstream message item.  Close the previous item once
                 # all its parts are closed, or the client reads both as the
                 # same item and renders the reply twice (#997).  An item
@@ -336,15 +343,15 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                     )
                 )
                 return results
-            # Another content part of the item already open (Responses
+            # Another content part of an item already open (Responses
             # carries several per item, e.g. output text then a refusal, or
             # two refusals in sequence).  Each part gets its own content_index
             # and is closed by the block that opened it (#2109).
-            part = current.add_part(content_part_type, event["block_index"])
+            part = target.add_part(content_part_type, event["block_index"])
             return {
                 "type": ResponsesEventType.CONTENT_PART_ADDED,
-                "item_id": current.item_id,
-                "output_index": current.output_index,
+                "item_id": target.item_id,
+                "output_index": target.output_index,
                 "content_index": part.content_index,
                 "part": _build_content_part(content_part_type),
             }
@@ -417,6 +424,10 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             item, part = found
             if not part.open:
                 return {}
+            if part.part_type == "refusal" and not part.accumulated:
+                # An empty refusal part may still receive its words on the
+                # finish event (#1314); keep it open until then.
+                return {}
             return self._content_part_done_events(item, part)
         item = context.current_message_item
         if item is None:
@@ -427,6 +438,8 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             return {}
         part = item.current_part
         if part is None or not part.open:
+            return {}
+        if part.part_type == "refusal" and not part.accumulated:
             return {}
         return self._content_part_done_events(item, part)
 
@@ -508,14 +521,23 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         stream_context = (
             context if isinstance(context, OpenResponsesStreamContext) else None
         )
-        # The annotation belongs to the message item being written, which is
-        # where the text it annotates went.
+        # The annotation belongs to the content part it annotates, named by
+        # its block; without one, the current item's open part.
         item = stream_context.current_message_item if stream_context else None
+        content_index = 0
+        block_index = event.get("block_index")
+        if stream_context is not None and isinstance(block_index, int):
+            found = stream_context.message_part_for_block(block_index)
+            if found is not None:
+                item, part = found
+                content_index = part.content_index
+        elif item is not None and item.current_part is not None:
+            content_index = item.current_part.content_index
         return {
             "type": ResponsesEventType.OUTPUT_TEXT_ANNOTATION_ADDED,
             "item_id": item.item_id if item is not None else "",
             "output_index": item.output_index if item is not None else 0,
-            "content_index": 0,
+            "content_index": content_index,
             "annotation": annotation,
         }
 
@@ -542,22 +564,23 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                     return item, part, []
                 # A delta of the other kind for this block (a dialect folded
                 # a refusal into text): the part announced for the block has
-                # the wrong type, so open the matching part on the same item
-                # and let it own the block from here.
-                part = item.add_part(part_type, block_index)
-                return (
-                    item,
-                    part,
-                    [
-                        {
-                            "type": ResponsesEventType.CONTENT_PART_ADDED,
-                            "item_id": item.item_id,
-                            "output_index": item.output_index,
-                            "content_index": part.content_index,
-                            "part": _build_content_part(part_type),
-                        }
-                    ],
+                # the wrong type.  Close it, hand the block to a matching
+                # part, and announce that part.
+                preamble: list[dict[str, Any]] = []
+                if part.open:
+                    preamble.extend(self._content_part_done_events(item, part))
+                part.block_index = -1
+                new_part = item.add_part(part_type, block_index)
+                preamble.append(
+                    {
+                        "type": ResponsesEventType.CONTENT_PART_ADDED,
+                        "item_id": item.item_id,
+                        "output_index": item.output_index,
+                        "content_index": new_part.content_index,
+                        "part": _build_content_part(part_type),
+                    }
                 )
+                return item, new_part, preamble
         item = context.current_message_item
         if item is None:
             preamble = build_message_preamble_events(
@@ -570,22 +593,24 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             return current, current.current_part, preamble
         part = item.current_part
         if part is None or part.part_type != part_type:
-            part = item.add_part(
+            preamble = []
+            if part is not None:
+                if part.open:
+                    preamble.extend(self._content_part_done_events(item, part))
+                part.block_index = -1
+            new_part = item.add_part(
                 part_type, block_index if block_index is not None else -1
             )
-            return (
-                item,
-                part,
-                [
-                    {
-                        "type": ResponsesEventType.CONTENT_PART_ADDED,
-                        "item_id": item.item_id,
-                        "output_index": item.output_index,
-                        "content_index": part.content_index,
-                        "part": _build_content_part(part_type),
-                    }
-                ],
+            preamble.append(
+                {
+                    "type": ResponsesEventType.CONTENT_PART_ADDED,
+                    "item_id": item.item_id,
+                    "output_index": item.output_index,
+                    "content_index": new_part.content_index,
+                    "part": _build_content_part(part_type),
+                }
             )
+            return item, new_part, preamble
         return item, part, []
 
     def _handle_ir_text_delta_to_p(

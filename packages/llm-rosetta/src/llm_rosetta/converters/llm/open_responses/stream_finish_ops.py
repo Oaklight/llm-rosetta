@@ -9,7 +9,11 @@ from llm_rosetta.ir.model.stream import (
     UsageEvent,
 )
 from llm_rosetta.ir.context import StreamContext
-from .stream_context import MessageItemState, OpenResponsesStreamContext
+from .stream_context import (
+    ContentPartState,
+    MessageItemState,
+    OpenResponsesStreamContext,
+)
 from ._mixin_host import OpenResponsesMixinHost
 from . import mcp_items, tool_search_items
 from ._constants import (
@@ -51,33 +55,7 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
             and refusal_text
             and not context._refusal_part_written
         ):
-            block_index = context.next_block_index()
-            produced_events = [
-                self._handle_ir_content_block_start_to_p(
-                    cast(
-                        Any,
-                        {
-                            "type": "content_block_start",
-                            "block_index": block_index,
-                            "block_type": "refusal",
-                        },
-                    ),
-                    context,
-                ),
-                self._handle_ir_refusal_delta_to_p(
-                    cast(Any, {"type": "refusal_delta", "refusal": refusal_text}),
-                    context,
-                ),
-                self._handle_ir_content_block_end_to_p(
-                    cast(
-                        Any, {"type": "content_block_end", "block_index": block_index}
-                    ),
-                    context,
-                ),
-            ]
-            for produced in produced_events:
-                items = produced if isinstance(produced, list) else [produced]
-                opening.extend(item for item in items if item)
+            opening.extend(self._finish_refusal_opening(context, refusal_text))
 
         response = self._build_finish_response(
             status,
@@ -105,6 +83,84 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         # Without context: emit immediately (backward compatible)
         results.extend(self._terminal_events(response))
         return results
+
+    def _finish_refusal_opening(
+        self, context: OpenResponsesStreamContext, refusal_text: str
+    ) -> list[dict[str, Any]]:
+        """Write finish-only refusal words into a part on the wire."""
+        existing = self._empty_refusal_part(context)
+        if existing is not None:
+            return self._fill_refusal_part(context, *existing, refusal_text)
+        return self._open_refusal_part(context, refusal_text)
+
+    @staticmethod
+    def _empty_refusal_part(
+        context: OpenResponsesStreamContext,
+    ) -> tuple[MessageItemState, ContentPartState] | None:
+        for msg_item in reversed(context._message_items):
+            for msg_part in reversed(msg_item.parts):
+                if (
+                    msg_part.part_type == "refusal"
+                    and not msg_part.accumulated
+                    and not msg_part.done_emitted
+                ):
+                    return msg_item, msg_part
+        return None
+
+    def _fill_refusal_part(
+        self,
+        context: OpenResponsesStreamContext,
+        msg_item: MessageItemState,
+        msg_part: ContentPartState,
+        refusal_text: str,
+    ) -> list[dict[str, Any]]:
+        msg_part.accumulated = refusal_text
+        context._refusal_part_written = True
+        events: list[dict[str, Any]] = [
+            {
+                "type": ResponsesEventType.REFUSAL_DELTA,
+                "item_id": msg_item.item_id,
+                "output_index": msg_item.output_index,
+                "content_index": msg_part.content_index,
+                "delta": refusal_text,
+            }
+        ]
+        events.extend(self._content_part_done_events(msg_item, msg_part))
+        return events
+
+    def _open_refusal_part(
+        self, context: OpenResponsesStreamContext, refusal_text: str
+    ) -> list[dict[str, Any]]:
+        block_index = context.next_block_index()
+        produced_events = [
+            self._handle_ir_content_block_start_to_p(
+                cast(
+                    Any,
+                    {
+                        "type": "content_block_start",
+                        "block_index": block_index,
+                        "block_type": "refusal",
+                    },
+                ),
+                context,
+            ),
+            self._handle_ir_refusal_delta_to_p(
+                cast(Any, {"type": "refusal_delta", "refusal": refusal_text}),
+                context,
+            ),
+            self._handle_ir_content_block_end_to_p(
+                cast(
+                    Any,
+                    {"type": "content_block_end", "block_index": block_index},
+                ),
+                context,
+            ),
+        ]
+        events: list[dict[str, Any]] = []
+        for produced in produced_events:
+            items = produced if isinstance(produced, list) else [produced]
+            events.extend(item for item in items if item)
+        return events
 
     def _build_finish_response(
         self,
@@ -278,16 +334,14 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         Returns:
             The item, or ``None`` when it holds no content at all.
         """
+        if not item.parts:
+            return None
         parts: list[dict[str, Any]] = []
         for part in item.parts:
-            if not part.accumulated:
-                continue
             if part.part_type == "refusal":
                 parts.append({"type": "refusal", "refusal": part.accumulated})
             else:
                 parts.append({"type": "output_text", "text": part.accumulated})
-        if not parts:
-            return None
         msg_item: dict[str, Any] = {
             "id": item.item_id,
             "type": "message",
@@ -613,8 +667,6 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         """
         content: list[dict[str, Any]] = []
         for part in item.parts:
-            if not part.accumulated:
-                continue
             if part.part_type == "refusal":
                 content.append({"type": "refusal", "refusal": part.accumulated})
             else:
