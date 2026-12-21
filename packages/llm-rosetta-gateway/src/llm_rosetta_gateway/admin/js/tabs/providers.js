@@ -578,10 +578,51 @@ function _sourceNote(ui, shim, cfg) {
     'The shim signs in. Produce the record where a browser is and install it here.');
 }
 
+/**
+ * Name the key box by what it holds.  A shim that declares ``key_label`` (a
+ * GitHub token, say) replaces the generic "API Key"; beside a sign-in the box
+ * is an optional shortcut, so it reads as optional instead of required.
+ */
+function _paintKeyLabel(ui, shim) {
+  const label = document.getElementById('provKeyLabelText');
+  const custom = shim && typeof shim.key_label === 'string' ? shim.key_label.trim() : '';
+  if (label) {
+    if (custom) {
+      label.removeAttribute('data-i18n');
+      label.textContent = custom;
+    } else {
+      label.setAttribute('data-i18n', 'label.apiKey');
+      label.textContent = _credentialText('label.apiKey', 'API Key');
+    }
+  }
+  if (ui !== 'exchange') return;
+  const mark = document.getElementById('provRequiredMark');
+  const tag = document.getElementById('provOptionalTag');
+  if (mark) mark.style.display = 'none';
+  if (tag) tag.style.display = '';
+}
+
+/** A sign-in is the way in; its panel goes above the optional token box. */
+function _orderCredentialPanels(ui) {
+  const keyPanel = document.getElementById('provKeyPanel');
+  const exchange = document.getElementById('provExchangePanel');
+  if (!keyPanel || !exchange || !keyPanel.parentNode) return;
+  if (ui === 'exchange') {
+    if (exchange.nextElementSibling !== keyPanel) {
+      keyPanel.parentNode.insertBefore(exchange, keyPanel);
+    }
+  } else if (exchange.previousElementSibling !== document.getElementById('provCommandPanel')) {
+    const command = document.getElementById('provCommandPanel');
+    if (command) command.after(exchange);
+  }
+}
+
 function _renderKeyPanel(ui, shim, cfg) {
   const panel = document.getElementById('provKeyPanel');
   const needsKey = _needsKey(ui);
   if (panel) panel.hidden = !(ui === 'static' || needsKey);
+  _paintKeyLabel(ui, shim);
+  _orderCredentialPanels(ui);
   const hint = document.getElementById('provKeyHint');
   if (!hint) return;
   // Only the static source has something to say about the box.  A minting

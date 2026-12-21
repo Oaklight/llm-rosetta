@@ -297,6 +297,7 @@ def _load_single_provider(
         token_refresh_interval=conn_raw.get("token_refresh_interval"),
         token_command_env=conn_raw.get("token_command_env"),
         manage_usage_url=conn_raw.get("manage_usage_url"),
+        key_label=conn_raw.get("key_label"),
     )
 
     if exchange is not None and connection.token_command:
