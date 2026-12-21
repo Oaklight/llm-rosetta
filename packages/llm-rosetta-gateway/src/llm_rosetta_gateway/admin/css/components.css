@@ -2956,13 +2956,13 @@ button.lp-clear {
    that says so.  It is fixed to the viewport, so it stays put while a long
    model list scrolls, and it is hidden entirely when there is nothing to
    offer. */
-.sb-name-row { display: flex; align-items: center; gap: 8px; }
+.sb-name-row { display: flex; align-items: center; gap: 6px; }
 /* Decision (#1535): stays bespoke.  The tag family is inert labels; this is a
    button beside the brand name, so it needs a pointer target and a hover. */
 .sb-update {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 8px 1px 6px; border-radius: 999px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0; line-height: 16px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 6px 1px 4px; border-radius: 999px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0; line-height: 16px; white-space: nowrap;
   color: var(--accent); cursor: pointer;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
@@ -2977,7 +2977,7 @@ button.lp-clear {
 /* The brand's room follows the rail width and the language, so the tag asks
    how much it has: with less than ~150px beside the mark it keeps only the
    arrow, as a round chip, and the title says the rest. */
-@container sb-title (max-width: 150px) {
+@container sb-title (max-width: 148px) {
   .sb-update { padding: 1px; width: 18px; height: 18px; justify-content: center; }
   .sb-update-text { display: none; }
 }
