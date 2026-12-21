@@ -12,6 +12,7 @@ from llm_rosetta_gateway._vendor.httpserver import Response, StreamingResponse
 
 from llm_rosetta.api import ProviderType, SoftErrorPattern
 from llm_rosetta.contracts.routing import ResolvedRoute
+from llm_rosetta.contracts.shim import InferenceErrorDetector
 
 from llm_rosetta_gateway.observability.capture import CapturedRequest, CaptureState
 from llm_rosetta.contracts.usage import usage_columns
@@ -46,6 +47,7 @@ from .errors import (
     connection_refusal_decision,
     decide_on_refusal,
     error_response_for_source,
+    inference_error_response,
 )
 from ..middleware.circuit_breaker import CircuitBreaker
 from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
@@ -224,9 +226,11 @@ def _flush_and_finalize(
     format_sse: Any,
     source_provider: str,
     format_sse_done: Any,
+    *,
+    failed: bool = False,
 ) -> list[str]:
     """Flush deferred terminal events and append the SSE done sentinel."""
-    tail = [format_sse(e) for e in processor.process_chunk(None)]
+    tail = [] if failed else [format_sse(e) for e in processor.process_chunk(None)]
     if source_provider in ("chat_completions", "open_responses"):
         tail.append(format_sse_done())
     return tail
@@ -370,6 +374,7 @@ async def _forward_stream_chunks(
     first_chunk: dict[str, Any] | None,
     t_stream_open: float,
     upstream_chunks: list[dict[str, Any]] | None,
+    inference_error: InferenceErrorDetector | None,
     soft_error_patterns: tuple[SoftErrorPattern, ...],
     dump_ctx: DumpContext | None,
     entry_id: str | None,
@@ -406,18 +411,33 @@ async def _forward_stream_chunks(
         if upstream_chunks is not None:
             upstream_chunks.append(chunk)
 
-        progress.stream_error = await _detect_stream_chunk_error(
-            chunk,
-            soft_error_patterns=soft_error_patterns,
-            stream_status=getattr(stream, "status_code", 200),
-            model=model,
-            dump_ctx=dump_ctx,
-            entry_id=entry_id,
+        error = (
+            inference_error(chunk)
+            if inference_error and isinstance(chunk, dict)
+            else None
         )
+        if error:
+            progress.stream_error = UpstreamStreamError(
+                error.message,
+                status=error.status,
+                code="rate_limit_error" if error.status == 429 else None,
+            )
+        else:
+            progress.stream_error = await _detect_stream_chunk_error(
+                chunk,
+                soft_error_patterns=soft_error_patterns,
+                stream_status=getattr(stream, "status_code", 200),
+                model=model,
+                dump_ctx=dump_ctx,
+                entry_id=entry_id,
+            )
         if progress.stream_error is not None:
+            status = progress.stream_error.status or 500
             for event in build_stream_error_events(
                 source_provider,
                 progress.stream_error.message,
+                status=status if status >= 400 else 500,
+                google_status="RESOURCE_EXHAUSTED" if status == 429 else None,
                 code=progress.stream_error.code,
                 request_id=progress.stream_error.request_id or "",
             ):
@@ -446,6 +466,7 @@ async def _stream_event_generator(
     capture_record: CapturedRequest | None = None,
     capture_state: CaptureState | None = None,
     dump_ctx: DumpContext | None = None,
+    inference_error: InferenceErrorDetector | None = None,
     soft_error_patterns: tuple[SoftErrorPattern, ...] = (),
 ) -> AsyncIterator[str]:
     """Stream SSE events from an already-opened upstream stream.
@@ -478,6 +499,7 @@ async def _stream_event_generator(
                 first_chunk=first_chunk,
                 t_stream_open=t_stream_open,
                 upstream_chunks=upstream_chunks,
+                inference_error=inference_error,
                 soft_error_patterns=soft_error_patterns,
                 dump_ctx=dump_ctx,
                 entry_id=entry_id,
@@ -488,7 +510,11 @@ async def _stream_event_generator(
         # Flush any deferred terminal events and append the SSE [DONE]
         # sentinel for OpenAI-family formats.
         for sse_text in _flush_and_finalize(
-            processor, format_sse, source_provider, format_sse_done
+            processor,
+            format_sse,
+            source_provider,
+            format_sse_done,
+            failed=progress.stream_error is not None,
         ):
             yield sse_text
 
@@ -984,6 +1010,7 @@ async def handle_streaming(  # noqa: C901
         selection=selection,
     )
     budget_ms = budget.first_event_ms
+    embedded = None
     first_chunk = None
     chunk_iterator = None
     for _attempt in range(2):
@@ -1000,6 +1027,7 @@ async def handle_streaming(  # noqa: C901
                     extra_headers=extra_headers,
                 ),
                 profile=profile,
+                inference_error=route.inference_error,
                 budget_ms=budget_ms,
                 target_body=target_body,
             )
@@ -1041,7 +1069,14 @@ async def handle_streaming(  # noqa: C901
                 budget=budget,
             )
 
-        if not stream.is_error:
+        embedded = (
+            None
+            if stream.is_error
+            else inference_error_response(
+                route, first_chunk, getattr(stream, "retry_after", None)
+            )
+        )
+        if not stream.is_error and embedded is None:
             from ..quota.service import clear_upstream_rate_limit
 
             clear_upstream_rate_limit(provider_info)
@@ -1049,7 +1084,9 @@ async def handle_streaming(  # noqa: C901
             stream_error_text = None
             break
 
-        stream_error_code = stream.status_code
+        stream_error_code = embedded.status_code if embedded else stream.status_code
+        if embedded:
+            stream_error_text = embedded.body.decode()
         await close_quietly(stream)
         stream = None
 
@@ -1102,6 +1139,8 @@ async def handle_streaming(  # noqa: C901
     # (via stream.read_error()), not separate raw bytes + parsed dict like
     # the non-streaming path.  We pass the string for both raw_content and
     # error_text; sanitize_upstream_error() accepts str | bytes.
+    if embedded is not None:
+        return embedded, profile
     if stream_error_text is not None:
         return (
             await _upstream_error_passthrough(
@@ -1180,6 +1219,7 @@ async def handle_streaming(  # noqa: C901
                     upstream_url=str(provider_info.base_url),
                     tool_name_collisions=pipeline.tool_name_collisions,
                 ),
+                inference_error=route.inference_error,
                 soft_error_patterns=route.soft_error_patterns,
             ),
             content_type="text/event-stream",

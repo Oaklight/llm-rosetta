@@ -6,6 +6,8 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from email.utils import format_datetime, parsedate_to_datetime
+from datetime import timezone
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import Response
@@ -712,6 +714,42 @@ async def decide_on_refusal(
     # A request-class rule and an unknown body both keep the upstream's
     # answer byte for byte: another account would hit the same refusal.
     return RefusalDecision(RefusalAction.BREAK)
+
+
+def inference_error_response(
+    route: ResolvedRoute, body: Any, retry_after: str | None = None
+) -> Response | None:
+    """Check the raw body and render only a safe diagnosis and retry delay."""
+    if route.inference_error is None or not isinstance(body, dict):
+        return None
+    error = route.inference_error(body)
+    if error is None:
+        return None
+    fields: dict[str, str] = {}
+    if error.status == 429:
+        fields = {
+            "error_code": "rate_limit_exceeded",
+            "error_type": "rate_limit_error",
+            "google_status": "RESOURCE_EXHAUSTED",
+        }
+    response = error_response_for_source(
+        route.source_provider, error.status, error.message, **fields
+    )
+    if error.retry_after is not None:
+        response.headers["Retry-After"] = str(error.retry_after)
+    elif isinstance(retry_after, str) and retry_after.isascii():
+        if retry_after.isdecimal():
+            response.headers["Retry-After"] = retry_after
+        else:
+            try:
+                date = parsedate_to_datetime(retry_after)
+                if date.tzinfo is not None:
+                    response.headers["Retry-After"] = format_datetime(
+                        date.astimezone(timezone.utc), usegmt=True
+                    )
+            except (ValueError, OverflowError):
+                pass
+    return response
 
 
 async def _soft_error_response(

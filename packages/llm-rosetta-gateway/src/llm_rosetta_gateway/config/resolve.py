@@ -450,6 +450,7 @@ def resolve(
         hoist_system_messages=hoist_system,
         preflight_token_count=preflight,
         max_tool_description_length=max_tool_desc,
+        inference_error=_shim.inference_error if _shim else None,
         soft_error_patterns=_shim.soft_error_patterns if _shim else (),
         error_class_rules=_shim.error_class_rules if _shim else (),
     )

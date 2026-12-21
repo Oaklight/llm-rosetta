@@ -34,6 +34,7 @@ class UpstreamResponse:
         status_code: HTTP status code (or equivalent for other transports).
         body: Parsed JSON response body, or ``None`` on error.
         raw_content: Raw response bytes for error passthrough.
+        retry_after: Upstream Retry-After value, when present.
         meta: Facts the transport alone knows, for the request-log profile.
             A lane that reports its own accounting (native usage, cost and
             context window) puts it here; an HTTP transport leaves it empty.
@@ -43,6 +44,7 @@ class UpstreamResponse:
     body: dict[str, Any] | None
     raw_content: bytes
     meta: dict[str, Any] | None = None
+    retry_after: str | None = None
 
     @property
     def is_error(self) -> bool:

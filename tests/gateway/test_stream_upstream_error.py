@@ -270,3 +270,39 @@ def test_stream_chunk_error_persists_tool_collisions(tmp_path):
     assert len(entries) == 1
     assert entries[0]["error_phase"] == "stream_chunk"
     assert entries[0]["tool_name_collisions"] == '{"exec": 2}'
+
+
+def test_structured_refusal_does_not_flush_a_deferred_completion():
+    from llm_rosetta.contracts.shim import InferenceError
+
+    class Processor(_FakeProcessor):
+        def process_chunk(self, chunk):
+            if chunk is None:
+                return [{"type": "response.completed"}]
+            return super().process_chunk(chunk)
+
+    async def run():
+        return [
+            part
+            async for part in _stream_event_generator(
+                source_provider="open_responses",
+                stream=_FakeStream(
+                    [{"text": "partial"}, {"refused": True}, {"text": "ignored"}]
+                ),
+                processor=Processor(),
+                model="test",
+                format_sse=_format_sse,
+                inference_error=lambda frame: (
+                    InferenceError(429, "rate limited")
+                    if frame.get("refused")
+                    else None
+                ),
+            )
+        ]
+
+    out = asyncio.run(run())
+    assert [json.loads(frame.removeprefix("data: "))["type"] for frame in out[:-1]] == [
+        "response.output_text.delta",
+        "response.failed",
+    ]
+    assert out[-1] == "data: [DONE]\n\n"

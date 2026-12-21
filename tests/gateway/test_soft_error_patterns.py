@@ -302,3 +302,39 @@ class TestShimErrorClassRulesLoading:
         )
         with pytest.raises(ValueError, match="credential"):
             load_providers_from_dir(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("9", "9"),
+        ("Tue, 08 Sep 2026 18:00:00 GMT", "Tue, 08 Sep 2026 18:00:00 GMT"),
+        ("private diagnostic", None),
+        ("1\r\nX-Injected: true", None),
+    ],
+)
+def test_structured_error_renders_only_safe_fields(header, expected):
+    from llm_rosetta.contracts.shim import InferenceError
+    from llm_rosetta.contracts.routing import ResolvedRoute
+    from llm_rosetta_gateway.proxy.errors import inference_error_response
+
+    route = ResolvedRoute(
+        "google_generate",
+        "chat_completions",
+        "local",
+        inference_error=lambda body: (
+            InferenceError(429, "rate limited") if body.get("refused") else None
+        ),
+    )
+    assert inference_error_response(route, {"choices": []}) is None
+    response = inference_error_response(
+        route, {"refused": "private diagnostic"}, header
+    )
+    assert response is not None and response.status_code == 429
+    assert response.headers.get("Retry-After") == expected
+    error = json.loads(response.body)["error"]
+    assert error == {
+        "code": 429,
+        "message": "rate limited",
+        "status": "RESOURCE_EXHAUSTED",
+    }
