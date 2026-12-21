@@ -125,6 +125,11 @@ class GoogleGenerateStreamToOps:
         """
         if not event["text"]:
             return {}
+        if context is not None and (event.get("provider_metadata") or {}).get(
+            "google_with_finish"
+        ):
+            context.pending_text = (context.pending_text or "") + event["text"]
+            return {}
         choice_index = event.get("choice_index", 0)
         return self._inject_stream_metadata(
             {

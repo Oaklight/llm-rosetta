@@ -90,12 +90,8 @@ class TestStreamResponseFromProvider:
         assert citation["citation_type"] == "url_citation"
         assert citation["url"] == "https://example.com"
         assert (citation["start_index"], citation["end_index"]) == (0, 6)
-        # The citation is its own event; nothing invents a text carrier for it.
-        assert all(
-            event.get("text") != "Answer"
-            for event in events
-            if event["type"] == "text_delta"
-        )
+        # The answer and its citation cross the IR separately, once each.
+        assert [e["text"] for e in events if e["type"] == "text_delta"] == ["Answer"]
 
     def test_search_metadata_rides_the_finish_event(self):
         """Queries and the rendered entry point are not citations.

@@ -217,17 +217,11 @@ class GoogleGenerateStreamFromOps:
             self._handle_p_part_to_ir(part, choice_index, context, events)
 
         if finish_reason and context is not None:
-            new_events: list[IRStreamEvent] = events[pre_parts_len:]
-            deferred_texts: list[str] = []
-            kept_new: list[IRStreamEvent] = []
-            for ev in new_events:
+            # Text must cross the IR boundary even when it shares a Google
+            # finish chunk. Only the Google writer needs to regroup it.
+            for ev in events[pre_parts_len:]:
                 if ev["type"] == "text_delta":
-                    deferred_texts.append(ev["text"])
-                else:
-                    kept_new.append(ev)
-            if deferred_texts:
-                context.pending_text = "".join(deferred_texts)
-                events[pre_parts_len:] = kept_new
+                    ev.setdefault("provider_metadata", {})["google_with_finish"] = True
 
         if isinstance(grounding, dict):
             # Citations ride their own events (one per source, see the IR's
