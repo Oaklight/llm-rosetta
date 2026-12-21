@@ -9,7 +9,7 @@
 import { S } from '../core/state.js';
 import { esc } from '../core/utils.js';
 import { addMenuFilter, resetMenuFilter } from '../core/searchable-select.js';
-import { groupForProvider, providerGroupLabel } from '../core/provider-groups.js';
+import { groupForProvider, providerGroupLabel, providerGroupsForType } from '../core/provider-groups.js';
 import { _providerLogoPair } from '../tabs/models.js';
 import { logoMarkup } from './provider-logo.js';
 
@@ -103,8 +103,14 @@ export function openPickerMenu(menu, btn, openMenu, closeMenus) {
   if (filter) filter.focus({ preventScroll: true });
 }
 
-/** The group metadata the panel's current config carries, or `null`. */
-export function currentGroups() {
-  const groups = S.configData && S.configData.provider_groups;
-  return groups && Object.keys(groups).length ? groups : null;
+/** The group metadata the panel's current config carries, or `null`.
+ *
+ * Only LLM pickers see group channels (the feature is LLM-only and its
+ * metadata is gated in the config payload until it is public).
+ */
+export function currentGroups(modelType = 'llm') {
+  return providerGroupsForType(
+    S.configData && S.configData.provider_groups,
+    modelType,
+  );
 }

@@ -24,6 +24,7 @@ import {
   sharedModelLanes,
   runtimeProviderNames,
   providerIsDisabled,
+  providerGroupsForType,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-groups.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -172,6 +173,30 @@ test('a failed channel adds no candidate', () => {
   assert.deepEqual(sharedModelLanes({}), []);
 });
 
+// ── the development gate ──
+
+test('typed pickers never see group channels', () => {
+  const groups = {argo: {channels: {chat: {}}}};
+  assert.equal(providerGroupsForType(groups, 'llm'), groups);
+  assert.equal(providerGroupsForType(groups, 'embeddings'), null);
+  assert.equal(providerGroupsForType(groups, 'rerank'), null);
+  assert.equal(providerGroupsForType(groups, 'decisions'), null);
+  assert.equal(providerGroupsForType({}, 'llm'), null);
+});
+
+test('the config payload and fetch picker gate provider groups', () => {
+  const payload = readFileSync(join(
+    HERE,
+    '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/'
+      + 'admin/routes/config/payload.py',
+  ), 'utf8');
+  assert.match(payload, /LLM_ROSETTA_DEV_PROVIDER_GROUPS/);
+  assert.match(payload, /def provider_groups_enabled/);
+  const fetchModels = read('components/fetch-models.js');
+  assert.match(fetchModels, /function _fetchProviderNames\(modelType/);
+  assert.match(fetchModels, /_renderFetchProviderMenu\(modelType\)/);
+});
+
 // ── the call sites ──
 
 test('the model picker and the fetch picker pass the group metadata', () => {
@@ -179,12 +204,13 @@ test('the model picker and the fetch picker pass the group metadata', () => {
   // The roster is every runtime provider, group channels included, and the
   // menu groups those channels under their account.
   assert.match(models, /runtimeProviderNames\(/);
-  assert.match(models, /const groups = currentGroups\(\)/);
+  assert.match(models, /const groups = currentGroups\(modelType\)/);
   assert.match(models, /providerRowsHtml\([\s\S]*?\n    groups,/);
   assert.match(models, /_providerLabel[\s\S]*?providerGroupLabel/);
   const fetchModels = read('components/fetch-models.js');
-  assert.match(fetchModels, /currentGroups\(\)/);
+  assert.match(fetchModels, /currentGroups\(modelType\)/);
   assert.match(fetchModels, /provider-groups\/[\s\S]*?\/channels\//);
+  assert.match(fetchModels, /_fetchProviderNames\(modelType/);
 });
 
 test('the routing board labels a lane with its group and channel', () => {

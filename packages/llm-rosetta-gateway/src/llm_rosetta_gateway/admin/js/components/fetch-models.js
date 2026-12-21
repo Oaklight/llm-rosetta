@@ -79,7 +79,7 @@ function _collectFetchProviders() {
   }
   // A group channel is a real runtime id and its own fetch route exists.
   // Typed faces belong to the group account, so a channel serves chat only.
-  for (const [groupId, group] of Object.entries(data.provider_groups || {})) {
+  for (const [groupId, group] of Object.entries(currentGroups('llm') || {})) {
     for (const [channelId, channel] of Object.entries(group.channels || {})) {
       if (channel.enabled === false) continue;
       add(`${groupId}/${channelId}`, {
@@ -123,16 +123,31 @@ function _syncFetchCapsRow() {
   document.getElementById('fetchCapsRow').style.display = isLLM ? '' : 'none';
 }
 
-/** Fill the provider roster with the providers that serve the checked type. */
-function _renderFetchProviderMenu() {
-  const menu = document.getElementById('fetchProviderMenu');
-  if (!menu) return;
-  const type = _getFetchModelType();
+/** The fetchable runtime ids for one model type.
+ *
+ * Group channels are LLM-only (and the metadata is gated until the feature
+ * is public), so a non-LLM fetch never offers them.
+ */
+function _fetchProviderNames(modelType = 'llm') {
+  const type = modelType || 'llm';
   const names = _fetchProviderOrder.filter(
     (name) => (_fetchProviderTypes.get(name) || []).includes(type),
   );
+  if (!currentGroups(modelType)) return names.filter((name) => !splitChannelId(name));
+  return names;
+}
+
+/** Fill the provider roster with the providers that serve the checked type. */
+function _renderFetchProviderMenu(modelType = '') {
+  const menu = document.getElementById('fetchProviderMenu');
+  if (!menu) return;
+  const type = modelType || _getFetchModelType();
+  const allowed = new Set(_fetchProviderNames(type));
+  const names = _fetchProviderOrder.filter(
+    (name) => (_fetchProviderTypes.get(name) || []).includes(type) && allowed.has(name),
+  );
   menu.innerHTML = providerRowsHtml(
-    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), currentGroups(),
+    names, n => `selectFetchProvider(${jsArg(n)})`, new Set(), currentGroups(type),
   );
 }
 
@@ -201,6 +216,8 @@ function openFetchModelsModal(presetProvider) {
   const initialType = _defaultFetchType(presetProvider);
   _buildFetchTypeRadios(initialType);
   _setFetchTypeRadio(initialType);
+  const modelType = initialType;
+  _renderFetchProviderMenu(modelType);
   document.getElementById('fetchCapText').checked = true;
   document.getElementById('fetchCapVision').checked = false;
   document.getElementById('fetchCapTools').checked = true;

@@ -17,6 +17,18 @@ export function splitChannelId(name) {
   return { group: text.slice(0, at), channel: text.slice(at + 1) };
 }
 
+/** Group metadata visible for one model type, or `null`.
+ *
+ * Provider groups are an LLM-only feature still in development: typed model
+ * pickers (embeddings/rerank/decisions) never list group channels, and the
+ * server's config payload gates the whole metadata block until the feature is
+ * public.
+ */
+export function providerGroupsForType(groups, modelType = 'llm') {
+  if (modelType && modelType !== 'llm') return null;
+  return groups && Object.keys(groups).length ? groups : null;
+}
+
 /** The group metadata a runtime id belongs to, or `null`. */
 export function groupForProvider(name, groups) {
   const split = splitChannelId(name);
