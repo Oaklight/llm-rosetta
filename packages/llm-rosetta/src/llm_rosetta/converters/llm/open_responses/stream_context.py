@@ -24,6 +24,27 @@ class ReasoningItemState:
 
 
 @dataclass
+class ContentPartState:
+    """One content part of an outbound message item.
+
+    A message item can carry several parts (output text then a refusal, or
+    two refusals in sequence).  Each part keeps its own ``content_index``,
+    accumulator and done flag, so parts do not merge into one another on the
+    wire (#2109).
+    """
+
+    content_index: int
+    part_type: str = "output_text"
+    #: The IR content block that opened this part, so that block's end closes
+    #: this part and no other block's does.
+    block_index: int = -1
+    accumulated: str = ""
+    done_emitted: bool = False
+    #: Whether the part is currently open (announced, not yet closed).
+    open: bool = True
+
+
+@dataclass
 class MessageItemState:
     """One message item being assembled on the outbound stream.
 
@@ -31,6 +52,11 @@ class MessageItemState:
     from its final answer streams two message items, and each carries its
     own id, phase and accumulated text.  Collapsing them into one slot
     merges the items client-side, which renders the reply twice (#997).
+
+    Each item holds its content parts in ``content_index`` order.  The
+    ``accumulated_text``, ``accumulated_refusal``, ``content_part_type``,
+    ``block_index``, ``content_part_open`` and ``content_part_done_emitted``
+    attributes are compatibility views over the item's current part.
     """
 
     item_id: str
@@ -40,18 +66,94 @@ class MessageItemState:
     #: so a later text block can tell a continuation of the same item from
     #: the start of a new one.
     source_item_id: str = ""
-    #: The IR content block that opened this item's current content part, so
-    #: that block's end closes that part and no other block's does.
-    block_index: int = -1
-    accumulated_text: str = ""
-    accumulated_refusal: str = ""
-    content_part_type: str = "output_text"
-    content_part_done_emitted: bool = False
-    #: Whether a content part is currently open (announced, not yet closed).
-    #: A block end closes the part only while this is true; a later block that
-    #: reopens a part on the same item sets it again.
-    content_part_open: bool = True
+    parts: list[ContentPartState] = field(default_factory=list)
     output_item_done_emitted: bool = False
+
+    def add_part(
+        self, content_part_type: str = "output_text", block_index: int = -1
+    ) -> ContentPartState:
+        """Append a new content part and return it."""
+        part = ContentPartState(
+            content_index=len(self.parts),
+            part_type=content_part_type,
+            block_index=block_index,
+        )
+        self.parts.append(part)
+        return part
+
+    @property
+    def current_part(self) -> ContentPartState | None:
+        """The most recently opened content part of this item."""
+        return self.parts[-1] if self.parts else None
+
+    def _ensure_part(self, part_type: str | None = None) -> ContentPartState:
+        part = self.current_part
+        if part is None:
+            part = self.add_part(part_type or "output_text")
+        return part
+
+    def _accumulated_of(self, part_type: str) -> str:
+        return "".join(
+            part.accumulated for part in self.parts if part.part_type == part_type
+        )
+
+    def _set_accumulated(self, part_type: str, value: str) -> None:
+        part = self.current_part
+        if part is None or part.part_type != part_type:
+            part = self.add_part(part_type)
+        part.accumulated = value
+
+    @property
+    def accumulated_text(self) -> str:
+        return self._accumulated_of("output_text")
+
+    @accumulated_text.setter
+    def accumulated_text(self, value: str) -> None:
+        self._set_accumulated("output_text", value)
+
+    @property
+    def accumulated_refusal(self) -> str:
+        return self._accumulated_of("refusal")
+
+    @accumulated_refusal.setter
+    def accumulated_refusal(self, value: str) -> None:
+        self._set_accumulated("refusal", value)
+
+    @property
+    def content_part_type(self) -> str:
+        part = self._ensure_part()
+        return part.part_type
+
+    @content_part_type.setter
+    def content_part_type(self, value: str) -> None:
+        self._ensure_part().part_type = value
+
+    @property
+    def block_index(self) -> int:
+        part = self._ensure_part()
+        return part.block_index
+
+    @block_index.setter
+    def block_index(self, value: int) -> None:
+        self._ensure_part().block_index = value
+
+    @property
+    def content_part_open(self) -> bool:
+        part = self._ensure_part()
+        return part.open
+
+    @content_part_open.setter
+    def content_part_open(self, value: bool) -> None:
+        self._ensure_part().open = value
+
+    @property
+    def content_part_done_emitted(self) -> bool:
+        part = self._ensure_part()
+        return part.done_emitted
+
+    @content_part_done_emitted.setter
+    def content_part_done_emitted(self, value: bool) -> None:
+        self._ensure_part().done_emitted = value
 
 
 @dataclass
@@ -156,6 +258,10 @@ class OpenResponsesStreamContext(StreamContext):
     # Inbound-only, like _inbound_reasoning_item_id.
     _inbound_message_item_id: str = ""
     _inbound_message_phase: str = ""
+    #: Phase of every announced inbound message item, by item id.  A turn can
+    #: announce several items before opening their content parts, so the
+    #: latest announced id alone cannot name the item a part belongs to.
+    _inbound_message_phases: dict[str, str] = field(default_factory=dict)
 
     # Whether this turn already wrote a refusal as a content part.  The finish
     # handler synthesises one from ``provider_metadata.refusal_text`` for a
@@ -192,11 +298,20 @@ class OpenResponsesStreamContext(StreamContext):
             output_index=output_index,
             phase=phase,
             source_item_id=source_item_id,
-            content_part_type=content_part_type,
-            block_index=block_index,
         )
+        item.add_part(content_part_type, block_index)
         self._message_items.append(item)
         return item
+
+    def message_part_for_block(
+        self, block_index: int
+    ) -> tuple[MessageItemState, ContentPartState] | None:
+        """Return the message item and content part a block opened, if any."""
+        for item in reversed(self._message_items):
+            for part in reversed(item.parts):
+                if part.block_index == block_index:
+                    return item, part
+        return None
 
     @property
     def current_message_item(self) -> MessageItemState | None:

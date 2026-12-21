@@ -32,7 +32,11 @@ from ...base.tools import (
     intrinsic_kind_of,
     sanitize_tool_call_id,
 )
-from .stream_context import MessageItemState, OpenResponsesStreamContext
+from .stream_context import (
+    ContentPartState,
+    MessageItemState,
+    OpenResponsesStreamContext,
+)
 from ._mixin_host import OpenResponsesMixinHost
 from . import mcp_items, tool_search_items
 from ._constants import (
@@ -44,7 +48,7 @@ from ._constants import (
 from .tool_ops import (
     _INTRINSIC_KIND_TO_ITEM,
 )
-from .utils import build_message_preamble_events
+from .utils import _build_content_part, build_message_preamble_events
 
 
 class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
@@ -297,8 +301,6 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             context.current_block_type = block_type
         if block_type in ("text", "refusal"):
             content_part_type = "refusal" if block_type == "refusal" else "output_text"
-            from .utils import _build_content_part
-
             if not isinstance(context, OpenResponsesStreamContext):
                 # No context, so no item tracking: the block is reported as a
                 # part on its own (backward compatible).
@@ -316,10 +318,13 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             if current is None or not self._continues_message_item(
                 current, phase, source_item_id
             ):
-                # A new upstream message item: close the one being written
-                # before opening its successor, or the client reads both as
-                # the same item and renders the reply twice (#997).
-                if current is not None:
+                # A new upstream message item.  Close the previous item once
+                # all its parts are closed, or the client reads both as the
+                # same item and renders the reply twice (#997).  An item
+                # whose part is still open may interleave with the new one
+                # (two items announced before either part opens), so it stays
+                # open and its later deltas still land on it.
+                if current is not None and not any(p.open for p in current.parts):
                     results.extend(self._close_message_item_events(current))
                 results.extend(
                     build_message_preamble_events(
@@ -332,18 +337,15 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 )
                 return results
             # Another content part of the item already open (Responses
-            # carries several per item, e.g. output text then a refusal).
-            # The new part is open from here; the block that opened it is
-            # the one whose end closes it.
-            current.content_part_type = content_part_type
-            current.content_part_open = True
-            current.content_part_done_emitted = False
-            current.block_index = event["block_index"]
+            # carries several per item, e.g. output text then a refusal, or
+            # two refusals in sequence).  Each part gets its own content_index
+            # and is closed by the block that opened it (#2109).
+            part = current.add_part(content_part_type, event["block_index"])
             return {
                 "type": ResponsesEventType.CONTENT_PART_ADDED,
                 "item_id": current.item_id,
                 "output_index": current.output_index,
-                "content_index": 0,
+                "content_index": part.content_index,
                 "part": _build_content_part(content_part_type),
             }
         # Other block types are no-ops for now
@@ -410,6 +412,12 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         call_id = context.block_index_to_tool_call_id.get(event["block_index"], "")
         if call_id:
             return self._close_tool_call_events(context, call_id)
+        found = context.message_part_for_block(event["block_index"])
+        if found is not None:
+            item, part = found
+            if not part.open:
+                return {}
+            return self._content_part_done_events(item, part)
         item = context.current_message_item
         if item is None:
             return {}
@@ -417,43 +425,47 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         # ends no part of the item that happens to be current.
         if context.current_block_type not in (None, "text", "refusal"):
             return {}
-        if not item.content_part_open:
+        part = item.current_part
+        if part is None or not part.open:
             return {}
-        item.content_part_type = (
-            "refusal" if context.current_block_type == "refusal" else "output_text"
-        )
-        return self._content_part_done_events(item)
+        return self._content_part_done_events(item, part)
 
     @staticmethod
-    def _content_part_done_events(item: MessageItemState) -> list[dict[str, Any]]:
-        """The events that close one message item's content part.
+    def _content_part_done_events(
+        item: MessageItemState, part: ContentPartState
+    ) -> list[dict[str, Any]]:
+        """The events that close one content part of a message item.
 
         Responses ends a part with a type-specific ``*.done`` and a
-        ``content_part.done`` carrying the whole part.
+        ``content_part.done`` carrying the whole part, both at the part's own
+        ``content_index``.
 
         Args:
-            item: Message item state whose part is ending.
+            item: Message item state that owns the part.
+            part: Content part being closed.
 
         Returns:
             Two SSE event dicts.
         """
-        item.content_part_done_emitted = True
-        is_refusal = item.content_part_type == "refusal"
-        accumulated = item.accumulated_refusal if is_refusal else item.accumulated_text
+        part.done_emitted = True
+        part.open = False
+        is_refusal = part.part_type == "refusal"
+        accumulated = part.accumulated
+        content_index = part.content_index
         if is_refusal:
             return [
                 {
                     "type": ResponsesEventType.REFUSAL_DONE,
                     "item_id": item.item_id,
                     "output_index": item.output_index,
-                    "content_index": 0,
+                    "content_index": content_index,
                     "refusal": accumulated,
                 },
                 {
                     "type": ResponsesEventType.CONTENT_PART_DONE,
                     "item_id": item.item_id,
                     "output_index": item.output_index,
-                    "content_index": 0,
+                    "content_index": content_index,
                     "part": {
                         "type": "refusal",
                         "refusal": accumulated,
@@ -465,7 +477,7 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 "type": ResponsesEventType.OUTPUT_TEXT_DONE,
                 "item_id": item.item_id,
                 "output_index": item.output_index,
-                "content_index": 0,
+                "content_index": content_index,
                 "text": accumulated,
                 "logprobs": [],
             },
@@ -473,7 +485,7 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 "type": ResponsesEventType.CONTENT_PART_DONE,
                 "item_id": item.item_id,
                 "output_index": item.output_index,
-                "content_index": 0,
+                "content_index": content_index,
                 "part": {
                     "type": "output_text",
                     "text": accumulated,
@@ -507,31 +519,99 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             "annotation": annotation,
         }
 
+    def _delta_target(
+        self,
+        context: OpenResponsesStreamContext,
+        part_type: str,
+        block_index: int | None,
+    ) -> tuple[MessageItemState, ContentPartState, list[dict[str, Any]]]:
+        """Resolve the item and content part a delta belongs to.
+
+        The delta's ``block_index`` names the part that opened it; without one
+        (a dialect that does not number blocks) the current item's open part
+        is used, and a part of the other type opens a new one.
+
+        Returns:
+            ``(item, part, preamble_events)``.
+        """
+        if block_index is not None:
+            found = context.message_part_for_block(block_index)
+            if found is not None:
+                item, part = found
+                if part.part_type == part_type:
+                    return item, part, []
+                # A delta of the other kind for this block (a dialect folded
+                # a refusal into text): the part announced for the block has
+                # the wrong type, so open the matching part on the same item
+                # and let it own the block from here.
+                part = item.add_part(part_type, block_index)
+                return (
+                    item,
+                    part,
+                    [
+                        {
+                            "type": ResponsesEventType.CONTENT_PART_ADDED,
+                            "item_id": item.item_id,
+                            "output_index": item.output_index,
+                            "content_index": part.content_index,
+                            "part": _build_content_part(part_type),
+                        }
+                    ],
+                )
+        item = context.current_message_item
+        if item is None:
+            preamble = build_message_preamble_events(
+                context,
+                part_type,
+                block_index=block_index if block_index is not None else -1,
+            )
+            current = context.current_message_item
+            assert current is not None and current.current_part is not None
+            return current, current.current_part, preamble
+        part = item.current_part
+        if part is None or part.part_type != part_type:
+            part = item.add_part(
+                part_type, block_index if block_index is not None else -1
+            )
+            return (
+                item,
+                part,
+                [
+                    {
+                        "type": ResponsesEventType.CONTENT_PART_ADDED,
+                        "item_id": item.item_id,
+                        "output_index": item.output_index,
+                        "content_index": part.content_index,
+                        "part": _build_content_part(part_type),
+                    }
+                ],
+            )
+        return item, part, []
+
     def _handle_ir_text_delta_to_p(
         self,
         event: TextDeltaEvent,
         context: OpenResponsesStreamContext | None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
         text = event["text"]
-
-        # Emit output_item.added + content_part.added before the first
-        # text delta so clients (e.g. Codex CLI) can register the item.
         preamble: list[dict[str, Any]] = []
-        if context is not None and context.current_message_item is None:
-            preamble = build_message_preamble_events(context)
-
-        item = context.current_message_item if context is not None else None
-
-        # Accumulate text on the item for its done events and for
-        # response.completed's output array
-        if item is not None:
-            item.accumulated_text += text
+        item: MessageItemState | None = None
+        content_index = 0
+        if context is not None:
+            block_index = event.get("block_index")
+            item, part, preamble = self._delta_target(
+                context,
+                "output_text",
+                block_index if isinstance(block_index, int) else None,
+            )
+            part.accumulated += text
+            content_index = part.content_index
 
         delta_event: dict[str, Any] = {
             "type": ResponsesEventType.OUTPUT_TEXT_DELTA,
             "item_id": item.item_id if item is not None else "",
             "output_index": item.output_index if item is not None else 0,
-            "content_index": 0,
+            "content_index": content_index,
             "delta": text,
             "logprobs": [],
         }
@@ -549,12 +629,17 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         ctx = context if isinstance(context, OpenResponsesStreamContext) else None
 
         preamble: list[dict[str, Any]] = []
-        if ctx is not None and ctx.current_message_item is None:
-            preamble = build_message_preamble_events(ctx, "refusal")
-
-        item = ctx.current_message_item if ctx is not None else None
-        if item is not None:
-            item.accumulated_refusal += refusal
+        item: MessageItemState | None = None
+        content_index = 0
+        if ctx is not None:
+            block_index = event.get("block_index")
+            item, part, preamble = self._delta_target(
+                ctx,
+                "refusal",
+                block_index if isinstance(block_index, int) else None,
+            )
+            part.accumulated += refusal
+            content_index = part.content_index
         if ctx is not None and refusal:
             # The part carries words now, so a finish repeating them in
             # ``refusal_text`` must not open a second one.  Recorded on the
@@ -567,7 +652,7 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
             "type": ResponsesEventType.REFUSAL_DELTA,
             "item_id": item.item_id if item is not None else "",
             "output_index": item.output_index if item is not None else 0,
-            "content_index": 0,
+            "content_index": content_index,
             "delta": refusal,
         }
 
