@@ -1765,19 +1765,23 @@ function _providerLogoPair(name) {
   const split = splitChannelId(name);
   const group = split ? (S.configData.provider_groups || {})[split.group] : null;
   const channel = group && group.channels ? group.channels[split.channel] : null;
-  const shim = shimOf(channel && channel.shim) || shimOf(name) || shimOf(providerTypeName(cfg, name));
+  // A provider stored as a bare format on a typed face has no face shim; its
+  // preset still names the service it stands on, so use that shim's logo.
+  const presetShim = shimOf(cfg.preset);
   return {
     logo: cfg.logo
       || (group && group.logo)
       || (channel && shimOf(channel.shim).logo)
       || shimOf(name).logo
       || shimOf(providerTypeName(cfg, name)).logo
+      || presetShim.logo
       || '',
     logo_dark: cfg.logo_dark
       || (group && group.logo_dark)
       || (channel && shimOf(channel.shim).logo_dark)
       || shimOf(name).logo_dark
       || shimOf(providerTypeName(cfg, name)).logo_dark
+      || presetShim.logo_dark
       || '',
   };
 }
