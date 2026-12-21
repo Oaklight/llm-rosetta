@@ -752,6 +752,30 @@ def inference_error_response(
     return response
 
 
+def inference_attempt_result(
+    route: ResolvedRoute,
+    upstream: Any,
+    body: Any,
+    *,
+    stream_error_text: str | None = None,
+) -> tuple[int, str, Response | None]:
+    """Resolve the status and safe refusal before recording an attempt as served.
+
+    A transport-level error already has a status. A successful transport may
+    carry a structured refusal instead; keep its client envelope through the
+    retry decision so the status, body and Retry-After all come from one attempt.
+    """
+    if upstream.is_error:
+        text = upstream.error_text if stream_error_text is None else stream_error_text
+        return upstream.status_code, text, None
+    response = inference_error_response(
+        route, body, getattr(upstream, "retry_after", None)
+    )
+    if response is not None:
+        return response.status_code, response.body.decode(), response
+    return upstream.status_code, "", None
+
+
 async def _soft_error_response(
     route: ResolvedRoute,
     resp_body: Any,

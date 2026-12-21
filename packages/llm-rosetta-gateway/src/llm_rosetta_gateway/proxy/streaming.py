@@ -47,7 +47,7 @@ from .errors import (
     connection_refusal_decision,
     decide_on_refusal,
     error_response_for_source,
-    inference_error_response,
+    inference_attempt_result,
 )
 from ..middleware.circuit_breaker import CircuitBreaker
 from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
@@ -1069,14 +1069,10 @@ async def handle_streaming(  # noqa: C901
                 budget=budget,
             )
 
-        embedded = (
-            None
-            if stream.is_error
-            else inference_error_response(
-                route, first_chunk, getattr(stream, "retry_after", None)
-            )
+        stream_error_code, stream_error_text, embedded = inference_attempt_result(
+            route, stream, first_chunk, stream_error_text=stream_error_text
         )
-        if not stream.is_error and embedded is None:
+        if stream_error_code < 400:
             from ..quota.service import clear_upstream_rate_limit
 
             clear_upstream_rate_limit(provider_info)
@@ -1084,9 +1080,6 @@ async def handle_streaming(  # noqa: C901
             stream_error_text = None
             break
 
-        stream_error_code = embedded.status_code if embedded else stream.status_code
-        if embedded:
-            stream_error_text = embedded.body.decode()
         await close_quietly(stream)
         stream = None
 

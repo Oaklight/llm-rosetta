@@ -315,6 +315,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
         "items": [
             "AUTH_EXCHANGE",
             "AUTH_MODULE",
+            "INFERENCE_ERROR",
             "IR_TRANSFORMS",
             "IR_VERSION",
             "MODEL_LIST_TRANSFORM",
@@ -326,7 +327,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "SURFACE_VERSION",
             "TRANSFORMS_MODULE",
         ],
-        "max_count": 12,
+        "max_count": 13,
     },
     "llm_rosetta.testing": {
         "items": ["RegistrySnapshot", "restore_registry", "snapshot_registry"],
@@ -353,6 +354,8 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "BatchDeclaration",
             "ConnectionConfig",
             "ErrorClassRule",
+            "InferenceError",
+            "InferenceErrorDetector",
             "McpSupport",
             "ProviderShim",
             "QuotaDeclaration",
@@ -365,7 +368,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "VendorManifest",
             "load_providers_from_dir",
         ],
-        "max_count": 15,
+        "max_count": 17,
     },
     "llm_rosetta.contracts.extension": {
         "items": [

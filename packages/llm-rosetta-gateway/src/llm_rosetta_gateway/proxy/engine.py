@@ -48,6 +48,7 @@ from .errors import (
     connection_refusal_decision,
     decide_on_refusal,
     error_response_for_source,
+    inference_attempt_result,
     inference_error_response,
 )
 from .stream_reads import (
@@ -1140,14 +1141,8 @@ async def _non_streaming_step(  # noqa: C901
             )
         profile["upstream_ms"] = round((time.perf_counter() - t_upstream) * 1000, 2)
 
-        embedded = (
-            None
-            if resp.is_error
-            else inference_error_response(
-                route, resp.body, getattr(resp, "retry_after", None)
-            )
-        )
-        if not resp.is_error and embedded is None:
+        status, error_text, embedded = inference_attempt_result(route, resp, resp.body)
+        if status < 400:
             from ..quota.service import clear_upstream_rate_limit
 
             clear_upstream_rate_limit(provider_info)
@@ -1156,12 +1151,11 @@ async def _non_streaming_step(  # noqa: C901
 
         # One decision for a refused attempt: answer the client, retry the
         # same upstream, or hand the request to another provider.
-        status = embedded.status_code if embedded else resp.status_code
         finish_attempt(status)
         decision = await decide_on_refusal(
             provider_info,
             status,
-            embedded.body.decode() if embedded else resp.error_text,
+            error_text,
             route.source_provider,
             rate_limit=attempt.rate_limit,
             lane=attempt.lane,

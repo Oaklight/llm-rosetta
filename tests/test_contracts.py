@@ -26,6 +26,7 @@ def test_the_sidecar_hook_names_are_pinned():
         "PRE_IR_TRANSFORMS": "pre_ir_transforms",
         "POST_IR_TRANSFORMS": "post_ir_transforms",
         "IR_TRANSFORMS": "ir_transforms",
+        "INFERENCE_ERROR": "inference_error",
         "RESPONSE_BODY_TRANSFORMS": "response_body_transforms",
         "MODEL_LIST_TRANSFORM": "model_list_transform",
         "QUOTA_PROBES": "PROBES",
