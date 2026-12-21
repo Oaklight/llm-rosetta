@@ -2109,6 +2109,7 @@ input.is-host-mismatch { border-color: var(--neg); }
 .fetch-models-list > label { display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--hairline);font-size:13px;font-family:var(--mono);cursor:pointer; }
 .fetch-models-list > label:hover { background:var(--surface-2); }
 .fetch-models-list > label:last-child { border-bottom:none; }
+.fetch-empty { padding:12px; color:var(--text-dim); font-size:13px; }
 .fetch-models-list input[type="checkbox"] { flex-shrink:0; }
 .fetch-row { padding:4px 8px;border-bottom:1px solid var(--hairline); }
 .fetch-row:last-child { border-bottom:none; }

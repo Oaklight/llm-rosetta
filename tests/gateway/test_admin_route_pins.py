@@ -732,6 +732,100 @@ async def test_fetch_upstream_models_rejects_an_unknown_model_type(
     assert fake_upstream.calls == []
 
 
+async def test_fetch_upstream_models_rejects_a_provider_without_the_face(
+    fake_upstream, cf_face_shims
+) -> None:
+    config = _Config({"up": _pinfo()})
+    config.provider_shim_names["up"] = _CF_CHAT
+    config._raw_providers["up"] = {"type": _CF_CHAT}
+    request = _models_request(config)
+    request.query_params = {"model_type": ["embeddings"]}
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 400
+    assert _body(response) == {
+        "error": "Provider 'up' has no 'embeddings' endpoint configured."
+    }
+    assert fake_upstream.calls == []
+
+
+async def test_fetch_upstream_models_rejects_llm_for_a_typed_identity(
+    fake_upstream, cf_face_shims
+) -> None:
+    """A typed-only provider's identity shim is not its chat catalogue."""
+    config = _Config({"up": _pinfo()})
+    config.provider_shim_names["up"] = _CF_EMBED
+    config._raw_providers["up"] = {"type": _CF_EMBED}
+    request = _models_request(config)
+    request.query_params = {"model_type": ["llm"]}
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 400
+    assert _body(response) == {
+        "error": "Provider 'up' has no 'llm' endpoint configured."
+    }
+    assert fake_upstream.calls == []
+
+
+async def test_fetch_upstream_models_accepts_a_bare_typed_face_format(
+    fake_upstream, cf_face_shims
+) -> None:
+    """A face declared with a bare format has no shim but is still a face."""
+    fake_upstream.reply = _http_response(
+        200, json.dumps({"data": [{"id": "embed-1"}]}).encode()
+    )
+    config = _Config({"up": _pinfo()})
+    config.provider_shim_names["up"] = _CF_CHAT
+    config._raw_providers["up"] = {
+        "type": _CF_CHAT,
+        "embeddings": {"format": "openai"},
+    }
+    request = _models_request(config)
+    request.query_params = {"model_type": ["embeddings"]}
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["embed-1"]
+    assert len(fake_upstream.calls) == 1
+
+
+async def test_fetch_upstream_models_uses_the_face_transport(
+    fake_upstream, cf_face_shims
+) -> None:
+    """A face on another lane asks that lane, not the identity transport."""
+    lane = _Lane(UpstreamResponse(200, _CF_RESULT, b""))
+    face = ProviderInfo(
+        name="up",
+        api_key="sk-face",
+        base_url="https://embed.example/v1",
+        auth_header_fn=openai_auth,
+        url_template="{base_url}/embeddings",
+        transport="claude_cli",
+    )
+    config = _cf_config()
+    config._raw_providers["up"].pop("models_path", None)
+    config.embeddings_provider_infos = {"up": face}
+    app = fake_app(
+        gateway_config=config,
+        transport=HttpTransport(),
+        transports={"claude_cli": lane},
+    )
+    request = _request(app, path_params={"name": "up"}, method="GET")
+    request.query_params = {"model_type": ["embeddings"]}
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["@cf/baai/bge-m3"]
+    assert [(name, path, timeout) for name, path, timeout in lane.calls] == [
+        ("up", "/models", 10.0)
+    ]
+    assert fake_upstream.calls == []
+
+
 async def test_fetch_upstream_models_reports_upstream_errors(fake_upstream) -> None:
     fake_upstream.reply = _http_response(503, b"down")
     response = await upstream.fetch_upstream_models(
