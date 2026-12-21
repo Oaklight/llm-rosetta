@@ -4003,6 +4003,9 @@ button.shim-update.unknown { color: var(--tag-warn); }
 /* An installed card is the same disclosure as a shim source card: the toggle
    sits beside the head so it does not become a nested button. */
 .ext-card { padding: 14px 16px; }
+/* Collapsed cards share one height: the head is two fixed rows, and an open
+   card grows alone instead of stretching its row. */
+.ext-page-grid { align-items: start; }
 .ext-card-head { display: flex; align-items: flex-start; gap: 8px; }
 .ext-card-toggle { flex: 1; min-width: 0; }
 .ext-card-head > .toggle { flex: 0 0 auto; margin-top: 4px; }

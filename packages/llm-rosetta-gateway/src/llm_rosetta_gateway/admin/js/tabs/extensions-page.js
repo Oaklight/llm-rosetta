@@ -213,16 +213,17 @@ function logoHtml(url, vendor, alt = null, dark = null) {
 
 // ── Installed extensions ───────────────────────────────────────────────────
 
-/** The three kinds an extension can provide, as compact chips. */
-function _kindChips(ext) {
+/** The kinds an extension provides, as plain counts for the head's meta line. */
+function _kindParts(ext) {
   const shims = ext.provides_shims || ext.shims || [];
   const transports = ext.transports || [];
   const commands = ext.commands || (ext.provides && ext.provides.commands) || [];
-  const chip = (count, key, one) => count
-    ? `<span class="ext-kind">${esc(plural(count, key, one))}</span>` : '';
-  return chip(shims.length, 'extPage.kind.shims', 'extPage.kind.shimsOne')
-    + chip(transports.length, 'extPage.kind.transports', 'extPage.kind.transportsOne')
-    + chip(commands.length, 'extPage.kind.commands', 'extPage.kind.commandsOne');
+  const part = (count, key, one) => (count ? plural(count, key, one) : '');
+  return [
+    part(shims.length, 'extPage.kind.shims', 'extPage.kind.shimsOne'),
+    part(transports.length, 'extPage.kind.transports', 'extPage.kind.transportsOne'),
+    part(commands.length, 'extPage.kind.commands', 'extPage.kind.commandsOne'),
+  ].filter(Boolean);
 }
 
 /** The configured providers that use one of this extension's shims. */
@@ -280,16 +281,14 @@ function _extensionCard(ext) {
   const open = _openCards.has(ext.id);
   const title = ext.name || ext.id;
   const bodyId = esc(`extBody-${ext.id}`);
-  const meta = [
-    ext.version ? `v${ext.version}` : '',
-    plural(shims.length, 'extPage.kind.shims', 'extPage.kind.shimsOne'),
-  ].filter(Boolean).join(' · ');
+  // The head keeps what tells extensions apart: the name, and one line of
+  // version and what it provides.  Provenance is in the body.
+  const meta = [ext.version ? `v${ext.version}` : '', ..._kindParts(ext)].join(' · ');
   return `<article class="shim-card ext-card${actions.disabled ? ' is-disabled' : ''}${open ? ' is-open' : ''}" data-extension="${esc(ext.id)}" data-origin="${esc(actions.provenance)}">`
     + `<div class="ext-card-head">`
     + `<button type="button" class="shim-card-head ext-card-toggle" aria-expanded="${open}" aria-controls="${bodyId}" onclick="toggleExtCard(${jsArg(ext.id)})">`
     + `<span class="shim-vendor-logo">${logoHtml(ext.logo, vendorOf(ext.id), _catalogueOf(vendorOf(ext.id)).logo, ext.logo_dark)}</span>`
-    + `<span class="shim-vendor-title"><span class="shim-vendor-name" title="${esc(title)}">${esc(title)}</span>`
-    + `<span class="ext-chip">${esc(t('extMgr.provenance.' + actions.provenance))}</span>${_kindChips(ext)}</span>`
+    + `<span class="shim-vendor-title"><span class="shim-vendor-name" title="${esc(title)}">${esc(title)}</span></span>`
     + `<span class="shim-vendor-meta" title="${esc(meta)}">${esc(meta)}</span>`
     + `<svg class="shim-vendor-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`
     + `</button>`
@@ -302,7 +301,8 @@ function _extensionCard(ext) {
     + `<div class="ext-card-shims">${shims.slice(0, 12).map((name) => `<span class="ext-chip">${esc(name)}</span>`).join('')}`
     + (shims.length > 12 ? `<span class="ext-chip">+${shims.length - 12}</span>` : '')
     + `<button type="button" class="btn btn-sm" onclick="jumpToShims(${jsArg(ext.id)})">${esc(t('extPage.viewShims'))}</button></div>`
-    + `<div class="ext-card-source">${esc(t('extPage.originLabel', { v: ext.source || actions.provenance }))}`
+    + `<div class="ext-card-source">${esc(t('extMgr.provenance.' + actions.provenance))}`
+    + ` · ${esc(t('extPage.originLabel', { v: ext.source || actions.provenance }))}`
     + (ext.id !== title ? ` · <code>${esc(ext.id)}</code>` : '') + `</div>`
     + notes + programs
     + `<div class="ext-card-actions">${versions}<span class="sp"></span>${buttons}</div></div></article>`;
