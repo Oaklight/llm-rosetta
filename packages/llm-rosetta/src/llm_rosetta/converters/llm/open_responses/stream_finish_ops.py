@@ -278,13 +278,16 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         Returns:
             The item, or ``None`` when it holds no content at all.
         """
-        if not item.accumulated_text and not item.accumulated_refusal:
-            return None
         parts: list[dict[str, Any]] = []
-        if item.accumulated_text:
-            parts.append({"type": "output_text", "text": item.accumulated_text})
-        if item.accumulated_refusal:
-            parts.append({"type": "refusal", "refusal": item.accumulated_refusal})
+        for part in item.parts:
+            if not part.accumulated:
+                continue
+            if part.part_type == "refusal":
+                parts.append({"type": "refusal", "refusal": part.accumulated})
+            else:
+                parts.append({"type": "output_text", "text": part.accumulated})
+        if not parts:
+            return None
         msg_item: dict[str, Any] = {
             "id": item.item_id,
             "type": "message",
@@ -584,10 +587,10 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
             The ``*.done`` and ``output_item.done`` events for the item.
         """
         results: list[dict[str, Any]] = []
-        # Only emit output_text.done + content_part.done if not already
-        # emitted by a prior ContentBlockEndEvent
-        if not item.content_part_done_emitted:
-            results.extend(self._content_part_done_events(item))
+        # Close every part not already closed by its ContentBlockEndEvent.
+        for part in item.parts:
+            if not part.done_emitted:
+                results.extend(self._content_part_done_events(item, part))
         item.output_item_done_emitted = True
         results.append(
             {
@@ -609,17 +612,20 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
             The completed item, with its own id, phase and parts.
         """
         content: list[dict[str, Any]] = []
-        if item.accumulated_text:
-            content.append(
-                {
-                    "type": "output_text",
-                    "text": item.accumulated_text,
-                    "annotations": [],
-                    "logprobs": [],
-                }
-            )
-        if item.accumulated_refusal:
-            content.append({"type": "refusal", "refusal": item.accumulated_refusal})
+        for part in item.parts:
+            if not part.accumulated:
+                continue
+            if part.part_type == "refusal":
+                content.append({"type": "refusal", "refusal": part.accumulated})
+            else:
+                content.append(
+                    {
+                        "type": "output_text",
+                        "text": part.accumulated,
+                        "annotations": [],
+                        "logprobs": [],
+                    }
+                )
         payload: dict[str, Any] = {
             "id": item.item_id,
             "type": "message",

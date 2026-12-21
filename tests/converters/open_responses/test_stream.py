@@ -3905,3 +3905,499 @@ class TestStreamingMultipleMessageItems:
         assert len(added) == 1
         assert len(done) == 1
         assert added[0]["item"]["id"] == done[0]["item"]["id"]
+
+
+class TestStreamingContentPartAndItemIdentity:
+    """Responses streaming keeps content-part and message identity (#2109)."""
+
+    @staticmethod
+    def _created() -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "response.created",
+                "response": {"id": "resp_1", "model": "m", "created_at": 1},
+            },
+            {
+                "type": "response.in_progress",
+                "response": {
+                    "id": "resp_1",
+                    "model": "m",
+                    "created_at": 1,
+                    "status": "in_progress",
+                },
+            },
+        ]
+
+    @staticmethod
+    def _round_trip(
+        converter: Any, chunks: list[dict[str, Any]]
+    ) -> tuple[list[Any], list[dict[str, Any]]]:
+        reader = converter.create_stream_context()
+        writer = converter.create_stream_context()
+        ir = list(converter.iter_stream_from_provider(chunks, context=reader))
+        wire: list[dict[str, Any]] = []
+        for event in ir:
+            produced = converter.stream_response_to_provider(event, context=writer)
+            if isinstance(produced, list):
+                wire.extend(item for item in produced if item)
+            elif produced:
+                wire.append(produced)
+        return ir, wire
+
+    @pytest.mark.parametrize(
+        "converter_cls", [OpenResponsesConverter, OpenAIResponsesConverter]
+    )
+    def test_two_sequential_refusals_keep_separate_content_parts(
+        self, converter_cls: Any
+    ) -> None:
+        """Two refusals in one message stay two indexed parts (#2109)."""
+        converter = converter_cls()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "A",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "a",
+            },
+            {
+                "type": "response.refusal.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "refusal": "Aa",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "Aa"},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "B",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "b",
+            },
+            {
+                "type": "response.refusal.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "refusal": "Bb",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": "Bb"},
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "refusal", "refusal": "Aa"},
+                        {"type": "refusal", "refusal": "Bb"},
+                    ],
+                },
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {"type": "refusal", "refusal": "Aa"},
+                                {"type": "refusal", "refusal": "Bb"},
+                            ],
+                        }
+                    ],
+                },
+            },
+        ]
+
+        ir, wire = self._round_trip(converter, chunks)
+
+        starts = [e for e in ir if e["type"] == "content_block_start"]
+        assert [e["block_index"] for e in starts] == [0, 1]
+        assert [e["block_type"] for e in starts] == ["refusal", "refusal"]
+        assert [e["provider_metadata"]["responses_item_id"] for e in starts] == [
+            "msg_A",
+            "msg_A",
+        ]
+
+        refusals_done = [e for e in wire if e["type"] == "response.refusal.done"]
+        assert [(e["content_index"], e["refusal"]) for e in refusals_done] == [
+            (0, "Aa"),
+            (1, "Bb"),
+        ]
+        parts_done = [e for e in wire if e["type"] == "response.content_part.done"]
+        assert [
+            (e["content_index"], e["part"]["type"], e["part"]["refusal"])
+            for e in parts_done
+        ] == [(0, "refusal", "Aa"), (1, "refusal", "Bb")]
+
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        output = completed["response"]["output"]
+        assert len(output) == 1
+        assert output[0]["content"] == [
+            {"type": "refusal", "refusal": "Aa"},
+            {"type": "refusal", "refusal": "Bb"},
+        ]
+
+    @pytest.mark.parametrize(
+        "converter_cls", [OpenResponsesConverter, OpenAIResponsesConverter]
+    )
+    def test_interleaved_text_and_refusal_keep_their_parts(
+        self, converter_cls: Any
+    ) -> None:
+        """Text and refusal parts interleaved in one item stay apart (#2109)."""
+        converter = converter_cls()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "A",
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "B",
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "a",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "Aa", "annotations": []},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "delta": "b",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 1,
+                "part": {"type": "refusal", "refusal": "Bb"},
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [
+                        {"type": "output_text", "text": "Aa", "annotations": []},
+                        {"type": "refusal", "refusal": "Bb"},
+                    ],
+                },
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "Aa",
+                                    "annotations": [],
+                                },
+                                {"type": "refusal", "refusal": "Bb"},
+                            ],
+                        }
+                    ],
+                },
+            },
+        ]
+
+        ir, wire = self._round_trip(converter, chunks)
+
+        starts = [e for e in ir if e["type"] == "content_block_start"]
+        assert [e["block_index"] for e in starts] == [0, 1]
+        assert [e["block_type"] for e in starts] == ["text", "refusal"]
+        assert [e["provider_metadata"]["responses_item_id"] for e in starts] == [
+            "msg_A",
+            "msg_A",
+        ]
+        assert [e["block_index"] for e in ir if e["type"] == "text_delta"] == [0, 0]
+        assert [e["block_index"] for e in ir if e["type"] == "refusal_delta"] == [1, 1]
+
+        text_done = [e for e in wire if e["type"] == "response.output_text.done"]
+        assert [(e["content_index"], e["text"]) for e in text_done] == [(0, "Aa")]
+        refusal_done = [e for e in wire if e["type"] == "response.refusal.done"]
+        assert [(e["content_index"], e["refusal"]) for e in refusal_done] == [(1, "Bb")]
+
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        assert completed["response"]["output"][0]["content"] == [
+            {"type": "output_text", "text": "Aa"},
+            {"type": "refusal", "refusal": "Bb"},
+        ]
+
+    @pytest.mark.parametrize(
+        "converter_cls", [OpenResponsesConverter, OpenAIResponsesConverter]
+    )
+    def test_two_announced_items_keep_their_own_parts(self, converter_cls: Any) -> None:
+        """Both message items announced first still stay two items (#2109)."""
+        converter = converter_cls()
+        chunks = [
+            *self._created(),
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.output_item.added",
+                "output_index": 1,
+                "item": {
+                    "id": "msg_B",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "in_progress",
+                    "content": [],
+                },
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": ""},
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "A",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "delta": "B",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "a",
+            },
+            {
+                "type": "response.refusal.delta",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "delta": "b",
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_A",
+                "output_index": 0,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "Aa"},
+            },
+            {
+                "type": "response.content_part.done",
+                "item_id": "msg_B",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "refusal", "refusal": "Bb"},
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "msg_A",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "refusal", "refusal": "Aa"}],
+                },
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 1,
+                "item": {
+                    "id": "msg_B",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "refusal", "refusal": "Bb"}],
+                },
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "id": "msg_A",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "refusal", "refusal": "Aa"}],
+                        },
+                        {
+                            "id": "msg_B",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "refusal", "refusal": "Bb"}],
+                        },
+                    ],
+                },
+            },
+        ]
+
+        ir, wire = self._round_trip(converter, chunks)
+
+        starts = [e for e in ir if e["type"] == "content_block_start"]
+        assert [e["provider_metadata"]["responses_item_id"] for e in starts] == [
+            "msg_A",
+            "msg_B",
+        ]
+
+        added = [
+            e
+            for e in wire
+            if e["type"] == "response.output_item.added"
+            and e["item"]["type"] == "message"
+        ]
+        assert [e["output_index"] for e in added] == [0, 1]
+        assert len({e["item"]["id"] for e in added}) == 2
+        done = [e for e in wire if e["type"] == "response.refusal.done"]
+        assert sorted((e["output_index"], e["refusal"]) for e in done) == [
+            (0, "Aa"),
+            (1, "Bb"),
+        ]
+        assert len({e["item_id"] for e in done}) == 2
+
+        completed = next(e for e in wire if e["type"] == "response.completed")
+        messages = completed["response"]["output"]
+        assert len(messages) == 2
+        assert [m["content"] for m in messages] == [
+            [{"type": "refusal", "refusal": "Aa"}],
+            [{"type": "refusal", "refusal": "Bb"}],
+        ]
