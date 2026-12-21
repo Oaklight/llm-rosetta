@@ -652,6 +652,10 @@ class AdminSupport(Protocol):
         """What PyPI offers and whether this process may update itself."""
         ...
 
+    async def running_status(self) -> dict[str, Any]:
+        """The running versions and whether the core fits the gateway, no network."""
+        ...
+
     def read_changelog(self, language: str) -> str:
         """The changelog bundled with this build, as markdown."""
         ...

@@ -133,6 +133,82 @@ def running_versions() -> dict[str, str]:
     return {"core": core_version, "gateway": gateway_version}
 
 
+_REQ_NAME = re.compile(
+    r"^\s*llm-rosetta(?![\w.-])\s*(?:\[[^\]]*\])?\s*([^;]*)", re.IGNORECASE
+)
+_CLAUSE = re.compile(r"^\s*(>=|<=|==|!=|>|<)\s*([^\s,]+)\s*$")
+
+
+def core_requirement() -> str | None:
+    """The core range the installed gateway declares, e.g. ``>=0.14.1.dev0,<0.15``.
+
+    Read from the gateway's own package metadata, so it is the range pip held
+    the pair to at install time.  ``None`` when the metadata is missing (a
+    source tree that was never installed), which is "unknown", not a failure.
+    """
+    try:
+        requirements = importlib.metadata.requires(GATEWAY_DIST) or []
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    for requirement in requirements:
+        match = _REQ_NAME.match(requirement)
+        if match and ";" not in requirement:
+            return match.group(1).strip().strip("()") or None
+    return None
+
+
+def _satisfies(version: str, spec: str) -> bool | None:
+    """Whether *version* meets *spec*, a comma-joined list of simple clauses.
+
+    ``None`` when a clause is not one of the plain comparisons: the check
+    must not call a pair broken on a range it cannot read.
+    """
+    key = parse_version(version)
+    for raw in spec.split(","):
+        if not raw.strip():
+            continue
+        match = _CLAUSE.match(raw)
+        if not match:
+            return None
+        op, bound = match.groups()
+        other = parse_version(bound)
+        if not {
+            ">=": key >= other,
+            "<=": key <= other,
+            ">": key > other,
+            "<": key < other,
+            "==": key == other,
+            "!=": key != other,
+        }[op]:
+            return False
+    return True
+
+
+def core_compat(current: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """Whether the running core is one the running gateway declares it supports.
+
+    The two distributions are versioned independently and updated one at a
+    time, so a pair can drift outside the range the gateway was built for.
+    The answer is local: no request is made.
+
+    Returns:
+        ``{"ok", "core", "gateway", "requirement"}``; ``ok`` is ``True``,
+        ``False`` or ``None`` when the range or a version is unknown.
+    """
+    current = current or running_versions()
+    requirement = core_requirement()
+    core = current.get("core") or ""
+    result: dict[str, Any] = {
+        "ok": None,
+        "core": core,
+        "gateway": current.get("gateway") or "",
+        "requirement": requirement,
+    }
+    if requirement and core:
+        result["ok"] = _satisfies(core, requirement)
+    return result
+
+
 def is_editable(dist_name: str) -> bool:
     """Whether a distribution is installed from a source checkout.
 
@@ -498,6 +574,7 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
             "channel": channel,
             "channels": channels,
             "current": current,
+            "compat": core_compat(current),
             "latest": {"core": None, "gateway": None},
             "updates": {"core": None, "gateway": None},
             "update": None,
@@ -537,6 +614,7 @@ async def check(proxy: str | None = None, *, force: bool = False) -> dict[str, A
         "channel": channel,
         "channels": channels,
         "current": current,
+        "compat": core_compat(current),
         "latest": latest,
         "updates": updates,
         "update": (

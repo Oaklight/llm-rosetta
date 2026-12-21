@@ -478,7 +478,11 @@ def test_the_probe_route_honours_the_switch(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(updates, "check", _never)
     response = asyncio.run(get_updates(_request(config=_config(update_check=False))))
-    assert json.loads(response.body) == {"checked": False, "reason": "disabled"}
+    body = json.loads(response.body)
+    assert (body["checked"], body["reason"]) == (False, "disabled")
+    # The index is not asked, but the running pair is local knowledge.
+    assert set(body["current"]) == {"core", "gateway"}
+    assert set(body["compat"]) == {"ok", "core", "gateway", "requirement"}
 
 
 def test_the_apply_route_refuses_when_self_update_is_off(
@@ -921,3 +925,73 @@ def test_a_metadata_install_with_pip_is_a_pip_kind(
     monkeypatch.setattr(updates, "metadata_installed", lambda name: True)
     monkeypatch.setattr(updates, "pip_available", lambda: True)
     assert updates.install_kind() == "pip"
+
+
+# -- The pair of packages ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("core", "spec", "ok"),
+    [
+        ("0.14.2.dev5", ">=0.14.1.dev0,<0.15", True),
+        ("0.14.1.dev0", ">=0.14.1.dev0,<0.15", True),
+        ("0.14.0", ">=0.14.1.dev0,<0.15", False),
+        ("0.15.0", ">=0.14.1.dev0,<0.15", False),
+        ("0.14.2", "~=0.14.1", None),
+        ("0.14.2", "", True),
+    ],
+)
+def test_a_core_is_checked_against_the_declared_range(
+    core: str, spec: str, ok: bool | None
+) -> None:
+    assert updates._satisfies(core, spec) is ok
+
+
+def test_core_compat_reads_the_gateways_declared_range(monkeypatch) -> None:
+    monkeypatch.setattr(updates, "core_requirement", lambda: ">=0.14.1.dev0,<0.15")
+    fits = updates.core_compat({"core": "0.14.2", "gateway": "0.14.2"})
+    assert fits == {
+        "ok": True,
+        "core": "0.14.2",
+        "gateway": "0.14.2",
+        "requirement": ">=0.14.1.dev0,<0.15",
+    }
+    assert updates.core_compat({"core": "0.13.0", "gateway": "0.14.2"})["ok"] is False
+
+
+def test_an_unknown_range_is_not_a_failure(monkeypatch) -> None:
+    monkeypatch.setattr(updates, "core_requirement", lambda: None)
+    assert updates.core_compat({"core": "0.14.2", "gateway": "0.14.2"})["ok"] is None
+
+
+def test_the_installed_gateway_declares_a_readable_core_range() -> None:
+    requirement = updates.core_requirement()
+    if requirement is not None:  # a source tree that was never installed has none
+        assert updates._satisfies("0.14.2", requirement) is not None
+
+
+def test_the_probe_payload_carries_the_compat_answer() -> None:
+    payload = asyncio.run(updates.check(None, force=True))
+    assert set(payload["compat"]) == {"ok", "core", "gateway", "requirement"}
+
+
+def test_serve_warns_when_the_core_is_out_of_range(monkeypatch) -> None:
+    from llm_rosetta_gateway import cli
+
+    monkeypatch.setattr(
+        updates,
+        "core_compat",
+        lambda current=None: {
+            "ok": False,
+            "core": "0.13.0",
+            "gateway": "0.14.2",
+            "requirement": ">=0.14.1.dev0,<0.15",
+        },
+    )
+    notice = cli._compat_notice()
+    assert notice is not None
+    assert "0.13.0" in notice and ">=0.14.1.dev0,<0.15" in notice
+    monkeypatch.setattr(
+        updates, "core_compat", lambda current=None: {"ok": True, "core": "0.14.2"}
+    )
+    assert cli._compat_notice() is None
