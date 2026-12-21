@@ -476,6 +476,34 @@ test('the Installed view states the source and version of a loaded vendor', asyn
   assert.match(card, /opendesign--messages/);
 });
 
+test('an installed extension is a collapsed disclosure named by its display name', async () => {
+  installPage({
+    extensions: [{
+      id: 'github_copilot', name: 'GitHub Copilot', version: '0.3.0',
+      origin: 'remote', provenance: 'directory', removable: true, disabled: false,
+      state: 'installed', reason: null, shims: ['github_copilot--chat_completions'],
+      provides_shims: ['github_copilot--chat_completions'], transports: [], requires: [],
+      external: [], missing_dependencies: [],
+    }],
+  });
+  const { S } = await import(`${ADMIN}/core/state.js`);
+  const page = await loadPanels();
+  S.configData = null;
+  await page.loadExtensionsPage();
+  page.setExtensionsView('installed');
+  const html = elements.get('extCardGrid').innerHTML;
+  const at = html.indexOf('data-extension="github_copilot"');
+  assert.notEqual(at, -1, 'the installed card exists');
+  const card = html.slice(at);
+
+  assert.match(html, /class="shim-card ext-card/);
+  assert.match(card, /class="shim-vendor-name" title="GitHub Copilot">GitHub Copilot</);
+  assert.match(card, /onclick="toggleExtCard\(&quot;github_copilot&quot;\)"/);
+  assert.match(card, /aria-expanded="false"/);
+  assert.match(card, /class="shim-card-body"[^>]* hidden>/);
+  assert.match(card, /<code>github_copilot<\/code>/);
+});
+
 test('an installed extension keeps the reason a declared source skipped it', async () => {
   const fx = structuredClone(CATALOGUE);
   fx.sources[0].vendors[1].skipped = 'requires a newer core';

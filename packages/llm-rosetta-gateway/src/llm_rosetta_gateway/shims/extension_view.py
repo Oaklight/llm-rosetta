@@ -188,6 +188,7 @@ def _record(
     shim_needs = _shim_needs(shims or tuple(manifest.shims if manifest else ()))
     return {
         "id": ext_id,
+        "name": getattr(manifest, "name", None) if manifest else None,
         "version": version,
         "origin": origin,
         "provenance": _provenance(path, origin),
