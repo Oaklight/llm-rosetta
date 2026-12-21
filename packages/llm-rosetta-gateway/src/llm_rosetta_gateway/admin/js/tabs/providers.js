@@ -1636,7 +1636,7 @@ function startProviderFromShim(name) {
   // The shim's own URL is passed explicitly: it is a value the operator can
   // edit, unlike a bare format's hint placeholder.
   openProviderModal(suggested, shim.default_base_url || '', '', '',
-    control === 'llm' ? shim.name : '', { isNew: true });
+    control === 'llm' ? shim.name : '', { isNew: true, preset: shim.name });
   _selectPickedCapability(type, control === 'llm' ? '' : shim.name);
 }
 
@@ -1680,6 +1680,11 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // LLM-only: a typed shim is chosen in its own endpoint section.
   const typeModel = buildPresetTypeModel(registeredShims, baseFormats);
   const llmTypeModel = buildLlmFaceTypeModel(registeredShims, baseFormats);
+  const _storedCfg = name && S.configData ? S.configData.providers[name] : null;
+  // A typed shim opens the form on its own preset while the LLM face stays
+  // empty: the preset names the service, the face picker is chat-only.
+  const initialPreset = (opts && opts.preset)
+    || (_storedCfg && _storedCfg.preset) || provType || '';
 
   // Sync the Base type dropdown to the shims reachable under *root*.
   function _syncBaseTypeDropdown(root, value) {
@@ -1703,7 +1708,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // Auto-fill the base URL *value* from a vendor shim's connection default;
   // the API key env var and a bare base format's vendor hints surface as
   // placeholders (never values) — see _applyTypePlaceholders.
-  let _prevShimUrl = (shimMap[provType || ''] || {}).default_base_url || '';
+  let _prevShimUrl = (shimMap[provType || initialPreset] || {}).default_base_url || '';
   function _applyType(value) {
     // A different type may declare a different credential, so the Auth pane
     // restarts on the new shim's source rather than carrying the old
@@ -1773,8 +1778,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // The rich Top-level dropdown and the plain Base type dropdown drive one value.
   // The preset is stored beside the entry; one saved before that existed
   // stood on its LLM shim, so that is what it opens on.
-  const _storedCfg = name && S.configData ? S.configData.providers[name] : null;
-  setTypeTree(typeModel.roots, (_storedCfg && _storedCfg.preset) || provType || '');
+  setTypeTree(typeModel.roots, initialPreset);
   // Reset the Auth pane for this provider before the first `_syncKeylessUI`
   // paints it: the drawer always opens on Basic, on the source the entry's
   // shim declares.
@@ -1920,6 +1924,7 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
         entry: provCfg,
         desc,
         shims: S.configData?.registered_shims || [],
+        inherited: provCfg ? undefined : baseUrl,
       });
       faceBaseEl.value = row.host;
       faceBaseEl.placeholder = row.inherited || t('placeholder.endpointBaseUrl');
@@ -2307,6 +2312,17 @@ function _renderFaceOrigin(desc) {
     tag.classList.toggle('is-manual', origin === 'manual');
   }
   if (reset) reset.hidden = origin !== 'manual' || !_presetShimFor(desc, getSelectedValue());
+  if (desc.is_llm) _renderLlmPresetHint(desc);
+}
+
+/** Tell the operator when the chosen preset has no LLM shim for this face. */
+function _renderLlmPresetHint(desc) {
+  const el = document.getElementById('provLlmPresetHint');
+  if (!el) return;
+  const preset = getSelectedValue();
+  const show = Boolean(preset) && !_presetShimFor(desc, preset) && !_faceShim(desc);
+  el.textContent = show ? t('hint.presetNoLlmShim') : '';
+  el.hidden = !show;
 }
 
 /** The picker trees of the open provider modal, keyed by model type. */
