@@ -455,6 +455,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
     # package share these names without either importing the other.
     "llm_rosetta.contracts.transport": {
         "items": [
+            "BufferedChatStream",
             "LaneModelCatalogue",
             "LaneProbe",
             "LaneReadingSink",
@@ -466,7 +467,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "UpstreamTimeoutError",
             "UpstreamTransport",
         ],
-        "max_count": 10,
+        "max_count": 11,
     },
     # ``api`` re-exports the module object, so its ``__all__`` is the surface a
     # host reads through ``api.retired_names`` (#919 decision 4, #1630).  Every
