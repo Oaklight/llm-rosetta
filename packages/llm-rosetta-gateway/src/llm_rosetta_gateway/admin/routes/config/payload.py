@@ -804,6 +804,7 @@ async def get_config(request: Any) -> Response:
                     # ``auth_fields``.
                     "fields": declared_fields(s),
                     "manage_usage_url": s.connection.manage_usage_url,
+                    "key_label": s.connection.key_label,
                     "default_base_url": s.connection.base_url,
                     "default_api_key_env": s.connection.api_key_env,
                     "default_path": s.connection.default_path,

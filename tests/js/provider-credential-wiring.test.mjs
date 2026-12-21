@@ -558,3 +558,9 @@ test('a device sign-in shows its code with a copy button and no paste field', ()
   assert.match(src, /iconButton\('copy'/);
   assert.match(src, /input\.hidden = true/);
 });
+
+test('a shim-declared key_label names the key box and a sign-in goes above it', () => {
+  assert.match(source, /shim\.key_label/);
+  assert.match(source, /_orderCredentialPanels\(ui\)/);
+  assert.match(html, /id="provKeyLabelText"/);
+});

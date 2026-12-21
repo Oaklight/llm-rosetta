@@ -1821,7 +1821,7 @@
            command receives through token_command_env. -->
       <div class="prov-group" id="provKeyPanel">
         <div class="form-group" id="provApiKeyGroup">
-        <label data-i18n="label.apiKey">API Key <span id="provRequiredMark" style="color:var(--neg)">*</span> <span id="provOptionalTag" style="color:var(--text-dim);font-weight:normal" data-i18n="label.optional">(optional)</span></label>
+        <label><span id="provKeyLabelText" data-i18n="label.apiKey">API Key</span> <span id="provRequiredMark" style="color:var(--neg)">*</span> <span id="provOptionalTag" style="color:var(--text-dim);font-weight:normal" data-i18n="label.optional">(optional)</span></label>
         <div style="display:flex;gap:4px;align-items:center" id="provApiKeyRow">
           <input id="provApiKey" class="key-input" placeholder="${OPENAI_API_KEY}" type="password" style="flex:1" oninput="_syncKeyField()" onpaste="setTimeout(()=>_syncKeyField(),0)" oncopy="return this.type !== 'password'" oncut="return this.type !== 'password'">
         </div>
