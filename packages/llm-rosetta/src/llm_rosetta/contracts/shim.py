@@ -310,6 +310,13 @@ class ConnectionConfig:
     API, so the admin panel can only link to it.  Declaring the URL here keeps
     the vendor fact in the shim rather than in the panel's JavaScript.
     """
+    key_label: str | None = None
+    """What the admin panel calls the key box for this shim.
+
+    Set it when the box does not hold an API key, for example a GitHub token
+    that a sign-in exchange trades for the real credential.  ``None`` keeps the
+    generic "API Key" wording.
+    """
     token_refresh_interval: int | None = None
     """Scheduled refresh interval for :attr:`token_command`, in seconds.
 

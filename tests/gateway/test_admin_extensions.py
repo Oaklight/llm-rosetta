@@ -1254,3 +1254,9 @@ class TestTheInstallSwitch:
         check = _call(extensions_route.post_extension_check_updates, app, body={})
         removed = _call(extensions_route.post_extension_remove, app, "acme", body={})
         assert [r[0] for r in (listing, plan, check, removed)] == [200] * 4
+
+
+def test_key_label_is_a_connection_field():
+    from llm_rosetta.contracts.shim import ConnectionConfig
+
+    assert ConnectionConfig.__dataclass_fields__["key_label"].default is None
