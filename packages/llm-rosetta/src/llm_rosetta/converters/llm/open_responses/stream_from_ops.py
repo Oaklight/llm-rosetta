@@ -186,12 +186,15 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
         context: StreamContext | None,
         events: list[IRStreamEvent],
     ) -> None:
-        events.append(
-            TextDeltaEvent(
-                type="text_delta",
-                text=chunk.get("delta", ""),
-            )
+        event = TextDeltaEvent(
+            type="text_delta",
+            text=chunk.get("delta", ""),
         )
+        if context is not None:
+            block_index = InboundParts.for_context(context).blocks.get(_part_key(chunk))
+            if block_index is not None:
+                event["block_index"] = block_index
+        events.append(event)
 
     def _handle_p_output_text_annotation_added_to_ir(
         self,
@@ -292,11 +295,13 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
                 # follow carry its id and phase, which is how the write leg
                 # tells a turn's several message items apart (#997).
                 if isinstance(context, OpenResponsesStreamContext):
-                    context._inbound_message_item_id = item.get("id", "")
+                    item_id = item.get("id", "")
                     side = item.get("phase")
-                    context._inbound_message_phase = (
-                        side if isinstance(side, str) else ""
-                    )
+                    phase = side if isinstance(side, str) else ""
+                    context._inbound_message_item_id = item_id
+                    context._inbound_message_phase = phase
+                    if item_id:
+                        context._inbound_message_phases[item_id] = phase
 
             elif self._is_opaque_item(item):
                 events.append(self._opaque_item_event(chunk, item))
@@ -545,17 +550,26 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             # A text or refusal block belongs to the message item that
             # announced it: carrying that item's id and phase keeps a turn's
             # several message items separable on the write leg (#997).
-            if (
-                block_type in ("text", "refusal")
-                and isinstance(context, OpenResponsesStreamContext)
-                and context._inbound_message_item_id
+            if block_type in ("text", "refusal") and isinstance(
+                context, OpenResponsesStreamContext
             ):
-                metadata: dict[str, Any] = {
-                    "responses_item_id": context._inbound_message_item_id,
-                }
-                if context._inbound_message_phase:
-                    metadata["responses_phase"] = context._inbound_message_phase
-                event["provider_metadata"] = metadata
+                # The chunk names its own item when several message items
+                # were announced before any content part opened; the latest
+                # announced item is only the fallback for a chunk without one.
+                chunk_item_id = chunk.get("item_id")
+                item_id = (
+                    chunk_item_id
+                    if isinstance(chunk_item_id, str) and chunk_item_id
+                    else context._inbound_message_item_id
+                )
+                if item_id:
+                    metadata: dict[str, Any] = {"responses_item_id": item_id}
+                    phase = context._inbound_message_phases.get(item_id, "")
+                    if not phase and item_id == context._inbound_message_item_id:
+                        phase = context._inbound_message_phase
+                    if phase:
+                        metadata["responses_phase"] = phase
+                    event["provider_metadata"] = metadata
             events.append(event)
 
     def _handle_p_content_part_done_to_ir(

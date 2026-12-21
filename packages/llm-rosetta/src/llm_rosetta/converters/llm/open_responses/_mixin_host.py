@@ -63,6 +63,7 @@ if TYPE_CHECKING:
         @staticmethod
         def _content_part_done_events(
             item: MessageItemState,
+            part: Any,
         ) -> list[dict[str, Any]]: ...
 
         def _close_message_item_events(
