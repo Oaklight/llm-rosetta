@@ -184,8 +184,6 @@ export const LEGACY = {
   "tabs/providers.js::active": 1,
   "tabs/providers.js::active ? '0' : '-1'": 1,
   "tabs/providers.js::active ? 'active' : ''": 1,
-  "tabs/providers.js::c.base": 1,
-  "tabs/providers.js::c.label": 1,
   "tabs/providers.js::counts[value] ?? 0": 1,
   "tabs/providers.js::desc.name": 11,
   "tabs/providers.js::googleInfo.ok ? 'ok' : 'fail'": 1,
