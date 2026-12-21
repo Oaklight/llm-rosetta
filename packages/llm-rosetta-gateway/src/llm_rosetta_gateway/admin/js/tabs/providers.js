@@ -21,7 +21,7 @@ import {
 import { initLogoPicker, setLogoPickerValue, getLogoPickerValue } from '../components/logo-picker.js';
 import { logoMarkup } from '../components/provider-logo.js';
 import { loadingRowHtml, loadingStateHtml } from '../core/loading-state.js';
-import { setTypeTree, getSelectedValue, selectValue, onTypeSelect, createTypePicker } from '../components/type-picker.js';
+import { setTypeTree, getSelectedValue, onTypeSelect, createTypePicker } from '../components/type-picker.js';
 import { presetShimFor, initialManual, faceOrigin, afterPresetChange } from '../core/face-origin.js';
 import { buildPresetTypeModel, buildLlmFaceTypeModel, buildEndpointTypeModel, endpointChoiceConfig, shimBrand, shimGroupKey } from '../core/shim-tree.js';
 import { suggestedProviderName, pickDestination } from '../core/provider-pick.js';
@@ -1686,25 +1686,6 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   const initialPreset = (opts && opts.preset)
     || (_storedCfg && _storedCfg.preset) || provType || '';
 
-  // Sync the Base type dropdown to the shims reachable under *root*.
-  function _syncBaseTypeDropdown(root, value) {
-    const baseSel = document.getElementById('provBaseType');
-    if (!root) {
-      // No top level chosen yet (e.g. Add Provider) — say so instead of
-      // rendering a blank, disabled control.
-      baseSel.innerHTML = `<option value="">${esc(t('label.pickTopLevelFirst', '— pick a top level first —'))}</option>`;
-      baseSel.disabled = true;
-      return;
-    }
-    const opts = root.children.length ? root.children : [{ value: root.name, label: root.name }];
-    baseSel.innerHTML = opts.map(c => {
-      const label = c.base && c.label !== c.base ? `${c.label} · ${c.base}` : c.label;
-      return `<option value="${esc(c.value)}">${esc(label)}</option>`;
-    }).join('');
-    baseSel.value = value;
-    baseSel.disabled = opts.length <= 1;
-  }
-
   // Auto-fill the base URL *value* from a vendor shim's connection default;
   // the API key env var and a bare base format's vendor hints surface as
   // placeholders (never values) — see _applyTypePlaceholders.
@@ -1721,7 +1702,6 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
     _credentialFor = null;
     _credentialData = null;
     _followPreset(value);
-    _syncBaseTypeDropdown(typeModel.rootOf(value), value);
     _syncKeylessUI();
   }
 
@@ -1784,7 +1764,6 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   // shim declares.
   _clearProviderDrawerState(_editingCfg());
   onTypeSelect(_applyType);
-  document.getElementById('provBaseType').onchange = function () { selectValue(this.value); };
 
   document.getElementById('provBaseUrl').value = baseUrl || '';
   const keyInput = document.getElementById('provApiKey');
@@ -1808,7 +1787,6 @@ function openProviderModal(name, baseUrl, apiKey, proxy, provType, opts) {
   }
   // Vendor hint placeholders for the initially selected type.  Preserve the
   // "leave blank to keep current key" hint when editing a stored key.
-  _syncBaseTypeDropdown(typeModel.rootOf(getSelectedValue()), getSelectedValue());
   const _llmInit = provType || getSelectedValue();
   _applyTypePlaceholders(shimMap[_llmInit] || {}, {
     preserveKeyHint: !S._credentialVisible && !!name,
