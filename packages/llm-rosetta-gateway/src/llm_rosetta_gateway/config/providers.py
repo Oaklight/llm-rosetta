@@ -1148,7 +1148,7 @@ def _quota_probes(shim: Any, probe_id: Any) -> tuple[Any, ...]:
     A shim's own ``quota.py`` comes first.  A probe the config names
     explicitly that the shim does not ship is looked up among the other
     registered shims: a probe that moved out of core with its vendor
-    (``openai_codex`` now ships with ``openai_chatgpt`` in contrib, #1660)
+    (``openai_codex`` now ships with ``chatgpt`` in contrib, #1660)
     still serves a provider on another shim that names it, once that vendor
     is installed.  Only an explicit config value reaches this far, so no
     provider picks up a foreign probe by itself.

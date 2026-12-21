@@ -1,6 +1,6 @@
 """The ChatGPT plan profile: what it declares, and what it must not.
 
-`openai_chatgpt--open_responses` is a profile of the vendor-neutral
+`chatgpt--open_responses` is a profile of the vendor-neutral
 `open_responses` base, so a request converts exactly as any other Responses
 request does.  What differs is the credential (a signed-in account, not an API
 key), the model list (the route answers its own shape), and the capability
@@ -18,7 +18,7 @@ from llm_rosetta.shims import get_shim
 from llm_rosetta.api import get_model_list_transform
 from llm_rosetta_gateway.config.providers import build_provider_info
 
-SHIM = "openai_chatgpt--open_responses"
+SHIM = "chatgpt--open_responses"
 
 #: The Responses events the plan route answers a one-word reply with, trimmed
 #: to what a fold needs.  The terminal event carries an empty ``output`` on
@@ -185,7 +185,7 @@ class TestTheProfile:
         """The fallback title is the mangled key; this one is read by operators."""
         profile = shim()
 
-        assert profile.group_label == "OpenAI (ChatGPT plan)"
+        assert profile.group_label == "ChatGPT"
         assert profile.group is None  # the name split already files it
 
 
@@ -235,7 +235,7 @@ class TestTheRequestSurface:
         from _moved_vendors import moved_vendor_module
 
         UNSUPPORTED_FIELDS = moved_vendor_module(
-            "openai_chatgpt/llm/transforms.py"
+            "chatgpt/llm/transforms.py"
         ).UNSUPPORTED_FIELDS
 
         assert set(UNSUPPORTED_FIELDS) == {

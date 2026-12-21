@@ -1,6 +1,6 @@
 """Sign in with ChatGPT — the shim's OAuth credential exchange.
 
-The exchange is a vendor module (``providers/openai_chatgpt/auth.py``) loaded by
+The exchange is a vendor module (``providers/chatgpt/auth.py``) loaded by
 path, so these tests load it the same way the shim loader does and drive it
 through a fake transport.  Nothing here reaches the network: the issuer, its
 JWKS and the token endpoint are all answered locally, and the ID tokens are
@@ -30,9 +30,7 @@ from llm_rosetta.shims._loader import _load_auth_exchange
 
 # The vendor moved to the contrib shim repository (#1660); its frozen copy is
 # the test fixture.
-MODULE_PATH = (
-    Path(__file__).resolve().parent / "fixtures/moved_vendors/openai_chatgpt/auth.py"
-)
+MODULE_PATH = Path(__file__).resolve().parent / "fixtures/moved_vendors/chatgpt/auth.py"
 
 # A throwaway 2048-bit key, generated for these tests only.  The exchange
 # verifies RS256 with ``pow`` and ``hashlib``, so the tests sign with the same
@@ -623,7 +621,7 @@ class TestInteractiveSignIn:
 def test_the_shim_loader_loads_the_shipped_exchange():
     """The module is the vendor's ``auth.py``, so the loader must find it there.
 
-    It sits beside ``openai_chatgpt/provider.yaml`` — the vendor manifest — and
+    It sits beside ``chatgpt/provider.yaml`` — the vendor manifest — and
     the loader attaches it to every leaf of that vendor.
     """
 

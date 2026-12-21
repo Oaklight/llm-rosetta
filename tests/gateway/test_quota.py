@@ -23,7 +23,7 @@ from _moved_vendors import load_providers_with_moved, moved_vendor_module
 
 # Both probes moved to contrib with their vendors (#1660); the frozen copies
 # are the fixtures.
-OpenAICodexProbe = moved_vendor_module("openai_chatgpt/quota.py").OpenAICodexProbe
+OpenAICodexProbe = moved_vendor_module("chatgpt/quota.py").OpenAICodexProbe
 OpenCodeGoProbe = moved_vendor_module("opencode/quota.py").OpenCodeGoProbe
 
 # The probes ship with the shims; a test resolves against them directly.
@@ -310,12 +310,12 @@ class TestProbeResolution:
 
         load_providers_with_moved()
         opencode = get_shim("opencode--chat_completions")
-        plan = get_shim("openai_chatgpt--open_responses")
+        plan = get_shim("chatgpt--open_responses")
         openai = get_shim("openai--open_responses")
         assert opencode is not None and plan is not None and openai is not None
         assert [p.id for p in opencode.quota_probes] == ["opencode_go"]
         assert [p.id for p in plan.quota_probes] == ["openai_codex"]
-        # The Codex probe left core with ``openai_chatgpt`` (#1660): the API-key
+        # The Codex probe left core with ``chatgpt`` (#1660): the API-key
         # vendor ships no probe of its own any more.
         assert openai.quota_probes == ()
 
@@ -683,7 +683,7 @@ class TestInBandOnlyLane:
 
         load_providers_with_moved()
         pinfo = SimpleNamespace(
-            name="openai_chatgpt--open_responses",
+            name="chatgpt--open_responses",
             keyless=False,
             base_url="https://api.openai.com/v1",
             quota_probes=(OpenAICodexProbe(),),
@@ -709,7 +709,7 @@ class TestInBandOnlyLane:
                 {
                     "providers": {
                         "chatgpt": {
-                            "type": "openai_chatgpt--open_responses",
+                            "type": "chatgpt--open_responses",
                             "base_url": "https://api.openai.com/v1",
                         }
                     },
@@ -729,7 +729,7 @@ class TestInBandOnlyLane:
     def test_the_plan_shim_declares_it_in_band(self):
 
         shim = {s.name: s for s in load_providers_with_moved()}[
-            "openai_chatgpt--open_responses"
+            "chatgpt--open_responses"
         ]
 
         assert shim.quota is not None
@@ -792,7 +792,7 @@ class TestInBandOnlyLane:
         from llm_rosetta_gateway.transport.provider_info import ProviderInfo
 
         pinfo = ProviderInfo(
-            "openai_chatgpt--open_responses",
+            "chatgpt--open_responses",
             api_key="plan-token",
             base_url="https://api.openai.com/v1",
             auth_header_fn=lambda key: {"Authorization": f"Bearer {key}"},
@@ -925,7 +925,7 @@ class TestTheRoutingFacts:
         from llm_rosetta_gateway.transport.provider_info import ProviderInfo
 
         pinfo = ProviderInfo(
-            "openai_chatgpt--open_responses",
+            "chatgpt--open_responses",
             api_key="plan-token",
             base_url="https://api.openai.com/v1",
             auth_header_fn=lambda key: {"Authorization": f"Bearer {key}"},
@@ -967,7 +967,7 @@ class TestTheRoutingFacts:
         from llm_rosetta_gateway.transport.provider_info import ProviderInfo
 
         pinfo = ProviderInfo(
-            "openai_chatgpt--open_responses",
+            "chatgpt--open_responses",
             api_key="plan-token",
             base_url="https://api.openai.com/v1",
             auth_header_fn=lambda key: {"Authorization": f"Bearer {key}"},

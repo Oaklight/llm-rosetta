@@ -22,7 +22,7 @@ from _admin_app import fake_app
 # are registered for every test here.
 pytestmark = pytest.mark.usefixtures("moved_vendors")
 
-PLAN_SHIM = "openai_chatgpt--open_responses"
+PLAN_SHIM = "chatgpt--open_responses"
 
 
 def _shims() -> dict[str, Any]:
@@ -148,9 +148,7 @@ class TestTheConfigPayload:
         payload = self._payload(monkeypatch, SimpleNamespace(providers={}))
 
         by_name = {s["name"]: s for s in payload["registered_shims"]}
-        assert by_name[PLAN_SHIM]["manifest_path"].endswith(
-            "openai_chatgpt/provider.yaml"
-        )
+        assert by_name[PLAN_SHIM]["manifest_path"].endswith("chatgpt/provider.yaml")
         assert by_name["openai--open_responses"]["manifest_path"].endswith(
             "openai/provider.yaml"
         )

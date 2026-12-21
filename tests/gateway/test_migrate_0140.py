@@ -71,7 +71,7 @@ def _brace(text: str) -> str:
 
 
 def test_the_table_has_the_rows_the_guide_counts() -> None:
-    assert len(ROWS) == 37
+    assert len(ROWS) == 38
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r.kind}:{r.name}")

@@ -88,9 +88,9 @@ def test_a_name_in_neither_table_is_none():
 def test_a_probe_resolves_only_through_the_moved_table():
     ref = external_vendor_for_probe("openai_codex")
     assert ref == ExternalVendorRef(
-        vendor="openai_chatgpt",
+        vendor="chatgpt",
         source="contrib",
-        install_selector="contrib:openai_chatgpt",
+        install_selector="contrib:chatgpt",
         moved_in="0.14",
     )
     # No standalone vendor declares a quota probe.

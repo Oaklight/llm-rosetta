@@ -58,7 +58,7 @@ def lobehub_candidates(vendor: str) -> tuple[str, ...]:
     """Icon slugs to try for *vendor*, most specific first.
 
     A vendor directory often wraps a provider with a pool marker
-    (``opencode_zen_free``, ``openai_chatgpt``), so the leading segment is
+    (``opencode_zen_free``, ``chatgpt``), so the leading segment is
     tried as well as the whole name.  Anything that is not a plain slug is
     dropped: the slug goes into a URL, and a name the loader would accept is
     not necessarily a name a CDN path can hold.
