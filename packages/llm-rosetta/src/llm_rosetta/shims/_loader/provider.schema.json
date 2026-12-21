@@ -716,6 +716,10 @@
           "type": "string",
           "format": "uri",
           "description": "Where the operator changes this account's plan usage, when the vendor has a page for it."
+        },
+        "key_label": {
+          "type": "string",
+          "description": "What the admin panel calls the key box for this vendor, for example 'GitHub token'. Omit to keep the generic 'API Key'."
         }
       }
     }
