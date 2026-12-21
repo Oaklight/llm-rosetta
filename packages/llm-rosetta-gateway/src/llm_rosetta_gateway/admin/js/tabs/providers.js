@@ -1391,6 +1391,9 @@ function resetProviderBrowserLogin() {
     input.placeholder = _credentialText('prov.browserPastePlaceholder',
       'http://127.0.0.1:1455/auth/callback?code=...&state=...');
   }
+  const codeRow = document.getElementById('provDeviceCodeRow');
+  if (codeRow) codeRow.hidden = true;
+  if (input) input.hidden = false;
   const hint = document.getElementById('provBrowserLoginHint');
   if (hint) {
     hint.textContent = _credentialText('prov.browserLoginHint',
@@ -1434,7 +1437,25 @@ async function beginProviderBrowserLogin() {
     const hint = document.getElementById('provBrowserLoginHint');
     if (hint && result.paste_label) hint.textContent = result.paste_label;
     if (input && result.paste_placeholder) input.placeholder = result.paste_placeholder;
-    input?.focus();
+    if (result.user_code) {
+      // Device flow: nothing is pasted back, the code is typed on the vendor page.
+      const codeRow = document.getElementById('provDeviceCodeRow');
+      const codeEl = document.getElementById('provDeviceCode');
+      const copyEl = document.getElementById('provDeviceCodeCopy');
+      if (codeEl) codeEl.textContent = result.user_code;
+      if (copyEl) {
+        copyEl.innerHTML = iconButton('copy', {
+          label: _credentialText('btn.copy', 'Copy'),
+          onclick: `copyText(${jsArg(result.user_code)})`,
+        });
+      }
+      if (codeRow) codeRow.hidden = false;
+      if (input) input.hidden = true;
+      if (code) code.hidden = true;
+    } else {
+      if (code) code.hidden = false;
+      input?.focus();
+    }
   } catch (err) {
     if (opened) opened.close();
     _setCredentialError(String(err && err.message || err));
@@ -1445,7 +1466,8 @@ async function completeProviderBrowserLogin() {
   const name = _credentialFor;
   const input = document.getElementById('provBrowserCallback');
   const callbackUrl = input?.value.trim() || '';
-  if (!name || name !== _editingProviderName || !callbackUrl) {
+  const isDevice = !!document.getElementById('provDeviceCodeRow') && !document.getElementById('provDeviceCodeRow').hidden;
+  if (!name || name !== _editingProviderName || (!callbackUrl && !isDevice)) {
     _setCredentialError(_credentialText('prov.callbackRequired', 'Paste the complete callback URL first.'));
     return;
   }
