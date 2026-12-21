@@ -54,3 +54,14 @@ test('provider, shim and group dark logos resolve with light fallback', () => {
   assert.match(PROVIDERS, /const logoDark = cfg\.logo_dark \|\| shimLight\.logo_dark/);
   assert.match(read('js/core/shim-tree.js'), /root\.logo_dark = s\.logo_dark/);
 });
+
+test('a provider with no stored logo falls back to its preset shim logo', () => {
+  // A provider entry can name only a bare format on a typed face (no face
+  // shim). Its preset still names the shim it was created from, so the shim's
+  // logo is the fallback when the entry stores no logo of its own.
+  const MODELS = read('js/tabs/models.js');
+  assert.match(MODELS, /shimOf\(cfg\.preset\)/);
+  assert.match(MODELS, /presetShim\.logo/);
+  assert.match(MODELS, /presetShim\.logo_dark/);
+  assert.match(PROVIDERS, /shimLogo\[cfg\.preset\]/);
+});

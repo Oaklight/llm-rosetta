@@ -3755,7 +3755,9 @@ function renderProviders() {
         }).join('')}
       </div>`;
     const typeName = providerTypeName(cfg, name);
-    const shimLight = shimLogo[name] || shimLogo[typeName] || {};
+    // A provider stored as a bare format on a typed face has no face shim; its
+    // preset still names the service it stands on, so use that shim's logo.
+    const shimLight = shimLogo[name] || shimLogo[typeName] || shimLogo[cfg.preset] || {};
     const logoLight = cfg.logo || shimLight.logo || '';
     const logoDark = cfg.logo_dark || shimLight.logo_dark || '';
     const logoHtml = autoDisabled
