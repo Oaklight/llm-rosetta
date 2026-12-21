@@ -140,6 +140,17 @@ class AdminRegistries(Protocol):
         """One endpoint setting: the face block first, then the flat key."""
         ...
 
+    def endpoint_shim_name(
+        self, entry: Mapping[str, Any], *, type_name: str, shim_key: str
+    ) -> str | None:
+        """The shim name a typed endpoint resolves to, or ``None``.
+
+        A provider is one account with several faces; the face's configured
+        shim (or the provider-wide one when its category matches *type_name*)
+        is what selects that face's model list and transforms.
+        """
+        ...
+
     def base_formats(self) -> tuple[str, ...]:
         """The base formats a provider may use, in picker order."""
         ...

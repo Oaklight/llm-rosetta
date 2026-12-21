@@ -499,6 +499,7 @@ class _Config:
         self.raw_providers: dict[str, Any] = {}
         self.models: dict[str, Any] = {}
         self.model_upstream_names: dict[str, Any] = {}
+        self.embeddings_provider_infos: dict[str, ProviderInfo] = {}
 
 
 def _pinfo() -> ProviderInfo:
@@ -575,6 +576,160 @@ async def test_fetch_upstream_models_lists_sorted_ids(fake_upstream) -> None:
     [(url, headers)] = fake_upstream.calls
     assert url == "https://example.com/v1/models"
     assert headers["Authorization"] == "Bearer sk-secret"
+
+
+_CF_CHAT = "__test_cf_chat"
+_CF_EMBED = "__test_cf_embed"
+_CF_CLEF = "__test_cf_clef"
+_CF_RESULT = {
+    "result": [
+        {
+            "name": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            "task": {"name": "Text Generation"},
+        },
+        {
+            "name": "@cf/cloudflare/clef",
+            "task": {"name": "Text Generation"},
+        },
+        {"name": "@cf/baai/bge-m3", "task": {"name": "Text Embeddings"}},
+    ]
+}
+
+
+def _cf_chat_list(entries: list[dict[str, Any]]) -> tuple[list[str], dict[str, str]]:
+    ids = [
+        m["name"]
+        for m in entries
+        if m.get("task", {}).get("name") == "Text Generation"
+        and not m["name"].startswith("@cf/cloudflare/clef")
+    ]
+    return ids, {}
+
+
+def _cf_embed_list(entries: list[dict[str, Any]]) -> tuple[list[str], dict[str, str]]:
+    ids = [
+        m["name"] for m in entries if m.get("task", {}).get("name") == "Text Embeddings"
+    ]
+    return ids, {}
+
+
+def _cf_clef_list(entries: list[dict[str, Any]]) -> tuple[list[str], dict[str, str]]:
+    ids = [m["name"] for m in entries if m.get("name") == "@cf/cloudflare/clef"]
+    return ids, {"@cf/cloudflare/clef": "clef"}
+
+
+@pytest.fixture
+def cf_face_shims(monkeypatch: pytest.MonkeyPatch):
+    """Register one chat, embeddings and decisions shim for the face test."""
+    from llm_rosetta.api import register_shim, unregister_shim
+    from llm_rosetta.contracts.shim import ProviderShim
+
+    shims = [
+        ProviderShim(name=_CF_CHAT, format="chat_completions", model_type="llm"),
+        ProviderShim(name=_CF_EMBED, format="openai", model_type="embeddings"),
+        ProviderShim(name=_CF_CLEF, format="systemone", model_type="decisions"),
+    ]
+    for shim in shims:
+        register_shim(shim)
+    transforms = {
+        _CF_CHAT: _cf_chat_list,
+        _CF_EMBED: _cf_embed_list,
+        _CF_CLEF: _cf_clef_list,
+    }
+    monkeypatch.setattr(
+        upstream, "get_model_list_transform", lambda name: transforms.get(name)
+    )
+    try:
+        yield
+    finally:
+        for shim in shims:
+            unregister_shim(shim.name)
+
+
+def _cf_config() -> _Config:
+    config = _Config({"up": _pinfo()})
+    config.provider_types["up"] = "chat_completions"
+    config.provider_shim_names["up"] = _CF_CHAT
+    config._raw_providers["up"] = {
+        "type": _CF_CHAT,
+        "models_path": "https://cf.example/ai/models/search",
+        "embeddings": {"shim": _CF_EMBED},
+        "decisions": {"shim": _CF_CLEF},
+    }
+    return config
+
+
+async def test_fetch_upstream_models_follows_the_requested_model_type_face(
+    fake_upstream, cf_face_shims
+) -> None:
+    fake_upstream.reply = _http_response(200, json.dumps(_CF_RESULT).encode())
+    config = _cf_config()
+
+    request = _models_request(config)
+    request.query_params = {"model_type": ["embeddings"]}
+    response = await upstream.fetch_upstream_models(request)
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["@cf/baai/bge-m3"]
+
+    request = _models_request(config)
+    request.query_params = {"model_type": ["decisions"]}
+    response = await upstream.fetch_upstream_models(request)
+    assert response.status_code == 200
+    assert _body(response) == {
+        "provider": "up",
+        "api_standard": "chat_completions",
+        "models": ["@cf/cloudflare/clef"],
+        "upstream_map": {"@cf/cloudflare/clef": "clef"},
+    }
+
+    request = _models_request(config)
+    request.query_params = {"model_type": ["llm"]}
+    response = await upstream.fetch_upstream_models(request)
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["@cf/meta/llama-3.3-70b-instruct-fp8-fast"]
+
+    # No model_type keeps the provider identity shim's catalogue.
+    response = await upstream.fetch_upstream_models(_models_request(config))
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["@cf/meta/llama-3.3-70b-instruct-fp8-fast"]
+
+
+async def test_fetch_upstream_models_dials_the_face_provider_info(
+    fake_upstream, cf_face_shims
+) -> None:
+    """A face on another host uses the face ProviderInfo, not the chat one."""
+    fake_upstream.reply = _http_response(200, json.dumps(_CF_RESULT).encode())
+    face = ProviderInfo(
+        name="up",
+        api_key="sk-face",
+        base_url="https://embed.example/v1",
+        auth_header_fn=openai_auth,
+        url_template="{base_url}/embeddings",
+    )
+    config = _cf_config()
+    config._raw_providers["up"].pop("models_path", None)
+    config.embeddings_provider_infos = {"up": face}
+    request = _models_request(config)
+    request.query_params = {"model_type": ["embeddings"]}
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 200
+    assert _body(response)["models"] == ["@cf/baai/bge-m3"]
+    [(url, headers)] = fake_upstream.calls
+    assert url == "https://embed.example/v1/models"
+    assert headers["Authorization"] == "Bearer sk-face"
+
+
+async def test_fetch_upstream_models_rejects_an_unknown_model_type(
+    fake_upstream, cf_face_shims
+) -> None:
+    request = _models_request(_cf_config())
+    request.query_params = {"model_type": ["embedding"]}  # retired spelling
+    response = await upstream.fetch_upstream_models(request)
+    assert response.status_code == 400
+    assert "embeddings" in _body(response)["error"]
+    assert fake_upstream.calls == []
 
 
 async def test_fetch_upstream_models_reports_upstream_errors(fake_upstream) -> None:
