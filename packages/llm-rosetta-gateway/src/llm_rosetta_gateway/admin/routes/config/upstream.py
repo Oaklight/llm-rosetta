@@ -43,12 +43,17 @@ def _model_entries(body: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str
     """Return the entry list of a model-list body, whatever its envelope.
 
     Covers the OpenAI ``{data: [...]}`` and Google ``{models: [...]}``
-    envelopes, a bare array, and a nested ``{data: {models: [...]}}`` envelope
-    — SiliconFlow's typed playground catalogue is the last one.
+    envelopes, a bare array, the Cloudflare ``{result: [...]}`` envelope, and
+    a nested ``{data: {models: [...]}}`` envelope — SiliconFlow's typed
+    playground catalogue is the last one.
     """
     if isinstance(body, list):
         return body
-    entries = body.get("data") if "data" in body else body.get("models", [])
+    entries: Any = []
+    for key in ("data", "models", "result"):
+        if key in body:
+            entries = body[key]
+            break
     if isinstance(entries, dict):
         entries = entries.get("models", [])
     return entries if isinstance(entries, list) else []

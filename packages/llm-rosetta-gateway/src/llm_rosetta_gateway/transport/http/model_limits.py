@@ -123,7 +123,7 @@ def _model_id(entry: dict[str, Any]) -> str:
 def _entries(payload: Any) -> list[dict[str, Any]]:
     """The model entries of a listing, whichever list key it uses."""
     if isinstance(payload, dict):
-        for key in ("data", "models"):
+        for key in ("data", "models", "result"):
             value = payload.get(key)
             if isinstance(value, list):
                 return [item for item in value if isinstance(item, dict)]
