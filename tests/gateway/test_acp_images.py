@@ -169,6 +169,23 @@ async def test_an_explicit_capabilities_list_overrides_the_shim_default(serve):
     assert entry["capabilities"] == ["text", "tools"]
 
 
+async def test_the_listing_advertises_input_modalities_for_vision(serve):
+    async with serve("agy") as (port, _agent):
+        _, listing = await _request(port, "GET", "/v1/models")
+
+    entry = next(m for m in listing["data"] if m["id"] == "m")
+    assert entry["input_modalities"] == ["text", "image"]
+
+
+async def test_the_listing_advertises_text_only_modalities_without_vision(serve):
+    model = {"provider": "agy", "capabilities": ["text", "tools"]}
+    async with serve(model) as (port, _agent):
+        _, listing = await _request(port, "GET", "/v1/models")
+
+    entry = next(m for m in listing["data"] if m["id"] == "m")
+    assert entry["input_modalities"] == ["text"]
+
+
 async def test_a_remote_image_url_drop_is_logged(serve, caplog):
     with caplog.at_level(logging.WARNING):
         async with serve("agy") as (port, agent):
