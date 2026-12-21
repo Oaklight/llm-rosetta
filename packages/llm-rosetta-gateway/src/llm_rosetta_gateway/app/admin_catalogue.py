@@ -601,6 +601,13 @@ class GatewayCatalogue:
 
         return await updates.check(proxy, force=force)
 
+    async def running_status(self) -> dict[str, Any]:
+        """The running versions and whether the core fits the gateway, no network."""
+        from .. import updates
+
+        current = updates.running_versions()
+        return {"current": current, "compat": updates.core_compat(current)}
+
     def read_changelog(self, language: str) -> str:
         """The changelog bundled with this build, as markdown."""
         from .. import updates

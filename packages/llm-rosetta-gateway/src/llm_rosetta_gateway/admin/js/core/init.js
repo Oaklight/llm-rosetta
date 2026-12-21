@@ -654,10 +654,7 @@ document.querySelectorAll('.modal-overlay').forEach(m => bindScrimDismiss(m, clo
   const fn = document.getElementById('brandFooterName');
   if (fn && b.title) fn.textContent = b.title;
   // Settings footer — version
-  if (b.version) {
-    const sv = document.getElementById('settingsVersion');
-    if (sv) sv.textContent = 'v' + b.version;
-  }
+  // (a downstream build's own version is shown by renderAboutVersions)
   // Settings footer — links
   if (b.links) {
     const fl = document.getElementById('brandFooterLinks');

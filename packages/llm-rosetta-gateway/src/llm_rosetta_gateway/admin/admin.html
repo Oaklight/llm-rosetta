@@ -1142,7 +1142,7 @@
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-rateLimit" aria-selected="false" aria-controls="settingsPane-rateLimit" data-pane="rateLimit" onclick="setSettingsPane('rateLimit')" data-i18n="settings.nav.rateLimit">Rate limiting</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-retention" aria-selected="false" aria-controls="settingsPane-retention" data-pane="retention" onclick="setSettingsPane('retention')" data-i18n="settings.nav.retention">Retention &amp; cleanup</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-security" aria-selected="false" aria-controls="settingsPane-security" data-pane="security" onclick="setSettingsPane('security')" data-i18n="settings.nav.security">Security</button>
-      <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-about" aria-selected="false" aria-controls="settingsPane-about" data-pane="about" onclick="setSettingsPane('about')" data-i18n="settings.nav.about">About</button>
+      <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-about" aria-selected="false" aria-controls="settingsPane-about" data-pane="about" onclick="setSettingsPane('about')"><span data-i18n="settings.nav.about">About</span><span class="nav-dot" id="aboutNavDot" hidden aria-hidden="true"></span></button>
     </nav>
     <div class="settings-panes">
       <section class="settings-pane is-active" id="settingsPane-appearance" role="tabpanel" aria-labelledby="settingsNav-appearance">
@@ -1565,7 +1565,7 @@
     <!-- Version & Links -->
     <div class="settings-group">
       <div id="brandFooterName" style="font-size:14px;font-weight:500;margin-bottom:2px">llm-rosetta</div>
-      <div id="settingsVersion" style="font-size:11px;color:var(--text-dim);margin-bottom:10px"></div>
+      <div id="settingsVersion" class="about-versions" aria-live="polite"></div>
       <div style="margin-bottom:10px"><button type="button" class="btn btn-sm" id="restartGatewayBtn" onclick="restartGateway()" data-i18n="restart.button">Restart gateway</button></div>
       <div id="brandFooterLinks" style="display:flex;gap:8px;flex-wrap:wrap">
         <a href="https://github.com/Oaklight/llm-rosetta" target="_blank" rel="noopener" class="about-link"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 20.86c-3.37.73-4.08-1.63-4.08-1.63-.55-1.4-1.34-1.77-1.34-1.77-1.1-.75.08-.73.08-.73 1.21.08 1.85 1.24 1.85 1.24 1.08 1.85 2.83 1.32 3.52 1 .1-.78.42-1.32.76-1.62-2.69-.3-5.52-1.34-5.52-5.98 0-1.32.47-2.4 1.24-3.24-.12-.3-.54-1.54.12-3.2 0 0 1.01-.33 3.3 1.24a11.5 11.5 0 0 1 6.02 0c2.3-1.57 3.3-1.24 3.3-1.24.66 1.66.24 2.9.12 3.2a4.65 4.65 0 0 1 1.24 3.24c0 4.65-2.83 5.67-5.53 5.97.43.37.82 1.1.82 2.22l-.01 3.29c0 .31.22.69.83.57A12 12 0 0 0 12 .3"/></svg> GitHub</a>
