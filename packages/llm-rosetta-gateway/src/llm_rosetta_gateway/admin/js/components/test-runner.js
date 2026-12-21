@@ -79,7 +79,7 @@ function buildTestPayload(model, type, extraParam) {
         ]}]
       };
     case 'reasoning':
-      return {...base, reasoning_effort: 'low', messages:[{role:'user', content:'What is 15 * 37? Show your reasoning briefly.'}]};
+      return {...base, max_tokens: 2048, reasoning_effort: 'medium', messages:[{role:'user', content:'What is 15 * 37 + 123? Explain your steps briefly, then give the final answer.'}]};
   }
 }
 

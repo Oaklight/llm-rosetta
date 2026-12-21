@@ -110,10 +110,163 @@ class TestInterpretProbe:
         assert result["result"] == "unknown"
         assert "did not show" in result["reason"]
 
+    def test_a_binary_vision_json_with_control_claims_is_supported(self) -> None:
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "top_left_red": True,
+                                "top_left_green": False,
+                                "top_right_red": False,
+                                "top_right_green": True,
+                                "bottom_left_blue": True,
+                                "bottom_left_white": False,
+                                "bottom_right_blue": False,
+                                "bottom_right_white": True,
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+        assert testing.interpret_probe("vision", 200, body)["result"] == "supported"
+
+    def test_a_fenced_binary_vision_json_is_supported(self) -> None:
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": "```json\n"
+                        + json.dumps(
+                            {
+                                "top_left_red": True,
+                                "top_left_green": False,
+                                "top_right_red": False,
+                                "top_right_green": True,
+                                "bottom_left_blue": True,
+                                "bottom_left_white": False,
+                                "bottom_right_blue": False,
+                                "bottom_right_white": True,
+                            }
+                        )
+                        + "\n```"
+                    }
+                }
+            ]
+        }
+        assert testing.interpret_probe("vision", 200, body)["result"] == "supported"
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            # Guessing true everywhere fails the false control claims.
+            {
+                "top_left_red": True,
+                "top_left_green": True,
+                "top_right_red": True,
+                "top_right_green": True,
+                "bottom_left_blue": True,
+                "bottom_left_white": True,
+                "bottom_right_blue": True,
+                "bottom_right_white": True,
+            },
+            # String booleans are not JSON booleans.
+            {
+                "top_left_red": "true",
+                "top_left_green": "false",
+                "top_right_red": "false",
+                "top_right_green": "true",
+                "bottom_left_blue": "true",
+                "bottom_left_white": "false",
+                "bottom_right_blue": "false",
+                "bottom_right_white": "true",
+            },
+            # A partial answer does not prove the image was read.
+            {"top_left_red": True},
+            # The mirrored quadrants are wrong.
+            {
+                "top_left_red": True,
+                "top_left_green": False,
+                "top_right_red": False,
+                "top_right_green": True,
+                "bottom_left_blue": False,
+                "bottom_left_white": True,
+                "bottom_right_blue": True,
+                "bottom_right_white": False,
+            },
+        ],
+    )
+    def test_a_wrong_binary_vision_json_is_unknown(self, payload: dict) -> None:
+        body = {"choices": [{"message": {"content": json.dumps(payload)}}]}
+        result = testing.interpret_probe("vision", 200, body)
+        assert result["result"] == "unknown"
+        assert "did not show" in result["reason"]
+
     def test_a_2xx_without_the_expected_field_is_unknown(self) -> None:
         result = testing.interpret_probe("tools", 200, _text_body())
         assert result["result"] == "unknown"
         assert "did not show" in result["reason"]
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            {"content": "678", "reasoning_text": "15 * 37 is 555; plus 123 is 678."},
+            {
+                "content": "678",
+                "reasoning_details": [{"type": "reasoning.text", "text": "555+123"}],
+            },
+            {
+                "content": "678",
+                "thinking_blocks": [{"type": "thinking", "thinking": "555+123"}],
+            },
+            {
+                "content": [
+                    {"type": "reasoning", "text": "15 * 37 = 555"},
+                    {"type": "text", "text": "678"},
+                ]
+            },
+        ],
+    )
+    def test_alternate_reasoning_fields_are_evidence(self, message: dict) -> None:
+        body = {"choices": [{"message": message}]}
+        assert testing.interpret_probe("reasoning", 200, body)["result"] == "supported"
+
+    @pytest.mark.parametrize(
+        ("usage", "message"),
+        [
+            (
+                {"output_tokens_details": {"reasoning_tokens": 12}},
+                {"content": "678"},
+            ),
+            ({"reasoning_tokens": 12}, {"content": "678"}),
+            (
+                {"usage_metadata": {"thoughtsTokenCount": 12}},
+                {"content": "678"},
+            ),
+        ],
+    )
+    def test_alternate_reasoning_usage_counts_are_evidence(
+        self, usage: dict, message: dict
+    ) -> None:
+        body = {"choices": [{"message": message}], "usage": usage}
+        assert testing.interpret_probe("reasoning", 200, body)["result"] == "supported"
+
+    def test_empty_reasoning_fields_are_not_evidence(self) -> None:
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": "678",
+                        "reasoning_content": "",
+                        "reasoning_details": [],
+                        "thinking_blocks": [],
+                    }
+                }
+            ]
+        }
+        assert testing.interpret_probe("reasoning", 200, body)["result"] == "unknown"
 
     def test_a_zero_reasoning_count_is_not_evidence(self) -> None:
         """A reported zero is the same as no reasoning reported."""
@@ -177,14 +330,24 @@ class TestProbePayload:
         assert [part["type"] for part in parts] == ["text", "image_url"]
         assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
+    def test_vision_asks_for_a_binary_json_object(self) -> None:
+        payload = testing._probe_payload("m", "vision")
+        text = payload["messages"][0]["content"][0]["text"]
+        assert "JSON object" in text
+        for key, _ in testing._VISION_BINARY_CLAIMS:
+            assert key in text
+        assert "tools" not in payload
+
     def test_tools_requires_a_call(self) -> None:
         payload = testing._probe_payload("m", "tools")
         assert payload["tool_choice"] == "required"
         assert payload["tools"][0]["function"]["name"] == "get_weather"
 
-    def test_reasoning_asks_for_effort(self) -> None:
+    def test_reasoning_asks_for_medium_effort_and_a_usable_budget(self) -> None:
         payload = testing._probe_payload("m", "reasoning")
-        assert payload["reasoning_effort"] == "low"
+        assert payload["reasoning_effort"] == "medium"
+        assert payload["max_tokens"] > 1024
+        assert "Explain" in payload["messages"][0]["content"]
 
 
 class TestProbeRun:

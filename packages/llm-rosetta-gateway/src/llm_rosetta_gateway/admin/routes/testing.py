@@ -73,6 +73,51 @@ _CAPABILITY_ERROR_WORDS = {
 #: not read, which is exactly the case a vision declaration has to catch.
 _VISION_ANSWER_WORDS = ("red", "reddish", "crimson", "scarlet")
 
+#: Binary claims the vision probe asks the model to judge in one JSON object.
+#: Each quadrant is paired with the color the *other* half of the image carries
+#: there, so a model that answers ``true`` everywhere, echoes the schema, or
+#: guesses from the prompt fails the control pair and does not count as seeing.
+_VISION_BINARY_CLAIMS: tuple[tuple[str, bool], ...] = (
+    ("top_left_red", True),
+    ("top_left_green", False),
+    ("top_right_red", False),
+    ("top_right_green", True),
+    ("bottom_left_blue", True),
+    ("bottom_left_white", False),
+    ("bottom_right_blue", False),
+    ("bottom_right_white", True),
+)
+
+
+def _vision_binary_match(content: str) -> bool:
+    """Whether *content* carries the probe's exact binary vision judgement.
+
+    The parser reads every JSON object in the text (code fences and a short
+    sentence around the object are tolerated) and accepts only values that
+    are JSON booleans matching every expected claim.  A missing, string,
+    partial or wrong-valued object is not evidence.
+    """
+    expected = dict(_VISION_BINARY_CLAIMS)
+    decoder = json.JSONDecoder()
+    cursor = 0
+    while cursor < len(content):
+        start = content.find("{", cursor)
+        if start < 0:
+            return False
+        try:
+            obj, end = decoder.raw_decode(content[start:])
+        except json.JSONDecodeError:
+            cursor = start + 1
+            continue
+        cursor = start + end
+        if not isinstance(obj, dict):
+            continue
+        if not all(isinstance(obj.get(key), bool) for key in expected):
+            continue
+        if all(obj[key] is want for key, want in expected.items()):
+            return True
+    return False
+
 
 def _probe_payload(model: str, capability: str) -> dict[str, Any]:
     """The smallest Chat Completions request that can answer *capability*.
@@ -100,9 +145,10 @@ def _probe_payload(model: str, capability: str) -> dict[str, Any]:
             "tool_choice": "required",
         }
     if capability == "vision":
+        keys = ", ".join(f'"{key}"' for key, _ in _VISION_BINARY_CLAIMS)
         return {
             "model": model,
-            "max_tokens": 64,
+            "max_tokens": 96,
             "messages": [
                 {
                     "role": "user",
@@ -110,8 +156,11 @@ def _probe_payload(model: str, capability: str) -> dict[str, Any]:
                         {
                             "type": "text",
                             "text": (
-                                "What color is the top-left quarter of this "
-                                "image? Answer with one color word."
+                                "Look at the 2x2 grid of solid colors in this "
+                                "image. Reply with only one JSON object whose "
+                                f"keys are: {keys}. Set each key to true or "
+                                "false according to whether that quadrant has "
+                                "that color; add no prose."
                             ),
                         },
                         {"type": "image_url", "image_url": {"url": _PROBE_IMAGE}},
@@ -120,12 +169,25 @@ def _probe_payload(model: str, capability: str) -> dict[str, Any]:
             ],
         }
     if capability == "reasoning":
+        # Keep the budget above the 1024-token floor dialect converters use
+        # to derive an Anthropic thinking budget, and ask for an explanation
+        # so a model that accepts the control actually exercises it instead
+        # of answering the arithmetic directly.  ``reasoning_effort`` is the
+        # canonical Chat field; the gateway converts it to each lane's
+        # dialect (Responses reasoning.effort, Anthropic output_config.effort,
+        # Google thinking_level, ...).
         return {
             "model": model,
-            "max_tokens": 256,
-            "reasoning_effort": "low",
+            "max_tokens": 2048,
+            "reasoning_effort": "medium",
             "messages": [
-                {"role": "user", "content": "What is 15 * 37? Answer briefly."}
+                {
+                    "role": "user",
+                    "content": (
+                        "What is 15 * 37 + 123? Explain your steps briefly, "
+                        "then give the final answer."
+                    ),
+                }
             ],
         }
     raise ValueError(f"Unknown capability: {capability!r}")
@@ -159,27 +221,128 @@ def _has_tool_call(body: Any) -> bool:
     return choice.get("finish_reason") == "tool_calls"
 
 
+def _non_empty(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, tuple, dict)):
+        return bool(value)
+    return True
+
+
+def _positive_count(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value > 0
+    if isinstance(value, str):
+        try:
+            return int(value) > 0
+        except ValueError:
+            return False
+    return False
+
+
+_REASONING_MESSAGE_FIELDS = (
+    "reasoning_content",
+    "reasoning",
+    "reasoning_text",
+    "reasoning_details",
+    "thinking",
+    "thinking_blocks",
+)
+_REASONING_PART_TYPES = (
+    "reasoning",
+    "reasoning_text",
+    "thinking",
+    "redacted_thinking",
+)
+
+
+def _part_is_reasoning(part: Any) -> bool:
+    if not isinstance(part, dict):
+        return False
+    part_type = str(part.get("type") or "").lower()
+    if part_type not in _REASONING_PART_TYPES:
+        return False
+    if part_type == "redacted_thinking":
+        return True
+    return any(
+        _non_empty(part.get(key)) for key in ("text", "reasoning", "thinking", "data")
+    )
+
+
+def _message_has_reasoning(message: Any) -> bool:
+    if not isinstance(message, dict):
+        return False
+    if any(_non_empty(message.get(field)) for field in _REASONING_MESSAGE_FIELDS):
+        return True
+    content = message.get("content")
+    return isinstance(content, list) and any(
+        _part_is_reasoning(part) for part in content
+    )
+
+
+def _usage_has_reasoning(body: Any) -> bool:
+    if not isinstance(body, dict):
+        return False
+    usage = body.get("usage")
+    if isinstance(usage, dict):
+        details_lists = (
+            usage.get("completion_tokens_details"),
+            usage.get("output_tokens_details"),
+            usage,
+        )
+        if any(
+            isinstance(details, dict)
+            and _positive_count(details.get("reasoning_tokens"))
+            for details in details_lists
+        ):
+            return True
+        if any(
+            _positive_count(usage.get(field))
+            for field in ("reasoning_tokens", "thoughtsTokenCount")
+        ):
+            return True
+        metadata = usage.get("usage_metadata")
+        if isinstance(metadata, dict) and _positive_count(
+            metadata.get("thoughtsTokenCount")
+        ):
+            return True
+    usage_obj = usage_object(
+        "chat_completions", body if isinstance(body, dict) else None
+    )
+    if usage_obj is None:
+        return False
+    return bool(read_usage("chat_completions", usage_obj).get("reasoning_tokens"))
+
+
 def _has_reasoning(body: Any) -> bool:
+    """Whether a 2xx answer shows the model produced reasoning.
+
+    Providers expose the trace under several names after conversion:
+    ``reasoning_content`` / ``reasoning`` (Chat Completions), ``reasoning_text``
+    (Responses), ``reasoning_details`` (OpenRouter-style), thinking blocks in
+    ``content`` or ``thinking_blocks``.  Any non-empty one is evidence, as is
+    a positive reasoning-token count in the usage block (raw dialect fields
+    included, in case a provider extension bypassed the canonical mapping).
+    """
     if not _has_choice(body):
         return False
     choice = body["choices"][0]
     message = choice.get("message") if isinstance(choice, dict) else None
-    if isinstance(message, dict) and (
-        message.get("reasoning_content") or message.get("reasoning")
-    ):
-        return True
-    usage = usage_object("chat_completions", body if isinstance(body, dict) else None)
-    if usage is None:
-        return False
-    return bool(read_usage("chat_completions", usage).get("reasoning_tokens"))
+    return _message_has_reasoning(message) or _usage_has_reasoning(body)
 
 
 def _has_vision(body: Any) -> bool:
     """Whether a 2xx answer shows the model actually read the image.
 
     A non-empty reply is not enough: a model without vision may answer the
-    text prompt anyway, or refuse in prose.  The probe asks for the color in
-    the top-left quarter, so the reply has to name that color.
+    text prompt anyway, or refuse in prose.  The probe asks for the image's
+    four quadrant colors as one JSON object of boolean claims (with control
+    claims that must be false); a plain prose answer still has to name the
+    top-left quarter's red, as before.
     """
     if not _has_choice(body):
         return False
@@ -194,6 +357,8 @@ def _has_vision(body: Any) -> bool:
         )
     if not isinstance(content, str) or not content.strip():
         return False
+    if _vision_binary_match(content):
+        return True
     text = content.lower()
     return any(
         re.search(rf"\b{re.escape(word)}\b", text) for word in _VISION_ANSWER_WORDS
