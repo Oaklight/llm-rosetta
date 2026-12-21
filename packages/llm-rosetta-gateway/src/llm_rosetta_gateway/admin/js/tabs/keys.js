@@ -5,6 +5,7 @@ import { api, showToast, closeModal, openModal, esc, fmtTokens, confirmDialog, w
 import { syncAriaSort, sortByKey, setSortClass } from '../core/sort.js';
 import { createPager } from '../core/pager.js';
 import { jsArg, html, raw, render } from '../core/html.js';
+import { iconButton } from '../core/row-icons.js';
 import { keysEmptyMessageKey } from '../core/posture.js';
 import { badModelName, keyLimitsMarkHtml, modelTokens, modelsForSave } from '../core/key-limits.js';
 import { validateQuotas } from '../core/quota.js';
@@ -325,8 +326,7 @@ function renderKeys() {
       : '';
     return html`<tr role="row">
       <td class="col-check" role="cell"><input type="checkbox" class="row-check key-check" data-key="${k.id}" onchange="updateKeyBulk()"${raw((S._selectedKeyIds || new Set()).has(String(k.id)) ? ' checked' : '')}></td>
-      <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel"><span class="key-label-text" id="label-${k.id}">${k.label || '—'}</span>
-        <button class="icon-btn" style="margin-left:4px" onclick="editKeyLabel(${raw(jsArg(k.id))})" title="${t('btn.edit')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>${sharedMark}</td>
+      <td class="key-label-cell" role="cell" aria-labelledby="keySortLabel"><span class="key-label-text" id="label-${k.id}">${k.label || '—'}</span>${sharedMark}</td>
       <td class="key-limits-cell" role="cell" data-label="${t('col.limits')}">${raw(_keyLimitsMark(k))}</td>
       <td class="key-id-cell mono" style="font-size:12px;color:var(--text-dim)" title="${k.id}"><code style="font-size:12px">rsk-…${k.id.slice(-4)}</code></td>
       <td class="key-created-cell" role="cell" aria-labelledby="keySortCreated" data-label="${t('col.created')}" title="${createdFull}">${created}</td>
@@ -335,7 +335,7 @@ function renderKeys() {
       <td class="key-input-cell col-num" role="cell" aria-labelledby="keySortInput" data-label="${t('tokenUsage.col.input')}" title="${usageTip}">${fmtTokens(w.input_tokens || 0)}</td>
       <td class="key-output-cell col-num" role="cell" aria-labelledby="keySortOutput" data-label="${t('tokenUsage.col.output')}" title="${usageTip}">${fmtTokens(w.output_tokens || 0)}</td>
       <td class="key-total-cell col-num" role="cell" aria-labelledby="keySortTotal" data-label="${t('tokenUsage.col.total')}" title="${usageTip}"><strong>${fmtTokens(w.total_tokens || 0)}</strong></td>
-      <td class="key-actions-cell col-actions" role="cell"><button class="icon-btn" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.rotate')}" aria-label="${t('btn.rotate')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button> <button class="icon-btn is-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.delete')}" aria-label="${t('btn.delete')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button></td>
+      <td class="key-actions-cell col-actions" role="cell">${raw(iconButton('edit', {label: t('btn.edit'), onclick: `editKeyLabel(${jsArg(k.id)})`}))} <button class="icon-btn" onclick="rotateKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.rotate')}" aria-label="${t('btn.rotate')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></button> <button class="icon-btn is-danger" onclick="deleteKey(${raw(jsArg(k.id))},${raw(jsArg(k.label || k.id))}, this)" title="${t('btn.delete')}" aria-label="${t('btn.delete')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button></td>
     </tr>`;
   })}${extraRows}`);
   // Pagination (pager.js shared helper).

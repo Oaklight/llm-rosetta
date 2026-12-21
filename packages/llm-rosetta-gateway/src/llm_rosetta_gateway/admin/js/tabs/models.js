@@ -15,6 +15,7 @@ import { providerGroupLabel, splitChannelId, runtimeProviderNames, providerIsDis
 import { laneGripHtml, laneSwitchHtml, laneWeightInputHtml } from '../components/provider-row.js';
 import { entryHasLane, findLane, laneBody, laneKey, laneLabel } from '../core/lanes.js';
 import { jsArg, raw } from '../core/html.js';
+import { iconButton } from '../core/row-icons.js';
 import {
   openDialog, closeDialog, isDialogPristine,
 } from '../core/dialog.js';
@@ -1086,8 +1087,8 @@ function _providerMenuRows(name, info, disabledProviders) {
       <div class="pm-actions">
         ${laneWeightInputHtml({ model: name, provider: p.name, upstream, weight: w, title: t('label.weight') })}
         ${_testGroup(name, modelType, opts, p.name)}
-        <button class="btn btn-sm pd-edit" title="${t('btn.edit')}" aria-label="${t('btn.edit')} ${esc(label)}" onclick="openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✎</button>
-        <button class="btn btn-sm pd-remove" title="${t('btn.remove')}" aria-label="${t('btn.remove')} ${esc(label)}" onclick="removeProviderFromModel(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✕</button>
+        ${iconButton('edit', { label: `${t('btn.edit')} ${label}`, onclick: `openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})`, cls: 'pd-edit' })}
+        ${iconButton('remove', { label: `${t('btn.remove')} ${label}`, onclick: `removeProviderFromModel(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})`, cls: 'pd-remove is-danger' })}
       </div>
     </div>`;
   }).join('');
@@ -1296,7 +1297,7 @@ function _detailProviderRows(name, info, disabledProviders) {
         <span class="pm-upstream">${p.upstream_model ? `→ ${esc(p.upstream_model)}` : ''}${note}${accountNote}</span>
       </span>
       ${_testGroup(name, modelType, opts, p.name)}
-      ${lanes ? `<button class="btn btn-sm pd-edit" title="${t('btn.edit')}" aria-label="${t('btn.edit')} ${esc(laneLabel(p.name, upstream))}" onclick="openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})">✎</button>` : ''}
+      ${lanes ? iconButton('edit', { label: `${t('btn.edit')} ${laneLabel(p.name, upstream)}`, onclick: `openLaneEdit(${jsArg(name)},${jsArg(p.name)},${jsArg(upstream)})`, cls: 'pd-edit' }) : ''}
     </div>`;
 }
 
@@ -1350,7 +1351,7 @@ function _fallbackRowHtml(name, info) {
       <span class="pm-id">
         <span class="pm-upstream">${esc(t('label.upstreamFallback'))} → ${esc(fallback)}</span>
       </span>
-      <button class="btn btn-sm pd-remove" title="${esc(t('btn.remove'))}" onclick="clearModelUpstreamFallback(${jsArg(name)})">✕</button>
+      ${iconButton('remove', { label: t('btn.remove'), onclick: `clearModelUpstreamFallback(${jsArg(name)})`, cls: 'pd-remove is-danger' })}
     </div>`;
 }
 
