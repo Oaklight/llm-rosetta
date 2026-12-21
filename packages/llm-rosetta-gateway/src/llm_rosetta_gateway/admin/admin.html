@@ -1881,6 +1881,10 @@
             <div class="prov-field-hint" id="provBrowserLoginHint" data-i18n="prov.browserLoginHint">Open the sign-in URL in a browser. After authorization, paste the complete callback URL here.</div>
             <a id="provBrowserLoginLink" target="_blank" rel="noopener noreferrer" class="prov-field-hint" hidden></a>
             <code id="provBrowserLoginUrl" style="display:block;word-break:break-all;margin-top:4px;font-size:0.78em"></code>
+            <div id="provDeviceCodeRow" hidden style="display:flex;align-items:center;gap:6px;margin-top:6px">
+              <code id="provDeviceCode" style="font-size:1.1em;letter-spacing:.08em"></code>
+              <span id="provDeviceCodeCopy"></span>
+            </div>
             <input id="provBrowserCallback" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="http://127.0.0.1:1455/auth/callback?code=...&state=..." style="width:100%;margin-top:6px">
             <div style="display:flex;gap:6px;margin-top:4px">
               <button type="button" class="btn btn-sm btn-primary" data-i18n="btn.completeBrowserLogin" onclick="completeProviderBrowserLogin()">Complete sign-in</button>
