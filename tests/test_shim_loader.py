@@ -339,7 +339,7 @@ class TestLoadProviders:
         expected = {
             "openai--chat_completions": "chat_completions",
             "openai--open_responses": "open_responses",
-            "openai_chatgpt--open_responses": "open_responses",
+            "chatgpt--open_responses": "open_responses",
             "antigravity--acp": "acp",
             "openrouter--chat_completions": "chat_completions",
             "openrouter--messages": "messages",
@@ -877,9 +877,9 @@ class TestDeclaredGrouping:
     def test_a_vendor_may_title_its_group(self):
         """A title can be declared without a group key, and it is what renders.
 
-        Kilo titles its group because its key is lower-case; the ChatGPT plan
+        Kilo titles its group because its key is lower-case; the ChatGPT
         profile titles its own because the fallback would be the mangled key
-        (``Openai_chatgpt``); TypeSafe titles its own because the vendor writes
+        (``Chatgpt``); TypeSafe titles its own because the vendor writes
         the name with a capital ``S`` the key split cannot produce.  None of
         them declares ``group`` — the name split already puts each shim where
         it belongs.
@@ -892,15 +892,12 @@ class TestDeclaredGrouping:
         shims = load_providers_with_moved()
         titled = {s.name: s for s in shims if s.group_label}
 
-        assert "openai_chatgpt--open_responses" in titled
+        assert "chatgpt--open_responses" in titled
         assert all(s.group is None for s in titled.values())
         assert titled["kilo--chat_completions"].group_label == "Kilo"
         assert titled["typesafe--systemone"].group_label == "TypeSafe"
         assert titled["typesafe--systemone"].display_name is None
-        assert (
-            titled["openai_chatgpt--open_responses"].group_label
-            == "OpenAI (ChatGPT plan)"
-        )
+        assert titled["chatgpt--open_responses"].group_label == "ChatGPT"
         # The shim keeps no label of its own, so its row reads as the base.
         assert titled["kilo--chat_completions"].display_name is None
         assert titled["kilo--chat_completions"].group is None
@@ -909,7 +906,7 @@ class TestDeclaredGrouping:
         """A shim that declares neither renders from its name alone."""
         titled = {
             "kilo--chat_completions",
-            "openai_chatgpt--open_responses",
+            "chatgpt--open_responses",
             "typesafe--systemone",
             # Z.ai is Zhipu's international platform; the vendor title is a
             # product name, not the mangled directory key.

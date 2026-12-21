@@ -16,7 +16,7 @@ tree, so they are checked here:
    declared the default role while it read an OAuth access token from the key
    slot of another vendor's lane.  What gave it away is that no ``openai``
    shim selected it — it lived in ``openai/quota.py`` only for
-   ``openai_chatgpt``.  A probe that its own static-key shims select reads
+   ``chatgpt``.  A probe that its own static-key shims select reads
    their key, which is what the rule asks.
 
 There is no allowlist: since the contrib move nothing in core breaks the rule,
@@ -114,7 +114,7 @@ def test_the_rule_catches_the_probe_that_moved(tmp_path: Path):
     from _moved_vendors import MOVED_VENDORS_DIR
     from llm_rosetta.api import load_providers_from_dir
 
-    probe_source = (MOVED_VENDORS_DIR / "openai_chatgpt" / "quota.py").read_text()
+    probe_source = (MOVED_VENDORS_DIR / "chatgpt" / "quota.py").read_text()
     vendor = tmp_path / "openai"
     lane = vendor / "llm" / "chat_completions"
     lane.mkdir(parents=True)

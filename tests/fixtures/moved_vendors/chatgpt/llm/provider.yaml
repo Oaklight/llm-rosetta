@@ -4,11 +4,11 @@
 # request converts exactly as any other Responses request does; what differs is
 # where the credential comes from, which models are visible, and what the
 # preview route refuses.
-name: openai_chatgpt--open_responses
-# The picker files this under the ``openai_chatgpt`` group its name already
+name: chatgpt--open_responses
+# The picker files this under the ``chatgpt`` group its name already
 # implies; the title is declared because the fallback is the mangled key
-# (``Openai_chatgpt``) and this one is read by operators.
-group_label: OpenAI (ChatGPT plan)
+# (``Chatgpt``) and this one is read by operators.
+group_label: ChatGPT
 model_type: llm
 format: open_responses
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/openai.svg

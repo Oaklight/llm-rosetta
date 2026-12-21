@@ -124,7 +124,7 @@ def test_table_size_by_kind() -> None:
         (kind, sum(1 for row in RETIRED_NAMES if row.kind == kind))
         for kind in retired_names.KINDS
     )
-    assert sizes == dict([(PROVIDER_TYPE, 9), (SHIM, 26), (MODEL_TYPE, 2)])
+    assert sizes == dict([(PROVIDER_TYPE, 9), (SHIM, 27), (MODEL_TYPE, 2)])
 
 
 def test_no_duplicate_rows() -> None:
@@ -667,7 +667,8 @@ def test_the_declared_names_all_exist() -> None:
     ("name", "vendor"),
     [
         ("opencode--chat_completions", "opencode"),
-        ("openai_chatgpt--open_responses", "openai_chatgpt"),
+        ("chatgpt--open_responses", "chatgpt"),
+        ("openai_chatgpt--open_responses", "chatgpt"),
         ("xai", "xai"),
         ("zhipu--rerank", "zhipu"),
         ("opencode--a_lane_contrib_adds_later", "opencode"),
@@ -699,7 +700,7 @@ def test_a_core_or_unknown_name_is_not_moved(name: str) -> None:
 
 def test_the_codex_probe_is_traced_to_the_plan_vendor() -> None:
     row = retired_names.moved_probe_vendor("openai_codex")
-    assert row is not None and row.vendor == "openai_chatgpt"
+    assert row is not None and row.vendor == "chatgpt"
     assert retired_names.moved_probe_vendor("deepseek") is None
 
 

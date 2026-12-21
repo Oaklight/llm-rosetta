@@ -166,6 +166,12 @@ RETIRED_NAMES: tuple[RetiredName, ...] = (
     RetiredName(
         name="openai_responses", replacement="openai--open_responses", kind=SHIM
     ),
+    RetiredName(
+        name="openai_chatgpt--open_responses",
+        replacement="chatgpt--open_responses",
+        kind=SHIM,
+        install="contrib:chatgpt",
+    ),
     RetiredName(name="anthropic", replacement="anthropic--messages", kind=SHIM),
     RetiredName(
         name="argo--openai_chat",
@@ -551,7 +557,7 @@ MOVED_VENDORS: tuple[MovedVendor, ...] = (
     _moved("modelscope", "chat_completions"),
     _moved("moonshot", "chat_completions"),
     _moved("nvidia", "chat_completions"),
-    _moved("openai_chatgpt", "open_responses", probes=("openai_codex",)),
+    _moved("chatgpt", "open_responses", probes=("openai_codex",)),
     _moved(
         "opencode",
         "chat_completions",

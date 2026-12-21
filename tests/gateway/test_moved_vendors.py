@@ -40,10 +40,10 @@ MANIFEST_URL = _CONTRIB.manifest_url
 COMMIT = "d" * 40
 
 #: The moved vendors the fake contrib source publishes.  ``opencode``,
-#: ``openai_chatgpt`` and ``kilo`` carry production traffic (``kilo`` through a
+#: ``chatgpt`` and ``kilo`` carry production traffic (``kilo`` through a
 #: ``shim:`` slot); ``xai`` is a bare shim name; ``siliconflow`` serves a typed
 #: (embeddings) endpoint.
-PUBLISHED = ("opencode", "openai_chatgpt", "kilo", "xai", "siliconflow")
+PUBLISHED = ("opencode", "chatgpt", "kilo", "xai", "siliconflow")
 
 
 def _vendor_archive(vendor: str, shims: tuple[str, ...]) -> bytes:
@@ -180,7 +180,7 @@ def test_the_references_cover_every_slot():
     assert found == {
         ("opencode", "providers.go.type"),
         ("xai", "providers.grok.type"),
-        ("openai_chatgpt", "providers.plan.quota.probe"),
+        ("chatgpt", "providers.plan.quota.probe"),
         ("siliconflow", "providers.emb.embeddings_shim"),
         ("zai", "providers.face.rerank.shim"),
         ("kilo", "providers.off.shim"),
@@ -387,17 +387,17 @@ class TestTheProbeOnlyCase:
         self, tmp_path, logs
     ):
         parsed = parse_shims_section(None, None, document=self.RAW)
-        assert [ref.vendor for ref in parsed.moved] == ["openai_chatgpt"]
+        assert [ref.vendor for ref in parsed.moved] == ["chatgpt"]
         assert [s.raw for s in parsed.manifests.selectors] == []
         _apply(tmp_path, self.RAW, FakeContrib())
-        assert get_shim("openai_chatgpt--open_responses") is None
+        assert get_shim("chatgpt--open_responses") is None
 
     def test_declaring_the_probes_vendor_installs_it_and_resolves_the_probe(
         self, tmp_path, logs
     ):
         from llm_rosetta_gateway.config.providers import build_provider_info
 
-        raw = dict(self.RAW, shims={"install": ["openai_chatgpt"]})
+        raw = dict(self.RAW, shims={"install": ["chatgpt"]})
         _apply(tmp_path, raw, FakeContrib())
         cfg = self.RAW["providers"]["plan"]
         info = build_provider_info(

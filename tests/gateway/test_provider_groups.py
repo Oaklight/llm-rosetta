@@ -228,11 +228,11 @@ class TestCredentialScope:
                     "label": "ChatGPT",
                     "channels": {
                         "a": {
-                            "shim": "openai_chatgpt--open_responses",
+                            "shim": "chatgpt--open_responses",
                             "base_url": "https://api.openai.com/v1",
                         },
                         "b": {
-                            "shim": "openai_chatgpt--open_responses",
+                            "shim": "chatgpt--open_responses",
                             "base_url": "https://api.openai.com/v1",
                         },
                     },
@@ -546,7 +546,7 @@ class TestCredentialOwnerSelection:
                             "base_url": "https://api.openai.com/v1",
                         },
                         "chatgpt": {
-                            "shim": "openai_chatgpt--open_responses",
+                            "shim": "chatgpt--open_responses",
                             "base_url": "https://api.openai.com/v1",
                         },
                     }

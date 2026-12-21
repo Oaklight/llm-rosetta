@@ -1304,7 +1304,7 @@ class TestToolGroupsShimDeclarations:
         "openrouter--open_responses",
         "deepseek--open_responses",
         "volcengine--open_responses",
-        "openai_chatgpt--open_responses",
+        "chatgpt--open_responses",
     )
 
     #: Targets that get the flat list.  ``open_responses`` is the vendor-neutral

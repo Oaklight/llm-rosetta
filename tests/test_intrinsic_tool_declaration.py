@@ -505,12 +505,12 @@ class TestShimEmitConsistency:
             _RESPONSES_INTRINSIC_TOOLS
         )
 
-    def test_openai_chatgpt_responses(self):
+    def test_chatgpt_responses(self):
         """One hosted tool is declared, because the plan route serves one.
 
         The record is in
         ``packages/llm-rosetta/src/llm_rosetta/shims/builtin/``
-        ``openai_chatgpt/llm/provider.yaml``: the plan route
+        ``chatgpt/llm/provider.yaml``: the plan route
         rejects `code_interpreter`, `file_search`, image generation, computer
         use, hosted MCP and `tool_search` (the shim records the outcome but no
         date, so it is the shim — not this docstring — that is the source).
@@ -521,7 +521,7 @@ class TestShimEmitConsistency:
             _RESPONSES_INTRINSIC_TOOLS,
         )
 
-        declared = self._shim_kinds("openai_chatgpt--open_responses")
+        declared = self._shim_kinds("chatgpt--open_responses")
         assert declared == {"web_search"}
         assert declared <= set(_RESPONSES_INTRINSIC_TOOLS)
 

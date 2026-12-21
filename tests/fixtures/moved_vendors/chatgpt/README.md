@@ -1,12 +1,12 @@
-# openai_chatgpt — ChatGPT plan lane
+# chatgpt — ChatGPT plan lane
 
-`openai_chatgpt--open_responses` serves the ChatGPT plan allowance
+`chatgpt--open_responses` serves the ChatGPT plan allowance
 (Go/Plus/Pro), not Platform API billing. It speaks the same Open Responses
 wire format as `openai--open_responses`; the credential, the model list and
 the accepted request surface differ.
 
 Full user documentation:
-<https://llm-rosetta.readthedocs.io/en/latest/guide/providers/openai_chatgpt/>
+<https://llm-rosetta.readthedocs.io/en/latest/guide/providers/chatgpt/>
 
 ## Credential
 
