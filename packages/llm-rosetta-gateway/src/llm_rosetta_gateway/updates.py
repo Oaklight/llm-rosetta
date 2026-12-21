@@ -22,12 +22,15 @@ minutes rather than one per page load.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -54,6 +57,11 @@ BINARY_ASSET_URL = (
 )
 BINARY_ASSET = "llm-rosetta-gateway-{version}-{platform}{exe}"
 RELEASE_PAGE = "https://github.com/Oaklight/llm-rosetta/releases/tag/v{version}"
+#: The release's asset list names each file's size and ``sha256`` digest;
+#: that digest is what a downloaded binary is checked against.
+RELEASE_API = (
+    "https://api.github.com/repos/Oaklight/llm-rosetta/releases/tags/v{version}"
+)
 DOCKER_IMAGE = "oaklight/llm-rosetta-gateway:{version}"
 
 #: How long one probe of PyPI is reused.  A release is not news for six hours.
@@ -67,6 +75,16 @@ FAILURE_CACHE_SECONDS = 5 * 60
 #: A self-update runs ``pip`` and then restarts; a slow index must not hold an
 #: admin request open forever.
 INSTALL_TIMEOUT = 600.0
+
+#: A downloaded binary is staged beside the running one as
+#: ``.<name>.download-<pid>``; the replaced one is kept as ``<name>.old`` until
+#: the new one has run for :data:`OLD_KEEP_SECONDS`.
+DOWNLOAD_MARK = ".download-"
+OLD_SUFFIX = ".old"
+OLD_KEEP_SECONDS = 120.0
+#: How long the staged binary gets to answer ``--version``; a onefile build
+#: unpacks itself first.
+SMOKE_TIMEOUT = 90.0
 
 _VERSION_RE = re.compile(
     r"^(?:(\d+)!)?(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?(?:\.post(\d+))?(?:\.dev(\d+))?$",
@@ -251,6 +269,8 @@ def self_update_status(targets: Targets | None) -> dict[str, Any]:
     for name in (GATEWAY_DIST, CORE_DIST):
         if is_editable(name):
             return {"allowed": False, "reason": "editable_install"}
+    if install_kind() == "binary":
+        return _binary_gate(_as_targets(targets))
     if not pip_available():
         return {"allowed": False, "reason": "no_pip"}
     return {"allowed": True, "reason": None}
@@ -671,10 +691,215 @@ async def published_targets(
     return found
 
 
+def binary_path() -> Path | None:
+    """The file this running binary was started from, or ``None``.
+
+    A onefile build runs from an unpacked copy, so ``sys.executable`` is not
+    the file an update replaces; Nuitka records the launcher's own path.
+    """
+    compiled = globals().get("__compiled__")
+    argv0 = getattr(compiled, "original_argv0", None) or (
+        sys.argv[0] if sys.argv else ""
+    )
+    if not argv0:
+        return None
+    found = argv0 if os.sep in argv0 else shutil.which(argv0)
+    if not found:
+        return None
+    path = Path(found).resolve()
+    return path if path.is_file() else None
+
+
+def _binary_gate(pinned: Mapping[str, str]) -> dict[str, Any]:
+    """Whether a binary may replace itself with the offered gateway release."""
+    if not pinned.get("gateway"):
+        # A core-only release has no binary of its own.
+        return {"allowed": False, "reason": "no_update"}
+    if binary_platform() is None:
+        return {"allowed": False, "reason": "unsupported_platform"}
+    path = binary_path()
+    if path is None or not os.access(path.parent, os.W_OK):
+        return {"allowed": False, "reason": "not_writable"}
+    return {"allowed": True, "reason": None}
+
+
+def _staged_name(path: Path) -> Path:
+    return path.with_name(f".{path.name}{DOWNLOAD_MARK}{os.getpid()}")
+
+
+def _remove(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
+
+
+def cleanup_update_leftovers() -> None:
+    """Remove what an earlier binary update left beside this binary.
+
+    Half-downloaded files (a crash or a kill mid-download) go at once.  The
+    previous binary, kept for a manual rollback, goes after this one has run
+    for :data:`OLD_KEEP_SECONDS`: a process that dies sooner leaves it in place.
+    """
+    path = binary_path()
+    if path is None or install_kind() != "binary":
+        return
+    for stale in path.parent.glob(f".{path.name}{DOWNLOAD_MARK}*"):
+        _remove(stale)
+    old = path.with_name(path.name + OLD_SUFFIX)
+    if old.exists():
+        timer = threading.Timer(OLD_KEEP_SECONDS, _remove, args=(old,))
+        timer.daemon = True
+        timer.start()
+
+
+async def _asset_digest(client: Any, version: str, asset: str) -> tuple[str, int]:
+    """The ``(sha256, size)`` the release publishes for *asset*.
+
+    Raises:
+        RuntimeError: The release lists no such asset, or no digest for it —
+            a binary that cannot be checked is not installed.
+    """
+    response = await client.get(
+        RELEASE_API.format(version=version),
+        headers={"Accept": "application/vnd.github+json"},
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"the release list answered HTTP {response.status_code}")
+    for entry in response.json().get("assets") or []:
+        if entry.get("name") != asset:
+            continue
+        digest = str(entry.get("digest") or "")
+        if not digest.startswith("sha256:"):
+            raise RuntimeError(f"the release publishes no sha256 for {asset}")
+        return digest.split(":", 1)[1].lower(), int(entry.get("size") or 0)
+    raise RuntimeError(f"the release has no asset named {asset}")
+
+
+async def _download(
+    client: Any, url: str, target: Path, expected: str, size: int
+) -> None:
+    """Stream *url* into *target*, checking the size cap and the sha256."""
+    digest = hashlib.sha256()
+    received = 0
+    response = await client.get(url, stream=True)
+    async with response:
+        if response.status_code != 200:
+            raise RuntimeError(f"the download answered HTTP {response.status_code}")
+        with open(target, "wb") as handle:
+            async for chunk in response.aiter_bytes(65536):
+                received += len(chunk)
+                if size and received > size:
+                    raise RuntimeError("the download is larger than the release says")
+                digest.update(chunk)
+                handle.write(chunk)
+    if size and received != size:
+        raise RuntimeError(f"the download is {received} bytes, expected {size}")
+    if digest.hexdigest() != expected:
+        raise RuntimeError("the download does not match the published sha256")
+
+
+async def _smoke(target: Path, version: str) -> None:
+    """Run the staged binary's ``--version`` and require the release number."""
+    process = await asyncio.create_subprocess_exec(
+        str(target),
+        "--version",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), SMOKE_TIMEOUT)
+    except asyncio.TimeoutError:
+        process.kill()
+        raise RuntimeError("the new binary did not answer --version in time") from None
+    text = (output or b"").decode("utf-8", "replace")
+    if process.returncode != 0 or version not in text:
+        raise RuntimeError(f"the new binary failed its check: {text.strip()[-300:]}")
+
+
+def _swap(path: Path, staged: Path) -> None:
+    """Put *staged* where *path* is, keeping the old file as ``<name>.old``.
+
+    Both moves are renames inside one directory, so a running binary is never
+    overwritten in place: Linux and macOS let the old file's inode live on, and
+    Windows allows renaming a running executable but not deleting it.  If the
+    second move fails the first is undone.
+    """
+    old = path.with_name(path.name + OLD_SUFFIX)
+    _remove(old)
+    os.replace(path, old)
+    try:
+        os.replace(staged, path)
+    except OSError:
+        os.replace(old, path)
+        raise
+
+
+async def install_binary(
+    version: str, proxy: str | None = None, timeout: float = INSTALL_TIMEOUT
+) -> dict[str, Any]:
+    """Replace this running binary with release *version* of the gateway.
+
+    The file is downloaded beside the running one, checked against the
+    release's sha256, run once with ``--version``, and only then swapped in.
+    Every failure before the swap leaves the running binary untouched and the
+    staged file deleted.  The caller restarts.
+
+    Returns:
+        The same shape as :func:`install`; ``targets`` names what the panel
+        should wait for (the gateway alone, a binary has its core built in).
+    """
+    result: dict[str, Any] = {
+        "ok": False,
+        "output": "",
+        "dists": [GATEWAY_DIST],
+        "versions": {GATEWAY_DIST: version},
+        "targets": {"gateway": version},
+    }
+    path = binary_path()
+    tag = binary_platform()
+    if path is None or tag is None:
+        result["output"] = "this binary cannot be located or has no release build"
+        return result
+    asset = BINARY_ASSET.format(
+        version=version, platform=tag, exe=".exe" if tag.startswith("windows") else ""
+    )
+    staged = _staged_name(path)
+    from ._vendor.httpclient import AsyncClient
+
+    try:
+        async with AsyncClient(timeout=60, proxy=proxy) as client:
+            expected, size = await _asset_digest(client, version, asset)
+            await asyncio.wait_for(
+                _download(
+                    client,
+                    BINARY_ASSET_URL.format(version=version, asset=asset),
+                    staged,
+                    expected,
+                    size,
+                ),
+                timeout,
+            )
+        staged.chmod(path.stat().st_mode | 0o111)
+        await _smoke(staged, version)
+        _swap(path, staged)
+    except Exception as exc:  # noqa: BLE001 - the output is what the operator reads
+        _remove(staged)
+        result["output"] = f"{type(exc).__name__}: {exc}"[:1000]
+        return result
+    result["ok"] = True
+    result["output"] = (
+        f"installed {asset}; the previous binary is {path.name}{OLD_SUFFIX}"
+    )
+    return result
+
+
 async def install(
     targets: Targets, proxy: str | None = None, timeout: float = INSTALL_TIMEOUT
 ) -> dict[str, Any]:
-    """Install *targets* with pip, without restarting.
+    """Install *targets* — with pip, or by swapping a binary — without restarting.
 
     The caller decides whether to restart: a failed install leaves the old
     code running and the output says why.
@@ -690,6 +915,16 @@ async def install(
         ``output`` is the tail of pip's combined stdout and stderr, and
         ``versions`` is what each installed distribution was pinned to.
     """
+    if install_kind() == "binary":
+        version = _as_targets(targets).get("gateway")
+        if not version:
+            return {
+                "ok": False,
+                "output": "a binary updates with a gateway release",
+                "dists": [],
+                "versions": {},
+            }
+        return await install_binary(version, proxy, timeout)
     pairs = await published_targets(targets, proxy=proxy)
     dists = [name for name, _ in pairs]
     if not pairs:
@@ -708,6 +943,9 @@ async def install(
         "--upgrade",
         "--no-input",
         "--disable-pip-version-check",
+        # The wheels are used once and then the process restarts; a copy left
+        # in pip's cache is disk the operator never asked for.
+        "--no-cache-dir",
     ]
     if proxy:
         command += ["--proxy", proxy]
@@ -766,4 +1004,10 @@ def restart_process() -> None:
     policy for this to work, and a process without one still comes back.
     Called from a loop callback after the update response has been written.
     """
+    if install_kind() == "binary":
+        # The unpacked interpreter of a onefile build is not the program; the
+        # launcher file is, and it now holds the new release.
+        path = binary_path()
+        if path is not None:
+            os.execv(str(path), [str(path), *sys.argv[1:]])
     os.execv(sys.executable, _command_line())

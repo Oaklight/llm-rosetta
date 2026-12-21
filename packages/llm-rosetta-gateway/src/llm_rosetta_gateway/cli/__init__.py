@@ -1132,6 +1132,11 @@ def _print_startup_notices(config: Any) -> None:
     notice = _compat_notice()
     if notice:
         print(notice, flush=True)
+    # A binary that was just replaced finds its half-downloaded and previous
+    # files beside it; this tidies them and does nothing for any other install.
+    from .. import updates
+
+    updates.cleanup_update_leftovers()
     if getattr(config, "update_check", True):
         _start_update_check(getattr(config, "proxy", None))
 

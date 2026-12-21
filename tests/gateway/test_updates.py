@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -995,3 +997,266 @@ def test_serve_warns_when_the_core_is_out_of_range(monkeypatch) -> None:
         updates, "core_compat", lambda current=None: {"ok": True, "core": "0.14.2"}
     )
     assert cli._compat_notice() is None
+
+
+# -- pip leaves no wheel cache -------------------------------------------------
+
+
+def test_pip_install_keeps_no_wheel_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _published(
+        targets: updates.Targets, proxy: str | None = None
+    ) -> list[tuple[str, str]]:
+        return [("llm-rosetta-gateway", "0.15.0")]
+
+    seen: dict[str, tuple[str, ...]] = {}
+
+    async def _spawn(*command: str, **_: Any) -> _Proc:
+        seen["command"] = command
+        return _Proc(0, b"ok")
+
+    monkeypatch.setattr(updates, "install_kind", lambda: "pip")
+    monkeypatch.setattr(updates, "published_targets", _published)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
+    asyncio.run(updates.install({"gateway": "0.15.0"}))
+    assert "--no-cache-dir" in seen["command"]
+
+
+# -- a binary replaces itself -----------------------------------------------------
+
+
+class _Chunks:
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status_code = status
+        self._body = body
+
+    async def __aenter__(self) -> _Chunks:
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
+
+    async def aiter_bytes(self, size: int = 4096):
+        for start in range(0, len(self._body), size):
+            yield self._body[start : start + size]
+
+
+class _Client:
+    def __init__(self, response: Any) -> None:
+        self._response = response
+
+    async def get(self, url: str, **_: Any) -> Any:
+        return self._response
+
+
+def test_download_accepts_the_published_digest(tmp_path: Path) -> None:
+    import hashlib
+
+    body = b"binary-bytes" * 100
+    target = tmp_path / "staged"
+    asyncio.run(
+        updates._download(
+            _Client(_Chunks(200, body)),
+            "u",
+            target,
+            hashlib.sha256(body).hexdigest(),
+            len(body),
+        )
+    )
+    assert target.read_bytes() == body
+
+
+@pytest.mark.parametrize(
+    ("digest", "size", "message"),
+    [
+        ("0" * 64, 1200, "sha256"),
+        (None, 5, "larger"),
+        (None, 5000, "expected"),
+    ],
+)
+def test_download_refuses_a_wrong_digest_or_size(
+    tmp_path: Path, digest: str | None, size: int, message: str
+) -> None:
+    import hashlib
+
+    body = b"binary-bytes" * 100
+    expected = digest or hashlib.sha256(body).hexdigest()
+    with pytest.raises(RuntimeError, match=message):
+        asyncio.run(
+            updates._download(
+                _Client(_Chunks(200, body)), "u", tmp_path / "s", expected, size
+            )
+        )
+
+
+def test_swap_keeps_the_old_binary_beside_the_new(tmp_path: Path) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"old")
+    staged = tmp_path / ".gw.download-1"
+    staged.write_bytes(b"new")
+    updates._swap(path, staged)
+    assert path.read_bytes() == b"new"
+    assert (tmp_path / "gw.old").read_bytes() == b"old"
+    assert not staged.exists()
+
+
+def test_a_failed_swap_puts_the_old_binary_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"old")
+    staged = tmp_path / ".gw.download-1"
+    staged.write_bytes(b"new")
+    real = os.replace
+    calls = {"n": 0}
+
+    def _replace(src: Any, dst: Any) -> None:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", _replace)
+    with pytest.raises(OSError):
+        updates._swap(path, staged)
+    assert path.read_bytes() == b"old"
+
+
+def _binary_env(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    monkeypatch.setattr(updates, "install_kind", lambda: "binary")
+    monkeypatch.setattr(updates, "binary_path", lambda: path)
+    monkeypatch.setattr(updates, "binary_platform", lambda: "linux-x86_64")
+
+
+def test_install_binary_failure_leaves_the_running_file_and_no_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"old")
+    _binary_env(monkeypatch, path)
+
+    async def _digest(*_: Any) -> tuple[str, int]:
+        return "0" * 64, 3
+
+    async def _bad(client: Any, url: str, target: Path, *_: Any) -> None:
+        target.write_bytes(b"xx")
+        raise RuntimeError("the download does not match the published sha256")
+
+    monkeypatch.setattr(updates, "_asset_digest", _digest)
+    monkeypatch.setattr(updates, "_download", _bad)
+    result = asyncio.run(updates.install_binary("0.15.0"))
+    assert result["ok"] is False
+    assert "sha256" in result["output"]
+    assert path.read_bytes() == b"old"
+    assert not list(tmp_path.glob(".gw.download-*"))
+    assert not (tmp_path / "gw.old").exists()
+
+
+def test_install_binary_swaps_after_a_passing_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"old")
+    _binary_env(monkeypatch, path)
+    checked: list[str] = []
+
+    async def _digest(*_: Any) -> tuple[str, int]:
+        return "0" * 64, 3
+
+    async def _good(client: Any, url: str, target: Path, *_: Any) -> None:
+        assert url.endswith("llm-rosetta-gateway-0.15.0-linux-x86_64")
+        target.write_bytes(b"new")
+
+    async def _smoke(target: Path, version: str) -> None:
+        checked.append(version)
+
+    monkeypatch.setattr(updates, "_asset_digest", _digest)
+    monkeypatch.setattr(updates, "_download", _good)
+    monkeypatch.setattr(updates, "_smoke", _smoke)
+    result = asyncio.run(updates.install_binary("0.15.0"))
+    assert result["ok"] is True
+    assert result["targets"] == {"gateway": "0.15.0"}
+    assert checked == ["0.15.0"]
+    assert path.read_bytes() == b"new"
+    assert (tmp_path / "gw.old").read_bytes() == b"old"
+
+
+def test_a_failing_smoke_check_is_not_swapped_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"old")
+    _binary_env(monkeypatch, path)
+
+    async def _digest(*_: Any) -> tuple[str, int]:
+        return "0" * 64, 3
+
+    async def _good(client: Any, url: str, target: Path, *_: Any) -> None:
+        target.write_bytes(b"new")
+
+    async def _smoke(target: Path, version: str) -> None:
+        raise RuntimeError("the new binary failed its check: boom")
+
+    monkeypatch.setattr(updates, "_asset_digest", _digest)
+    monkeypatch.setattr(updates, "_download", _good)
+    monkeypatch.setattr(updates, "_smoke", _smoke)
+    result = asyncio.run(updates.install_binary("0.15.0"))
+    assert result["ok"] is False
+    assert path.read_bytes() == b"old"
+    assert not list(tmp_path.glob(".gw.download-*"))
+
+
+def test_cleanup_removes_stale_downloads_and_schedules_the_old_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"new")
+    (tmp_path / ".gw.download-123").write_bytes(b"half")
+    (tmp_path / "gw.old").write_bytes(b"old")
+    _binary_env(monkeypatch, path)
+    timers: list[tuple[float, Any]] = []
+
+    class _Timer:
+        daemon = False
+
+        def __init__(self, delay: float, fn: Any, args: Any = ()) -> None:
+            timers.append((delay, args))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(updates.threading, "Timer", _Timer)
+    updates.cleanup_update_leftovers()
+    assert not (tmp_path / ".gw.download-123").exists()
+    assert (tmp_path / "gw.old").exists()
+    assert timers == [(updates.OLD_KEEP_SECONDS, (tmp_path / "gw.old",))]
+
+
+def test_cleanup_is_a_noop_off_a_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".gw.download-1").write_bytes(b"x")
+    monkeypatch.setattr(updates, "install_kind", lambda: "pip")
+    monkeypatch.setattr(updates, "binary_path", lambda: tmp_path / "gw")
+    updates.cleanup_update_leftovers()
+    assert (tmp_path / ".gw.download-1").exists()
+
+
+def test_a_binary_may_update_only_where_it_can_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "gw"
+    path.write_bytes(b"x")
+    _binary_env(monkeypatch, path)
+    monkeypatch.setattr(updates, "is_editable", lambda name: False)
+    assert updates.self_update_status({"gateway": "0.15.0"})["allowed"] is True
+    monkeypatch.setattr(os, "access", lambda *_: False)
+    assert updates.self_update_status({"gateway": "0.15.0"})["reason"] == "not_writable"
+    monkeypatch.undo()
+    _binary_env(monkeypatch, path)
+    monkeypatch.setattr(updates, "is_editable", lambda name: False)
+    assert updates.self_update_status({"core": "0.15.0"})["reason"] == "no_update"
+    monkeypatch.setattr(updates, "binary_platform", lambda: None)
+    assert (
+        updates.self_update_status({"gateway": "0.15.0"})["reason"]
+        == "unsupported_platform"
+    )
