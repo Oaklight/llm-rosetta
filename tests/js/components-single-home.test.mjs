@@ -96,7 +96,7 @@ test('a menu anchor is recognised by its ARIA contract, not a class', () => {
 
 test('a bespoke chip states why it is not a tag', () => {
   const all = SHEETS.map((s) => s.text).join('\n');
-  for (const selector of ['.provider-multi-count', '.settings-token-chip', '.update-badge']) {
+  for (const selector of ['.provider-multi-count', '.settings-token-chip', '.sb-update']) {
     assert.ok(
       new RegExp(`Decision \\(#1535\\)[\\s\\S]{0,240}?\\${selector} \\{`).test(all),
       `${selector} has no recorded decision`,
