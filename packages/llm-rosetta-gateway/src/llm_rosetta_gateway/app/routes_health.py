@@ -17,6 +17,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
 )
 
 from ..observability.logging import get_logger
+from .. import updates
 
 
 logger = get_logger()
@@ -134,6 +135,49 @@ async def handle_health(request: Any) -> Response:
 async def handle_health_live(request: Any) -> Response:
     """Kubernetes liveness probe — always 200 while the process is up."""
     return JSONResponse({"status": "ok"})
+
+
+async def handle_legacy_health(request: Any) -> Response:
+    """Offer process liveness explicitly; dashboard reads still get full health."""
+    if request.query_params.get("view") == ["legacy"]:
+        return JSONResponse({"status": "healthy"})
+    return await handle_health(request)
+
+
+async def handle_v1_index(request: Any) -> Response:
+    """The API prefix is not a resource: keep the legacy HTML 404."""
+    return Response(
+        "<html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1><hr>llm-rosetta-gateway</body></html>",
+        status_code=404,
+        content_type="text/html; charset=utf-8",
+    )
+
+
+async def handle_version(request: Any) -> Response:
+    """Report this gateway's release using the configured, cached update check."""
+    config = request.app.gateway_config
+    payload = {
+        "version": version_info()["gateway"],
+        "pypi": f"https://pypi.org/project/{updates.GATEWAY_DIST}/",
+        "latest": None,
+        "up_to_date": None,
+        "message": "Latest version unknown",
+    }
+    if config.update_check:
+        report = await updates.check(config.proxy)
+        latest = report["latest"]["gateway"]
+        if latest:
+            newer = report["updates"]["gateway"] is not None
+            payload.update(
+                latest=latest,
+                up_to_date=not newer,
+                message=f"New version {latest} available"
+                if newer
+                else "You're using the latest version",
+            )
+            if newer and report["install"]["command"]:
+                payload["install_command"] = report["install"]["command"]
+    return JSONResponse(payload)
 
 
 async def handle_health_ready(request: Any) -> Response:

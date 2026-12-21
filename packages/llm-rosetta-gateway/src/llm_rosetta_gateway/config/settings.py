@@ -333,6 +333,7 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
 
     # Optional root redirect: GET / returns 307 to the given path.
     config.root_redirect = _server.get("root_redirect")
+    config.legacy_discovery = _server.get("legacy_discovery") is True
     # The console's update probe asks PyPI for the newest release so the
     # panel can offer it.  Off means no outbound request and no bubble.
     # Only a literal ``true`` enables either switch: a quoted string in a

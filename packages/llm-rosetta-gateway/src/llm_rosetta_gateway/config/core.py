@@ -328,6 +328,7 @@ class GatewayConfig:
     read_timeout: float
     request_log: dict[str, Any]
     root_redirect: str | None
+    legacy_discovery: bool
     routing_rate_limit: RateLimitPolicy
     mcp_fetch_policy: FetchPolicy
     mcp_exec_policy: ExecPolicy

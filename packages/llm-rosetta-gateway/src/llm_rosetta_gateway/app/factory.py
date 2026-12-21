@@ -63,13 +63,18 @@ from .routes_typed import (
     _register_non_llm_routes,
 )
 from .routes_models import (
+    handle_get_model,
+    handle_list_models,
     handle_list_models_google,
     handle_list_models_v1,
 )
 from .routes_health import (
     handle_health,
+    handle_legacy_health,
     handle_health_live,
     handle_health_ready,
+    handle_version,
+    handle_v1_index,
 )
 from .tasks import (
     _CLEANUP_INITIAL_DELAY,
@@ -198,13 +203,39 @@ async def _setup_auth(
     return internal_token, keystore, auth_state
 
 
-def _install_root_redirect(app: App, target: str | None) -> None:
-    """Register a GET / → *target* redirect when *target* is set."""
-    if not target:
+def _install_discovery(app: App, config: GatewayConfig) -> None:
+    """Register model listings, model retrieval, and service diagnostics."""
+    app.route("/v1/models", methods=["GET"])(handle_list_models_v1)
+    app.route("/models", methods=["GET"])(handle_list_models)
+    for prefix in ("/v1/models", "/models"):
+        app.route(prefix + "/<path:model_id>", methods=["GET"])(handle_get_model)
+    app.route(LISTING_PATH, methods=["GET"])(handle_list_models_google)
+    app.route("/health", methods=["GET"])(
+        handle_legacy_health if config.legacy_discovery else handle_health
+    )
+    app.route("/health/live", methods=["GET"])(handle_health_live)
+    app.route("/health/ready", methods=["GET"])(handle_health_ready)
+    if config.legacy_discovery:
+        app.route("/version", methods=["GET"])(handle_version)
+        app.route("/v1", methods=["GET"])(handle_v1_index)
+
+
+def _install_root_redirect(
+    app: App, target: str | None, *, legacy: bool = False
+) -> None:
+    """Serve the configured redirect, or the opt-in JSON welcome page."""
+    if not target and not legacy:
         return
 
     @app.route("/", methods=["GET"])
     async def root_redirect(request: Any) -> Response:
+        if legacy and (not target or request.query_params.get("view") == ["legacy"]):
+            return JSONResponse(
+                {
+                    "message": "Welcome to the LLM-Rosetta Gateway API! Documentation is available at https://llm-rosetta.readthedocs.io/"
+                }
+            )
+        assert target is not None
         return Response(body=b"", status_code=307, headers={"Location": target})
 
 
@@ -710,16 +741,13 @@ async def create_app(
         # counting endpoint, relayed rather than converted (see the module).
         app.route(COUNT_TOKENS_PATH, methods=["POST"])(route_messages_count_tokens)
 
-        # Utility / listing / health routes.  ``/v1/models`` serves both
-        # shapes: a Google client (``x-goog-api-key``) gets the Google listing,
-        # every other client the OpenAI/Anthropic one (see ``google_versions``).
-        app.route("/v1/models", methods=["GET"])(handle_list_models_v1)
-        app.route(LISTING_PATH, methods=["GET"])(handle_list_models_google)
-        app.route("/health", methods=["GET"])(handle_health)
-        app.route("/health/live", methods=["GET"])(handle_health_live)
-        app.route("/health/ready", methods=["GET"])(handle_health_ready)
+        _install_discovery(app, config)
 
-    _install_root_redirect(app, config.root_redirect)
+    _install_root_redirect(
+        app,
+        config.root_redirect,
+        legacy=config.legacy_discovery and not ext.skip_default_routes,
+    )
 
     # --- Resolve data directory (shared by keystore + persistence) ---
     resolved_data_dir = _resolve_data_dir_for_app(config, config_path)
