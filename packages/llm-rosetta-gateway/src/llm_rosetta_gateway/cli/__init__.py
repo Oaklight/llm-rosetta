@@ -764,6 +764,12 @@ def _load_startup_config(
         raw_config.setdefault("server", {})["tls_cert"] = args.tls_cert
     if args.tls_key:
         raw_config.setdefault("server", {})["tls_key"] = args.tls_key
+    from ..connectivity.settings import merge_cli_connectivity
+
+    try:
+        merge_cli_connectivity(raw_config, args)
+    except ValueError as exc:
+        _exit_with_config_error(exc)
 
     shim_source_report = _apply_shim_sources_or_exit(raw_config, config_path)
     # A disabled extension's shims go before provider recovery reads them, so
@@ -1040,7 +1046,89 @@ def _serve_parser() -> argparse.ArgumentParser:
         choices=["debug", "info", "warning", "error"],
         help="Log level (default: info)",
     )
+    _add_connectivity_arguments(parser)
     return parser
+
+
+def _add_connectivity_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the outbound connectivity exposure flags to the serve parser."""
+    parser.add_argument(
+        "--connectivity",
+        default=None,
+        help=(
+            "Expose the listener through a tunnel provider "
+            "(cloudflare_quick, cloudflare_auth, reverse_tunnel, none)"
+        ),
+    )
+    parser.add_argument(
+        "--connectivity-fallback",
+        action="store_true",
+        default=None,
+        help="Let a conflicting fixed tunnel fall back to cloudflare_quick",
+    )
+    parser.add_argument(
+        "--cf-token",
+        default=None,
+        help="Cloudflare named tunnel token (cloudflare_auth)",
+    )
+    parser.add_argument(
+        "--cf-token-file",
+        default=None,
+        help="File holding the Cloudflare named tunnel token",
+    )
+    parser.add_argument(
+        "--cf-hostname",
+        default=None,
+        help="Fixed public hostname of the named tunnel (cloudflare_auth)",
+    )
+    parser.add_argument(
+        "--cloudflared-bin",
+        default=None,
+        help="Path to the cloudflared executable",
+    )
+    parser.add_argument(
+        "--cf-timeout",
+        type=float,
+        default=None,
+        help="Seconds to wait for the tunnel to become reachable",
+    )
+    parser.add_argument(
+        "--cf-proxy",
+        default=None,
+        help="HTTP/SOCKS proxy URL for cloudflared edge traffic",
+    )
+    parser.add_argument(
+        "--cf-ssh-jump",
+        default=None,
+        help="SSH destination ([user@]host) used as a SOCKS jump host",
+    )
+    parser.add_argument(
+        "--cf-ssh-port",
+        type=int,
+        default=None,
+        help="SSH port of the jump host (default: 22)",
+    )
+    parser.add_argument(
+        "--cf-ssh-key",
+        default=None,
+        help="SSH private key for the jump host",
+    )
+    parser.add_argument(
+        "--cf-ssh-timeout",
+        type=float,
+        default=None,
+        help="Seconds to wait for the SSH jump SOCKS proxy",
+    )
+    parser.add_argument(
+        "--reverse-listen",
+        default=None,
+        help="HOST:PORT ingress address relayed by reverse_tunnel",
+    )
+    parser.add_argument(
+        "--public-origin",
+        default=None,
+        help="Static public origin (http(s)://host[:port]) for reverse_tunnel",
+    )
 
 
 def _command_parser(name: str, description: str) -> argparse.ArgumentParser:

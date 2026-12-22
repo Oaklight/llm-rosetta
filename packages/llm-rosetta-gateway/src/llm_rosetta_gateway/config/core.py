@@ -51,6 +51,7 @@ from .schema import TypedRoute
 from .settings import (
     apply_auth_settings,
     apply_circuit_breaker_settings,
+    apply_connectivity_settings,
     apply_debug_settings,
     apply_extensions_settings,
     apply_rate_limit_settings,
@@ -71,6 +72,7 @@ from .typed import _typed_descriptors, parse_typed_config, reject_retired_sectio
 logger = logging.getLogger("llm-rosetta-gateway")
 
 if TYPE_CHECKING:
+    from ..connectivity.models import ConnectivityConfig
     from ..middleware.request_context import TrustedProxies
     from ..quota.rate_limit import RateLimitPolicy
     from ..shims.shim_sources import ShimSources
@@ -277,6 +279,7 @@ class GatewayConfig:
     admin_ab_variant: dict[str, float]
     api_keys_db: str | None
     circuit_breaker_registry: Any
+    connectivity: ConnectivityConfig | None
     credential_visible: bool
     data_dir: str | None
     error_dumps_enabled: bool
@@ -537,6 +540,7 @@ class GatewayConfig:
         apply_mcp_settings(self, raw.get("mcp"))
         apply_tool_search_settings(self, raw.get("tool_search"))
         apply_extensions_settings(self, raw.get("extensions"))
+        apply_connectivity_settings(self, raw.get("connectivity"))
 
         # An emulated batch spends the interactive pool, so its caps are read
         # here like every other load-time setting: a malformed section fails
