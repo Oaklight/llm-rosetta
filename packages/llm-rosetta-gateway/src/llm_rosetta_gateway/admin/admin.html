@@ -1322,11 +1322,25 @@
             <p><strong data-i18n="label.connectivityStatus">Exposure status</strong>: <span id="connectivityStatusBadge" data-state="disabled">—</span> <code id="connectivityStatusProvider">none</code></p>
             <p id="connectivityOriginRow" hidden><strong data-i18n="label.connectivityOrigin">Public origin</strong>: <code id="connectivityOriginValue"></code></p>
             <p id="connectivityErrorRow" hidden class="prov-error"><strong data-i18n="label.connectivityError">Error</strong>: <span id="connectivityErrorValue"></span></p>
-            <p><strong data-i18n="label.cloudflared">cloudflared</strong>: <code id="cloudflaredPath">—</code> <span id="cloudflaredVersion"></span></p>
-            <p id="cloudflaredError" class="prov-error" hidden></p>
             <p id="connectivityPasswordError" class="prov-error" hidden></p>
             <p id="connectivityRefusal" class="prov-error" hidden></p>
           </div>
+        </div>
+        <div class="settings-group" id="cloudflaredGroup">
+          <div class="settings-group-head">
+            <div class="settings-group-title cloudflared-head">
+              <div>
+                <h4 data-i18n="label.cloudflared">cloudflared</h4>
+                <p class="quota-hint" id="cloudflaredHint"></p>
+              </div>
+              <div class="cloudflared-actions">
+                <span class="scope-badge" id="cloudflaredBadge"><span class="dot is-sm" aria-hidden="true"></span><span id="cloudflaredBadgeText"></span></span>
+                <button class="btn btn-sm btn-primary" id="cloudflaredInstallBtn" onclick="installCloudflared()" data-i18n="btn.installCloudflared">Install cloudflared</button>
+              </div>
+            </div>
+          </div>
+          <p class="quota-hint"><code id="cloudflaredPath">—</code> <span id="cloudflaredVersion"></span></p>
+          <p id="cloudflaredError" class="prov-error" hidden></p>
         </div>
         <div class="settings-group">
           <div class="settings-grid">
@@ -1384,7 +1398,6 @@
             <button class="btn btn-sm btn-primary" id="connectivitySaveBtn" onclick="saveConnectivity()" data-i18n="btn.save">Save</button>
             <button class="btn btn-sm" id="connectivityStartBtn" onclick="startConnectivity()" data-i18n="btn.connectivityStart">Start</button>
             <button class="btn btn-sm" id="connectivityStopBtn" onclick="stopConnectivity()" data-i18n="btn.connectivityStop">Stop</button>
-            <button class="btn btn-sm" id="cloudflaredInstallBtn" onclick="installCloudflared()" data-i18n="btn.installCloudflared">Install cloudflared</button>
             <span id="connectivityError" class="prov-error" role="status"></span>
           </div>
         </div>
