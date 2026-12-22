@@ -133,15 +133,50 @@ function _paint() {
     refusal.hidden = !view.refusal;
   }
   const cfPath = _el('cloudflaredPath');
-  if (cfPath) cfPath.textContent = view.cloudflared || t('connectivity.notFound');
+  if (cfPath) cfPath.textContent = view.cloudflared || '—';
   const cfVersion = _el('cloudflaredVersion');
   if (cfVersion) {
-    cfVersion.textContent = view.cloudflared_version ? `(${view.cloudflared_version})` : '';
+    cfVersion.textContent = view.cloudflared_version || '';
+  }
+  const cfBadge = _el('cloudflaredBadge');
+  const cfBadgeText = _el('cloudflaredBadgeText');
+  const cfHint = _el('cloudflaredHint');
+  const update = !!view.cloudflared_update_available;
+  const supported = view.cloudflared_supported !== false;
+  let state = 'missing';
+  if (view.cloudflared && update) state = 'update';
+  else if (view.cloudflared) state = 'ready';
+  if (cfBadge && cfBadgeText) {
+    cfBadge.classList.toggle('ok', state === 'ready' && supported);
+    cfBadge.classList.toggle('warn', (state !== 'ready' || !supported));
+    cfBadgeText.textContent = !supported
+      ? t('connectivity.badge.unsupported')
+      : state === 'ready'
+        ? t('connectivity.badge.ready')
+        : state === 'update'
+          ? t('connectivity.badge.update')
+          : t('connectivity.badge.missing');
+    cfBadge.title = view.cloudflared_error || '';
+  }
+  if (cfHint) {
+    cfHint.title = view.cloudflared_error || '';
+    if (!supported) {
+      cfHint.textContent = t('hint.cloudflaredUnsupported');
+    } else if (state === 'ready') {
+      cfHint.textContent = t('hint.cloudflaredReady', {version: view.cloudflared_version || view.cloudflared_pinned});
+    } else if (state === 'update') {
+      cfHint.textContent = t('hint.cloudflaredUpdate', {
+        current: view.cloudflared_version || '?',
+        version: view.cloudflared_pinned,
+      });
+    } else {
+      cfHint.textContent = t('hint.cloudflaredMissing', {version: view.cloudflared_pinned});
+    }
   }
   const cfError = _el('cloudflaredError');
   if (cfError) {
-    cfError.textContent = view.cloudflared_error || '';
-    cfError.hidden = !view.cloudflared_error;
+    cfError.textContent = '';
+    cfError.hidden = true;
   }
   const errorBox = _el('connectivityError');
   if (errorBox) errorBox.textContent = '';
@@ -172,7 +207,7 @@ function _syncButtons() {
   if (stop) stop.disabled = !_view || _view.status?.status !== 'active';
   const install = _el('cloudflaredInstallBtn');
   if (install) {
-    const supported = !_view || _view.cloudflared_supported !== false;
+    const supported = !!_view && _view.cloudflared_supported !== false;
     const update = !!(_view && _view.cloudflared_update_available);
     const present = !!(_view && _view.cloudflared) && !update;
     install.hidden = !_view || !supported || present;
