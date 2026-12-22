@@ -138,7 +138,7 @@ function _paint() {
   if (cfVersion) {
     cfVersion.textContent = view.cloudflared_version || '';
   }
-  const cfBadge = _el('cloudflaredBadge');
+  const cfBadge = document.querySelector('.scope-badge.connectivity-cloudflared');
   const cfBadgeText = _el('cloudflaredBadgeText');
   const cfHint = _el('cloudflaredHint');
   const update = !!view.cloudflared_update_available;
@@ -149,13 +149,15 @@ function _paint() {
   if (cfBadge && cfBadgeText) {
     cfBadge.classList.toggle('ok', state === 'ready' && supported);
     cfBadge.classList.toggle('warn', (state !== 'ready' || !supported));
-    cfBadgeText.textContent = !supported
-      ? t('connectivity.badge.unsupported')
+    const labelKey = !supported
+      ? 'connectivity.badge.unsupported'
       : state === 'ready'
-        ? t('connectivity.badge.ready')
+        ? 'connectivity.badge.ready'
         : state === 'update'
-          ? t('connectivity.badge.update')
-          : t('connectivity.badge.missing');
+          ? 'connectivity.badge.update'
+          : 'connectivity.badge.missing';
+    cfBadgeText.setAttribute('data-i18n', labelKey);
+    cfBadgeText.textContent = t(labelKey);
     cfBadge.title = view.cloudflared_error || '';
   }
   if (cfHint) {
