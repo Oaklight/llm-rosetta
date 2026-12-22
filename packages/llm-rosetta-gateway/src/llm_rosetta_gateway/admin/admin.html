@@ -1138,6 +1138,7 @@
       <button type="button" class="settings-nav-btn is-active" role="tab" id="settingsNav-appearance" aria-selected="true" aria-controls="settingsPane-appearance" data-pane="appearance" onclick="setSettingsPane('appearance')" data-i18n="settings.nav.appearance">Appearance</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-behavior" aria-selected="false" aria-controls="settingsPane-behavior" data-pane="behavior" onclick="setSettingsPane('behavior')" data-i18n="settings.nav.behavior">Behavior</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-mcp" aria-selected="false" aria-controls="settingsPane-mcp" data-pane="mcp" onclick="setSettingsPane('mcp')" data-i18n="settings.nav.mcp">MCP tools</button>
+      <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-connectivity" aria-selected="false" aria-controls="settingsPane-connectivity" data-pane="connectivity" onclick="setSettingsPane('connectivity')" data-i18n="settings.nav.connectivity">Connectivity</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-rateLimit" aria-selected="false" aria-controls="settingsPane-rateLimit" data-pane="rateLimit" onclick="setSettingsPane('rateLimit')" data-i18n="settings.nav.rateLimit">Rate limiting</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-retention" aria-selected="false" aria-controls="settingsPane-retention" data-pane="retention" onclick="setSettingsPane('retention')" data-i18n="settings.nav.retention">Retention &amp; cleanup</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-security" aria-selected="false" aria-controls="settingsPane-security" data-pane="security" onclick="setSettingsPane('security')" data-i18n="settings.nav.security">Security</button>
@@ -1304,6 +1305,86 @@
           </div>
         </div>
         <p class="quota-hint" data-i18n-html="hint.mcpOperatorOnly">Operator-only: these values come from the gateway config. A client, a provider entry, or a tool declaration cannot set them.</p>
+      </section>
+      <section class="settings-pane" id="settingsPane-connectivity" role="tabpanel" aria-labelledby="settingsNav-connectivity">
+        <header class="settings-pane-head">
+          <h3 data-i18n="settings.nav.connectivity">Connectivity</h3>
+          <span class="scope-badge server-save"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverSave">Server config · saves on Save</span></span>
+        </header>
+        <div class="settings-group">
+          <div class="settings-group-head">
+            <div class="settings-group-title">
+              <h4 data-i18n="label.connectivityStatus">Exposure status</h4>
+            </div>
+            <p data-i18n-html="hint.connectivity">Expose the gateway listener through an outbound tunnel. Requires a strong admin password (12+ characters with uppercase, lowercase, digit and symbol) and API authentication.</p>
+          </div>
+          <div class="settings-fields">
+            <p><strong data-i18n="label.connectivityStatus">Exposure status</strong>: <span id="connectivityStatusBadge" data-state="disabled">—</span> <code id="connectivityStatusProvider">none</code></p>
+            <p id="connectivityOriginRow" hidden><strong data-i18n="label.connectivityOrigin">Public origin</strong>: <code id="connectivityOriginValue"></code></p>
+            <p id="connectivityErrorRow" hidden class="prov-error"><strong data-i18n="label.connectivityError">Error</strong>: <span id="connectivityErrorValue"></span></p>
+            <p id="connectivityPasswordError" class="prov-error" hidden></p>
+            <p id="connectivityRefusal" class="prov-error" hidden></p>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="settings-grid">
+            <div class="settings-popup-item">
+              <label for="connectivityProvider" data-i18n="label.connectivityProvider">Tunnel provider</label>
+              <select id="connectivityProvider" onchange="onConnectivityProviderChange()"></select>
+            </div>
+            <div class="settings-popup-item">
+              <label><input type="checkbox" id="connectivityFallback" onchange="onConnectivityProviderChange()"> <span data-i18n="label.connectivityFallback">Fall back to cloudflare_quick on a fixed-tunnel conflict</span></label>
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityCloudflareFields">
+            <div class="settings-popup-item">
+              <label for="connectivityBinary" data-i18n="label.connectivityBinary">cloudflared binary</label>
+              <input type="text" id="connectivityBinary" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityTimeout" data-i18n="label.connectivityTimeout">Startup timeout (s)</label>
+              <input type="number" id="connectivityTimeout" min="1" step="1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityProxy" data-i18n="label.connectivityProxy">Proxy URL</label>
+              <input type="text" id="connectivityProxy" spellcheck="false" autocomplete="off" placeholder="socks5h://127.0.0.1:1080">
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityAuthFields">
+            <div class="settings-popup-item">
+              <label for="connectivityHostname" data-i18n="label.connectivityHostname">Public hostname</label>
+              <input type="text" id="connectivityHostname" spellcheck="false" autocomplete="off" placeholder="llm.example.com">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityTokenFile" data-i18n="label.connectivityTokenFile">Tunnel token file</label>
+              <input type="text" id="connectivityTokenFile" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityToken" data-i18n="label.connectivityToken">Tunnel token</label>
+              <input type="password" id="connectivityToken" autocomplete="new-password" placeholder="Leave blank to keep the stored token">
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityReverseFields">
+            <div class="settings-popup-item">
+              <label for="connectivityListenHost" data-i18n="label.connectivityListenHost">Ingress host</label>
+              <input type="text" id="connectivityListenHost" spellcheck="false" autocomplete="off" placeholder="127.0.0.1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityListenPort" data-i18n="label.connectivityListenPort">Ingress port</label>
+              <input type="number" id="connectivityListenPort" min="1" max="65535" step="1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityPublicOrigin" data-i18n="label.connectivityPublicOrigin">Public origin</label>
+              <input type="text" id="connectivityPublicOrigin" spellcheck="false" autocomplete="off" placeholder="https://llm.example.com">
+            </div>
+          </div>
+          <div class="settings-group-actions">
+            <button class="btn btn-sm btn-primary" id="connectivitySaveBtn" onclick="saveConnectivity()" data-i18n="btn.save">Save</button>
+            <button class="btn btn-sm" id="connectivityStartBtn" onclick="startConnectivity()" data-i18n="btn.connectivityStart">Start</button>
+            <button class="btn btn-sm" id="connectivityStopBtn" onclick="stopConnectivity()" data-i18n="btn.connectivityStop">Stop</button>
+            <span id="connectivityError" class="prov-error" role="status"></span>
+          </div>
+        </div>
       </section>
       <section class="settings-pane" id="settingsPane-rateLimit" role="tabpanel" aria-labelledby="settingsNav-rateLimit">
         <header class="settings-pane-head">

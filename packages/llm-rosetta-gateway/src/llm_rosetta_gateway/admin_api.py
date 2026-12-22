@@ -31,6 +31,7 @@ __all__ = [
     "AdminAuthState",
     "AdminConfigAccess",
     "AdminConfigDocument",
+    "AdminConnectivity",
     "AdminContext",
     "AdminJobs",
     "AdminMaintenance",
@@ -1239,10 +1240,69 @@ class AdminShimSourceState(Protocol):
 
 
 @runtime_checkable
+class AdminConnectivity(Protocol):
+    """The outbound connectivity exposure: status, config save and control.
+
+    Exposure can be started and stopped without restarting the process; the
+    same admission rules guard startup and every action here.
+    """
+
+    def connectivity_view(self) -> dict[str, Any]:
+        """Return the exposure status, safe config view and refusal reasons.
+
+        ``status`` is the manager's ``{provider, status, origin, error}``;
+        ``connectivity`` is the config section with the tunnel token omitted
+        and ``token_set`` telling whether one is stored; ``providers`` lists
+        the registered provider names; ``password_error`` explains why the
+        admin password is too weak for exposure (or ``None``); ``refusal`` is
+        the reason exposure would be refused now (or ``None``).
+        """
+        ...
+
+    def validate_connectivity_section(self, section: Any) -> dict[str, Any] | None:
+        """Validate a submitted ``connectivity`` section before saving it.
+
+        Returns the normalised section to write, or ``None`` when the section
+        disables exposure (``provider: none`` / empty).
+
+        Raises:
+            ValueError: The section, provider options, password strength or
+                listener protection refuses exposure.
+        """
+        ...
+
+    async def connectivity_apply(self) -> dict[str, Any]:
+        """Apply the served config's connectivity section to the live manager.
+
+        Stops exposure when the section is disabled, otherwise validates and
+        starts it.  Returns the refreshed :meth:`connectivity_view`.
+
+        Raises:
+            ValueError: Exposure is refused.
+            RuntimeError: The provider failed to start or no manager exists.
+        """
+        ...
+
+    async def connectivity_start(self) -> dict[str, Any]:
+        """Start exposure from the served config; returns the refreshed view.
+
+        Raises:
+            ValueError: No provider is configured, or exposure is refused.
+            RuntimeError: The provider failed to start or no manager exists.
+        """
+        ...
+
+    async def connectivity_stop(self) -> dict[str, Any]:
+        """Stop exposure without changing the config; returns the refreshed view."""
+        ...
+
+
+@runtime_checkable
 class AdminContext(
     AdminAudit,
     AdminAuthState,
     AdminConfigAccess,
+    AdminConnectivity,
     AdminExtensions,
     AdminJobs,
     AdminMaintenance,
