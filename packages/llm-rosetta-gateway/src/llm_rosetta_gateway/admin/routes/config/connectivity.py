@@ -80,3 +80,14 @@ async def post_connectivity_stop(request: Any) -> Response:
     except RuntimeError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
     return JSONResponse({"ok": True, **view})
+
+
+async def post_connectivity_install_cloudflared(request: Any) -> Response:
+    """Install or update the pinned cloudflared release."""
+    try:
+        view = await admin_context(request).connectivity_install_cloudflared()
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    return JSONResponse({"ok": True, **view})

@@ -428,3 +428,82 @@ def test_config_payload_masks_the_connectivity_token():
     assert masked["options"]["token"] != "abcdefghijklmnop"
     assert masked["options"]["hostname"] == "llm.example.com"
     assert _mask_connectivity_section(None) == {}
+
+
+@pytest.mark.asyncio
+async def test_view_reports_cloudflared_state(tmp_path):
+    from llm_rosetta_gateway.connectivity import PINNED_VERSION
+
+    raw = _base()
+    app, _, _ = _app(tmp_path, raw)
+    app.gateway_config = _served(raw)
+
+    response = await get_connectivity(_request(app))
+    payload = json.loads(response.body)
+
+    assert payload["cloudflared_pinned"] == PINNED_VERSION
+    assert isinstance(payload["cloudflared_supported"], bool)
+    assert "cloudflared" in payload
+    assert "cloudflared_update_available" in payload
+
+
+@pytest.mark.asyncio
+async def test_install_cloudflared_route(tmp_path, monkeypatch):
+    from llm_rosetta_gateway.admin.routes.config.connectivity import (
+        post_connectivity_install_cloudflared,
+    )
+
+    raw = _base()
+    app, _, _ = _app(tmp_path, raw)
+    app.gateway_config = _served(raw)
+    calls: list[Any] = []
+
+    def fake_install(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "installed",
+            "path": "/tmp/tools/bin/cloudflared",
+            "version": "2026.12.2",
+            "previous_version": None,
+            "sha256": "a" * 64,
+            "size": 42,
+        }
+
+    monkeypatch.setattr(
+        "llm_rosetta_gateway.connectivity.install_cloudflared", fake_install
+    )
+    response = await post_connectivity_install_cloudflared(_request(app, method="POST"))
+    payload = json.loads(response.body)
+
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert payload["installed"]["version"] == "2026.12.2"
+    assert calls and calls[0]["proxy"] is None
+
+
+@pytest.mark.asyncio
+async def test_install_cloudflared_route_maps_errors(tmp_path, monkeypatch):
+    from llm_rosetta_gateway.admin.routes.config.connectivity import (
+        post_connectivity_install_cloudflared,
+    )
+    from llm_rosetta_gateway.connectivity import ConnectivityError
+
+    raw = _base()
+    app, _, _ = _app(tmp_path, raw)
+    app.gateway_config = _served(raw)
+
+    def unsupported(**kwargs: Any) -> dict[str, Any]:
+        raise ValueError("no cloudflared release is available for this platform")
+
+    monkeypatch.setattr(
+        "llm_rosetta_gateway.connectivity.install_cloudflared", unsupported
+    )
+    refused = await post_connectivity_install_cloudflared(_request(app, method="POST"))
+    assert refused.status_code == 400
+
+    def broken(**kwargs: Any) -> dict[str, Any]:
+        raise ConnectivityError("checksum mismatch")
+
+    monkeypatch.setattr("llm_rosetta_gateway.connectivity.install_cloudflared", broken)
+    failed = await post_connectivity_install_cloudflared(_request(app, method="POST"))
+    assert failed.status_code == 502

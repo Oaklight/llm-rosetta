@@ -64,6 +64,7 @@ from .settings import put_server_settings
 from .mcp import put_mcp_settings
 from .connectivity import (
     get_connectivity,
+    post_connectivity_install_cloudflared,
     post_connectivity_start,
     post_connectivity_stop,
     put_connectivity,
@@ -263,6 +264,9 @@ def register_config_routes(app: Any) -> None:
         post_connectivity_start
     )
     app.route("/admin/api/connectivity/stop", methods=["POST"])(post_connectivity_stop)
+    app.route("/admin/api/connectivity/install-cloudflared", methods=["POST"])(
+        post_connectivity_install_cloudflared
+    )
     # Loaded shims: what is registered, where each is defined, the enable switch.
     app.route("/admin/api/config/shims", methods=["GET"])(
         _guard("providers", get_loaded_shims)

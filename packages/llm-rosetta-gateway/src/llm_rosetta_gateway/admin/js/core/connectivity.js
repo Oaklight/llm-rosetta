@@ -132,6 +132,17 @@ function _paint() {
     refusal.textContent = view.refusal || '';
     refusal.hidden = !view.refusal;
   }
+  const cfPath = _el('cloudflaredPath');
+  if (cfPath) cfPath.textContent = view.cloudflared || t('connectivity.notFound');
+  const cfVersion = _el('cloudflaredVersion');
+  if (cfVersion) {
+    cfVersion.textContent = view.cloudflared_version ? `(${view.cloudflared_version})` : '';
+  }
+  const cfError = _el('cloudflaredError');
+  if (cfError) {
+    cfError.textContent = view.cloudflared_error || '';
+    cfError.hidden = !view.cloudflared_error;
+  }
   const errorBox = _el('connectivityError');
   if (errorBox) errorBox.textContent = '';
   _syncButtons();
@@ -159,6 +170,17 @@ function _syncButtons() {
   if (save) save.disabled = !_view || (enabling && blocking);
   if (start) start.disabled = !_view || savedProvider === 'none' || blocking;
   if (stop) stop.disabled = !_view || _view.status?.status !== 'active';
+  const install = _el('cloudflaredInstallBtn');
+  if (install) {
+    const supported = !_view || _view.cloudflared_supported !== false;
+    const update = !!(_view && _view.cloudflared_update_available);
+    const present = !!(_view && _view.cloudflared) && !update;
+    install.hidden = !_view || !supported || present;
+    install.disabled = !_view || !supported;
+    install.textContent = update
+      ? t('btn.updateCloudflared')
+      : t('btn.installCloudflared');
+  }
 }
 
 /** Paint the pane from the last loaded view. */
@@ -228,6 +250,28 @@ async function stopConnectivity() {
   }
 }
 
+async function installCloudflared() {
+  const btn = _el('cloudflaredInstallBtn');
+  const label = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('toast.installingCloudflared');
+  }
+  try {
+    _view = await api.post('/admin/api/connectivity/install-cloudflared');
+    _paint();
+    showToast(t('toast.cloudflaredInstalled', {
+      version: (_view.installed && _view.installed.version) || 'cloudflared',
+    }));
+  } catch (e) {
+    _showError(String(e.message || e));
+    if (btn) {
+      btn.textContent = label;
+      btn.disabled = false;
+    }
+  }
+}
+
 function onConnectivityProviderChange() {
   _syncProviderFields();
   _syncButtons();
@@ -239,5 +283,6 @@ Object.assign(window, {
   saveConnectivity,
   startConnectivity,
   stopConnectivity,
+  installCloudflared,
   onConnectivityProviderChange,
 });

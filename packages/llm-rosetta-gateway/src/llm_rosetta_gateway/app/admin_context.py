@@ -163,6 +163,7 @@ class GatewayAdminContext(_AppStateMembers):
     def __init__(self, app: Any = None) -> None:
         self._app = app
         self._installing: set[str] = set()
+        self._connectivity_installing = False
 
     def served_config(self) -> GatewayConfig | None:
         """Return the config the gateway serves, or ``None`` if none is set."""
@@ -395,9 +396,13 @@ class GatewayAdminContext(_AppStateMembers):
         """Return exposure status, safe config view and refusal reasons."""
         from ..connectivity import (
             MIN_PASSWORD_LENGTH,
+            PINNED_VERSION,
             available_providers,
+            installed_version,
             password_strength_error,
+            platform_key,
         )
+        from ..connectivity.binary import resolve_cloudflared
 
         config = self.served_config()
         manager = getattr(self._app, "connectivity_manager", None)
@@ -430,6 +435,13 @@ class GatewayAdminContext(_AppStateMembers):
         refusal = None
         if config is not None and provider not in ("", "none"):
             refusal = self._connectivity_refusal(config)
+        cloudflared: str | None = None
+        cloudflared_error: str | None = None
+        try:
+            cloudflared = resolve_cloudflared(options.get("binary"))
+        except Exception as exc:  # noqa: BLE001 - the view reports the reason
+            cloudflared_error = str(exc)
+        installed = installed_version(cloudflared) if cloudflared else None
         return {
             "status": status,
             "connectivity": {
@@ -442,6 +454,13 @@ class GatewayAdminContext(_AppStateMembers):
             "password_error": password_error,
             "refusal": refusal,
             "min_password_length": MIN_PASSWORD_LENGTH,
+            "cloudflared": cloudflared,
+            "cloudflared_error": cloudflared_error,
+            "cloudflared_version": installed,
+            "cloudflared_pinned": PINNED_VERSION,
+            "cloudflared_update_available": bool(cloudflared)
+            and installed != PINNED_VERSION,
+            "cloudflared_supported": platform_key() is not None,
         }
 
     def validate_connectivity_section(self, section: Any) -> dict[str, Any] | None:
@@ -556,6 +575,29 @@ class GatewayAdminContext(_AppStateMembers):
         if manager is not None:
             await asyncio.to_thread(manager.stop)
         return self.connectivity_view()
+
+    async def connectivity_install_cloudflared(self) -> dict[str, Any]:
+        """Install or update the pinned cloudflared release."""
+        import asyncio
+
+        from ..connectivity import install_cloudflared
+
+        if self._connectivity_installing:
+            raise ValueError("a cloudflared installation is already running")
+        config = self.served_config()
+        self._connectivity_installing = True
+        try:
+            result = await asyncio.to_thread(
+                install_cloudflared,
+                proxy=getattr(config, "proxy", None) if config is not None else None,
+            )
+        except (ValueError, OSError) as exc:
+            raise ValueError(str(exc)) from None
+        except Exception as exc:
+            raise RuntimeError(str(exc)) from None
+        finally:
+            self._connectivity_installing = False
+        return {"installed": result, **self.connectivity_view()}
 
     def _sync_auth(self, config: GatewayConfig) -> None:
         """Update the auth hook's state for a reloaded config."""

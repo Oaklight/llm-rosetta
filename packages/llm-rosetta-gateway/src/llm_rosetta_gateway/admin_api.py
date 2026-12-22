@@ -1296,6 +1296,18 @@ class AdminConnectivity(Protocol):
         """Stop exposure without changing the config; returns the refreshed view."""
         ...
 
+    async def connectivity_install_cloudflared(self) -> dict[str, Any]:
+        """Install or update the pinned cloudflared release.
+
+        Returns ``{"installed": {...}, **connectivity_view}``.
+
+        Raises:
+            ValueError: The platform is unsupported, an install is already
+                running, or the download could not be verified.
+            RuntimeError: The download or install failed.
+        """
+        ...
+
 
 @runtime_checkable
 class AdminContext(

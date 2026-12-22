@@ -10,6 +10,12 @@ touching the gateway or CLI.
 
 from .cloudflare import CloudflareAuthProvider, CloudflareQuickProvider
 from .errors import ConnectivityConflictError, ConnectivityError
+from .installer import (
+    PINNED_VERSION,
+    install_cloudflared,
+    installed_version,
+    platform_key,
+)
 from .lease import TunnelLease, default_lease_dir
 from .manager import ConnectivityManager
 from .models import ConnectivityConfig, Exposure
@@ -42,17 +48,21 @@ __all__ = [
     "ConnectivityProvider",
     "Exposure",
     "MIN_PASSWORD_LENGTH",
+    "PINNED_VERSION",
     "ReverseTunnelProvider",
     "TunnelLease",
     "available_providers",
     "connectivity_public_url",
     "create_provider",
     "exposure_refusal",
+    "install_cloudflared",
+    "installed_version",
     "default_lease_dir",
     "merge_cli_connectivity",
     "parse_connectivity_section",
     "parse_reverse_listen",
     "password_strength_error",
+    "platform_key",
     "public_origin",
     "public_url",
     "register_provider",
