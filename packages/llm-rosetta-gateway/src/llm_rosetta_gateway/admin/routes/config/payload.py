@@ -711,6 +711,7 @@ async def get_config(request: Any) -> Response:
 
     config = cast("GatewayConfig", admin_context(request).served_config())
     server = _effective_server_section(raw.get("server", {}), config)
+    connectivity = _mask_connectivity_section(raw.get("connectivity"))
     try:
         # The operator-only MCP settings, with the policy defaults filled in.
         # The loader expands ``${ENV}`` placeholders before parsing, so the
@@ -730,6 +731,7 @@ async def get_config(request: Any) -> Response:
             "models": models_normalized,
             "server": server,
             "mcp": mcp,
+            "connectivity": connectivity,
             "shims": raw.get("shims", {}),
             "extensions": raw.get("extensions", {}),
             "shim_sources": _shim_status_payload(request),
@@ -833,3 +835,17 @@ async def get_config(request: Any) -> Response:
             "model_types": _get_model_type_metadata(),
         }
     )
+
+
+def _mask_connectivity_section(raw: Any) -> dict[str, Any]:
+    """Return the connectivity section with its tunnel token masked."""
+    if not isinstance(raw, dict):
+        return {}
+    masked = dict(raw)
+    options = raw.get("options")
+    if isinstance(options, dict):
+        opts = dict(options)
+        if "token" in opts:
+            opts["token"] = _mask_api_key(str(opts["token"]))
+        masked["options"] = opts
+    return masked

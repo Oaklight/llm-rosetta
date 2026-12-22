@@ -62,6 +62,12 @@ from .providers import (
 )
 from .settings import put_server_settings
 from .mcp import put_mcp_settings
+from .connectivity import (
+    get_connectivity,
+    post_connectivity_start,
+    post_connectivity_stop,
+    put_connectivity,
+)
 from .shim_files import (
     get_loaded_shim,
     get_loaded_shims,
@@ -250,6 +256,13 @@ def register_config_routes(app: Any) -> None:
     app.route("/admin/api/config/server", methods=["PUT"])(put_server_settings)
     # The top-level MCP section: the fetch allowlist and the exec bounds.
     app.route("/admin/api/config/mcp", methods=["PUT"])(put_mcp_settings)
+    # Outbound connectivity exposure: status, config, start and stop.
+    app.route("/admin/api/connectivity", methods=["GET"])(get_connectivity)
+    app.route("/admin/api/config/connectivity", methods=["PUT"])(put_connectivity)
+    app.route("/admin/api/connectivity/start", methods=["POST"])(
+        post_connectivity_start
+    )
+    app.route("/admin/api/connectivity/stop", methods=["POST"])(post_connectivity_stop)
     # Loaded shims: what is registered, where each is defined, the enable switch.
     app.route("/admin/api/config/shims", methods=["GET"])(
         _guard("providers", get_loaded_shims)

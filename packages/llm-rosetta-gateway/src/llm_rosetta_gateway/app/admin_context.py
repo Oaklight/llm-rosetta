@@ -258,7 +258,9 @@ class GatewayAdminContext(_AppStateMembers):
         from .factory import refresh_lane_transports
 
         await refresh_lane_transports(app, new_config)
+        old_config = getattr(app, "gateway_config", None)
         self.publish_config(new_config)
+        await self._reconcile_connectivity(old_config, new_config)
 
         self._sync_auth(new_config)
 
@@ -322,6 +324,238 @@ class GatewayAdminContext(_AppStateMembers):
             await deferred.apply_config_reload(new_config)
 
         return new_config
+
+    # -- connectivity -------------------------------------------------------
+
+    def _connectivity_refusal(self, config: Any) -> str | None:
+        """Why exposure would be refused for *config*, or ``None`` when allowed."""
+        from ..connectivity import exposure_refusal
+
+        manager = getattr(self._app, "connectivity_manager", None)
+        if manager is None:
+            socket = None
+            port = None
+        else:
+            socket = getattr(manager, "socket", None)
+            port = getattr(manager, "port", None)
+        auth_state = getattr(self._app, "auth_state", None)
+        has_keys = bool(auth_state is not None and auth_state._has_keys())
+        return exposure_refusal(
+            admin_password=getattr(config, "admin_password", None),
+            open_on_no_keys=bool(getattr(config, "open_on_no_keys", False)),
+            has_api_keys=has_keys,
+            socket=socket,
+            port=port,
+        )
+
+    def _raw_connectivity_token(self) -> tuple[str | None, Any]:
+        """Return the raw document's connectivity provider and stored token."""
+        config_io = self.config_io()
+        config_path = self.config_path()
+        if config_io is None or not config_path:
+            return None, None
+        load_raw = getattr(config_io, "load_raw", None)
+        if not callable(load_raw):
+            return None, None
+        try:
+            raw = load_raw(config_path)
+        except Exception:  # noqa: BLE001 - validation falls back to served config
+            return None, None
+        section = raw.get("connectivity") if isinstance(raw, dict) else None
+        if not isinstance(section, dict):
+            return None, None
+        provider = str(section.get("provider") or "none").strip().lower()
+        options = section.get("options")
+        token = options.get("token") if isinstance(options, dict) else None
+        return provider, token
+
+    async def _reconcile_connectivity(self, old_config: Any, new_config: Any) -> None:
+        """Stop exposure when a reload disables it, refuses it, or changes it."""
+        import asyncio
+
+        manager = getattr(self._app, "connectivity_manager", None)
+        if manager is None:
+            return
+        new_cfg = getattr(new_config, "connectivity", None)
+        old_cfg = getattr(old_config, "connectivity", None)
+        should_stop = new_cfg is None or not new_cfg.enabled
+        if not should_stop and self._connectivity_refusal(new_config) is not None:
+            should_stop = True
+        if (
+            not should_stop
+            and old_cfg is not None
+            and old_cfg.enabled
+            and old_cfg != new_cfg
+        ):
+            should_stop = True
+        if should_stop:
+            await asyncio.to_thread(manager.stop)
+
+    def connectivity_view(self) -> dict[str, Any]:
+        """Return exposure status, safe config view and refusal reasons."""
+        from ..connectivity import (
+            MIN_PASSWORD_LENGTH,
+            available_providers,
+            password_strength_error,
+        )
+
+        config = self.served_config()
+        manager = getattr(self._app, "connectivity_manager", None)
+        if manager is not None:
+            status = manager.status()
+        else:
+            status = {
+                "provider": "none",
+                "status": "disabled",
+                "origin": None,
+                "error": None,
+            }
+        provider = "none"
+        fallback = False
+        options: dict[str, Any] = {}
+        token_set = False
+        cfg = getattr(config, "connectivity", None) if config is not None else None
+        if cfg is not None:
+            provider = cfg.provider
+            fallback = bool(cfg.fallback)
+            options = dict(cfg.options)
+            if options.get("token"):
+                token_set = True
+                options.pop("token", None)
+        password_error = (
+            password_strength_error(getattr(config, "admin_password", None))
+            if config is not None
+            else None
+        )
+        refusal = None
+        if config is not None and provider not in ("", "none"):
+            refusal = self._connectivity_refusal(config)
+        return {
+            "status": status,
+            "connectivity": {
+                "provider": provider,
+                "fallback": fallback,
+                "options": options,
+            },
+            "token_set": token_set,
+            "providers": list(available_providers()),
+            "password_error": password_error,
+            "refusal": refusal,
+            "min_password_length": MIN_PASSWORD_LENGTH,
+        }
+
+    def validate_connectivity_section(self, section: Any) -> dict[str, Any] | None:
+        """Validate a submitted connectivity section before it is saved."""
+        from ..connectivity import (
+            ConnectivityConfig,
+            create_provider,
+            parse_connectivity_section,
+        )
+
+        config = self.served_config()
+        if config is None:
+            raise RuntimeError("No config loaded")
+        try:
+            parsed = parse_connectivity_section(section)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from None
+        if parsed is None:
+            return None
+        options = dict(parsed.options)
+        existing = getattr(config, "connectivity", None)
+        # A blank token field in the panel keeps the stored token: only the
+        # same provider inherits it, and an explicit token_file replaces it.
+        # Prefer the raw document's token so an env placeholder stays a
+        # placeholder instead of the served config's expanded secret.
+        if (
+            existing is not None
+            and existing.provider == parsed.provider
+            and "token" not in options
+            and "token_file" not in options
+        ):
+            raw_provider, raw_token = self._raw_connectivity_token()
+            if raw_provider == parsed.provider and raw_token not in (None, ""):
+                options["token"] = raw_token
+            elif existing.options.get("token"):
+                options["token"] = existing.options["token"]
+        candidate = ConnectivityConfig(
+            provider=parsed.provider,
+            options=options,
+            fallback=parsed.fallback,
+        )
+        try:
+            create_provider(candidate)
+        except (ValueError, OSError) as exc:
+            raise ValueError(str(exc)) from None
+        refusal = self._connectivity_refusal(config)
+        if refusal is not None:
+            raise ValueError(refusal)
+        return {
+            "provider": candidate.provider,
+            "fallback": bool(candidate.fallback),
+            "options": options,
+        }
+
+    async def connectivity_apply(self) -> dict[str, Any]:
+        """Apply the served config's connectivity section to the manager."""
+        import asyncio
+
+        config = self.served_config()
+        if config is None:
+            raise RuntimeError("No config loaded")
+        manager = getattr(self._app, "connectivity_manager", None)
+        cfg = getattr(config, "connectivity", None)
+        if cfg is None or not cfg.enabled:
+            if manager is not None:
+                await asyncio.to_thread(manager.stop)
+            return self.connectivity_view()
+        if manager is None:
+            raise RuntimeError("connectivity is not available in this process")
+        refusal = self._connectivity_refusal(config)
+        if refusal is not None:
+            raise ValueError(refusal)
+        try:
+            await asyncio.to_thread(manager.start, cfg)
+        except (ValueError, OSError) as exc:
+            raise ValueError(str(exc)) from None
+        except Exception as exc:
+            raise RuntimeError(str(exc)) from None
+        return self.connectivity_view()
+
+    async def connectivity_start(self) -> dict[str, Any]:
+        """Start exposure from the served config."""
+        import asyncio
+
+        config = self.served_config()
+        if config is None:
+            raise RuntimeError("No config loaded")
+        cfg = getattr(config, "connectivity", None)
+        if cfg is None or not cfg.enabled:
+            raise ValueError(
+                "No connectivity provider is configured; save a provider first"
+            )
+        manager = getattr(self._app, "connectivity_manager", None)
+        if manager is None:
+            raise RuntimeError("connectivity is not available in this process")
+        refusal = self._connectivity_refusal(config)
+        if refusal is not None:
+            raise ValueError(refusal)
+        try:
+            await asyncio.to_thread(manager.start, cfg)
+        except (ValueError, OSError) as exc:
+            raise ValueError(str(exc)) from None
+        except Exception as exc:
+            raise RuntimeError(str(exc)) from None
+        return self.connectivity_view()
+
+    async def connectivity_stop(self) -> dict[str, Any]:
+        """Stop exposure without changing the config."""
+        import asyncio
+
+        manager = getattr(self._app, "connectivity_manager", None)
+        if manager is not None:
+            await asyncio.to_thread(manager.stop)
+        return self.connectivity_view()
 
     def _sync_auth(self, config: GatewayConfig) -> None:
         """Update the auth hook's state for a reloaded config."""
