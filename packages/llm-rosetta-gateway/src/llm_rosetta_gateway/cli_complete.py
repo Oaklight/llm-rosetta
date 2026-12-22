@@ -27,6 +27,7 @@ VERB_NAMES: tuple[str, ...] = (
     "db",
     "usage",
     "paths",
+    "connectivity",
     "migrate",
     "config",
 )
@@ -76,6 +77,7 @@ SERVE_OPTIONS: tuple[str, ...] = (
     "--cf-ssh-timeout",
     "--reverse-listen",
     "--public-origin",
+    "--cf-auto-install",
     "-h",
     "--help",
 )

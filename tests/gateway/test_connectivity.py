@@ -10,6 +10,7 @@ import queue
 import socket
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1440,3 +1441,92 @@ class TestConnectivityManager:
             assert events == ["stop"]
         finally:
             unregister_provider("test_dead_manager")
+
+
+class TestCloudflaredInstallCLI:
+    """The connectivity verb and the serve auto-install flag."""
+
+    def test_connectivity_main_prints_json(self, monkeypatch, capsys):
+        import llm_rosetta_gateway.connectivity as connectivity_pkg
+        from llm_rosetta_gateway.cli import connectivity_main
+
+        calls: list[dict[str, Any]] = []
+
+        def fake_install(**kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {
+                "status": "current",
+                "path": "/tools/bin/cloudflared",
+                "version": "2026.12.2",
+                "previous_version": "2026.12.2",
+                "sha256": "a" * 64,
+                "size": 10,
+            }
+
+        monkeypatch.setattr(connectivity_pkg, "install_cloudflared", fake_install)
+        code = connectivity_main(["install-cloudflared", "--json"])
+        assert code == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "current"
+        assert calls == [{"proxy": None, "force": False}]
+
+    def test_connectivity_main_reports_errors(self, monkeypatch, capsys):
+        import llm_rosetta_gateway.connectivity as connectivity_pkg
+        from llm_rosetta_gateway.cli import connectivity_main
+
+        def broken(**kwargs: Any) -> dict[str, Any]:
+            raise ValueError("no cloudflared release is available for this platform")
+
+        monkeypatch.setattr(connectivity_pkg, "install_cloudflared", broken)
+        assert connectivity_main(["install-cloudflared"]) == 1
+        assert "no cloudflared release" in capsys.readouterr().err
+
+    def test_serve_parser_accepts_auto_install_flag(self):
+        from llm_rosetta_gateway.cli import _serve_parser
+
+        args = _serve_parser().parse_args(["--connectivity", "cloudflare_quick"])
+        assert args.cf_auto_install is False
+        args = _serve_parser().parse_args(["--cf-auto-install"])
+        assert args.cf_auto_install is True
+
+    def test_auto_install_only_for_a_missing_cloudflare_binary(self, monkeypatch):
+        import llm_rosetta_gateway.connectivity as connectivity_pkg
+        from llm_rosetta_gateway.connectivity import binary
+        from llm_rosetta_gateway.cli import _auto_install_cloudflared
+
+        calls: list[dict[str, Any]] = []
+
+        def missing(configured: Any = None) -> str:
+            raise FileNotFoundError("cloudflared not found")
+
+        def fake_install(**kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {
+                "status": "installed",
+                "path": "/tools/bin/cloudflared",
+                "version": "2026.12.2",
+                "previous_version": None,
+                "sha256": "a" * 64,
+                "size": 10,
+            }
+
+        monkeypatch.setattr(binary, "resolve_cloudflared", missing)
+        monkeypatch.setattr(connectivity_pkg, "install_cloudflared", fake_install)
+
+        quick = SimpleNamespace(
+            connectivity=ConnectivityConfig("cloudflare_quick"),
+            proxy="http://proxy.test:3128",
+        )
+        _auto_install_cloudflared(quick)
+        assert calls == [{"proxy": "http://proxy.test:3128"}]
+
+        calls.clear()
+        reverse = SimpleNamespace(
+            connectivity=ConnectivityConfig("reverse_tunnel"),
+            proxy=None,
+        )
+        _auto_install_cloudflared(reverse)
+        assert calls == []
+
+        monkeypatch.setattr(binary, "resolve_cloudflared", lambda configured=None: "/x")
+        _auto_install_cloudflared(quick)
+        assert calls == []

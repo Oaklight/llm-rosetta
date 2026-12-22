@@ -49,7 +49,18 @@ def resolve_cloudflared(configured: str | None = None) -> str:
         return found
 
     executable = "cloudflared.exe" if os.name == "nt" else "cloudflared"
+    installed: list[Path] = []
+    try:
+        from llm_rosetta.api import paths
+
+        installed = [
+            paths.tools() / "bin" / executable,
+            paths.tools() / executable,
+        ]
+    except Exception:  # noqa: BLE001 - a missing ROOT must not break the lookup
+        pass
     candidates = [
+        *installed,
         Path.home() / ".local" / "bin" / executable,
         Path("/usr/local/bin/cloudflared"),
         Path("/opt/homebrew/bin/cloudflared"),

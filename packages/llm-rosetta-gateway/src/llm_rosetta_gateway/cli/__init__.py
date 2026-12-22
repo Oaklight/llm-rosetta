@@ -868,6 +868,11 @@ _VERBS: tuple[CommandSpec, ...] = (
         "llm_rosetta_gateway.cli:paths_main",
     ),
     CommandSpec(
+        "connectivity",
+        "Install or update the pinned cloudflared release",
+        "llm_rosetta_gateway.cli:connectivity_main",
+    ),
+    CommandSpec(
         "migrate",
         "Migrate a config and database off the names 0.14.0 retires",
         "llm_rosetta_gateway.config.migrate.migrate_0140:main",
@@ -1129,6 +1134,15 @@ def _add_connectivity_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Static public origin (http(s)://host[:port]) for reverse_tunnel",
     )
+    parser.add_argument(
+        "--cf-auto-install",
+        action="store_true",
+        default=False,
+        help=(
+            "Download and verify the pinned cloudflared when it is missing "
+            "and the provider is cloudflare_quick or cloudflare_auth"
+        ),
+    )
 
 
 def _command_parser(name: str, description: str) -> argparse.ArgumentParser:
@@ -1252,6 +1266,87 @@ def _start_update_check(proxy: str | None) -> None:
     threading.Thread(target=_run, name="update-check", daemon=True).start()
 
 
+def _auto_install_cloudflared(config: Any) -> None:
+    """Install cloudflared when it is missing and ``--cf-auto-install`` is set.
+
+    The flag is explicit: a serve that names a Cloudflare provider does not
+    download and execute a binary on its own.
+    """
+    connectivity = getattr(config, "connectivity", None)
+    if connectivity is None or connectivity.provider not in {
+        "cloudflare_quick",
+        "cloudflare_auth",
+    }:
+        return
+    from ..connectivity import install_cloudflared
+    from ..connectivity.binary import resolve_cloudflared
+
+    try:
+        resolve_cloudflared(connectivity.options.get("binary"))
+        return
+    except FileNotFoundError:
+        pass
+    try:
+        result = install_cloudflared(proxy=getattr(config, "proxy", None))
+    except (ValueError, OSError, RuntimeError) as exc:
+        _exit_with_config_error(RuntimeError(f"could not install cloudflared: {exc}"))
+    logger.info(
+        "cloudflared %s %s at %s",
+        result["version"],
+        result["status"],
+        result["path"],
+    )
+
+
+def connectivity_main(argv: Sequence[str] | None = None) -> int:
+    """Install or update the pinned cloudflared release"""
+    parser = argparse.ArgumentParser(
+        prog="llm-rosetta gateway connectivity",
+        description="Manage the outbound connectivity provider",
+    )
+    parser.add_argument(
+        "action",
+        choices=["install-cloudflared"],
+        help="install-cloudflared: download and verify the pinned cloudflared",
+    )
+    parser.add_argument(
+        "--config",
+        "-c",
+        default=None,
+        help="Config file to read server.proxy from (auto-discovered if omitted)",
+    )
+    parser.add_argument("--proxy", default=None, help="Proxy URL for the download")
+    parser.add_argument(
+        "--force", action="store_true", help="Reinstall even when already current"
+    )
+    parser.add_argument("--json", action="store_true", help="Print JSON")
+    args = parser.parse_args(None if argv is None else list(argv))
+    proxy = args.proxy
+    if proxy is None:
+        config_path = discover_config(args.config)
+        if config_path and os.path.isfile(config_path):
+            try:
+                raw = load_config_raw(config_path)
+                proxy = (raw.get("server") or {}).get("proxy")
+            except Exception:  # noqa: BLE001 - a bad file is reported below
+                proxy = None
+    from ..connectivity import install_cloudflared
+
+    try:
+        result = install_cloudflared(proxy=proxy, force=args.force)
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"llm-rosetta-gateway: error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    print(
+        f"cloudflared {result['version']}: {result['status']} at {result['path']} "
+        f"({result['size']} bytes, sha256 {result['sha256'][:12]}…)"
+    )
+    return 0
+
+
 def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     """Start the gateway server (the default)"""
     from ..app import create_app
@@ -1354,6 +1449,9 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
 
     if not args.no_banner:
         _print_startup_notices(config)
+
+    if getattr(args, "cf_auto_install", False):
+        _auto_install_cloudflared(config)
 
     async def _run() -> None:
         app = await create_app(
@@ -1620,6 +1718,7 @@ def _verb_main(name: str) -> Callable[[Sequence[str] | None], int]:
         "password": password_main,
         "db": db_main,
         "paths": paths_main,
+        "connectivity": connectivity_main,
         "config": __import__(
             "llm_rosetta_gateway.cli.config_cli", fromlist=["main"]
         ).main,
@@ -1637,7 +1736,7 @@ def _print_verbs(file: Any = None) -> None:
 
 
 def gateway_main(argv: Sequence[str] | None = None) -> int:
-    """The gateway: serve, update, init, add, configure, credential, password, key, db, usage, paths, migrate, config"""
+    """The gateway: serve, update, init, add, configure, credential, password, key, db, usage, paths, connectivity, migrate, config"""
     args = list(argv or [])
     if not args or args[0] in ("-h", "--help", "help"):
         _print_verbs()
