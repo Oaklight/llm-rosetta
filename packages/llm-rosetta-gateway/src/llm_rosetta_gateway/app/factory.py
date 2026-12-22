@@ -681,6 +681,9 @@ async def create_app(
     # The config the app serves has this one home; a reload replaces it through
     # ``AdminContext.publish_config``.
     setattr(app, "gateway_config", config)
+    from ..connectivity import ConnectivityManager
+
+    setattr(app, "connectivity_manager", ConnectivityManager(on_status=logger.info))
     # What the lanes report about their allowance is this app's, and every
     # provider of every config it serves reports to it.
     lane_allowance = LaneAllowanceStore()
@@ -854,6 +857,33 @@ async def _record_startup_entries(app: Any, host: str, port: int) -> None:
     await OpsGatewayStartup(ctx, host, port, config).execute()
 
 
+def _connectivity_refusal(
+    config: Any, app: Any, socket: str | None, port: int
+) -> str | None:
+    """Return why exposure is refused, or ``None`` when it is allowed.
+
+    Args:
+        config: The served gateway config.
+        app: The built app, whose auth state answers whether the API needs keys.
+        socket: Unix socket path, when one is configured.
+        port: TCP port the server will bind.
+
+    Returns:
+        One sentence for the operator, or ``None`` when exposure is allowed.
+    """
+    from ..connectivity import exposure_refusal
+
+    auth_state = getattr(app, "auth_state", None)
+    has_keys = bool(auth_state is not None and auth_state._has_keys())
+    return exposure_refusal(
+        admin_password=getattr(config, "admin_password", None),
+        open_on_no_keys=bool(getattr(config, "open_on_no_keys", False)),
+        has_api_keys=has_keys,
+        socket=socket,
+        port=port,
+    )
+
+
 async def run_gateway(
     app: App,
     host: str,
@@ -913,9 +943,25 @@ async def run_gateway(
     if jobs is not None:
         await jobs.start()
 
+    manager = getattr(app, "connectivity_manager", None)
+    if manager is None:
+        from ..connectivity import ConnectivityManager
+
+        manager = ConnectivityManager(on_status=logger.info)
+        setattr(app, "connectivity_manager", manager)
+    scheme = "https" if ssl_context is not None else "http"
+    manager.configure(host=host, port=port, scheme=scheme, socket=socket)
+    connectivity_config = getattr(config, "connectivity", None)
+    if connectivity_config is not None and connectivity_config.enabled:
+        refusal = _connectivity_refusal(config, app, socket, port)
+        if refusal is not None:
+            raise ValueError(refusal)
     try:
+        if connectivity_config is not None and connectivity_config.enabled:
+            manager.start(connectivity_config)
         await app._serve(host, port, socket=socket, ssl_context=ssl_context)
     finally:
+        manager.stop()
         # Stop the worker before anything closes the store: a job in flight
         # releases itself back to the queue, which needs a live connection.
         if jobs is not None:

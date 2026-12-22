@@ -743,3 +743,18 @@ def parse_max_tool_description_length_overrides(
             if val is not None:
                 result[pname] = int(val)
     return result
+
+
+def apply_connectivity_settings(config: GatewayConfig, section: Any) -> None:
+    """Parse the top-level ``connectivity`` section.
+
+    Args:
+        config: The config being built.
+        section: The raw ``connectivity`` mapping, or ``None`` when absent.
+
+    Raises:
+        ValueError: If the section is malformed.
+    """
+    from ..connectivity.settings import parse_connectivity_section
+
+    config.connectivity = parse_connectivity_section(section)
