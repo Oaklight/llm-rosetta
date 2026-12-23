@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import contextvars
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import (
     IPv4Address,
     IPv4Network,
@@ -31,6 +31,20 @@ from .headers import get_request_id
 # ---------------------------------------------------------------------------
 # RequestContext dataclass
 # ---------------------------------------------------------------------------
+
+
+@dataclass
+class ResponseTiming:
+    """What the response phase learns about one request, shared by reference.
+
+    ``RequestContext`` is frozen, but this object is not: the hook that sees the
+    response headers start writes ``ttfb_ms``, and a stream's final log write
+    (which runs later, in the same request context) reads it and sets
+    ``persisted`` so the completion hook does not write the value a second time.
+    """
+
+    ttfb_ms: float | None = None
+    persisted: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,6 +86,7 @@ class RequestContext:
     https: bool = False
     peer_ip: str | None = None
     forwarded_for: str | None = None
+    timing: ResponseTiming = field(default_factory=ResponseTiming)
 
 
 # ---------------------------------------------------------------------------

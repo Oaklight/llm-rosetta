@@ -22,6 +22,10 @@ from llm_rosetta_gateway.observability import (
     RequestLog,
     RequestLogEntry,
 )
+from llm_rosetta_gateway.middleware.request_context import (
+    RequestContext,
+    request_context_var,
+)
 from llm_rosetta_gateway.proxy import _stream_event_generator
 
 
@@ -545,3 +549,58 @@ class TestStreamEndings:
 
         assert out is not None
         assert metrics.total_tokens == 15
+
+
+class TestTimeToHeaders:
+    """The client-visible time to headers rides the stream's one write."""
+
+    @staticmethod
+    def _context(ttfb_ms):
+        ctx = RequestContext(
+            request_id="r", client_ip="127.0.0.1", api_format=None, is_admin=False
+        )
+        ctx.timing.ttfb_ms = ttfb_ms
+        return ctx
+
+    async def test_it_is_written_in_the_final_commit_and_marked(self, pm):
+        log, entry_id = await _logged(pm)
+        ctx = self._context(41.5)
+        token = request_context_var.set(ctx)
+        try:
+            commits = _count_commits(pm)
+            async for _ in _generator(_Stream([{"a": 1}]), log, entry_id):
+                pass
+        finally:
+            request_context_var.reset(token)
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert e["profile"]["ttfb_ms"] == 41.5
+        assert e["profile"]["stream_complete"] is True
+        assert ctx.timing.persisted is True
+
+    async def test_a_failed_write_is_not_marked_so_the_hook_can_retry(self):
+        log = MagicMock()
+
+        async def boom(*args, **kwargs):
+            raise RuntimeError("disk full")
+
+        log.finalize_stream = boom
+        ctx = self._context(7.0)
+        token = request_context_var.set(ctx)
+        try:
+            async for _ in _generator(_Stream([{"a": 1}]), log, "r1"):
+                pass
+        finally:
+            request_context_var.reset(token)
+
+        assert ctx.timing.persisted is False
+
+    async def test_without_a_request_context_nothing_is_added(self, pm):
+        log, entry_id = await _logged(pm)
+        async for _ in _generator(_Stream([{"a": 1}]), log, entry_id):
+            pass
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert "ttfb_ms" not in e["profile"]
