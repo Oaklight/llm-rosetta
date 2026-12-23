@@ -31,3 +31,8 @@ python run.py --template TPL --gw-cpus 0-2 --aux-cpus 3 --limit --label base --o
 PRODMIX_LIB=LIB python ab.py --variants base=TREE_A cand=TREE_B --reps 5 --out out.jsonl -- --template TPL --gw-cpus 0-2 --aux-cpus 3 --limit
 ```
 Never compare results across hosts (Python / SQLite / CPU differ). Reps interleave variants and alternate order; report medians with the spread.
+
+## Semantic check (persisted timing and usage vs the mock spec)
+
+`run.py --semantic-check [--semantic-tol-ms 250] [--semantic-rows rows.jsonl]` makes the load generator write the per-request spec (`--spec-out`) and tag each request `User-Agent: pm-<seq>`, then joins `request_log` rows to that spec after the run (`semantic.py`) and puts a `semantic` block in the result row: per class (`stream_ok`, `nonstream_ok`, `err`) the persisted-minus-spec deltas of `ttft_ms`, `duration_ms`, `profile.stream_ttfb_ms`, `profile.stream_duration_ms`, `profile.ttfb_ms`, the derived generation rate (output tokens over stream duration minus TTFT), token-column exactness and the `profile` key sets. Without the flag the request bytes and results are unchanged.
+`semantic_diff.py BASE_rows.jsonl CAND_rows.jsonl` compares two `--semantic-rows` dumps of the same seeded schedule by `seq`: token and status equality, `profile` key-set equality, and candidate-minus-base timing deltas. Run the check on the base tree first: its deltas are the tolerance a candidate is held to. Mock chunk spacing makes the derived rate noisy, so compare it between base and candidate, not to the spec.

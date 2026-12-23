@@ -161,7 +161,9 @@ async def one(req, a, pool, keys, models, text, st):
     ).encode()
     head = (
         f"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {keys[req['key']]}\r\n"
-        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+        + (f"User-Agent: pm-{req['seq']}\r\n" if a.spec_out else "")
+        + "\r\n"
     ).encode()
     t0 = time.perf_counter()
     st["inflight"] += 1
@@ -242,6 +244,25 @@ async def main(a):
     sched = build_schedule(a)
     text = make_text(a.seed)
     pool = Pool(a.port)
+    for i, req in enumerate(sched):
+        req["seq"] = i
+    if a.spec_out:
+        with open(a.spec_out, "w") as f:
+            for req in sched:
+                f.write(
+                    json.dumps(
+                        dict(
+                            seq=req["seq"],
+                            stream=req["stream"],
+                            err=req["err"],
+                            ttft=req["ttft"],
+                            total=req["total"],
+                            ptok=req["size"] // 4,
+                            otok=max(1, req["size"] // 800),
+                        )
+                    )
+                    + "\n"
+                )
     st = {
         "inflight": 0,
         "peak": 0,
@@ -340,4 +361,9 @@ if __name__ == "__main__":
     ap.add_argument("--err-stream", type=float, default=0.02)
     ap.add_argument("--err-nonstream", type=float, default=0.01)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument(
+        "--spec-out",
+        default=None,
+        help="write the per-request mock spec here and tag requests 'User-Agent: pm-<seq>' (semantic check)",
+    )
     asyncio.run(main(ap.parse_args()))
