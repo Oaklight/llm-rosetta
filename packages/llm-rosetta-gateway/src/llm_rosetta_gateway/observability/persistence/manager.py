@@ -17,6 +17,7 @@ from ._common import (
     DEFAULT_OPS_WARN_MAX,
     DEFAULT_SUCCESS_MAX,
     DEFAULT_WAL_MAX_BYTES,
+    logger,
     _WriteLock,
 )
 from .backup import _BackupMixin
@@ -129,6 +130,10 @@ class PersistenceManager(
         # Connection is opened by create() or _open(); asserted non-None
         # in all methods (callers must use create() or _open() first).
         self._conn: aiosqlite.Connection = None  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+        #: A second, read-only connection with its own worker thread, for the
+        #: dashboard and history queries.  ``None`` until a writable open has
+        #: finished (and when it could not be opened): reads then use ``_conn``.
+        self._read_conn: aiosqlite.Connection | None = None
         #: Ranges the operator cleared.  Every read consults this, and a read
         #: pays nothing while it is empty, which is the normal state.
         self._visibility = VisibilityFilter()
@@ -186,11 +191,40 @@ class PersistenceManager(
             await self._run_migrations()
             await self._migrate_legacy()
             await self._load_visibility()
+            await self._open_read_connection()
             return
         self._conn = await aiosqlite.connect(
             f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
         )
         await self._load_visibility()
+
+    async def _open_read_connection(self) -> None:
+        """Open the read-only connection that serves the query methods.
+
+        WAL lets a reader run while the writer commits, so a dashboard
+        aggregate no longer queues the request path's inserts behind it on one
+        worker thread.  It sees committed rows only; :meth:`_rconn` keeps a
+        unit of work on the writer connection so it reads its own writes.
+        """
+        try:
+            conn = await aiosqlite.connect(
+                f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
+            )
+            await conn.execute("PRAGMA busy_timeout=5000")
+        except Exception as exc:  # noqa: BLE001 - reads fall back to the writer
+            logger.warning("read-only connection unavailable (%s); sharing one", exc)
+            return
+        self._read_conn = conn
+
+    def _rconn(self) -> aiosqlite.Connection:
+        """The connection a read should use.
+
+        The read-only one, unless there is none or the calling task is inside
+        a unit of work (it must see its own uncommitted statements).
+        """
+        if self._read_conn is None or self._txn_lock.held_by_current_task():
+            return self._conn
+        return self._read_conn
 
     @classmethod
     def expected_schema_version(cls) -> int:
@@ -238,9 +272,10 @@ class PersistenceManager(
         except BaseException:
             # A failed open must not leave its connection and worker thread
             # behind.  Closed, not committed: the aborted work is rolled back.
-            conn = getattr(instance, "_conn", None)
-            if conn is not None:
-                await conn.close()
+            for name in ("_read_conn", "_conn"):
+                conn = getattr(instance, name, None)
+                if conn is not None:
+                    await conn.close()
             raise
         return instance
 
@@ -278,6 +313,12 @@ class PersistenceManager(
     async def close(self) -> None:
         """Commit and close the database connection."""
         await self.stop_wal_task()
+        if self._read_conn is not None:
+            try:
+                await self._read_conn.close()
+            except Exception:
+                pass
+            self._read_conn = None
         if self._conn is None:
             return
         try:

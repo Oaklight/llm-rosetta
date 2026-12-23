@@ -33,7 +33,7 @@ class _MetricsMixin(_StoreState):
 
     async def load_metrics(self) -> dict[str, Any] | None:
         """Load metrics counters, or ``None`` if not yet saved."""
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             "SELECT value FROM metrics WHERE key = ?", ("counters",)
         )
         if row is None:
@@ -61,7 +61,7 @@ class _MetricsMixin(_StoreState):
 
     async def load_daily_activity(self) -> dict[str, dict[str, Any]]:
         """Load all persisted daily activity buckets, keyed by UTC day."""
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT key, value FROM metrics WHERE key GLOB ?",
             (f"{_DAILY_ACTIVITY_KEY_PREFIX}*",),
         )

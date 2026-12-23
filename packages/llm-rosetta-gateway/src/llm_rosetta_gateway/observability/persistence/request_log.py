@@ -245,12 +245,12 @@ class _RequestLogMixin(_StoreState):
         if where_clauses:
             where_sql = "WHERE " + " AND ".join(where_clauses)
 
-        count_row = await self._conn.execute_fetchone(
+        count_row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log {where_sql}", params
         )
         total = count_row[0] if count_row else 0
 
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log {where_sql} "
             f"ORDER BY timestamp DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
@@ -268,7 +268,7 @@ class _RequestLogMixin(_StoreState):
         lookups (not called in hot paths).
         """
         vis_sql, vis_params = self._visible("request_log")
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log "
             f"WHERE id = ?{_and(vis_sql)}",
             (entry_id, *vis_params),
@@ -277,7 +277,7 @@ class _RequestLogMixin(_StoreState):
             return None
         d = self._row_to_dict(row)
         offset_vis, offset_params = self._visible("request_log", since=d["timestamp"])
-        offset_row = await self._conn.execute_fetchone(
+        offset_row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE timestamp > ?{_and(offset_vis)}",
             (d["timestamp"], *offset_params),
         )
@@ -388,7 +388,7 @@ class _RequestLogMixin(_StoreState):
     async def get_api_key_labels(self) -> list[str]:
         """Return distinct API key labels seen in request logs."""
         vis_sql, vis_params = self._visible("request_log")
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT DISTINCT api_key_label FROM request_log "
             "WHERE api_key_label IS NOT NULL AND api_key_label != ''"
             f"{_and(vis_sql)} ORDER BY api_key_label",
@@ -446,7 +446,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log{_where(vis_sql)}", vis_params
         )
         return row[0] if row else 0
@@ -456,7 +456,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE status_code < 400{_and(vis_sql)}",
             vis_params,
         )
@@ -467,7 +467,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE status_code >= 400{_and(vis_sql)}",
             vis_params,
         )
@@ -491,7 +491,7 @@ class _RequestLogMixin(_StoreState):
             absent, not zero.
         """
         vis_sql, vis_params = self._visible("request_log", since=since)
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT model, COUNT(*), MAX(timestamp) FROM request_log "
             f"WHERE timestamp >= ?{_and(vis_sql)} GROUP BY model",
             [since, *vis_params],
