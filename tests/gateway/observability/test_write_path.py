@@ -363,3 +363,36 @@ class TestWriteLock:
             "SELECT COUNT(*) FROM metrics WHERE key LIKE 'w%-%'"
         )
         assert n[0] == 80
+
+
+class TestMaintenanceDoesNotStarveTheRequestPath:
+    async def test_long_backfill_does_not_hold_the_write_lock(self, tmp_path):
+        p = await PersistenceManager.create(
+            str(tmp_path), success_max=100000, backup=False
+        )
+        await p.insert_log_entries([_row(i, 500) for i in range(50)])
+        for i in range(400):
+            await p.insert_error_dump(
+                dump_id=f"d{i}",
+                request_log_id=None,
+                timestamp=_row(i % 50)["timestamp"],
+                model="m",
+                source_provider="chat_completions",
+                target_provider="chat_completions",
+                provider_name="x",
+                status_code=500,
+                error_phase="upstream",
+                body_hash=None,
+                response_text="",
+                upstream_url="",
+            )
+        backfill = asyncio.create_task(p.backfill_error_dump_log_ids(window_seconds=5))
+        await asyncio.sleep(0)
+        await asyncio.wait_for(p.insert_log_entries([_row(9000)]), 5)
+        assert not backfill.done(), "the insert had to wait for the whole backfill"
+        assert await backfill == 400
+        linked = await p._conn.execute_fetchone(
+            "SELECT COUNT(*) FROM error_dumps WHERE request_log_id IS NOT NULL"
+        )
+        assert linked[0] == 400
+        await p.close()

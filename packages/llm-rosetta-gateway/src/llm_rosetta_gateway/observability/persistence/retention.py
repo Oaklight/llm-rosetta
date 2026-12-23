@@ -136,7 +136,6 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
-    @_serialised
     async def cleanup_error_dumps_by_age(self, max_age_days: int) -> dict[str, Any]:
         """Delete error_dumps and orphaned dump_bodies older than *max_age_days*."""
         from datetime import datetime, timedelta, timezone
@@ -146,8 +145,9 @@ class _RetentionMixin(_StoreState):
         error_dumps_deleted = await self._batched_delete(
             "error_dumps", "timestamp < ?", (cutoff,)
         )
-        dump_bodies_deleted = await self._delete_orphan_bodies()
-        await self._conn.commit()
+        async with self._txn_lock:
+            dump_bodies_deleted = await self._delete_orphan_bodies()
+            await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(error_dumps_deleted)
         size_after = self.db_path.stat().st_size
 
@@ -161,7 +161,6 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
-    @_serialised
     async def cleanup_by_age(self, max_age_days: int = 90) -> dict[str, Any]:
         """Delete all records older than *max_age_days*.
 
@@ -177,8 +176,9 @@ class _RetentionMixin(_StoreState):
         error_dumps_deleted = await self._batched_delete(
             "error_dumps", "timestamp < ?", (cutoff,)
         )
-        dump_bodies_deleted = await self._delete_orphan_bodies()
-        await self._conn.commit()
+        async with self._txn_lock:
+            dump_bodies_deleted = await self._delete_orphan_bodies()
+            await self._conn.commit()
         total = request_log_deleted + error_dumps_deleted
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
@@ -198,7 +198,6 @@ class _RetentionMixin(_StoreState):
     # Targeted cleanup: by date / date range / trim to cap
     # ------------------------------------------------------------------
 
-    @_serialised
     async def cleanup_before(
         self,
         before_iso: str,
@@ -214,8 +213,9 @@ class _RetentionMixin(_StoreState):
             result[f"{table}_deleted"] = n
             total += n
         if "error_dumps" in tables:
-            result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
+                await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
         result.update(
@@ -224,7 +224,6 @@ class _RetentionMixin(_StoreState):
         )
         return result
 
-    @_serialised
     async def cleanup_range(
         self,
         start_iso: str,
@@ -243,8 +242,9 @@ class _RetentionMixin(_StoreState):
             result[f"{table}_deleted"] = n
             total += n
         if "error_dumps" in tables:
-            result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
+                await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
         result.update(
@@ -253,7 +253,6 @@ class _RetentionMixin(_StoreState):
         )
         return result
 
-    @_serialised
     async def trim_to_cap(self) -> dict[str, Any]:
         """Trim all tables to their configured retention caps."""
         size_before = self.db_path.stat().st_size
@@ -264,18 +263,19 @@ class _RetentionMixin(_StoreState):
         if rl_excess > 0:
             while rl_excess > 0:
                 batch = min(rl_excess, _PRUNE_BATCH_SIZE)
-                await self._conn.execute(
-                    "DELETE FROM request_log "
-                    "WHERE rowid IN ("
-                    "    SELECT rowid FROM request_log "
-                    "    WHERE status_code < 400 "
-                    "    ORDER BY timestamp ASC "
-                    "    LIMIT ?"
-                    ")",
-                    (batch,),
-                )
-                await self._conn.commit()
-                self._forget_success_count()
+                async with self._txn_lock:
+                    await self._conn.execute(
+                        "DELETE FROM request_log "
+                        "WHERE rowid IN ("
+                        "    SELECT rowid FROM request_log "
+                        "    WHERE status_code < 400 "
+                        "    ORDER BY timestamp ASC "
+                        "    LIMIT ?"
+                        ")",
+                        (batch,),
+                    )
+                    await self._conn.commit()
+                    self._forget_success_count()
                 rl_trimmed += batch
                 rl_excess -= batch
 
@@ -283,18 +283,19 @@ class _RetentionMixin(_StoreState):
         dump_excess = max(0, dump_count - self._retention.dump_max)
         dumps_trimmed = 0
         if dump_excess > 0:
-            await self._conn.execute(
-                "DELETE FROM error_dumps "
-                "WHERE rowid IN ("
-                "    SELECT rowid FROM error_dumps "
-                "    ORDER BY timestamp ASC "
-                "    LIMIT ?"
-                ")",
-                (dump_excess,),
-            )
-            dumps_trimmed = dump_excess
-            await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                await self._conn.execute(
+                    "DELETE FROM error_dumps "
+                    "WHERE rowid IN ("
+                    "    SELECT rowid FROM error_dumps "
+                    "    ORDER BY timestamp ASC "
+                    "    LIMIT ?"
+                    ")",
+                    (dump_excess,),
+                )
+                dumps_trimmed = dump_excess
+                await self._delete_orphan_bodies()
+                await self._conn.commit()
 
         ops_trimmed = 0
         for severity, cap in (
@@ -308,16 +309,16 @@ class _RetentionMixin(_StoreState):
             count = row[0] if row else 0
             excess = max(0, count - cap)
             if excess > 0:
-                await self._conn.execute(
-                    f"DELETE FROM ops_log WHERE rowid IN ("  # noqa: S608
-                    f"  SELECT rowid FROM ops_log WHERE {where} "
-                    f"  ORDER BY timestamp ASC LIMIT ?"
-                    f")",
-                    (excess,),
-                )
+                async with self._txn_lock:
+                    await self._conn.execute(
+                        f"DELETE FROM ops_log WHERE rowid IN ("  # noqa: S608
+                        f"  SELECT rowid FROM ops_log WHERE {where} "
+                        f"  ORDER BY timestamp ASC LIMIT ?"
+                        f")",
+                        (excess,),
+                    )
+                    await self._conn.commit()
                 ops_trimmed += excess
-        if ops_trimmed > 0:
-            await self._conn.commit()
 
         total = rl_trimmed + dumps_trimmed + ops_trimmed
         vacuum_ok = await self._conditional_vacuum(total)
@@ -366,7 +367,6 @@ class _RetentionMixin(_StoreState):
         if excess > 0 and self.on_prune is not None:
             await self.on_prune("error_dumps", excess)
 
-    @_serialised
     async def _prune(self, known_count: int | None = None) -> None:
         """Remove oldest successful entries beyond the retention cap.
 
@@ -397,17 +397,18 @@ class _RetentionMixin(_StoreState):
         was_large = excess > _PRUNE_BATCH_SIZE
         while excess > 0:
             batch = min(excess, _PRUNE_BATCH_SIZE)
-            await self._conn.execute(
-                "DELETE FROM request_log "
-                "WHERE rowid IN ("
-                "    SELECT rowid FROM request_log "
-                "    WHERE status_code < 400 "
-                "    ORDER BY timestamp ASC "
-                "    LIMIT ?"
-                ")",
-                (batch,),
-            )
-            await self._conn.commit()
+            async with self._txn_lock:
+                await self._conn.execute(
+                    "DELETE FROM request_log "
+                    "WHERE rowid IN ("
+                    "    SELECT rowid FROM request_log "
+                    "    WHERE status_code < 400 "
+                    "    ORDER BY timestamp ASC "
+                    "    LIMIT ?"
+                    ")",
+                    (batch,),
+                )
+                await self._conn.commit()
             excess -= batch
         self._success_count = target
 

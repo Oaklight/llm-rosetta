@@ -19,6 +19,9 @@ from ._common import (
 from ._state import _StoreState
 
 
+_LINK_BATCH = 1000
+
+
 def _json_path(key: str) -> str:
     """The SQLite JSON path for the top-level object member *key*."""
     return '$."' + str(key).replace('"', '\\"') + '"'
@@ -281,7 +284,6 @@ class _RequestLogMixin(_StoreState):
         d["_offset"] = offset_row[0] if offset_row else 0
         return d
 
-    @_serialised
     async def backfill_error_dump_log_ids(
         self,
         window_seconds: float = 0.1,
@@ -334,7 +336,10 @@ class _RequestLogMixin(_StoreState):
         )
         if not unmatched:
             return 0
-        updated = 0
+        # The matching is a long read-only scan, one query per dump; the write
+        # lock is taken only to apply the links it found, so it never stands
+        # between the request path and the log for the length of the scan.
+        links: list[tuple[str, str]] = []
         for dump_id, ts, dump_model, status, source, target in unmatched:
             if not ts:
                 continue
@@ -370,14 +375,15 @@ class _RequestLogMixin(_StoreState):
                     (source, target, status, ts, window_seconds, *log_params, ts),
                 )
             if row:
-                await self._conn.execute(
+                links.append((row[0], dump_id))
+        for start in range(0, len(links), _LINK_BATCH):
+            async with self._txn_lock:
+                await self._conn.executemany(
                     "UPDATE error_dumps SET request_log_id = ? WHERE id = ?",
-                    (row[0], dump_id),
+                    links[start : start + _LINK_BATCH],
                 )
-                updated += 1
-        if updated:
-            await self._conn.commit()
-        return updated
+                await self._conn.commit()
+        return len(links)
 
     async def get_api_key_labels(self) -> list[str]:
         """Return distinct API key labels seen in request logs."""
