@@ -43,6 +43,15 @@ if profile == "open":
     cells += [["--conc", str(c), "--spread", "--noise"] for c in (64, 256)]
     cells += [["--conc", "64", "--spread", "--no-log"]]
     extra = ["--prefill", "50000", "--duration", "10", "--warmup", "2"]
+elif (
+    profile == "open3"
+):  # three-way follow-up: base vs opt vs opt2 on the cells that mattered
+    cells = [["--conc", str(c), "--spread"] for c in (8, 64, 256, 1024)]
+    cells += [
+        ["--conc", "64", "--stream", "--spread"],
+        ["--conc", "256", "--spread", "--noise"],
+    ]
+    extra = ["--prefill", "50000", "--duration", "10", "--warmup", "2"]
 else:
     cells = [["--conc", str(c), "--spread", "--noise"] for c in (8, 64, 256)]
     cells += [
@@ -53,14 +62,16 @@ else:
         ["--template-db", tmpl] if tmpl else []
     )
 rng = random.Random(1234)
-out = os.path.join(root, "results", f"{profile}.jsonl")
-total = reps * len(cells) * 2
+out = os.path.join(root, "results", os.environ.get("OUT_NAME", f"{profile}.jsonl"))
+total = reps * len(cells) * len(os.environ.get("VARIANTS", "base,opt").split(","))
 n = 0
 for rep in range(reps):
     order = cells[:]
     rng.shuffle(order)
     for cell in order:
-        variants = ["base", "opt"] if rep % 2 == 0 else ["opt", "base"]
+        variants = os.environ.get("VARIANTS", "base,opt").split(",")
+        if rep % 2:
+            variants = variants[::-1]
         for v in variants:
             n += 1
             env = dict(
