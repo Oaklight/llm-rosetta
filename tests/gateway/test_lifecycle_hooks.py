@@ -122,6 +122,8 @@ class TestOnResponseStarted:
         _run(run())
         assert hasattr(req.state, "ttfb_ms")
         assert req.state.ttfb_ms >= 50.0  # type: ignore[operator]  # ty: ignore[unsupported-operator]
+        # The stream's final write reads the same value from the context.
+        assert ctx.timing.ttfb_ms == req.state.ttfb_ms
 
     def test_skips_when_no_context(self):
         capture = _build_hooks()
@@ -176,6 +178,41 @@ class TestOnResponseCompleted:
         result = await request_log.get_entry(entry.id)
         assert result is not None
         assert result["profile"]["ttfb_ms"] == 42.5
+
+    @pytest.mark.asyncio
+    async def test_skips_the_write_a_stream_already_carried(self):
+        request_log = RequestLog()
+        app = FakeApp(request_log=request_log)
+        capture = _build_hooks()
+        handler = capture.on_response_completed_handlers[0]
+
+        from llm_rosetta_gateway.observability.request_log import RequestLogEntry
+
+        entry = RequestLogEntry.create(
+            model="gpt-4o",
+            source_provider="openai_chat",
+            target_provider="anthropic",
+            is_stream=True,
+            status_code=200,
+            duration_ms=100.0,
+        )
+        await request_log.add(entry)
+        req = FakeRequest(app=app)
+        req.state.ttfb_ms = 42.5  # ty: ignore[unresolved-attribute]
+        req.state.log_entry_id = entry.id  # ty: ignore[unresolved-attribute]
+        ctx = RequestContext(
+            request_id="r", client_ip="127.0.0.1", api_format=None, is_admin=False
+        )
+        ctx.timing.persisted = True
+        token = request_context_var.set(ctx)
+        try:
+            await handler(req, FakeResponse())
+        finally:
+            request_context_var.reset(token)
+
+        result = await request_log.get_entry(entry.id)
+        assert result is not None
+        assert "ttfb_ms" not in (result.get("profile") or {})
 
     def test_no_op_without_entry_id(self):
         request_log = RequestLog()

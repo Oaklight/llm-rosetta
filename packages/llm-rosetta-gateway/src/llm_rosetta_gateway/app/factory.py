@@ -352,11 +352,16 @@ def _install_lifecycle_hooks(app: App) -> None:
             return
         ttfb_ms = round((time.monotonic() - ctx.request_start) * 1000, 2)
         request.state.ttfb_ms = ttfb_ms
+        ctx.timing.ttfb_ms = ttfb_ms
 
     @app.on_response_completed
     async def _on_response_completed(request: Any, response: Any) -> None:
         ttfb_ms = getattr(request.state, "ttfb_ms", None)
         entry_id = getattr(request.state, "log_entry_id", None)
+        ctx = request_context_var.get()
+        if ctx is not None and ctx.timing.persisted:
+            # The stream's final write already carried it.
+            return
         if ttfb_ms is not None and entry_id is not None:
             request_log = getattr(request.app, "request_log", None)
             if request_log is not None:

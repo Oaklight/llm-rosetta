@@ -48,6 +48,7 @@ from .errors import (
     error_response_for_source,
 )
 from ..middleware.circuit_breaker import CircuitBreaker
+from ..middleware.request_context import request_context_var
 from .lifecycle import (
     detach_stream_breaker,
     finish_attempt,
@@ -281,15 +282,24 @@ async def _finish_stream_log(
         stream_profile["stream_error"] = stream_error.message[:500]
     stream_profile.update(_lane_profile(stream))
     columns = _stream_usage_columns(processor)
-    # One write for the three things only the body knows: the stream metrics,
-    # the first-chunk time (a column, because the rate view reads it per row
-    # and a JSON lookup on every row would be a scan) and the token usage.
-    # Best-effort: a log that cannot take it must not turn a served response
-    # into a failed one.
+    # The client-visible time to headers is known by now (the response started
+    # before the first chunk was written).  Carry it in this write rather than
+    # in a second UPDATE after the response completes.
+    rctx = request_context_var.get()
+    timing = rctx.timing if rctx is not None else None
+    if timing is not None and timing.ttfb_ms is not None:
+        stream_profile["ttfb_ms"] = timing.ttfb_ms
+    # One write for what only the body knows (the stream metrics, the
+    # first-chunk time, a column because the rate view reads it per row and a
+    # JSON lookup on every row would be a scan, and the token usage) and for
+    # the time to headers.  Best-effort: a log that cannot take it must not
+    # turn a served response into a failed one.
     try:
         await request_log.finalize_stream(
             entry_id, profile=stream_profile, ttft_ms=ttfb_ms, usage=columns
         )
+        if timing is not None and "ttfb_ms" in stream_profile:
+            timing.persisted = True
     except Exception:
         logger.debug("Failed to write the stream's final state for %s", entry_id)
     if columns is not None and metrics is not None:
