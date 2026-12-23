@@ -326,7 +326,7 @@ class _RequestLogMixin(_StoreState):
                 return 0
             dump_bound = " AND rowid > ?"
             params += (int(since_rowid),)
-        unmatched = await self._conn.execute_fetchall(
+        unmatched = await self._rconn().execute_fetchall(
             "SELECT id, timestamp, model, status_code, source_provider, target_provider "
             "FROM error_dumps "
             "WHERE (request_log_id IS NULL OR request_log_id = '')"
@@ -349,7 +349,7 @@ class _RequestLogMixin(_StoreState):
                     candidate_models.append(alias)
             row = None
             for m in candidate_models:
-                row = await self._conn.execute_fetchone(
+                row = await self._rconn().execute_fetchone(
                     "SELECT id FROM request_log "
                     "WHERE source_provider = ? AND target_provider = ? "
                     "AND status_code = ? AND model = ? "
@@ -364,7 +364,7 @@ class _RequestLogMixin(_StoreState):
             if not row and dump_model:
                 # Fallback: match without model constraint. May mis-link if
                 # two different models error with the same status in the window.
-                row = await self._conn.execute_fetchone(
+                row = await self._rconn().execute_fetchone(
                     "SELECT id FROM request_log "
                     "WHERE source_provider = ? AND target_provider = ? "
                     "AND status_code = ? "

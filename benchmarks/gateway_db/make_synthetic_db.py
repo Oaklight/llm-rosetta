@@ -72,7 +72,7 @@ async def main(a):
             "INSERT OR IGNORE INTO error_dumps (id,request_log_id,timestamp,model,source_provider,target_provider,provider_name,status_code,error_phase,body_hash,response_text,upstream_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 f"dmp{i}",
-                None,
+                f"syn{i % 50000:07d}" if a.link_dumps else None,
                 "2026-01-01T00:00:00+00:00",
                 "m0",
                 "chat_completions",
@@ -106,4 +106,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("data_dir")
 ap.add_argument("--gib", type=float, default=1.0)
 ap.add_argument("--seed", type=int, default=7)
+ap.add_argument(
+    "--link-dumps",
+    action="store_true",
+    help="give every dump a valid request_log_id (steady state)",
+)
 asyncio.run(main(ap.parse_args()))

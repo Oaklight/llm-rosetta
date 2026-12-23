@@ -49,7 +49,8 @@ def key(c):
 print("| cell | n | " + " | ".join(f"{m} base→opt" for m, _ in metrics) + " |")
 print("|" + "---|" * (len(metrics) + 2))
 for c in sorted(cells, key=key):
-    b, o = cells[c].get("base", []), cells[c].get("opt", [])
+    b = cells[c].get("base", [])
+    o = cells[c].get("opt", []) or cells[c].get("opt3", [])
     parts = []
     for _, f in metrics:
         parts.append(f"{med(b, f):.1f}→{med(o, f):.1f}")
