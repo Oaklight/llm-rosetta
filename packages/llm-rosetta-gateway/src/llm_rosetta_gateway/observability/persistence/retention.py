@@ -367,7 +367,7 @@ class _RetentionMixin(_StoreState):
         if excess > 0 and self.on_prune is not None:
             await self.on_prune("error_dumps", excess)
 
-    async def _prune(self, known_count: int | None = None) -> None:
+    async def _prune(self) -> None:
         """Remove oldest successful entries beyond the retention cap.
 
         Error rows (status_code >= 400) are not pruned by count — they
@@ -377,11 +377,7 @@ class _RetentionMixin(_StoreState):
         large (e.g. first run against a bloated table), deletion is
         batched to avoid holding a long write-lock.
         """
-        count = (
-            known_count
-            if known_count is not None
-            else await self.count_success_entries(include_hidden=True)
-        )
+        count = await self.count_success_entries(include_hidden=True)
         cap = self._retention.success_max
         self._success_count = count
         if count <= cap:

@@ -72,15 +72,22 @@ class TestSuccessCountCache:
         assert spy.count("COUNT(*)") == 0
         await p.close()
 
-    async def test_steady_state_at_the_cap_prunes_without_counting(self, pm):
-        for i in range(5):
-            await pm.insert_log_entries([_row(i)])
-        spy = _Spy(pm)
-        for i in range(5, 30):  # every insert is one over the cap
-            await pm.insert_log_entries([_row(i)])
-        assert spy.count("COUNT(*)") == 0
-        assert spy.count("DELETE FROM request_log") == 25
-        assert await _success_rows(pm) == 5
+    async def test_a_stale_cache_never_deletes_rows_within_the_cap(self, tmp_path):
+        p = await PersistenceManager.create(
+            str(tmp_path), success_max=1000, backup=False
+        )
+        await p.insert_log_entries([_row(i) for i in range(1000)])
+        # another process (the CLI cleanup) removes rows behind this one's back
+        import sqlite3
+
+        other = sqlite3.connect(str(p.db_path))
+        other.execute("DELETE FROM request_log WHERE rowid % 2 = 0")
+        other.commit()
+        other.close()
+        assert p._success_count == 1000  # the cache is now stale-high
+        await p.insert_log_entries([_row(5000)])  # 501 rows really: within the cap
+        assert await _success_rows(p) == 501
+        await p.close()
 
     async def test_large_cap_prunes_in_batches_and_never_exceeds_the_cap(
         self, tmp_path
