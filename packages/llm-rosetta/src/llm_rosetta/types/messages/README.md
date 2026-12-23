@@ -77,12 +77,7 @@ from llm_rosetta.types.anthropic import (
 request: MessageCreateParams = {
     "model": "claude-3-5-sonnet-20241022",
     "max_tokens": 1024,
-    "messages": [
-        {
-            "role": "user",
-            "content": "Hello, Claude!"
-        }
-    ]
+    "messages": [{"role": "user", "content": "Hello, Claude!"}],
 }
 
 # Type hint for response
@@ -90,17 +85,9 @@ response: Message = {
     "id": "msg_123",
     "type": "message",
     "role": "assistant",
-    "content": [
-        {
-            "type": "text",
-            "text": "Hello! How can I help you?"
-        }
-    ],
+    "content": [{"type": "text", "text": "Hello! How can I help you?"}],
     "model": "claude-3-5-sonnet-20241022",
-    "usage": {
-        "input_tokens": 10,
-        "output_tokens": 20
-    }
+    "usage": {"input_tokens": 10, "output_tokens": 20},
 }
 ```
 

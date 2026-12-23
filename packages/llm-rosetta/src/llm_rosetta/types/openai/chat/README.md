@@ -210,12 +210,7 @@ from llm_rosetta.types.openai.chat import (
 
 request: CompletionCreateParams = {
     "model": "gpt-4o",
-    "messages": [
-        {
-            "role": "user",
-            "content": "Hello, how are you?"
-        }
-    ],
+    "messages": [{"role": "user", "content": "Hello, how are you?"}],
     "temperature": 0.7,
     "max_completion_tokens": 1000,
 }
@@ -237,18 +232,16 @@ tools: list[ChatCompletionFunctionToolParam] = [
             "description": "Get current weather",
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "location": {"type": "string"}
-                },
-                "required": ["location"]
-            }
-        }
+                "properties": {"location": {"type": "string"}},
+                "required": ["location"],
+            },
+        },
     }
 ]
 
 tool_choice: ChatCompletionToolChoiceOptionParam = {
     "type": "function",
-    "function": {"name": "get_weather"}
+    "function": {"name": "get_weather"},
 }
 ```
 
@@ -257,11 +250,13 @@ tool_choice: ChatCompletionToolChoiceOptionParam = {
 ```python
 from llm_rosetta.types.openai.chat import ChatCompletion
 
+
 def extract_content(response: ChatCompletion) -> str:
     """Extract text content from response."""
     choice = response["choices"][0]
     message = choice["message"]
     return message.get("content") or ""
+
 
 def extract_tool_calls(response: ChatCompletion) -> list:
     """Extract tool calls from response."""

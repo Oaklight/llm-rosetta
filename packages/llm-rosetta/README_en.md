@@ -79,7 +79,7 @@ Pipeline — source → IR → target in one call, with shim resolution:
 ```python
 from llm_rosetta import convert, detect_provider
 
-detect_provider(openai_request)                          # 'chat_completions'
+detect_provider(openai_request)  # 'chat_completions'
 anthropic_request = convert(openai_request, target_provider="messages")
 ```
 

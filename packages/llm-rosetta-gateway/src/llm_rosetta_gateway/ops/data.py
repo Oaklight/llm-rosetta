@@ -275,7 +275,7 @@ class OpsCleanupData(_DataMutationMixin, OpsBase):
         end: str | None = None,
         cutoff: str | None = None,
         job: Any = None,
-        allow_vacuum: bool = True,
+        allow_vacuum: bool = True,  # False: unattended, checkpoint only
     ) -> None:
         super().__init__(ctx)
         self._allow_vacuum = allow_vacuum
@@ -346,6 +346,9 @@ class OpsCleanupData(_DataMutationMixin, OpsBase):
         result["vacuum"] = await p.settle_deletions(
             total, allow_vacuum=self._allow_vacuum
         )
+        if not self._allow_vacuum:
+            # Say so: False alone also means "too few rows to earn one".
+            result["vacuum_skipped"] = "unattended"
         return result
 
     async def _record(self, result: Any, *, error: BaseException | None = None) -> None:
