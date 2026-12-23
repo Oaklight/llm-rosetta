@@ -39,6 +39,21 @@ def _ncpu(spec):
     return n
 
 
+def _semantic(a, data, scratch, since):
+    """Join persisted rows to the mock spec (``--semantic-check``); ``None`` when off."""
+    if not a.semantic_check:
+        return None
+    sys.path.insert(0, str(HERE))
+    import semantic as sem
+
+    rows, unmatched = sem.collect(
+        f"{data}/gateway.db", os.path.join(scratch, "spec.jsonl"), since
+    )
+    if a.semantic_rows:
+        sem.dump_rows(rows, a.semantic_rows)
+    return sem.summarize(rows, unmatched, a.semantic_tol_ms)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -75,6 +90,17 @@ def main():
     ap.add_argument("--tscale", type=float, default=1.0)
     ap.add_argument("--body-scale", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument(
+        "--semantic-check",
+        action="store_true",
+        help="tag requests, join persisted rows to the mock spec and report timing/usage/profile semantics",
+    )
+    ap.add_argument("--semantic-tol-ms", type=float, default=250.0)
+    ap.add_argument(
+        "--semantic-rows",
+        default=None,
+        help="also dump the joined rows (for semantic_diff.py)",
+    )
     a = ap.parse_args()
 
     scratch = tempfile.mkdtemp(prefix="pmix-", dir=a.scratch)
@@ -195,7 +221,12 @@ def main():
                 str(a.body_scale),
                 "--seed",
                 str(a.seed),
-            ],
+            ]
+            + (
+                ["--spec-out", os.path.join(scratch, "spec.jsonl")]
+                if a.semantic_check
+                else []
+            ),
             stdout=subprocess.PIPE,
             text=True,
         )
@@ -247,6 +278,7 @@ def main():
             else 0,
         }
         db.close()
+        semantic = _semantic(a, data, scratch, since)
         # accounting covers the whole run (warm-up included): compare with scheduled_total / responded_total
         acct["rows_missing"] = max(0, res["responded_total"] - rows_new)
         n = max(1, res["responded"])
@@ -257,6 +289,7 @@ def main():
             noise=a.noise,
             db=st,
             accounting=acct,
+            semantic=semantic,
             startup_s=startup_s,
             shutdown_s=shutdown_s,
             per_request={
