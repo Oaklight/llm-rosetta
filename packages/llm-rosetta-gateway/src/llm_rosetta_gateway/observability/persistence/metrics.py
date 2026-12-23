@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._common import (
+    _serialised,
     _DAILY_ACTIVITY_KEY_PREFIX,
     logger,
 )
@@ -21,6 +22,7 @@ class _MetricsMixin(_StoreState):
     # Metrics
     # ------------------------------------------------------------------
 
+    @_serialised
     async def save_metrics(self, data: dict[str, Any]) -> None:
         """Persist metrics counters."""
         await self._conn.execute(
@@ -42,6 +44,7 @@ class _MetricsMixin(_StoreState):
             logger.warning("Failed to load metrics: %s", exc)
             return None
 
+    @_serialised
     async def save_daily_activity(self, days: Mapping[str, Mapping[str, Any]]) -> None:
         """Persist the given daily activity buckets, one ``metrics`` row per day."""
         if not days:
@@ -74,6 +77,7 @@ class _MetricsMixin(_StoreState):
                 days[day] = parsed
         return days
 
+    @_serialised
     async def set_rebuild_flag(self) -> None:
         """Stamp a fresh rebuild request.
 
@@ -94,6 +98,7 @@ class _MetricsMixin(_StoreState):
         )
         return row[0] if row is not None else None
 
+    @_serialised
     async def clear_rebuild_flag(self, token: str) -> bool:
         """Clear the request only while it still holds *token*.
 
@@ -110,6 +115,7 @@ class _MetricsMixin(_StoreState):
             return True
         return False
 
+    @_serialised
     async def check_and_clear_rebuild_flag(self) -> bool:
         """Check if a rebuild was requested; atomically clear the flag if set.
 

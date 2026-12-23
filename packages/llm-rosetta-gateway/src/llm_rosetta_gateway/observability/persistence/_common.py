@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
 import logging
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, TypeVar
 from urllib.parse import quote
 
 from llm_rosetta.contracts.usage import ADDITIVE_CACHE_STANDARDS
@@ -15,6 +17,64 @@ from ..retention import RetentionPolicy
 logger = logging.getLogger("llm-rosetta.observability")
 
 _DB_FILENAME = "gateway.db"
+
+
+class _WriteLock:
+    """Task-reentrant lock that serialises units of work on the shared connection.
+
+    The store has one connection, so "pending statements" are one pool: any
+    ``commit()`` commits every coroutine's writes and any ``rollback()`` discards
+    them.  A write method therefore holds this lock from its first statement to
+    its commit, and :meth:`PersistenceManager.transaction` holds it for its whole
+    block, so a unit is never committed half-done by a neighbour and never rolled
+    back with a neighbour's rows in it.
+
+    It is reentrant per task because the write methods call one another
+    (``insert_log_entries`` -> ``_prune``, ``cleanup_by_age`` ->
+    ``_batched_delete``) and a method called inside a ``transaction()`` block
+    must not deadlock against its own caller.  Waiters queue FIFO, as
+    :class:`asyncio.Lock` does.
+    """
+
+    __slots__ = ("_lock", "_owner", "_depth")
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._owner: asyncio.Task[Any] | None = None
+        self._depth = 0
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    async def __aenter__(self) -> None:
+        task = asyncio.current_task()
+        if task is not None and self._owner is task:
+            self._depth += 1
+            return
+        await self._lock.acquire()
+        self._owner = task
+        self._depth = 1
+
+    async def __aexit__(self, *exc: object) -> None:
+        self._depth -= 1
+        if self._depth == 0:
+            self._owner = None
+            self._lock.release()
+
+
+_F = TypeVar("_F", bound=Callable[..., Awaitable[Any]])
+
+
+def _serialised(fn: _F) -> _F:
+    """Run a write method as one unit under the store's write lock."""
+
+    @functools.wraps(fn)
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        async with self._txn_lock:
+            return await fn(self, *args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+
 
 # Legacy filenames for migration
 _LEGACY_LOG = "request_log.jsonl"

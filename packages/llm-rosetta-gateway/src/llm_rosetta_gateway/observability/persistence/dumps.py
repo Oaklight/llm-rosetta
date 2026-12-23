@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ._common import (
+    _serialised,
     _DUMP_COLUMN_NAMES,
     _DUMP_COLUMNS,
     _DUMP_ORDER,
@@ -28,6 +29,7 @@ class _DumpsMixin(_StoreState):
     # Default retention cap for error_dumps rows.
     DEFAULT_DUMP_MAX = _RP_DEFAULTS.dump_max
 
+    @_serialised
     async def insert_dump_body(
         self, body_hash: str, data: bytes, orig_bytes: int
     ) -> None:
@@ -43,6 +45,7 @@ class _DumpsMixin(_StoreState):
         )
         await self._conn.commit()
 
+    @_serialised
     async def insert_error_dump(
         self,
         *,
@@ -357,6 +360,7 @@ class _DumpsMixin(_StoreState):
         )
         return row[0] if row else 0
 
+    @_serialised
     async def delete_error_dump(self, dump_id: str) -> bool:
         """Delete a single error dump by ID and clean up orphaned bodies."""
         cur = await self._conn.execute(
@@ -368,6 +372,7 @@ class _DumpsMixin(_StoreState):
         await self._conn.commit()
         return True
 
+    @_serialised
     async def delete_error_dumps(self, ids: Sequence[str]) -> int:
         """Delete the named error dumps in one statement; return how many.
 
@@ -385,6 +390,7 @@ class _DumpsMixin(_StoreState):
         await self._conn.commit()
         return cur.rowcount or 0
 
+    @_serialised
     async def clear_error_dumps(self) -> None:
         """Delete all error dumps and orphaned bodies."""
         await self._conn.execute("DELETE FROM error_dumps")

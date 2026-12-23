@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from ..._vendor import aiosqlite
 from ..visibility import MAX_TS, MIN_TS, VisibilityFilter
+from ._common import _serialised
 from ._state import _StoreState
 
 
@@ -64,6 +65,7 @@ class _ConnectionMixin(_StoreState):
             rows = []
         self._visibility.load(rows)
 
+    @_serialised
     async def add_hidden_range(
         self, table: str, start: str, end: str, job_id: str = ""
     ) -> str:
@@ -93,6 +95,7 @@ class _ConnectionMixin(_StoreState):
         self._visibility.add(table, start, end)
         return range_id
 
+    @_serialised
     async def remove_hidden_ranges_for_job(self, job_id: str) -> int:
         """Forget every range *job_id* owns, because its rows are gone."""
         rows = await self._conn.execute_fetchall(

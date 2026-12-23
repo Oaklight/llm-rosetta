@@ -20,6 +20,7 @@ from ..monitor import (
     fold_minute_rows,
 )
 from ._common import (
+    _serialised,
     _CACHE_ADDITIVE_TARGETS,
     _and,
     _where,
@@ -31,6 +32,7 @@ from ._state import _StoreState
 class _UsageMixin(_StoreState):
     """Usage aggregates, backfills and usage-column updates."""
 
+    @_serialised
     async def backfill_provider_names(
         self,
         model_to_provider: Mapping[str, str],
@@ -75,6 +77,7 @@ class _UsageMixin(_StoreState):
             await self._conn.commit()
         return total
 
+    @_serialised
     async def backfill_total_tokens(self, *, since_rowid: int | None = None) -> int:
         """Fill totals the writer could not, and repair derived Anthropic ones.
 
@@ -498,6 +501,7 @@ class _UsageMixin(_StoreState):
         rows = await self.load_monitor_buckets(since_minute)
         return fold_minute_rows(rows, minutes, buckets, now=now)
 
+    @_serialised
     async def save_monitor_buckets(
         self, buckets: Mapping[int, Mapping[str, Any]]
     ) -> None:
@@ -567,6 +571,7 @@ class _UsageMixin(_StoreState):
             }
         return loaded
 
+    @_serialised
     async def prune_monitor_buckets(self, before_minute: int) -> int:
         """Delete monitor rollup rows older than *before_minute*."""
         cursor = await self._conn.execute(
@@ -777,6 +782,7 @@ class _UsageMixin(_StoreState):
             group["model_type"] = group["model_type"] or DEFAULT_MODEL_TYPE
         return {"windows": [name for name, _hours in USAGE_WINDOWS], "groups": groups}
 
+    @_serialised
     async def backfill_usage_buckets(
         self,
         label_to_bucket: Mapping[str, str],
@@ -823,6 +829,7 @@ class _UsageMixin(_StoreState):
             logger.info("Backfilled the usage bucket of %d log rows", updated)
         return updated
 
+    @_serialised
     async def update_entry_usage(
         self,
         entry_id: str,

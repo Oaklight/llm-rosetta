@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ._common import (
+    _serialised,
     _DB_FILENAME,
     _and,
     _where,
@@ -79,6 +80,7 @@ class _OpsLogMixin(_StoreState):
         "source",
     ]
 
+    @_serialised
     async def insert_ops_log_entries(
         self,
         entries: list[dict[str, Any]],
@@ -165,6 +167,7 @@ class _OpsLogMixin(_StoreState):
         )
         return row[0] if row else 0
 
+    @_serialised
     async def clear_ops_log(self) -> None:
         """Delete all ops log entries."""
         await self._conn.execute("DELETE FROM ops_log")
@@ -189,6 +192,7 @@ class _OpsLogMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
+    @_serialised
     async def _prune_ops_log(self) -> None:
         """Remove oldest ops log entries beyond per-severity retention limits."""
         committed = False

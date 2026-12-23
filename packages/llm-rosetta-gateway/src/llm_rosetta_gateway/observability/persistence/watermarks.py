@@ -30,6 +30,7 @@ from typing import Any
 from ..monitor import MONITOR_MINUTES_RETAINED
 
 from ._common import (
+    _serialised,
     _BACKFILL_WATERMARK_KEY,
     _COUNTER_WATERMARK_KEY,
     _ROWID_TABLES,
@@ -50,6 +51,7 @@ class _WatermarkMixin(_StoreState):
         )
         return row[0] if row is not None else None
 
+    @_serialised
     async def _set_metric_value(self, key: str, value: str) -> None:
         """Write metrics *key*, replacing any earlier value."""
         await self._conn.execute(

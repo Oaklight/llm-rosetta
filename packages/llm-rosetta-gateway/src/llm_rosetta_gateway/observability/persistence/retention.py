@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ._common import (
+    _serialised,
     _PRUNE_BATCH_SIZE,
     _VACUUM_THRESHOLD,
     logger,
@@ -49,6 +50,7 @@ class _RetentionMixin(_StoreState):
                 logger.warning("WAL checkpoint after deletion failed: %s", exc)
         return False
 
+    @_serialised
     async def delete_batch(
         self,
         table: str,
@@ -71,6 +73,8 @@ class _RetentionMixin(_StoreState):
             (*params, limit),
         )
         await self._conn.commit()
+        if table == "request_log":
+            self._forget_success_count()
         return cur.rowcount
 
     async def _batched_delete(
@@ -94,6 +98,7 @@ class _RetentionMixin(_StoreState):
         """
         return await self._conditional_vacuum(total_deleted)
 
+    @_serialised
     async def sweep_orphan_bodies(self) -> int:
         """Delete dump bodies no error dump references; returns how many."""
         removed = await self._delete_orphan_bodies()
@@ -129,6 +134,7 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
+    @_serialised
     async def cleanup_error_dumps_by_age(self, max_age_days: int) -> dict[str, Any]:
         """Delete error_dumps and orphaned dump_bodies older than *max_age_days*."""
         from datetime import datetime, timedelta, timezone
@@ -153,6 +159,7 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
+    @_serialised
     async def cleanup_by_age(self, max_age_days: int = 90) -> dict[str, Any]:
         """Delete all records older than *max_age_days*.
 
@@ -189,6 +196,7 @@ class _RetentionMixin(_StoreState):
     # Targeted cleanup: by date / date range / trim to cap
     # ------------------------------------------------------------------
 
+    @_serialised
     async def cleanup_before(
         self,
         before_iso: str,
@@ -214,6 +222,7 @@ class _RetentionMixin(_StoreState):
         )
         return result
 
+    @_serialised
     async def cleanup_range(
         self,
         start_iso: str,
@@ -242,6 +251,7 @@ class _RetentionMixin(_StoreState):
         )
         return result
 
+    @_serialised
     async def trim_to_cap(self) -> dict[str, Any]:
         """Trim all tables to their configured retention caps."""
         size_before = self.db_path.stat().st_size
@@ -263,6 +273,7 @@ class _RetentionMixin(_StoreState):
                     (batch,),
                 )
                 await self._conn.commit()
+                self._forget_success_count()
                 rl_trimmed += batch
                 rl_excess -= batch
 
@@ -318,6 +329,7 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
+    @_serialised
     async def _prune_error_dumps(self) -> None:
         """Remove oldest error dumps beyond the retention cap.
 
@@ -352,7 +364,8 @@ class _RetentionMixin(_StoreState):
         if excess > 0 and self.on_prune is not None:
             await self.on_prune("error_dumps", excess)
 
-    async def _prune(self) -> None:
+    @_serialised
+    async def _prune(self, known_count: int | None = None) -> None:
         """Remove oldest successful entries beyond the retention cap.
 
         Error rows (status_code >= 400) are not pruned by count — they
@@ -362,8 +375,13 @@ class _RetentionMixin(_StoreState):
         large (e.g. first run against a bloated table), deletion is
         batched to avoid holding a long write-lock.
         """
-        count = await self.count_success_entries(include_hidden=True)
+        count = (
+            known_count
+            if known_count is not None
+            else await self.count_success_entries(include_hidden=True)
+        )
         excess = count - self._retention.success_max
+        self._success_count = count
         if excess <= 0:
             return
 
@@ -382,6 +400,7 @@ class _RetentionMixin(_StoreState):
             )
             await self._conn.commit()
             excess -= batch
+        self._success_count = self._retention.success_max
 
         if was_large:
             try:

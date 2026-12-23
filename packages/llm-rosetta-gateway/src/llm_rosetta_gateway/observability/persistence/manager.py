@@ -17,6 +17,7 @@ from ._common import (
     DEFAULT_OPS_WARN_MAX,
     DEFAULT_SUCCESS_MAX,
     DEFAULT_WAL_MAX_BYTES,
+    _WriteLock,
 )
 from .backup import _BackupMixin
 from .connection import _ConnectionMixin
@@ -133,7 +134,10 @@ class PersistenceManager(
         self._visibility = VisibilityFilter()
         #: Serialises a multi-statement write (hide + enqueue) so no other
         #: handler's statement can land in the middle of the unit.
-        self._txn_lock = asyncio.Lock()
+        self._txn_lock = _WriteLock()
+        #: Successful request-log rows, hidden ones included; ``None`` until
+        #: counted, and again after any path that deletes request-log rows.
+        self._success_count: int | None = None
 
     async def _open(self, *, backup: bool = True, migrate: bool = True) -> None:
         """Open the database connection, create tables, and run migrations.
