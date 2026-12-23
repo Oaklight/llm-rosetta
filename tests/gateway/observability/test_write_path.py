@@ -396,3 +396,67 @@ class TestMaintenanceDoesNotStarveTheRequestPath:
         )
         assert linked[0] == 400
         await p.close()
+
+
+class TestReadConnection:
+    async def test_a_committed_write_is_visible_to_the_next_read(self, pm):
+        assert pm._read_conn is not None
+        for i in range(5):
+            await pm.insert_log_entries([_row(i)])
+            entries, total = await pm.query_log_entries(limit=50, offset=0)
+            assert total == i + 1
+            assert await pm.get_log_entry(f"r{i:05d}") is not None
+
+    async def test_a_unit_of_work_reads_its_own_uncommitted_writes(self, pm):
+        async with pm.transaction() as conn:
+            await conn.execute(
+                "INSERT INTO metrics (key, value) VALUES ('mine', '{\"a\": 1}')"
+            )
+            seen = await pm.count_log_entries(include_hidden=True)  # same task: writer
+            row = await pm._rconn().execute_fetchone(
+                "SELECT value FROM metrics WHERE key = 'mine'"
+            )
+            assert row is not None and seen == 0
+        # a task outside the unit uses the reader and sees only what committed
+        assert await pm._rconn().execute_fetchone(
+            "SELECT 1 FROM metrics WHERE key = 'mine'"
+        )
+
+    async def test_a_dashboard_read_does_not_queue_behind_a_busy_writer(self, pm):
+        await pm.insert_log_entries([_row(0)])
+        slow = asyncio.create_task(
+            pm._conn.execute_fetchall(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c "
+                "WHERE x < 6000000) SELECT COUNT(*) FROM c"
+            )
+        )
+        await asyncio.sleep(0.05)
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        _, total = await pm.query_log_entries(limit=10, offset=0)
+        waited = loop.time() - t0
+        busy = not slow.done()
+        await slow
+        assert total == 1
+        assert busy and waited < 0.5, (busy, waited)
+
+    async def test_reads_fall_back_to_the_writer_without_a_reader(self, pm):
+        assert pm._read_conn is not None
+        await pm._read_conn.close()
+        pm._read_conn = None
+        await pm.insert_log_entries([_row(0)])
+        assert (await pm.query_log_entries(limit=10, offset=0))[1] == 1
+
+    async def test_close_closes_both_connections(self, tmp_path):
+        p = await PersistenceManager.create(str(tmp_path), backup=False)
+        reader = p._read_conn
+        assert reader is not None
+        await p.close()
+        assert p._read_conn is None
+        with pytest.raises(Exception):
+            await reader.execute_fetchall("SELECT 1")
+
+    async def test_the_reader_cannot_write(self, pm):
+        assert pm._read_conn is not None
+        with pytest.raises(Exception):
+            await pm._read_conn.execute("DELETE FROM request_log")

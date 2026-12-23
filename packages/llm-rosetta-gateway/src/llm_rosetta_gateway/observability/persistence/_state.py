@@ -29,6 +29,10 @@ class _StoreState:
         _tracker: RetentionTracker
         _wal_max_bytes: int
         _conn: aiosqlite.Connection
+        _read_conn: aiosqlite.Connection | None
+
+        def _rconn(self) -> aiosqlite.Connection: ...
+
         _visibility: VisibilityFilter
         _txn_lock: _WriteLock
         _success_count: int | None

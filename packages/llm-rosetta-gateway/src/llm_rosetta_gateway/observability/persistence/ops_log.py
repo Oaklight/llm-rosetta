@@ -128,12 +128,12 @@ class _OpsLogMixin(_StoreState):
 
         clause = (" WHERE " + " AND ".join(where)) if where else ""
 
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM ops_log{clause}", params
         )
         total = row[0] if row else 0
 
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT {', '.join(self._OPS_LOG_COLUMNS)} FROM ops_log"
             f"{clause} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
@@ -144,7 +144,7 @@ class _OpsLogMixin(_StoreState):
     async def count_ops_log_entries(self, *, include_hidden: bool = False) -> int:
         """Return the total number of ops log entries."""
         vis_sql, vis_params = ("", []) if include_hidden else self._visible("ops_log")
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM ops_log{_where(vis_sql)}", vis_params
         )
         return row[0] if row else 0
@@ -152,7 +152,7 @@ class _OpsLogMixin(_StoreState):
     async def count_ops_info_entries(self, *, include_hidden: bool = False) -> int:
         """Return ops log entries with severity='info'."""
         vis_sql, vis_params = ("", []) if include_hidden else self._visible("ops_log")
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM ops_log WHERE severity = 'info'{_and(vis_sql)}",
             vis_params,
         )
@@ -161,7 +161,7 @@ class _OpsLogMixin(_StoreState):
     async def count_ops_warn_entries(self, *, include_hidden: bool = False) -> int:
         """Return ops log entries with severity in ('warning', 'error')."""
         vis_sql, vis_params = ("", []) if include_hidden else self._visible("ops_log")
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM ops_log WHERE severity != 'info'{_and(vis_sql)}",
             vis_params,
         )

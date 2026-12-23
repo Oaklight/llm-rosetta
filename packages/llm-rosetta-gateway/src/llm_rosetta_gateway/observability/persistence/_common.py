@@ -46,6 +46,11 @@ class _WriteLock:
     def locked(self) -> bool:
         return self._lock.locked()
 
+    def held_by_current_task(self) -> bool:
+        """True inside a unit of work this task opened (it may read its own writes)."""
+        task = asyncio.current_task()
+        return task is not None and self._owner is task
+
     async def __aenter__(self) -> None:
         task = asyncio.current_task()
         if task is not None and self._owner is task:
