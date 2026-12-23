@@ -3,14 +3,37 @@
 from typing import Any
 
 from llm_rosetta.ir.context import ConversionContext, StreamContext
+from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 
 
 class MessagesReplyReader:
-    """Select the existing reader from the envelope, leaving the request leg alone."""
+    """Select the existing reader from the envelope, leaving the request leg alone.
 
-    def __init__(self, messages: Any, chat: Any) -> None:
+    Target transforms belong to the declared Messages dialect.  They run only
+    after a native Messages reply is identified; a Chat Completions reply must
+    reach its own reader before those transforms can remove its envelope fields.
+    """
+
+    def __init__(
+        self,
+        messages: Any,
+        chat: Any,
+        *,
+        response_body_transforms: tuple[Transform, ...] = (),
+        pre_ir_transforms: tuple[Transform, ...] = (),
+    ) -> None:
         self.messages = messages
         self.chat = chat
+        self._response_body_transforms = response_body_transforms
+        self._pre_ir_transforms = pre_ir_transforms
+
+    def _transform_messages(self, body: dict) -> dict:
+        """Apply Messages transforms only after a native Messages reply is known."""
+        if self._response_body_transforms:
+            body = apply_transforms(self._response_body_transforms, body)
+        if self._pre_ir_transforms:
+            body = apply_transforms(self._pre_ir_transforms, body)
+        return body
 
     def response_from_provider(
         self, response: dict, *, context: ConversionContext
@@ -36,7 +59,9 @@ class MessagesReplyReader:
             or not response.get("stop_reason")
         ):
             raise ValueError("Incomplete Messages response")
-        return self.messages.response_from_provider(response, context=context)
+        return self.messages.response_from_provider(
+            self._transform_messages(response), context=context
+        )
 
     def stream_response_from_provider(
         self, chunk: dict | None, *, context: StreamContext
@@ -70,4 +95,6 @@ class MessagesReplyReader:
             return self.chat.stream_response_from_provider(chunk, context=context)
         if chunk.get("type") == "message_stop":
             context.metadata["mixed_messages_finished"] = True
-        return self.messages.stream_response_from_provider(chunk, context=context)
+        return self.messages.stream_response_from_provider(
+            self._transform_messages(chunk), context=context
+        )

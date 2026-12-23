@@ -279,13 +279,6 @@ class ConversionPipeline(PipelineIntrospection):
 
         # Resolve body-level transforms from target shim
         resolved_target = self._resolved_target_shim
-        self._reply_reader = (
-            MessagesReplyReader(
-                self._target_converter, get_converter_for_provider("chat_completions")
-            )
-            if resolved_target and resolved_target.accepts_chat_response
-            else self._target_converter
-        )
         if resolved_target is not None:
             self._target_pre_ir_transforms = resolved_target.pre_ir_transforms
             self._target_post_ir_transforms = resolved_target.post_ir_transforms
@@ -296,6 +289,19 @@ class ConversionPipeline(PipelineIntrospection):
             self._target_pre_ir_transforms = _EMPTY_TRANSFORMS
             self._target_post_ir_transforms = _EMPTY_TRANSFORMS
             self._target_response_body_transforms = _EMPTY_TRANSFORMS
+        self._reply_reader = (
+            MessagesReplyReader(
+                self._target_converter,
+                get_converter_for_provider("chat_completions"),
+                response_body_transforms=self._target_response_body_transforms,
+                pre_ir_transforms=self._target_pre_ir_transforms,
+            )
+            if resolved_target and resolved_target.accepts_chat_response
+            else self._target_converter
+        )
+        self._transforms_in_reply_reader = isinstance(
+            self._reply_reader, MessagesReplyReader
+        )
 
         # Resolve response_id_prefix for each converter from its shim.
         resolved_target_for_prefix = self._resolved_target_shim
@@ -971,14 +977,17 @@ class ConversionPipeline(PipelineIntrospection):
         # a loss while reading the upstream is not a second list to inspect.
         ctx.warnings.leg = "response"
 
-        # Phase 4a: Response body transforms (e.g. harmony tool-call rewrite)
+        # Phase 4a/4b: A mixed reply reader applies Messages transforms only
+        # after identifying a native Messages envelope.  Other targets keep
+        # the declared response-body then pre-IR order.
         response = upstream_response
-        if self._target_response_body_transforms:
-            response = apply_transforms(self._target_response_body_transforms, response)
-
-        # Phase 4b: Body-level target shim pre_ir_transforms
-        if self._target_pre_ir_transforms:
-            response = apply_transforms(self._target_pre_ir_transforms, response)
+        if not self._transforms_in_reply_reader:
+            if self._target_response_body_transforms:
+                response = apply_transforms(
+                    self._target_response_body_transforms, response
+                )
+            if self._target_pre_ir_transforms:
+                response = apply_transforms(self._target_pre_ir_transforms, response)
 
         # Phase 4b: Target response → IR
         t0 = time.perf_counter()
@@ -1249,8 +1258,16 @@ class ConversionPipeline(PipelineIntrospection):
             source_converter=self._source_converter,
             from_ctx=from_ctx,
             to_ctx=to_ctx,
-            response_body_transforms=self._target_response_body_transforms,
-            pre_ir_transforms=self._target_pre_ir_transforms,
+            response_body_transforms=(
+                _EMPTY_TRANSFORMS
+                if self._transforms_in_reply_reader
+                else self._target_response_body_transforms
+            ),
+            pre_ir_transforms=(
+                _EMPTY_TRANSFORMS
+                if self._transforms_in_reply_reader
+                else self._target_pre_ir_transforms
+            ),
             post_ir_transforms=self._source_post_ir_transforms,
             custom_tool_names=custom_names,
             name_map=self._name_map,

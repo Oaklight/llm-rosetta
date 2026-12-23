@@ -5,6 +5,7 @@ import json
 import pytest
 
 from llm_rosetta.contracts.shim import ProviderShim
+from llm_rosetta.contracts.transform import strip_fields
 from llm_rosetta.shims import register_shim, unregister_shim
 
 from .batch_harness import raw_config, serve, start_batch_upstream
@@ -196,3 +197,62 @@ async def test_stream(path, chat, ending):
         assert [
             ev["delta"]["text"] for ev in events if ev["type"] == "content_block_delta"
         ] == ["Hello"]
+
+
+def test_chat_envelope_survives_messages_only_transforms():
+    """Detection uses the reply dialect, not fields removed by Messages transforms."""
+    from llm_rosetta.pipeline import ConversionPipeline
+
+    name = "mixed-transform--messages"
+    register_shim(
+        ProviderShim(
+            name=name,
+            format="messages",
+            accepts_chat_response=True,
+            response_body_transforms=(strip_fields("choices"),),
+            pre_ir_transforms=(strip_fields("stop_reason"),),
+        )
+    )
+    try:
+        pipeline = ConversionPipeline("messages", name)
+        pipeline.convert_request(REQUEST)
+        body = pipeline.convert_response(CHAT)
+        assert body["content"][0]["text"] == "Hello"
+
+        processor = pipeline.create_stream_processor()
+        events = []
+        for chunk in _events(chat=True):
+            events.extend(processor.process_chunk(chunk))
+        events.extend(processor.process_chunk(None))
+        assert any(
+            event.get("type") == "content_block_delta"
+            and event.get("delta", {}).get("text") == "Hello"
+            for event in events
+        )
+    finally:
+        unregister_shim(name)
+
+
+def test_native_messages_transforms_keep_their_existing_meaning():
+    """A legal Messages transform still applies once to a native reply."""
+    from llm_rosetta.pipeline import ConversionPipeline
+
+    name = "mixed-native-transform--messages"
+    register_shim(
+        ProviderShim(
+            name=name,
+            format="messages",
+            accepts_chat_response=True,
+            response_body_transforms=(strip_fields("stop_sequence"),),
+        )
+    )
+    try:
+        pipeline = ConversionPipeline("messages", name)
+        pipeline.convert_request(REQUEST)
+        reply = dict(MESSAGE, stop_sequence="hidden")
+        body = pipeline.convert_response(reply)
+        assert body["content"][0]["text"] == "Hello"
+        assert body["stop_reason"] == "end_turn"
+        assert body["stop_sequence"] is None
+    finally:
+        unregister_shim(name)
