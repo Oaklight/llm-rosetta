@@ -8,6 +8,8 @@ from typing import Any
 from ._common import (
     _serialised,
     _PRUNE_BATCH_SIZE,
+    _PRUNE_SLACK_DIVISOR,
+    _PRUNE_SLACK_MAX,
     _VACUUM_THRESHOLD,
     logger,
 )
@@ -380,10 +382,17 @@ class _RetentionMixin(_StoreState):
             if known_count is not None
             else await self.count_success_entries(include_hidden=True)
         )
-        excess = count - self._retention.success_max
+        cap = self._retention.success_max
         self._success_count = count
-        if excess <= 0:
+        if count <= cap:
             return
+        # Prune to a little below the cap, not to it: a store that sits at its
+        # cap would otherwise run a DELETE, an ops-log row and two commits on
+        # every insert.  The count never exceeds ``success_max``; it is just
+        # ``slack`` rows lower after each prune (0 for a small cap, so a cap
+        # of a few hundred rows stays exact).
+        target = cap - min(_PRUNE_SLACK_MAX, cap // _PRUNE_SLACK_DIVISOR)
+        excess = count - target
 
         was_large = excess > _PRUNE_BATCH_SIZE
         while excess > 0:
@@ -400,7 +409,7 @@ class _RetentionMixin(_StoreState):
             )
             await self._conn.commit()
             excess -= batch
-        self._success_count = self._retention.success_max
+        self._success_count = target
 
         if was_large:
             try:
@@ -408,6 +417,6 @@ class _RetentionMixin(_StoreState):
             except Exception as exc:
                 logger.warning("WAL checkpoint after prune failed: %s", exc)
 
-        pruned = count - self._retention.success_max  # original excess
+        pruned = count - target  # rows actually deleted
         if pruned > 0 and self.on_prune is not None:
             await self.on_prune("request_log", pruned)

@@ -88,6 +88,10 @@ DEFAULT_OPS_INFO_MAX = _RP_DEFAULTS.ops_info_max
 DEFAULT_OPS_WARN_MAX = _RP_DEFAULTS.ops_warn_max
 
 _PRUNE_BATCH_SIZE = 5000
+#: A count-cap prune leaves ``min(_PRUNE_SLACK_MAX, cap // _PRUNE_SLACK_DIVISOR)``
+#: rows of headroom, so the next prune is that many inserts away.
+_PRUNE_SLACK_MAX = 100
+_PRUNE_SLACK_DIVISOR = 500
 _VACUUM_THRESHOLD = 1000
 
 _BACKUP_DIR = "backups"

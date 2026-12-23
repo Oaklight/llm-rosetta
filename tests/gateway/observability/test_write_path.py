@@ -82,6 +82,32 @@ class TestSuccessCountCache:
         assert spy.count("DELETE FROM request_log") == 25
         assert await _success_rows(pm) == 5
 
+    async def test_large_cap_prunes_in_batches_and_never_exceeds_the_cap(
+        self, tmp_path
+    ):
+        p = await PersistenceManager.create(
+            str(tmp_path), success_max=5000, backup=False
+        )
+        pruned: list[int] = []
+
+        async def on_prune(table, n):
+            pruned.append(n)
+
+        p.on_prune = on_prune
+        await p.insert_log_entries([_row(i) for i in range(5000)])
+        spy = _Spy(p)
+        for i in range(5000, 5050):
+            await p.insert_log_entries([_row(i)])
+            assert await _success_rows(p) <= 5000
+        deletes = spy.count("DELETE FROM request_log")
+        assert 1 <= deletes <= 6  # slack of 10 rows: one prune per ~10 inserts
+        assert len(pruned) == deletes
+        assert sum(pruned) == 5050 - await _success_rows(p)
+        # the oldest rows went first
+        assert await p.get_log_entry("r00000") is None
+        assert await p.get_log_entry("r05049") is not None
+        await p.close()
+
     async def test_cap_holds_after_every_single_insert(self, pm):
         for i in range(30):
             await pm.insert_log_entries([_row(i)])
