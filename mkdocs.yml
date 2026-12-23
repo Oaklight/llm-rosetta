@@ -187,6 +187,9 @@ nav:
           - CLI 跨格式测试: gateway/validation-cli.md
           - SDK 与集成测试: gateway/validation-sdk.md
           - 合规性测试: gateway/validation-comply.md
+  - 博客:
+      - blog/index.md
+      - "网关数据库性能": blog/gateway-db-scale.md
   - 参考:
       - api/index.md
       - 库 API:
