@@ -298,7 +298,7 @@ async def _finish_stream_log(
         await request_log.finalize_stream(
             entry_id, profile=stream_profile, ttft_ms=ttfb_ms, usage=columns
         )
-        if timing is not None and "ttfb_ms" in stream_profile:
+        if timing is not None and timing.ttfb_ms is not None:
             timing.persisted = True
     except Exception:
         logger.debug("Failed to write the stream's final state for %s", entry_id)

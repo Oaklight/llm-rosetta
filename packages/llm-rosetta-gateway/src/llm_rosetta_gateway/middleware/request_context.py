@@ -33,7 +33,7 @@ from .headers import get_request_id
 # ---------------------------------------------------------------------------
 
 
-@dataclass
+@dataclass(eq=False)
 class ResponseTiming:
     """What the response phase learns about one request, shared by reference.
 
