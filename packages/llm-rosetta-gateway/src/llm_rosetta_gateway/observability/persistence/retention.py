@@ -47,7 +47,7 @@ class _RetentionMixin(_StoreState):
             return await self._vacuum()
         if total_deleted > 0:
             try:
-                await self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                await self._checkpoint_truncate()
             except Exception as exc:
                 logger.warning("WAL checkpoint after deletion failed: %s", exc)
         return False
@@ -373,47 +373,54 @@ class _RetentionMixin(_StoreState):
         Error rows (status_code >= 400) are not pruned by count — they
         are bounded by age-based cleanup only.
 
-        Deletes the oldest *excess* rows by rowid.  When the excess is
-        large (e.g. first run against a bloated table), deletion is
-        batched to avoid holding a long write-lock.
+        The count and the first delete batch are one locked unit, so the cached
+        count that follows is exact.  A large excess (e.g. first run against a
+        bloated table) is deleted in further batches, one locked unit each, to
+        avoid holding the write lock throughout; the cache is then dropped
+        because inserts may have run between the batches.
         """
-        count = await self.count_success_entries(include_hidden=True)
         cap = self._retention.success_max
-        self._success_count = count
-        if count <= cap:
-            return
         # Prune to a little below the cap, not to it: a store that sits at its
         # cap would otherwise run a DELETE, an ops-log row and two commits on
         # every insert.  The count never exceeds ``success_max``; it is just
         # ``slack`` rows lower after each prune (0 for a small cap, so a cap
         # of a few hundred rows stays exact).
         target = cap - min(_PRUNE_SLACK_MAX, cap // _PRUNE_SLACK_DIVISOR)
-        excess = count - target
-
-        was_large = excess > _PRUNE_BATCH_SIZE
-        while excess > 0:
-            batch = min(excess, _PRUNE_BATCH_SIZE)
+        async with self._txn_lock:
+            count = await self.count_success_entries(include_hidden=True)
+            self._success_count = count
+            if count <= cap:
+                return
+            excess = count - target
+            first = min(excess, _PRUNE_BATCH_SIZE)
+            await self._delete_oldest_successes(first)
+            self._success_count = count - first
+        remaining = excess - first
+        while remaining > 0:
+            batch = min(remaining, _PRUNE_BATCH_SIZE)
             async with self._txn_lock:
-                await self._conn.execute(
-                    "DELETE FROM request_log "
-                    "WHERE rowid IN ("
-                    "    SELECT rowid FROM request_log "
-                    "    WHERE status_code < 400 "
-                    "    ORDER BY timestamp ASC "
-                    "    LIMIT ?"
-                    ")",
-                    (batch,),
-                )
-                await self._conn.commit()
-            excess -= batch
-        self._success_count = target
-
-        if was_large:
+                await self._delete_oldest_successes(batch)
+            remaining -= batch
+        if excess > _PRUNE_BATCH_SIZE:
+            self._forget_success_count()
             try:
-                await self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                await self._checkpoint_truncate()
             except Exception as exc:
                 logger.warning("WAL checkpoint after prune failed: %s", exc)
 
-        pruned = count - target  # rows actually deleted
-        if pruned > 0 and self.on_prune is not None:
-            await self.on_prune("request_log", pruned)
+        if excess > 0 and self.on_prune is not None:
+            await self.on_prune("request_log", excess)
+
+    async def _delete_oldest_successes(self, batch: int) -> None:
+        """Delete the *batch* oldest successful rows and commit (caller holds the lock)."""
+        await self._conn.execute(
+            "DELETE FROM request_log "
+            "WHERE rowid IN ("
+            "    SELECT rowid FROM request_log "
+            "    WHERE status_code < 400 "
+            "    ORDER BY timestamp ASC "
+            "    LIMIT ?"
+            ")",
+            (batch,),
+        )
+        await self._conn.commit()

@@ -91,7 +91,7 @@ class _BackupMixin(_StoreState):
         """Run a WAL checkpoint and return status."""
         wal_before = self.wal_size()
         try:
-            row = await self._conn.execute_fetchone("PRAGMA wal_checkpoint(TRUNCATE)")
+            row = await self._checkpoint_truncate()
             busy, log_frames, checkpointed = row if row else (0, 0, 0)
         except Exception as exc:
             logger.warning("WAL checkpoint failed: %s", exc)

@@ -139,7 +139,7 @@ class PersistenceManager(
         self._visibility = VisibilityFilter()
         #: Serialises a multi-statement write (hide + enqueue) so no other
         #: handler's statement can land in the middle of the unit.
-        self._txn_lock = _WriteLock()
+        self._txn_lock = _WriteLock(lambda: self._conn.rollback())
         #: Successful request-log rows, hidden ones included; ``None`` until
         #: counted, and again after any path that deletes request-log rows.
         self._success_count: int | None = None

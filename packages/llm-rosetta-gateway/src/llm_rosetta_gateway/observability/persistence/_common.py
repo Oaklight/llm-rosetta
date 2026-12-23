@@ -36,12 +36,13 @@ class _WriteLock:
     :class:`asyncio.Lock` does.
     """
 
-    __slots__ = ("_lock", "_owner", "_depth")
+    __slots__ = ("_lock", "_owner", "_depth", "_rollback")
 
-    def __init__(self) -> None:
+    def __init__(self, rollback: Callable[[], Awaitable[Any]] | None = None) -> None:
         self._lock = asyncio.Lock()
         self._owner: asyncio.Task[Any] | None = None
         self._depth = 0
+        self._rollback = rollback
 
     def locked(self) -> bool:
         return self._lock.locked()
@@ -60,7 +61,15 @@ class _WriteLock:
         self._owner = task
         self._depth = 1
 
-    async def __aexit__(self, *exc: object) -> None:
+    async def __aexit__(self, exc_type: object, *exc: object) -> None:
+        # A unit that fails or is cancelled leaves its statements pending on the
+        # shared connection; the next writer's commit would land them.  The
+        # outermost holder rolls them back before anyone else can run.
+        if exc_type is not None and self._depth == 1 and self._rollback is not None:
+            try:
+                await self._rollback()
+            except Exception:  # noqa: BLE001 - the original error is the one to raise
+                logger.debug("rollback after a failed unit raised", exc_info=True)
         self._depth -= 1
         if self._depth == 0:
             self._owner = None

@@ -467,3 +467,88 @@ class TestReadConnection:
         assert pm._read_conn is not None
         with pytest.raises(Exception):
             await pm._read_conn.execute("DELETE FROM request_log")
+
+
+class TestFailedUnitsAndCheckpoints:
+    async def test_a_failed_write_is_rolled_back_not_left_for_the_next_commit(self, pm):
+        orig = pm._conn.commit
+        calls = {"n": 0}
+
+        async def flaky():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("disk said no")
+            return await orig()
+
+        pm._conn.commit = flaky
+        with pytest.raises(RuntimeError):
+            await pm.insert_log_entries([_row(1)])
+        pm._conn.commit = orig
+        await pm.insert_log_entries([_row(2)])  # the next writer's commit
+        assert await pm.get_log_entry("r00001") is None  # not landed by accident
+        assert await pm.get_log_entry("r00002") is not None
+
+    async def test_a_cancelled_write_is_rolled_back(self, pm):
+        entered, release = asyncio.Event(), asyncio.Event()
+        orig = pm._conn.commit
+
+        async def slow_commit():
+            entered.set()
+            await release.wait()
+            return await orig()
+
+        pm._conn.commit = slow_commit
+        t = asyncio.create_task(pm.insert_log_entries([_row(1)]))
+        await entered.wait()
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        pm._conn.commit = orig
+        await pm.insert_log_entries([_row(2)])
+        assert await pm.get_log_entry("r00001") is None
+        assert await pm.get_log_entry("r00002") is not None
+
+    async def test_checkpoint_does_not_wait_behind_a_reader(self, pm):
+        import sqlite3
+        import time
+
+        await pm.insert_log_entries([_row(i) for i in range(50)])
+        reader = sqlite3.connect(str(pm.db_path))
+        reader.execute("BEGIN")
+        reader.execute(
+            "SELECT COUNT(*) FROM request_log"
+        ).fetchall()  # holds a snapshot
+        await pm.insert_log_entries([_row(99)])  # new WAL frames past the snapshot
+        t0 = time.monotonic()
+        row = await pm._checkpoint_truncate()
+        assert time.monotonic() - t0 < 1.5
+        assert row is not None and row[0] == 1  # busy, reported not waited for
+        timeout = await pm._conn.execute_fetchone("PRAGMA busy_timeout")
+        assert timeout[0] == 5000
+        reader.close()
+
+    async def test_prune_leaves_an_exact_cached_count(self, tmp_path):
+        p = await PersistenceManager.create(
+            str(tmp_path), success_max=1000, backup=False
+        )
+        await p.insert_log_entries([_row(i) for i in range(1003)])
+        assert p._success_count == await _success_rows(p)
+        await p.close()
+
+
+class TestProfileEdgeCases:
+    async def _roundtrip(self, pm, update):
+        await pm.insert_log_entries([_row(0, profile={"keep": 1})])
+        await pm.update_entry_profile("r00000", update)
+        row = await pm._conn.execute_fetchone(
+            "SELECT profile FROM request_log WHERE id = 'r00000'"
+        )
+        return json.loads(row[0])
+
+    async def test_backslash_key_matches_dict_update(self, pm):
+        got = await self._roundtrip(pm, {"a\\b": 1})
+        assert got == {"keep": 1, "a\\b": 1}
+
+    async def test_nan_matches_dict_update(self, pm):
+        got = await self._roundtrip(pm, {"x": float("nan")})
+        assert got["keep"] == 1 and got["x"] != got["x"]  # NaN survives, not null
