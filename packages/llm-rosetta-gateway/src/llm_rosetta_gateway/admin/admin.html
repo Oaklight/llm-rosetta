@@ -1319,7 +1319,7 @@
             <p data-i18n-html="hint.connectivity">Expose the gateway listener through an outbound tunnel. Requires a strong admin password (12+ characters with uppercase, lowercase, digit and symbol) and API authentication.</p>
           </div>
           <div class="settings-fields">
-            <p><strong data-i18n="label.connectivityStatus">Exposure status</strong>: <span id="connectivityStatusBadge" data-state="disabled">—</span> <code id="connectivityStatusProvider">none</code></p>
+            <p class="connectivity-status-row"><span class="scope-badge connectivity-state"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="connectivity.status.disabled" id="connectivityStatusBadge">—</span></span> <code id="connectivityStatusProvider">none</code></p>
             <p id="connectivityOriginRow" hidden><strong data-i18n="label.connectivityOrigin">Public origin</strong>: <code id="connectivityOriginValue"></code></p>
             <p id="connectivityErrorRow" hidden class="prov-error"><strong data-i18n="label.connectivityError">Error</strong>: <span id="connectivityErrorValue"></span></p>
             <p id="connectivityPasswordError" class="prov-error" hidden></p>
@@ -1355,7 +1355,7 @@
           <div class="settings-grid" id="connectivityCloudflareFields">
             <div class="settings-popup-item">
               <label for="connectivityBinary" data-i18n="label.connectivityBinary">cloudflared binary</label>
-              <input type="text" id="connectivityBinary" spellcheck="false" autocomplete="off">
+              <input type="text" id="connectivityBinary" spellcheck="false" autocomplete="off" placeholder="Leave blank to use the installed cloudflared">
             </div>
             <div class="settings-popup-item">
               <label for="connectivityTimeout" data-i18n="label.connectivityTimeout">Startup timeout (s)</label>
