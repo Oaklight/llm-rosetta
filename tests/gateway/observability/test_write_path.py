@@ -202,6 +202,22 @@ class TestProfileMerge:
         await pm.update_entry_profile("r00000", upd)
         assert await self._profile(pm) == upd
 
+    async def test_build_without_json_functions_falls_back(self, pm):
+        from llm_rosetta_gateway._vendor import aiosqlite
+
+        await pm.insert_log_entries([_row(0, profile={"a": {"x": 1}})])
+        orig = pm._conn.execute
+
+        async def no_json(sql, *a, **k):
+            if "json_set" in str(sql):
+                raise aiosqlite.OperationalError("no such function: json_set")
+            return await orig(sql, *a, **k)
+
+        pm._conn.execute = no_json
+        await pm.update_entry_profile("r00000", {"a": {"y": 2}, "b": 1})
+        pm._conn.execute = orig
+        assert await self._profile(pm) == {"a": {"y": 2}, "b": 1}
+
     async def test_empty_update_changes_nothing(self, pm):
         await pm.insert_log_entries([_row(0, profile={"a": 1})])
         await pm.update_entry_profile("r00000", {})

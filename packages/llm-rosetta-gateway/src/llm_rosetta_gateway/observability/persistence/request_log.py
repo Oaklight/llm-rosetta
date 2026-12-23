@@ -8,6 +8,8 @@ from typing import Any
 
 from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
 
+from ..._vendor import aiosqlite
+
 from ._common import (
     _serialised,
     _and,
@@ -560,15 +562,47 @@ class _RequestLogMixin(_StoreState):
         for key, value in profile_update.items():
             params.append(_json_path(key))
             params.append(json.dumps(value, ensure_ascii=False))
-        cur = await self._conn.execute(
-            "UPDATE request_log SET profile = json_set("
-            "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
-            f"THEN profile ELSE '{{}}' END, {sets}) WHERE id = ?",
-            (*params, entry_id),
-        )
+        try:
+            cur = await self._conn.execute(
+                "UPDATE request_log SET profile = json_set("
+                "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
+                f"THEN profile ELSE '{{}}' END, {sets}) WHERE id = ?",
+                (*params, entry_id),
+            )
+        except aiosqlite.OperationalError as exc:
+            if "json" not in str(exc).lower():
+                raise
+            # An SQLite build without the JSON functions: merge in Python.
+            await self._merge_profile_in_python(entry_id, profile_update)
+            return
         if cur.rowcount == 0:
             logger.debug("update_entry_profile: entry %s not found", entry_id)
             return
+        await self._conn.commit()
+
+    async def _merge_profile_in_python(
+        self, entry_id: str, profile_update: dict[str, Any]
+    ) -> None:
+        """Read, merge and write one profile; the fallback for a build lacking JSON1."""
+        row = await self._conn.execute_fetchone(
+            "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
+        )
+        if row is None:
+            logger.debug("update_entry_profile: entry %s not found", entry_id)
+            return
+        existing: dict[str, Any] = {}
+        if row[0]:
+            try:
+                loaded = json.loads(row[0])
+                if isinstance(loaded, dict):
+                    existing = loaded
+            except (json.JSONDecodeError, TypeError):
+                pass
+        existing.update(profile_update)
+        await self._conn.execute(
+            "UPDATE request_log SET profile = ? WHERE id = ?",
+            (json.dumps(existing, ensure_ascii=False), entry_id),
+        )
         await self._conn.commit()
 
     @classmethod
