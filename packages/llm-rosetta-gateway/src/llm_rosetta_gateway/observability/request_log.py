@@ -13,9 +13,10 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
+from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
 
 if TYPE_CHECKING:
     from .persistence import PersistenceManager
@@ -374,66 +375,46 @@ class RequestLog:
                     self._entries[i] = replace(entry, profile=merged)
                     break
 
-    async def update_ttft(self, entry_id: str, ttft_ms: float | None) -> None:
-        """Store time-to-first-token for a stream that has started.
+    async def finalize_stream(
+        self,
+        entry_id: str,
+        *,
+        profile: dict[str, Any] | None = None,
+        ttft_ms: float | None = None,
+        usage: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Write back what a stream knows once it has ended, in one write.
 
-        The row is written when the handler returns, before the body runs,
-        so this is a write-back like :meth:`update_profile`.
+        The row exists when the handler returns, before the body runs, so the
+        stream's metrics, its first-chunk time and its token usage are a
+        write-back.  They are one call so they are one commit.
 
         Args:
             entry_id: The log entry ID to update.
+            profile: Stream metrics to merge into the profile.
             ttft_ms: Milliseconds to the first chunk, or ``None`` to leave
                 the column alone.
+            usage: Ledger columns (``usage_columns``), or ``None`` to leave
+                the token columns alone.
         """
-        if ttft_ms is None:
-            return
-        value = round(float(ttft_ms), 2)
+        value = None if ttft_ms is None else round(float(ttft_ms), 2)
         if self._persistence is not None:
-            await self._persistence.update_entry_ttft(entry_id, value)
-        else:
-            for i, entry in enumerate(self._entries):
-                if entry.id == entry_id:
-                    self._entries[i] = replace(entry, ttft_ms=value)
-                    break
-
-    async def update_usage(
-        self,
-        entry_id: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        total_tokens: int | None,
-        cache_read_tokens: int | None = None,
-        cache_creation_tokens: int | None = None,
-        reasoning_tokens: int | None = None,
-    ) -> None:
-        """Write back token usage for an existing entry.
-
-        Used by the streaming path to record usage extracted from the
-        final stream chunk.
-        """
-        if self._persistence is not None:
-            await self._persistence.update_entry_usage(
-                entry_id,
-                input_tokens,
-                output_tokens,
-                total_tokens,
-                cache_read_tokens=cache_read_tokens,
-                cache_creation_tokens=cache_creation_tokens,
-                reasoning_tokens=reasoning_tokens,
+            await self._persistence.finalize_entry(
+                entry_id, profile=profile, ttft_ms=value, usage=usage
             )
-        else:
-            for i, entry in enumerate(self._entries):
-                if entry.id == entry_id:
-                    self._entries[i] = replace(
-                        entry,
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        total_tokens=total_tokens,
-                        cache_read_tokens=cache_read_tokens,
-                        cache_creation_tokens=cache_creation_tokens,
-                        reasoning_tokens=reasoning_tokens,
-                    )
-                    break
+            return
+        for i, entry in enumerate(self._entries):
+            if entry.id != entry_id:
+                continue
+            changes: dict[str, Any] = {}
+            if profile:
+                changes["profile"] = dict(entry.profile or {}, **profile)
+            if value is not None:
+                changes["ttft_ms"] = value
+            if usage is not None:
+                changes.update({c: usage.get(c) for c in LEDGER_COLUMNS})
+            self._entries[i] = replace(entry, **changes)
+            break
 
     async def clear(self) -> None:
         """Remove all entries."""

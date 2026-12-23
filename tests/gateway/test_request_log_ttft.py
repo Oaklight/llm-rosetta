@@ -71,7 +71,7 @@ class TestTtftColumn:
         entry_id = (await pm.query_log_entries(limit=1))[0][0]["id"]
         assert "ttft_ms" not in (await pm.get_log_entry(entry_id))
 
-        await logger.update_ttft(entry_id, 88.25)
+        await logger.finalize_stream(entry_id, ttft_ms=88.25)
 
         entry = await pm.get_log_entry(entry_id)
         assert entry is not None
@@ -81,7 +81,7 @@ class TestTtftColumn:
         await pm.insert_log_entries([_row("c", ttft_ms=50.0)])
         logger = RequestLog(persistence=pm)
 
-        await logger.update_ttft("c", None)
+        await logger.finalize_stream("c", ttft_ms=None)
 
         entry = await pm.get_log_entry("c")
         assert entry is not None

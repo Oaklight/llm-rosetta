@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
-from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
+from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
 
 from ..._vendor import aiosqlite
 
@@ -528,86 +528,115 @@ class _RequestLogMixin(_StoreState):
         self._forget_success_count()
 
     @_serialised
-    async def update_entry_ttft(self, entry_id: str, ttft_ms: float) -> None:
-        """Record time-to-first-token on an existing log entry.
+    async def finalize_entry(
+        self,
+        entry_id: str,
+        *,
+        profile: dict[str, Any] | None = None,
+        ttft_ms: float | None = None,
+        usage: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Write back what only the response body knows, in one statement.
 
-        The row is written when the handler returns, before the response body
-        runs, so a stream's first chunk arrives afterwards.
+        The row is written when the handler returns, before a stream's body
+        runs; the first-chunk time, the token usage and the stream metrics
+        arrive afterwards.  They used to be three ``UPDATE`` + ``commit``
+        units; one statement is one commit, and a crash can no longer leave
+        the row with some of the three.
+
+        Each part is optional and leaves its columns alone when absent:
+
+        * *profile* is merged key by key into the stored profile JSON (a
+          missing or non-object profile starts from ``{}``).
+        * *ttft_ms* sets the ``ttft_ms`` column.
+        * *usage* sets all six usage columns, so a column it does not name
+          becomes ``NULL`` (the value a first write would have given it).
 
         Args:
             entry_id: The log entry ID to update.
+            profile: Profile keys to merge.
             ttft_ms: Milliseconds from the upstream request to its first
                 stream chunk.
+            usage: Ledger columns from ``usage_columns``.
         """
-        await self._conn.execute(
-            "UPDATE request_log SET ttft_ms = ? WHERE id = ?",
-            (float(ttft_ms), entry_id),
-        )
-        await self._conn.commit()
-
-    @_serialised
-    async def update_entry_profile(
-        self, entry_id: str, profile_update: dict[str, Any]
-    ) -> None:
-        """Merge additional profile data into an existing log entry.
-
-        Reads the current profile JSON, merges *profile_update* on top,
-        and writes it back.  Used by the streaming path to write back
-        stream metrics after the stream completes.
-
-        Args:
-            entry_id: The log entry ID to update.
-            profile_update: Profile keys to merge.
-        """
-        if not profile_update:
+        sets: list[str] = []
+        params: list[Any] = []
+        if ttft_ms is not None:
+            sets.append("ttft_ms = ?")
+            params.append(float(ttft_ms))
+        if usage is not None:
+            for column in LEDGER_COLUMNS:
+                sets.append(f"{column} = ?")
+                params.append(usage.get(column))
+        if not profile and not sets:
             return
-        dumped = {
-            k: json.dumps(v, ensure_ascii=False) for k, v in profile_update.items()
-        }
         # SQLite's JSON path unescapes backslashes and json() maps NaN/Infinity
         # to null; for those inputs the Python merge is the one that matches
         # ``dict.update``.
-        if any("\\" in str(k) or '"' in str(k) for k in dumped) or any(
-            "NaN" in v or "Infinity" in v for v in dumped.values()
-        ):
-            await self._merge_profile_in_python(entry_id, profile_update)
-            return
-        # One statement, merged inside SQLite: the key-by-key replace the
-        # Python ``dict.update`` did, without reading the row back first.  A
-        # missing or unusable (non-object) stored profile starts from ``{}``.
-        sets = ", ".join("?, json(?)" for _ in profile_update)
-        params: list[Any] = []
-        for key, text in dumped.items():
-            params.append(_json_path(key))
-            params.append(text)
-        try:
-            cur = await self._conn.execute(
-                "UPDATE request_log SET profile = json_set("
-                "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
-                f"THEN profile ELSE '{{}}' END, {sets}) WHERE id = ?",
-                (*params, entry_id),
-            )
-        except aiosqlite.OperationalError as exc:
-            if "json" not in str(exc).lower():
+        dumped = {
+            k: json.dumps(v, ensure_ascii=False) for k, v in (profile or {}).items()
+        }
+        in_sql = bool(profile) and not (
+            any("\\" in str(k) or '"' in str(k) for k in dumped)
+            or any("NaN" in v or "Infinity" in v for v in dumped.values())
+        )
+        while True:
+            row_sets, row_params = list(sets), list(params)
+            if profile and in_sql:
+                # Merged inside SQLite: the key-by-key replace ``dict.update``
+                # did, without reading the row back.  A missing or unusable
+                # (non-object) stored profile starts from ``{}``.
+                pairs = ", ".join("?, json(?)" for _ in dumped)
+                row_sets.append(
+                    "profile = json_set("
+                    "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
+                    f"THEN profile ELSE '{{}}' END, {pairs})"
+                )
+                for key, text in dumped.items():
+                    row_params.append(_json_path(key))
+                    row_params.append(text)
+            elif profile:
+                merged = await self._merged_profile(entry_id, profile)
+                if merged is None:
+                    logger.debug("finalize_entry: entry %s not found", entry_id)
+                    return
+                row_sets.append("profile = ?")
+                row_params.append(merged)
+            try:
+                cur = await self._conn.execute(
+                    f"UPDATE request_log SET {', '.join(row_sets)} WHERE id = ?",  # noqa: S608
+                    (*row_params, entry_id),
+                )
+            except aiosqlite.OperationalError as exc:
+                if in_sql and "json" in str(exc).lower():
+                    # An SQLite build without the JSON functions.
+                    in_sql = False
+                    continue
                 raise
-            # An SQLite build without the JSON functions: merge in Python.
-            await self._merge_profile_in_python(entry_id, profile_update)
-            return
+            break
         if cur.rowcount == 0:
-            logger.debug("update_entry_profile: entry %s not found", entry_id)
+            logger.debug("finalize_entry: entry %s not found", entry_id)
             return
         await self._conn.commit()
 
-    async def _merge_profile_in_python(
+    async def update_entry_profile(
         self, entry_id: str, profile_update: dict[str, Any]
     ) -> None:
-        """Read, merge and write one profile; the fallback for a build lacking JSON1."""
+        """Merge additional profile data into an existing log entry."""
+        await self.finalize_entry(entry_id, profile=profile_update)
+
+    async def _merged_profile(
+        self, entry_id: str, profile_update: dict[str, Any]
+    ) -> str | None:
+        """The stored profile with *profile_update* on top, as JSON text.
+
+        ``None`` when the row does not exist.
+        """
         row = await self._conn.execute_fetchone(
             "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
         )
         if row is None:
-            logger.debug("update_entry_profile: entry %s not found", entry_id)
-            return
+            return None
         existing: dict[str, Any] = {}
         if row[0]:
             try:
@@ -617,11 +646,7 @@ class _RequestLogMixin(_StoreState):
             except (json.JSONDecodeError, TypeError):
                 pass
         existing.update(profile_update)
-        await self._conn.execute(
-            "UPDATE request_log SET profile = ? WHERE id = ?",
-            (json.dumps(existing, ensure_ascii=False), entry_id),
-        )
-        await self._conn.commit()
+        return json.dumps(existing, ensure_ascii=False)
 
     @classmethod
     def _row_to_dict(cls, row: tuple[Any, ...]) -> dict[str, Any]:
