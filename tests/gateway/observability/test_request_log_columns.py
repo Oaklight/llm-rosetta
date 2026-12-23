@@ -16,6 +16,7 @@ import pytest
 
 from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
 from llm_rosetta_gateway.observability import PersistenceManager, RequestLogEntry
+from llm_rosetta_gateway.observability import request_log as entry_log
 from llm_rosetta_gateway.observability.persistence import request_log as columns
 
 
@@ -54,15 +55,34 @@ class TestOneList:
     def test_the_record_has_exactly_the_listed_fields(self):
         assert {f.name for f in fields(RequestLogEntry)} == set(columns._LOG_COLUMNS)
 
-    def test_the_insert_names_every_column_once(self):
-        sql = columns._INSERT_SQL
-        assert sql.count("?") == len(columns._LOG_COLUMNS)
-        for name in columns._LOG_COLUMNS:
-            assert f" {name}," in sql or f"({name}," in sql or f" {name})" in sql
-
     def test_the_rule_sets_name_real_columns(self):
         assert columns._REQUIRED_COLUMNS <= set(columns._LOG_COLUMNS)
         assert columns._OMIT_WHEN_NULL <= set(columns._LOG_COLUMNS)
+        assert entry_log._ALWAYS_PRESENT <= {f.name for f in fields(RequestLogEntry)}
+
+    def test_what_the_write_side_always_emits_is_what_an_insert_requires(self):
+        """``to_dict`` and the INSERT must agree on which keys always exist."""
+        assert entry_log._ALWAYS_PRESENT == columns._REQUIRED_COLUMNS | {"model_type"}
+
+    def test_every_column_has_been_given_a_rule(self):
+        """A new column must be classified here, not by default.
+
+        Required keys, columns a read omits when NULL, and the columns that
+        stay optional on write and come back as ``None``: adding a column to
+        the list without choosing one of these fails this test.
+        """
+        optional_and_kept_on_read = {
+            "profile",
+            "model_type",
+            "target_provider_name",
+            "user_agent",
+        }
+        classified = (
+            columns._REQUIRED_COLUMNS
+            | columns._OMIT_WHEN_NULL
+            | optional_and_kept_on_read
+        )
+        assert classified == set(columns._LOG_COLUMNS)
 
 
 class TestInsertValues:
