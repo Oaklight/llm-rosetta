@@ -8,6 +8,36 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [Unreleased]
 
+## v0.14.2 — 2026-12-23
+
+### Added
+- **Outbound connectivity exposure**: the gateway can publish itself through a Cloudflare tunnel. The admin panel starts and stops the exposure and colors its status; `llm-rosetta gateway connectivity` installs a pinned `cloudflared` binary, and `serve --connectivity` selects the provider.
+- **Bounded local lane admission**: a local lane caps concurrent and queued work, answers a saturated caller with `Retry-After`, and reports its capacity. `llm_rosetta.contracts` gains the additive lane-capacity contract (`LaneSaturatedError`, `LaneAbandonedError`, `LaneRequestContext`, `LaneCapacityReporter`); `SURFACE_VERSION` is unchanged.
+- **Update awareness in the admin**: an update tag beside the brand opens About, which lists both package versions, checks core/gateway compatibility and marks updates; a binary install self-updates, and the pip path keeps no wheel cache.
+- **Provider sign-in panel**: a shim declares `key_label`, and the provider editor shows a sign-in panel above the key box; the device code is displayed with a copy button and no paste field.
+- **Admin provider and model controls**: a disabled provider's quota is read from cache and probed on demand; fetch-models runs through the selected model type's face shim; extension cards are collapsible and show display names; row actions are icon buttons and keys are edited from the actions column.
+- **Model modalities** ([#2136](https://github.com/Oaklight/llm-rosetta/pull/2136)): `/v1/models` advertises `input_modalities` alongside capabilities.
+
+### Changed
+- **Persistence read and write path**: dashboard and history reads run on a read-only connection; request-log prunes are batched below the cap; a stream's profile, first-token time and usage are written in one statement, so a stream costs two commits instead of four, and the per-insert `COUNT` and profile read-back are gone.
+- **Request-log columns** are spelled once and drive the insert, select and read rules.
+- **Weekly cleanup** no longer runs `VACUUM` on the request-log writer; it truncates the WAL, and an operator can still queue `data.vacuum`.
+- **Admin search** matches substrings, and the provider preset no longer offers a base type dropdown.
+- **Vendored zerodep modules**: yaml 0.4.0 → 0.4.6 in core and gateway, httpclient 0.8.0 → 0.8.3 in the gateway.
+
+### Fixed
+- **Open Responses streaming** routes interleaved parts, annotations and empty slots to their own parts, and keeps content-part and message identity on the round trip.
+- **Request log**: a cancelled stream finalizes its row, a failing log write still lets the metrics usage counter run, a non-JSON profile value drops only its own key, and failed requests stay out of usage statistics.
+- **Persistence**: a failed write unit rolls back, a count-cap prune recounts first, and a profile merge falls back to Python where SQLite lacks JSON functions.
+- **Cloudflare model list** ([#2140](https://github.com/Oaklight/llm-rosetta/pull/2140)): the `{result: [...]}` envelope is read.
+- **Retired name** ([#2142](https://github.com/Oaklight/llm-rosetta/pull/2142)): `openai_chatgpt` is renamed to `chatgpt` in moved vendors and retired names.
+- **Vision probes** ([#2143](https://github.com/Oaklight/llm-rosetta/pull/2143)) use binary JSON and richer reasoning evidence.
+- **Admin fixes**: the connectivity status badge and binary hint translate on language switch; the resolved `cloudflared` binary is hinted and the exposure status colored; quota bars survive re-renders and failed refreshes; the provider list scrolls instead of collapsing its name column; sorted headers keep their alignment class; the update tag fits the default rail; the preset shim logo is the fallback; model search matches substrings and filters by face ([#2144](https://github.com/Oaklight/llm-rosetta/pull/2144), [#2145](https://github.com/Oaklight/llm-rosetta/pull/2145)); `provider_groups` stays hidden ([#2146](https://github.com/Oaklight/llm-rosetta/pull/2146)).
+- **Loader**: `connection.key_label` is declared in the manifest schema.
+
+### Infrastructure
+- **Gateway benchmarks**: a mock-upstream database harness, a matched A/B suite driver and a cold-start profile, recorded in a README with the method, the reproduction and the final c6 results.
+
 ## v0.14.1 — 2026-12-19
 
 ### Added
