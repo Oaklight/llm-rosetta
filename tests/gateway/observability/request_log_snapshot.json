@@ -43,7 +43,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_0/backups/premigrate-v0-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -476,7 +478,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_1/backups/premigrate-v1-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -891,7 +895,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_10/backups/premigrate-v10-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -1304,7 +1310,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_11/backups/premigrate-v11-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -1715,7 +1723,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_12/backups/premigrate-v12-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -2124,7 +2134,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_13/backups/premigrate-v13-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -2531,7 +2543,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_14/backups/premigrate-v14-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -2936,7 +2950,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_15/backups/premigrate-v15-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -3339,7 +3355,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_16/backups/premigrate-v16-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -3740,7 +3758,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_17/backups/premigrate-v17-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -4139,7 +4159,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_18/backups/premigrate-v18-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -4536,7 +4558,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_19/backups/premigrate-v19-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -4967,7 +4991,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_2/backups/premigrate-v2-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -5359,8 +5385,12 @@
   "schema_version": 20
  },
  "at_20": {
-  "log_first_open": [],
-  "log_second_open": [],
+  "log_first_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -5789,7 +5819,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_3/backups/premigrate-v3-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -6216,7 +6248,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_4/backups/premigrate-v4-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -6641,7 +6675,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_5/backups/premigrate-v5-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -7064,7 +7100,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_6/backups/premigrate-v6-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -7485,7 +7523,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_7/backups/premigrate-v7-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -7904,7 +7944,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/at_8/backups/premigrate-v8-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -8321,7 +8363,9 @@
    "INFO Migration v20 applied",
    "INFO Pre-migration backup created: <store-root>/at_9/backups/premigrate-v9-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -8755,7 +8799,9 @@
    "INFO Migration v8 applied",
    "INFO Migration v9 applied"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [
@@ -9188,7 +9234,9 @@
    "INFO Migration v9 applied",
    "INFO Pre-migration backup created: <store-root>/pre_registry/backups/premigrate-v0-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [],
+  "log_second_open": [
+   "INFO Database schema v20 is current; no migration, no backup"
+  ],
   "schema": {
    "columns": [
     [

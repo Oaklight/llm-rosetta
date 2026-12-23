@@ -232,6 +232,11 @@ class PersistenceManager(
                 found.version,
                 self.expected_schema_version(),
             )
+        if found.state is StoreState.CURRENT and not found.needs_backup:
+            logger.info(
+                "Database schema v%s is current; no migration, no backup",
+                found.version,
+            )
         if found.needs_backup and backup:
             await self._create_backup(label=f"v{found.version or 0}-")
 
