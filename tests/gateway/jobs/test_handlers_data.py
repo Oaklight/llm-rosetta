@@ -502,3 +502,70 @@ async def test_cancelling_before_the_worker_runs_keeps_every_dump(pm, ops, manag
 
     assert (await pm.query_error_dumps())[1] == 3
     assert (await manager.store.get(job.id)).status == "cancelled"
+
+
+async def _big_cleanup(tmp_path, monkeypatch, source: str) -> list[int]:
+    """Run an age cleanup over enough rows to earn a VACUUM; count VACUUMs."""
+    from llm_rosetta_gateway.observability.persistence import _VACUUM_THRESHOLD
+
+    # The shared fixture caps successes at 1000, which would prune the rows
+    # before the cleanup sees them; this manager keeps them all.
+    pm = await PersistenceManager.create(str(tmp_path), success_max=100_000)
+    ops = OpsContext(
+        ops_log=OpsLog(persistence=pm),
+        request_log=RequestLog(persistence=pm),
+        metrics=MetricsCollector(),
+        persistence=pm,
+    )
+    manager = JobManager(pm, handlers=data_handlers(ops))
+    count = _VACUUM_THRESHOLD + 5
+    await pm.insert_log_entries(
+        [_log_row(f"o{i}", _ago(days=60)) for i in range(count)]
+    )
+    vacuums: list[int] = []
+    original = pm._vacuum
+
+    async def counting() -> bool:
+        vacuums.append(1)
+        return await original()
+
+    monkeypatch.setattr(pm, "_vacuum", counting)
+    await enqueue_cleanup(
+        manager,
+        mode="age",
+        tables=("request_log",),
+        max_age_days=30,
+        source=source,
+    )
+    await manager.drain()
+    assert await pm.count_log_entries(include_hidden=True) == 0
+    await pm.close()
+    return vacuums
+
+
+async def test_the_weekly_cleanup_never_vacuums(tmp_path, monkeypatch):
+    # A VACUUM holds the request-log writer for its whole run.
+    assert await _big_cleanup(tmp_path, monkeypatch, "periodic") == []
+
+
+async def test_an_operator_cleanup_still_vacuums_after_a_big_delete(
+    tmp_path, monkeypatch
+):
+    assert await _big_cleanup(tmp_path, monkeypatch, "admin") == [1]
+
+
+async def test_a_refused_vacuum_logs_the_real_reason(pm, caplog):
+    async def boom(sql: str, *a: Any) -> None:
+        raise RuntimeError("disk I/O error")
+
+    class _Conn:
+        execute = staticmethod(boom)
+
+    pm._conn, real = _Conn(), pm._conn
+    try:
+        with caplog.at_level("WARNING"):
+            assert await pm._vacuum() is False
+    finally:
+        pm._conn = real
+    assert "disk I/O error" in caplog.text
+    assert "locked by another connection" not in caplog.text
