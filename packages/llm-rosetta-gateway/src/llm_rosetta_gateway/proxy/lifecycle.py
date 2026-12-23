@@ -17,6 +17,7 @@ without changing its public ``(request, config)`` signature.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import time
@@ -36,7 +37,14 @@ from ..observability.logging import get_logger
 from ..maintenance.dumps import DeferredDumpStore
 from ..middleware.circuit_breaker import CircuitBreaker
 from ..error_codes.envelopes import detect_api_format, format_error_response
+from .errors import error_response_for_source, local_capacity_response
 from ..transport.provider_info import clear_active_credential
+from ..transport import (
+    LaneAbandonedError,
+    LaneRequestContext,
+    LaneSaturatedError,
+    use_lane_request_context,
+)
 from ..middleware.headers import get_request_id
 from ..middleware.request_context import request_context_var
 from ..ops.proxy import record_proxy_request
@@ -51,6 +59,10 @@ logger = get_logger()
 _lifecycle_var: ContextVar[LifecycleContext | None] = ContextVar(
     "llm_rosetta_gateway_lifecycle", default=None
 )
+
+#: Maximum time to preserve a cancelled request's log row and dependent dumps.
+#: Repeated cancellation is still swallowed while this bound is active.
+_CANCEL_CLEANUP_TIMEOUT_S = 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +103,19 @@ class LifecycleContext:
     _reserved_for: str | None = field(default=None, repr=False)
     _probe: object | None = field(default=None, repr=False)
     request_path: str = ""
+    #: Request-level outcome.  This is distinct from the upstream attempt fact:
+    #: a client can abandon a request after an upstream was already started.
+    request_outcome: str = "normal"
+    #: Whether any upstream attempt may have started.  New requests begin as
+    #: ``unknown`` until a transport call is entered; this avoids attributing
+    #: early local failures to a provider.  ``unknown`` never proves failure.
+    upstream_attempt: str = "unknown"
+    #: Set when the request was refused by local lane capacity.
+    local_capacity: bool = False
+    #: Set when the caller's task was actually cancelled.  This does not prove
+    #: that no upstream work started and is not itself a client disconnect reason.
+    cancelled: bool = False
+    _local_capacity_counted: bool = field(default=False, repr=False)
 
     def note_route(
         self,
@@ -159,8 +184,72 @@ class LifecycleContext:
             self._breaker.release_unused_probe(self._probe)
         self._breaker = self._probe = self._reserved_for = None
 
+    def note_local_capacity(
+        self, facts: Mapping[str, Any], metrics: Any | None = None
+    ) -> None:
+        """Record a local refusal and the lane's upstream-attempt fact.
+
+        ``not_started`` excludes this attempt from the upstream ledger.  A
+        started or unknown fact can only describe an earlier failover attempt;
+        it never turns the local refusal into provider failure evidence.
+        """
+        self.local_capacity = True
+        self.request_outcome = "local_capacity"
+        attempt = facts.get("upstream_attempt", "unknown")
+        if attempt not in ("not_started", "started", "unknown"):
+            attempt = "unknown"
+        self.upstream_attempt = attempt
+        self.profile = {
+            **(self.profile or {}),
+            "local_capacity": dict(facts),
+            "request_outcome": self.request_outcome,
+            "upstream_attempt": self.upstream_attempt,
+        }
+        if attempt == "not_started":
+            self.cancel_unsent_attempt()
+        if metrics is not None and not self._local_capacity_counted:
+            provider = str(facts.get("provider") or self.provider_name or "local")
+            metrics.record_local_capacity(provider)
+            self._local_capacity_counted = True
+
+    def note_upstream_started(self) -> None:
+        """Mark that a transport call was entered, without proving a send.
+
+        This is deliberately weaker than a network-send assertion.  It keeps
+        quota accounting conservative while leaving provider attribution to the
+        attempt's actual result.
+        """
+        if self.upstream_attempt == "unknown":
+            self.upstream_attempt = "started"
+
+    def note_abandoned(self) -> None:
+        """Record host-observed abandonment, not task cancellation."""
+        self.request_outcome = "abandoned"
+        self.profile = {
+            **(self.profile or {}),
+            "request_outcome": self.request_outcome,
+            "upstream_attempt": self.upstream_attempt,
+        }
+
+    def note_cancelled(self) -> None:
+        """Record actual task cancellation, whatever initiated it."""
+        self.cancelled = True
+        self.request_outcome = "cancelled"
+        self.profile = {
+            **(self.profile or {}),
+            "request_outcome": self.request_outcome,
+            "upstream_attempt": self.upstream_attempt,
+            "cancelled": True,
+        }
+
     def finish_attempt(self, status: int) -> None:
-        """Settle exactly one admission; an unsent request has no outcome."""
+        """Settle one admission using the upstream, not request, ledger.
+
+        A local-capacity row never proves provider failure.  For an abandoned
+        or cancelled attempt with no result, and for an unknown attempt, release
+        the probe without recording success or failure.  Actual results keep
+        their existing attribution.
+        """
         breaker, self._breaker = self._breaker, None
         if breaker is None:
             return
@@ -169,7 +258,17 @@ class LifecycleContext:
                 breaker.release_unused_probe(self._probe)
                 self._probe = None
             self._reserved_for = None
-        elif status >= 500:
+            return
+        if (
+            self.local_capacity
+            or self.upstream_attempt in ("not_started", "unknown")
+            or self.request_outcome in ("abandoned", "cancelled")
+        ):
+            if self._probe is not None:
+                breaker.release_unused_probe(self._probe)
+                self._probe = None
+            return
+        if status >= 500:
             breaker.record_failure()
         else:
             breaker.record_success()
@@ -236,6 +335,13 @@ def finish_attempt(status: int) -> None:
     ctx = current_lifecycle()
     if ctx is not None:
         ctx.finish_attempt(status)
+
+
+def note_upstream_started() -> None:
+    """Mark entry into a transport call for conservative quota accounting."""
+    ctx = current_lifecycle()
+    if ctx is not None:
+        ctx.note_upstream_started()
 
 
 def begin_typed(
@@ -455,6 +561,17 @@ async def instrumented_handler(
     token = _lifecycle_var.set(ctx)
     profiler = try_start_profiler(app)
     t0 = time.monotonic()
+    # The lane's queue (a CLI process slot) runs inside the handler, before
+    # the response exists.  Lend it the request's own deadline and the
+    # server's dispatch-time disconnect predicate, so a client that went
+    # away stops waiting instead of holding a slot it will never use.
+    timeout = float(getattr(config, "upstream_timeout", 0) or 0)
+    lane_context = LaneRequestContext(
+        deadline=(t0 + timeout) if timeout > 0 else None,
+        is_disconnected=getattr(request.state, "is_disconnected", None),
+    )
+    lane_scope = use_lane_request_context(lane_context)
+    lane_scope.__enter__()
     response: Response | StreamingResponse | None = None
     try:
         response = await handler(request, config)
@@ -466,39 +583,119 @@ async def instrumented_handler(
         response.headers["x-request-id"] = request_id
         logger.info("[%s] response status=%s", request_id, ctx.status_code)
         return response
+    except LaneSaturatedError as exc:
+        # A local process lane is full or its queue deadline expired.  The
+        # error carries whether upstream work may have started; accounting
+        # reads that fact rather than assuming every saturation is unsent.
+        ctx.status_code = 503
+        ctx.error_detail = str(exc)
+        ctx.note_local_capacity(exc.as_profile(), getattr(app, "metrics", None))
+        response = local_capacity_response(cast(ProviderType, ctx.source_format), exc)
+        response.headers["x-request-id"] = request_id
+        return response
+    except LaneAbandonedError as exc:
+        # The lane observed the host's disconnect predicate; this is not task
+        # cancellation.  Answer instead of re-raising into the HTTP server.
+        ctx.status_code = 499
+        ctx.error_detail = str(exc)
+        ctx.note_abandoned()
+        response = error_response_for_source(
+            cast(ProviderType, ctx.source_format),
+            499,
+            str(exc),
+            error_code="client_abandoned",
+        )
+        response.headers["x-request-id"] = request_id
+        return response
+    except asyncio.CancelledError:
+        # Cancellation can come from a client, shutdown, or an outer timeout.
+        # It is not proof that no upstream work started.
+        ctx.status_code = 499
+        ctx.error_detail = "request cancelled"
+        ctx.note_cancelled()
+        raise
     except Exception as exc:
+        ctx.request_outcome = "failed"
         return await _handle_unexpected(
             ctx, exc, error_format=error_format, error_phase=error_phase
         )
     finally:
+        lane_scope.__exit__(None, None, None)
         _lifecycle_var.reset(token)
         duration_ms = (time.monotonic() - t0) * 1000
         _stop_profiler(profiler, ctx, response, duration_ms)
         ctx.finish_attempt(ctx.status_code)
-        try:
-            await record_proxy_request(
-                app,
-                model=ctx.model,
-                source_provider=ctx.source_format,
-                target_provider=ctx.target_format,
-                provider_name=ctx.provider_name,
-                is_stream=ctx.is_stream,
-                status_code=ctx.status_code,
-                duration_ms=duration_ms,
-                error_detail=ctx.error_detail,
-                model_type=ctx.model_type,
-                upstream_model=ctx.upstream_model,
-                profile=ctx.profile,
-                usage=ctx.usage,
-                entry_id_override=ctx.entry_id,
-                request_id=ctx.request_id,
+        if ctx.cancelled:
+            # A client that went away may cancel again while the log row is
+            # written.  The row (and its dumps) must still land, so the
+            # cleanup runs in its own task: each extra cancellation is
+            # swallowed while that task is pending, and the original
+            # cancellation propagates once the writes complete.
+            task = asyncio.ensure_future(
+                _write_final_records(ctx, app, duration_ms=duration_ms)
             )
-        finally:
-            # The log row exists now, so dumps queued during handling can be
-            # written with their request_log_id intact (#964).  In a finally
-            # so a failing log write cannot swallow them.
-            if ctx.dump_store is not None:
-                await ctx.dump_store.flush()
+            deadline = time.monotonic() + _CANCEL_CLEANUP_TIMEOUT_S
+            while not task.done():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    logger.warning(
+                        "[%s] cancellation cleanup exceeded %.1fs; continuing shutdown",
+                        ctx.request_id,
+                        _CANCEL_CLEANUP_TIMEOUT_S,
+                    )
+                    break
+                try:
+                    await asyncio.wait(
+                        {task}, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+                    )
+                except asyncio.CancelledError:
+                    continue
+            # The cleanup finished or reached its bound.  Re-raise the caller's
+            # cancellation; an incomplete best-effort write must not strand shutdown.
+            raise
+        await _write_final_records(ctx, app, duration_ms=duration_ms)
+
+
+async def _write_final_records(
+    ctx: LifecycleContext,
+    app: Any,
+    *,
+    duration_ms: float,
+) -> None:
+    """Write the request row, then the dumps that name it.
+
+    Request-level and upstream-attempt facts are separate.  The profile keeps
+    both so live metrics and a later rebuild classify the row identically.
+    """
+    profile = {
+        **(ctx.profile or {}),
+        "request_outcome": ctx.request_outcome,
+        "upstream_attempt": ctx.upstream_attempt,
+    }
+    try:
+        await record_proxy_request(
+            app,
+            model=ctx.model,
+            source_provider=ctx.source_format,
+            target_provider=ctx.target_format,
+            provider_name=ctx.provider_name,
+            is_stream=ctx.is_stream,
+            status_code=ctx.status_code,
+            duration_ms=duration_ms,
+            error_detail=ctx.error_detail,
+            model_type=ctx.model_type,
+            upstream_model=ctx.upstream_model,
+            profile=profile,
+            usage=ctx.usage,
+            entry_id_override=ctx.entry_id,
+            request_id=ctx.request_id,
+            count_metrics=ctx.upstream_attempt != "not_started",
+        )
+    finally:
+        # The log row exists now, so dumps queued during handling can be
+        # written with their request_log_id intact (#964).
+        if ctx.dump_store is not None:
+            await ctx.dump_store.flush()
 
 
 async def _handle_unexpected(

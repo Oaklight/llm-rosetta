@@ -12,7 +12,9 @@ from llm_rosetta.contracts.usage import read_body_usage
 from ..observability.logging import (
     get_logger,
 )
+from .lifecycle import note_upstream_started
 from ..transport import (
+    LaneSaturatedError,
     ProviderInfo,
     UpstreamTransport,
 )
@@ -88,6 +90,7 @@ async def _run_preflight(
         preflight_body = _build_preflight_body(target_body, target_provider)
         upstream_url = provider_info.upstream_url(model)
         pinfo = provider_info.with_timeout(_PREFLIGHT_TIMEOUT)
+        note_upstream_started()
         resp = await transport.send(
             pinfo,
             upstream_url,
@@ -102,6 +105,10 @@ async def _run_preflight(
         count = _extract_preflight_input_tokens(resp.body, target_provider)
         logger.debug("Preflight input_tokens: %s", count)
         return count
+    except LaneSaturatedError:
+        # The lane refused before any upstream send.  Swallowing it would let
+        # the real turn proceed and report a success the lane never admitted.
+        raise
     except Exception:
         logger.debug("Preflight request error", exc_info=True)
         return None

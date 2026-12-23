@@ -340,6 +340,10 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
     # replaces the running code -- on by accident.
     config.update_check = _server.get("update_check", True) is True
     config.self_update = _server.get("self_update", True) is True
+    # Read-side EOF also occurs when a client legally half-closes its request
+    # side but still reads the response.  It is not proof of abandonment, so
+    # this is opt-in for hosts whose clients never half-close.
+    config.disconnect_on_eof = _server.get("disconnect_on_eof", False) is True
 
     # upstream_timeout: entire upstream HTTP lifecycle (connect + headers
     # + per-chunk streaming reads).  read_timeout: how long the inbound
