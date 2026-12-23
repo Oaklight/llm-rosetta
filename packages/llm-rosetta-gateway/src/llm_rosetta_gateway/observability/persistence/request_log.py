@@ -9,11 +9,17 @@ from typing import Any
 from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
 
 from ._common import (
+    _serialised,
     _and,
     _where,
     logger,
 )
 from ._state import _StoreState
+
+
+def _json_path(key: str) -> str:
+    """The SQLite JSON path for the top-level object member *key*."""
+    return '$."' + str(key).replace('"', '\\"') + '"'
 
 
 class _RequestLogMixin(_StoreState):
@@ -54,11 +60,12 @@ class _RequestLogMixin(_StoreState):
         "forwarded_for",
     ]
 
+    @_serialised
     async def insert_log_entries(self, entries: list[dict[str, Any]]) -> None:
         """Insert request log entries, pruning oldest if over capacity."""
         if not entries:
             return
-        await self._conn.executemany(
+        cursor = await self._conn.executemany(
             "INSERT OR IGNORE INTO request_log "
             "(id, timestamp, model, source_provider, target_provider, "
             "is_stream, status_code, duration_ms, error_detail, api_key_label, "
@@ -108,14 +115,50 @@ class _RequestLogMixin(_StoreState):
                 for e in entries
             ],
         )
+        inserted = cursor.rowcount
         await self._conn.commit()
+        self._note_success_rows(entries, inserted)
         if self._tracker.note_insert("request_log", len(entries)):
             await self._prune()
-        elif (
-            await self.count_success_entries(include_hidden=True)
-            > self._retention.success_max
-        ):
-            await self._prune()
+        elif await self._over_success_cap():
+            # The cached count is the exact count, so the prune need not
+            # recount before deleting the excess.
+            await self._prune(known_count=self._success_count)
+
+    def _note_success_rows(
+        self, entries: list[dict[str, Any]], inserted: int | None
+    ) -> None:
+        """Advance the cached success count by the rows an insert really added.
+
+        ``INSERT OR IGNORE`` skips a duplicate id, so the batch only counts when
+        every row landed; otherwise the cache is dropped and the next check
+        recounts.  An unknown count (``None``) is never advanced.
+        """
+        if self._success_count is None:
+            return
+        if inserted != len(entries):
+            self._success_count = None
+            return
+        self._success_count += sum(1 for e in entries if e["status_code"] < 400)
+
+    async def _over_success_cap(self) -> bool:
+        """True when the successful rows (hidden ones included) exceed the cap.
+
+        The count is kept in memory between checks: a ``COUNT(*)`` per insert
+        scans the whole table, and every insert on the request path paid it.
+        The cache is exact for this connection's own inserts and is dropped by
+        every path that deletes request-log rows (:meth:`_forget_success_count`),
+        so the next check recounts.  A change this process did not see would
+        only delay the next prune to the amortised one in
+        :class:`~..retention.RetentionTracker`, which always recounts.
+        """
+        if self._success_count is None:
+            self._success_count = await self.count_success_entries(include_hidden=True)
+        return self._success_count > self._retention.success_max
+
+    def _forget_success_count(self) -> None:
+        """Drop the cached success count; call after rows were deleted."""
+        self._success_count = None
 
     async def query_log_entries(
         self,
@@ -236,6 +279,7 @@ class _RequestLogMixin(_StoreState):
         d["_offset"] = offset_row[0] if offset_row else 0
         return d
 
+    @_serialised
     async def backfill_error_dump_log_ids(
         self,
         window_seconds: float = 0.1,
@@ -467,11 +511,14 @@ class _RequestLogMixin(_StoreState):
                 sizes[key] = 0
         return sizes
 
+    @_serialised
     async def clear_log(self) -> None:
         """Delete all request log entries."""
         await self._conn.execute("DELETE FROM request_log")
         await self._conn.commit()
+        self._forget_success_count()
 
+    @_serialised
     async def update_entry_ttft(self, entry_id: str, ttft_ms: float) -> None:
         """Record time-to-first-token on an existing log entry.
 
@@ -489,6 +536,7 @@ class _RequestLogMixin(_StoreState):
         )
         await self._conn.commit()
 
+    @_serialised
     async def update_entry_profile(
         self, entry_id: str, profile_update: dict[str, Any]
     ) -> None:
@@ -502,23 +550,25 @@ class _RequestLogMixin(_StoreState):
             entry_id: The log entry ID to update.
             profile_update: Profile keys to merge.
         """
-        row = await self._conn.execute_fetchone(
-            "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
+        if not profile_update:
+            return
+        # One statement, merged inside SQLite: the key-by-key replace the
+        # Python ``dict.update`` did, without reading the row back first.  A
+        # missing or unusable (non-object) stored profile starts from ``{}``.
+        sets = ", ".join("?, json(?)" for _ in profile_update)
+        params: list[Any] = []
+        for key, value in profile_update.items():
+            params.append(_json_path(key))
+            params.append(json.dumps(value, ensure_ascii=False))
+        cur = await self._conn.execute(
+            "UPDATE request_log SET profile = json_set("
+            "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
+            f"THEN profile ELSE '{{}}' END, {sets}) WHERE id = ?",
+            (*params, entry_id),
         )
-        if row is None:
+        if cur.rowcount == 0:
             logger.debug("update_entry_profile: entry %s not found", entry_id)
             return
-        existing: dict[str, Any] = {}
-        if row[0]:
-            try:
-                existing = json.loads(row[0])
-            except (json.JSONDecodeError, TypeError):
-                pass
-        existing.update(profile_update)
-        await self._conn.execute(
-            "UPDATE request_log SET profile = ? WHERE id = ?",
-            (json.dumps(existing, ensure_ascii=False), entry_id),
-        )
         await self._conn.commit()
 
     @classmethod

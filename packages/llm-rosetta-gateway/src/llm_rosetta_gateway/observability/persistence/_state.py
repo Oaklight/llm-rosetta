@@ -8,13 +8,13 @@ runs), so the runtime class layout is unchanged.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..._vendor import aiosqlite
+    from ._common import _WriteLock
     from ..retention import RetentionPolicy, RetentionTracker
     from ..visibility import VisibilityFilter
 
@@ -30,7 +30,8 @@ class _StoreState:
         _wal_max_bytes: int
         _conn: aiosqlite.Connection
         _visibility: VisibilityFilter
-        _txn_lock: asyncio.Lock
+        _txn_lock: _WriteLock
+        _success_count: int | None
         on_prune: Callable[[str, int], Awaitable[None]] | None
 
         @property
@@ -77,9 +78,10 @@ class _StoreState:
         async def count_success_entries(
             self, *, include_hidden: bool = False
         ) -> int: ...
+        def _forget_success_count(self) -> None: ...
         async def _delete_orphan_bodies(self) -> int: ...
         async def _prune_error_dumps(self) -> None: ...
-        async def _prune(self) -> None: ...
+        async def _prune(self, known_count: int | None = None) -> None: ...
         async def _conditional_vacuum(self, total_deleted: int) -> bool: ...
         async def _batched_delete(
             self, table: str, where: str, params: tuple[Any, ...]
