@@ -132,12 +132,13 @@ class Pool:
     def __init__(self, port):
         self.port, self.idle = port, []
 
-    async def get(self):
-        while self.idle:
+    async def get(self, fresh=False):
+        """Return ``((reader, writer), reused)``; ``fresh`` skips the idle pool."""
+        while self.idle and not fresh:
             r, w = self.idle.pop()
             if not w.is_closing():
-                return r, w
-        return await asyncio.open_connection("127.0.0.1", self.port, limit=2**22)
+                return (r, w), True
+        return await asyncio.open_connection("127.0.0.1", self.port, limit=2**22), False
 
     def put(self, rw):
         self.idle.append(rw)
@@ -167,10 +168,24 @@ async def one(req, a, pool, keys, models, text, st):
     st["peak"] = max(st["peak"], st["inflight"])
     rw, status, ttft, keep = None, 0, None, False
     try:
-        rw = await pool.get()
-        r, w = rw
-        w.write(head + body)
-        hd = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), a.timeout)
+        # A pooled keep-alive connection can have been closed by the server while it sat idle
+        # (calm segments); that is a stale socket, not a gateway failure: retry once on a fresh one.
+        for attempt in (0, 1):
+            rw, reused = await pool.get(fresh=attempt == 1)
+            r, w = rw
+            try:
+                w.write(head + body)
+                hd = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), a.timeout)
+                break
+            except (asyncio.IncompleteReadError, ConnectionError) as exc:
+                stale = reused and (
+                    not isinstance(exc, asyncio.IncompleteReadError) or not exc.partial
+                )
+                w.close()
+                rw = None
+                if attempt == 1 or not stale:
+                    raise
+                st["stale_retry"] += 1
         status = int(hd.split(b" ", 2)[1])
         hl = hd.lower()
         if b"transfer-encoding: chunked" in hl:
@@ -192,9 +207,16 @@ async def one(req, a, pool, keys, models, text, st):
             await asyncio.wait_for(r.readexactly(cl), a.timeout)
             ttft = time.perf_counter() - t0
         keep = b"connection: close" not in hl
-    except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError):
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError) as exc:
         st["timeout"] += 1
         status = -1
+        key = (
+            type(exc).__name__,
+            "stream" if req["stream"] else "nonstream",
+            "err" if req["err"] else "ok",
+            req["total"] // 5000 * 5,
+        )
+        st["exc"][key] = st["exc"].get(key, 0) + 1
     finally:
         st["inflight"] -= 1
         if rw is not None:
@@ -224,6 +246,8 @@ async def main(a):
         "inflight": 0,
         "peak": 0,
         "responded_all": 0,
+        "stale_retry": 0,
+        "exc": {},
         "timeout": 0,
         "responded": 0,
         "status": {},
@@ -275,6 +299,10 @@ async def main(a):
                 "responded_total": st["responded_all"],
                 "responded": st["responded"],
                 "timeouts": st["timeout"],
+                "stale_retries": st["stale_retry"],
+                "failures_by_kind": {
+                    "|".join(map(str, k)): v for k, v in st["exc"].items()
+                },
                 "errors_injected": sum(1 for r in meas if r["err"]),
                 "status": {str(k): v for k, v in st["status"].items()},
                 "inflight_peak": st["peak"],
