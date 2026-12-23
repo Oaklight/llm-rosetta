@@ -737,6 +737,107 @@ class TestTheKeylessLane:
         assert QUOTA_STATE.rate_limits.sunk("a") is True
 
 
+class TestLocalSaturationAfterFailover:
+    """A local B refusal must not erase A's actual attempt."""
+
+    def _context(self, config: GatewayConfig, route: Any) -> Any:
+        from llm_rosetta_gateway.proxy import lifecycle
+
+        ctx = lifecycle.LifecycleContext(
+            config=config,
+            app=None,
+            request_id="req-local-after-failover",
+            entry_id="entry-local-after-failover",
+            model_type="llm",
+            body=dict(_REQUEST),
+        )
+        ctx.note_route(provider_name=route.provider_name)
+        return ctx
+
+    def test_json_preserves_started_after_real_a_refusal(self):
+        from llm_rosetta_gateway.proxy import lifecycle
+        from llm_rosetta_gateway.transport import LaneSaturatedError
+
+        class _SaturatingTransport(_Transport):
+            async def send(
+                self, provider_info: Any, url: str, body: Any, **kw: Any
+            ) -> Any:
+                if provider_info.base_url == "https://b.test":
+                    raise LaneSaturatedError(
+                        "full", provider="b", upstream_attempt="not_started"
+                    )
+                return await super().send(provider_info, url, body, **kw)
+
+        config = _config()
+        selection = config.selection_context("m", "chat_completions")
+        route, pinfo = config.resolve(selection)
+        ctx = self._context(config, route)
+        token = lifecycle._lifecycle_var.set(ctx)
+        try:
+
+            async def _go():
+                return await handle_non_streaming(
+                    route,
+                    pinfo,
+                    dict(_REQUEST),
+                    selection=selection,
+                    transport=_SaturatingTransport(_refused()),
+                    metadata_store=ProviderMetadataStore(),
+                    config=config,
+                )
+
+            with pytest.raises(LaneSaturatedError):
+                asyncio.run(_go())
+        finally:
+            lifecycle._lifecycle_var.reset(token)
+        assert ctx.upstream_attempt == "started"
+        # The inner proxy deliberately does not own the outer local-capacity
+        # response; instrumented_handler records that at the request boundary.
+        assert ctx.local_capacity is False
+
+    def test_stream_preserves_started_after_real_a_refusal(self):
+        from llm_rosetta_gateway.proxy import lifecycle
+        from llm_rosetta_gateway.transport import LaneSaturatedError
+
+        class _SaturatingStreamTransport(_StreamTransport):
+            async def send_streaming(
+                self, provider_info: Any, url: str, body: Any, **kw: Any
+            ) -> Any:
+                if provider_info.base_url == "https://b.test":
+                    raise LaneSaturatedError(
+                        "full", provider="b", upstream_attempt="unknown"
+                    )
+                return await super().send_streaming(provider_info, url, body, **kw)
+
+        config = _config()
+        selection = config.selection_context("m", "chat_completions")
+        route, pinfo = config.resolve(selection)
+        ctx = self._context(config, route)
+        token = lifecycle._lifecycle_var.set(ctx)
+        try:
+
+            async def _go():
+                return await handle_streaming(
+                    route,
+                    pinfo,
+                    {**_REQUEST, "stream": True},
+                    reported_model="m",
+                    selection=selection,
+                    transport=_SaturatingStreamTransport(_stream_refused()),
+                    metadata_store=ProviderMetadataStore(),
+                    config=config,
+                )
+
+            with pytest.raises(LaneSaturatedError):
+                asyncio.run(_go())
+        finally:
+            lifecycle._lifecycle_var.reset(token)
+        assert ctx.upstream_attempt == "started"
+        # The inner proxy deliberately does not own the outer local-capacity
+        # response; instrumented_handler records that at the request boundary.
+        assert ctx.local_capacity is False
+
+
 class TestTheRequestLog:
     """The row must name the provider whose bytes the client received.
 
