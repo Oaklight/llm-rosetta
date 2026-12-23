@@ -9,6 +9,7 @@ alone, and still lands on every way a stream can end.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -387,14 +388,59 @@ class TestStreamEndings:
         assert "stream_ttfb_ms" not in e["profile"]
         assert e["profile"]["stream_chunks"] == 0
 
+    async def test_a_cancelled_consumer_still_finalizes(self, pm):
+        """A task cancelled mid-stream still runs the generator's ``finally``."""
+        log, entry_id = await _logged(pm)
+        started = asyncio.Event()
+
+        class _Hang(_Stream):
+            async def __anext__(self):
+                if self._chunks:
+                    return self._chunks.pop(0)
+                started.set()
+                await asyncio.sleep(3600)
+
+        async def consume():
+            async for _ in _generator(_Hang([{"a": 1}]), log, entry_id):
+                pass
+
+        task = asyncio.ensure_future(consume())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert e["profile"]["stream_complete"] is True
+        assert e["profile"]["stream_chunks"] == 1
+        assert e["total_tokens"] == 15
+
     async def test_a_write_that_fails_does_not_fail_the_response(self):
+        """The stream ends normally and the usage counter still runs."""
+        from llm_rosetta_gateway.observability.metrics import MetricsCollector
+
         log = MagicMock()
 
         async def refuse(*args, **kwargs):
             raise RuntimeError("store is gone")
 
         log.finalize_stream = refuse
+        metrics = MetricsCollector()
 
-        out = [part async for part in _generator(_Stream([{"a": 1}]), log, "entry-1")]
+        out = [
+            part
+            async for part in _stream_event_generator(
+                source_provider="chat_completions",
+                stream=_Stream([{"a": 1}]),
+                processor=_processor(),
+                model="m",
+                format_sse=lambda event: "",
+                entry_id="entry-1",
+                request_log=log,
+                metrics=metrics,
+            )
+        ]
 
         assert out is not None
+        assert metrics.total_tokens == 15
