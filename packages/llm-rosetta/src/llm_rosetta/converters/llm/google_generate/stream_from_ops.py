@@ -119,11 +119,7 @@ class GoogleGenerateStreamFromOps:
             # ``BaseConverter.iter_stream_from_provider`` and the gateway's
             # per-chunk ``StreamProcessor`` both do — so it must not reach the
             # normalizing below.
-            if context is not None and context._stream_end_deferred:
-                context._stream_end_deferred = False
-                context.mark_ended()
-                return [StreamEndEvent(type="stream_end")]
-            return []
+            return self._flush_stream_end(context)
 
         chunk = self._normalize(chunk)
         events: list[IRStreamEvent] = []
@@ -131,17 +127,21 @@ class GoogleGenerateStreamFromOps:
         if context is not None and not context.is_started:
             self._handle_p_stream_start_to_ir(chunk, context, events)
 
-        has_finish_reason = False
-        deferred_finish: FinishEvent | None = None
+        deferred_finishes: list[FinishEvent] = []
+        candidates = chunk.get("candidates", [])
+        if context is not None:
+            seen = context.metadata.setdefault("_google_choice_indexes", set())
+            seen.update(candidate.get("index", 0) for candidate in candidates)
 
-        for candidate in chunk.get("candidates", []):
+        for candidate in candidates:
             finish = self._process_stream_candidate(candidate, context, events)
             if finish is not None:
-                has_finish_reason = True
-                deferred_finish = finish
+                deferred_finishes.append(finish)
+                if context is not None:
+                    context.mark_choice_finished(finish.get("choice_index", 0))
 
         # Handle prompt-level blocks in streaming (no candidates)
-        if not has_finish_reason and not chunk.get("candidates"):
+        if not deferred_finishes and not candidates:
             prompt_feedback = (
                 chunk.get("prompt_feedback") or chunk.get("promptFeedback") or {}
             )
@@ -149,49 +149,69 @@ class GoogleGenerateStreamFromOps:
                 "blockReason"
             )
             if block_reason:
-                has_finish_reason = True
                 block_ir_reason = GOOGLE_REASON_FROM_PROVIDER.get(
                     block_reason, "content_filter"
                 )
-                deferred_finish = FinishEvent(
+                blocked_finish = FinishEvent(
                     type="finish",
                     finish_reason={"reason": block_ir_reason},  # ty: ignore[invalid-argument-type]
                 )
                 record_native(
-                    deferred_finish.setdefault("provider_metadata", {}),
+                    blocked_finish.setdefault("provider_metadata", {}),
                     origin=self._CONVERTER_TAG,
                     prompt_feedback=prompt_feedback,
                 )
+                deferred_finishes.append(blocked_finish)
 
         self._handle_p_usage_to_ir(chunk, events, context)
 
-        if deferred_finish is not None:
-            events.append(deferred_finish)
+        events.extend(deferred_finishes)
 
-        if (
-            context is not None
-            and context._stream_end_deferred
-            and any(e["type"] == "usage" for e in events)
-        ):
+        self._finish_stream_chunk(chunk, events, deferred_finishes, context)
+        return self.finalize_stream_finish(events, context)
+
+    @staticmethod
+    def _choices_finished(context: StreamContext) -> bool:
+        seen = context.metadata.get("_google_choice_indexes", set())
+        return all(context.is_choice_finished(index) for index in seen)
+
+    def _flush_stream_end(self, context: StreamContext | None) -> list[IRStreamEvent]:
+        if context is None or not context._stream_end_deferred:
+            return []
+        context._stream_end_deferred = False
+        if not self._choices_finished(context):
+            raise ValueError("Google stream ended before every choice finished")
+        context.mark_ended()
+        return [StreamEndEvent(type="stream_end")]
+
+    def _finish_stream_chunk(
+        self,
+        chunk: dict[str, Any],
+        events: list[IRStreamEvent],
+        deferred_finishes: list[FinishEvent],
+        context: StreamContext | None,
+    ) -> None:
+        if context is None or context.is_ended:
+            return
+        choices_finished = self._choices_finished(context)
+        usage_arrived = any(e["type"] == "usage" for e in events)
+        if context._stream_end_deferred and usage_arrived and choices_finished:
             # The usage chunk the deferral waited for: it has been emitted
             # above, so the end may follow it.
             context._stream_end_deferred = False
             context.mark_ended()
             events.append(StreamEndEvent(type="stream_end"))
-
-        if context is not None and has_finish_reason:
+        elif deferred_finishes:
             # Google sends ``usageMetadata`` in a chunk *after* the one that
             # carries ``finishReason``.  Ending the stream here put the
             # ``usage`` event behind ``stream_end``, and a target dialect that
             # stops reading at the end dropped it (#1314).  Wait for the
             # usage chunk; the EOF sentinel flushes an end that never came.
-            if chunk.get("usageMetadata"):
+            if chunk.get("usageMetadata") and choices_finished:
                 context.mark_ended()
                 events.append(StreamEndEvent(type="stream_end"))
             else:
-                context._stream_end_deferred = True
-
-        return self.finalize_stream_finish(events, context)
+                context._stream_end_deferred = choices_finished
 
     def _process_stream_candidate(
         self,

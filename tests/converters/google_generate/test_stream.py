@@ -93,6 +93,98 @@ class TestStreamResponseFromProvider:
         # The answer and its citation cross the IR separately, once each.
         assert [e["text"] for e in events if e["type"] == "text_delta"] == ["Answer"]
 
+    def test_terminal_candidates_keep_their_own_text_and_finish(self):
+        chunk = {
+            "responseId": "r",
+            "modelVersion": "m",
+            "candidates": [
+                {
+                    "index": 0,
+                    "content": {"role": "model", "parts": [{"text": "A"}]},
+                    "finishReason": "STOP",
+                },
+                {
+                    "index": 1,
+                    "content": {"role": "model", "parts": [{"text": "B"}]},
+                    "finishReason": "MAX_TOKENS",
+                },
+            ],
+        }
+        from_ctx = StreamContext()
+        to_ctx = StreamContext()
+        events = self.converter.stream_response_from_provider(chunk, from_ctx)
+        assert [
+            (event["choice_index"], event["finish_reason"]["reason"])
+            for event in events
+            if event["type"] == "finish"
+        ] == [(0, "stop"), (1, "length")]
+
+        output = []
+        for event in events:
+            written = self.converter.stream_response_to_provider(event, to_ctx)
+            output.extend(written if isinstance(written, list) else [written])
+        finishes = [chunk for chunk in output if chunk]
+        assert [
+            (
+                chunk["candidates"][0]["index"],
+                chunk["candidates"][0]["content"]["parts"][0]["text"],
+                chunk["candidates"][0]["finishReason"],
+            )
+            for chunk in finishes
+        ] == [(0, "A", "STOP"), (1, "B", "MAX_TOKENS")]
+
+    def test_staggered_candidate_finishes_end_the_stream_once(self):
+        context = StreamContext()
+        first = self.converter.stream_response_from_provider(
+            {
+                "candidates": [
+                    {
+                        "index": 0,
+                        "content": {"parts": [{"text": "A"}]},
+                        "finishReason": "STOP",
+                    },
+                    {"index": 1, "content": {"parts": [{"text": "B"}]}},
+                ]
+            },
+            context,
+        )
+        assert not [event for event in first if event["type"] == "stream_end"]
+        second = self.converter.stream_response_from_provider(
+            {
+                "candidates": [
+                    {
+                        "index": 1,
+                        "content": {"parts": [{"text": "C"}]},
+                        "finishReason": "MAX_TOKENS",
+                    }
+                ],
+                "usageMetadata": {"totalTokenCount": 3},
+            },
+            context,
+        )
+        assert [event["type"] for event in second].count("stream_end") == 1
+        assert context.is_ended
+
+    def test_eof_rejects_a_candidate_that_never_finished(self):
+        context = StreamContext()
+        self.converter.stream_response_from_provider(
+            {
+                "candidates": [
+                    {
+                        "index": 0,
+                        "content": {"parts": [{"text": "A"}]},
+                        "finishReason": "STOP",
+                    },
+                    {"index": 1, "content": {"parts": [{"text": "B"}]}},
+                ]
+            },
+            context,
+        )
+        context._stream_end_deferred = True
+        with pytest.raises(ValueError, match="every choice finished"):
+            self.converter.stream_response_from_provider(None, context)
+        assert not context.is_ended
+
     def test_search_metadata_rides_the_finish_event(self):
         """Queries and the rendered entry point are not citations.
 
