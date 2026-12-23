@@ -59,7 +59,7 @@ async def main(a):
     target = int(a.gib * 2**30)
     c = pm._conn
     i = 0
-    while os.path.getsize(pm.db_path) < target and i < 10000:
+    while os.path.getsize(pm.db_path) < target and i < 40000:
         body = zlib.compress(
             os.urandom(48 * 1024)
         )  # incompressible-ish bodies, as zstd/gzip'd prompts are
@@ -72,7 +72,7 @@ async def main(a):
             "INSERT OR IGNORE INTO error_dumps (id,request_log_id,timestamp,model,source_provider,target_provider,provider_name,status_code,error_phase,body_hash,response_text,upstream_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 f"dmp{i}",
-                f"syn{i * 5:07d}",
+                None,
                 "2026-01-01T00:00:00+00:00",
                 "m0",
                 "chat_completions",
