@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import threading
 import warnings
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -13,6 +15,7 @@ from ..retention import RetentionPolicy, RetentionTracker
 from ..visibility import VisibilityFilter
 from ._common import (
     _DB_FILENAME,
+    DEFAULT_BACKUP_INTERVAL,
     DEFAULT_OPS_INFO_MAX,
     DEFAULT_OPS_WARN_MAX,
     DEFAULT_SUCCESS_MAX,
@@ -30,6 +33,7 @@ from .ops_log import _OpsLogMixin
 from .request_log import _RequestLogMixin
 from .retention import _RetentionMixin
 from .schema import _SchemaMixin
+from .store_state import StoreState, inspect_store
 from .usage import _UsageMixin
 from .watermarks import _WatermarkMixin
 
@@ -87,6 +91,7 @@ class PersistenceManager(
         ops_warn_max: int | None = None,
         ops_log_max: int | None = None,
         wal_max_bytes: int | None = None,
+        backup_interval: float | None = None,
     ) -> None:
         if max_entries is not None:
             warnings.warn(
@@ -120,6 +125,13 @@ class PersistenceManager(
             wal_max_bytes if wal_max_bytes is not None else DEFAULT_WAL_MAX_BYTES
         )
         self._wal_task: asyncio.Task[None] | None = None
+        #: Seconds between scheduled backups; 0 turns them off.
+        self._backup_interval = (
+            DEFAULT_BACKUP_INTERVAL if backup_interval is None else backup_interval
+        )
+        self._backup_task: asyncio.Task[None] | None = None
+        self._snapshot_conn: sqlite3.Connection | None = None
+        self._snapshot_stop = threading.Event()
         self.on_prune: Callable[[str, int], Awaitable[None]] | None = None
         #: The migration registry that ran when this store was opened, and its
         #: results — ``None`` until then, so a caller can tell "not opened yet"
@@ -147,13 +159,13 @@ class PersistenceManager(
     async def _open(self, *, backup: bool = True, migrate: bool = True) -> None:
         """Open the database connection, create tables, and run migrations.
 
-        ``backup=False`` skips the pre-open backup.  A long-running gateway
-        wants that copy of the file before the code touches it; a read-mostly
+        ``backup=False`` skips the pre-migration backup.  A store that needs a
+        migration is copied aside before the code touches it; a read-mostly
         caller (the usage CLI) would otherwise stamp a new backup into the
         data directory on every invocation.
 
         ``migrate=False`` opens the store **read-only**: SQLite's own read-only
-        mode, no pre-open backup, no integrity check, no table creation, no
+        mode, no backup, no integrity check, no table creation, no
         versioned migrations, no legacy-file import, and none of the write-mode
         pragmas.  It is for a caller reading a store it does not own — SQLite
         then refuses the write rather than the code having to remember not to
@@ -174,10 +186,7 @@ class PersistenceManager(
         that reason).
         """
         if migrate:
-            if self.db_path.exists():
-                if backup:
-                    await self._create_backup()
-                self._integrity_check()
+            await self._prepare_existing_store(backup=backup)
             self._conn = await aiosqlite.connect(str(self.db_path))
             await self._conn.execute("PRAGMA journal_mode=WAL")
             await self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -197,6 +206,34 @@ class PersistenceManager(
             f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
         )
         await self._load_visibility()
+
+    async def _prepare_existing_store(self, *, backup: bool) -> None:
+        """Look at the file before anything writes to it.
+
+        One read-only catalogue read decides what the open may do.  A store
+        that is current opens at once, with no copy and no scan: the backup
+        and ``quick_check`` that used to run here made every restart wait for
+        a full pass over the file.  A store the open is about to change gets a
+        safety copy first, and an unreadable one stops the open here rather
+        than after ``_init_tables`` has written to it.
+        """
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(
+            None, inspect_store, self.db_path, self.expected_schema_version()
+        )
+        if found.state is StoreState.UNREADABLE:
+            raise RuntimeError(
+                f"cannot read the gateway database {self.db_path}: {found.error}"
+            )
+        if found.state is StoreState.NEWER:
+            logger.warning(
+                "Database schema version %s is newer than this build (%d); "
+                "opening it without migrating",
+                found.version,
+                self.expected_schema_version(),
+            )
+        if found.needs_backup and backup:
+            await self._create_backup(label=f"v{found.version or 0}-")
 
     async def _open_read_connection(self) -> None:
         """Open the read-only connection that serves the query methods.
@@ -233,7 +270,9 @@ class PersistenceManager(
         Read by a caller that must decide whether it may open a store without
         migrating it: see ``_open(..., migrate=False)``.
         """
-        return max(version for version, _description, _sql in cls._MIGRATIONS)
+        return max(
+            (version for version, _description, _sql in cls._MIGRATIONS), default=0
+        )
 
     @classmethod
     async def create(
@@ -247,6 +286,7 @@ class PersistenceManager(
         ops_warn_max: int | None = None,
         ops_log_max: int | None = None,
         wal_max_bytes: int | None = None,
+        backup_interval: float | None = None,
         backup: bool = True,
         migrate: bool = True,
     ) -> PersistenceManager:
@@ -266,6 +306,7 @@ class PersistenceManager(
             ops_warn_max=ops_warn_max,
             ops_log_max=ops_log_max,
             wal_max_bytes=wal_max_bytes,
+            backup_interval=backup_interval,
         )
         try:
             await instance._open(backup=backup, migrate=migrate)
@@ -313,6 +354,7 @@ class PersistenceManager(
     async def close(self) -> None:
         """Commit and close the database connection."""
         await self.stop_wal_task()
+        await self.stop_backup_task()
         if self._read_conn is not None:
             try:
                 await self._read_conn.close()

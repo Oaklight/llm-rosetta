@@ -8,6 +8,9 @@ runs), so the runtime class layout is unchanged.
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
+import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,6 +31,10 @@ class _StoreState:
         _retention: RetentionPolicy
         _tracker: RetentionTracker
         _wal_max_bytes: int
+        _backup_interval: float
+        _backup_task: asyncio.Task[None] | None
+        _snapshot_conn: sqlite3.Connection | None
+        _snapshot_stop: threading.Event
         _conn: aiosqlite.Connection
         _read_conn: aiosqlite.Connection | None
 

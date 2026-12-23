@@ -110,6 +110,19 @@ _VACUUM_THRESHOLD = 1000
 
 _BACKUP_DIR = "backups"
 _BACKUP_MAX_KEEP = 3
+#: Prefix of the scheduled snapshot, and of the copy taken before a migration.
+#: Each kind rotates on its own, so a run of daily snapshots never deletes the
+#: one copy that predates a schema change.
+_BACKUP_PREFIX = "gateway-"
+_PREMIGRATE_PREFIX = "premigrate-"
+#: A scheduled backup runs at most this often, anchored on the newest one on
+#: disk so a restart does not reset the clock.
+DEFAULT_BACKUP_INTERVAL = 24 * 3600
+#: How long after start the first due-check waits, so the copy never competes
+#: with the first requests and the startup passes.
+_BACKUP_INITIAL_DELAY = 600
+#: How often the task re-checks whether a backup is due.
+_BACKUP_POLL_INTERVAL = 3600
 
 # --- Progress watermarks ---------------------------------------------------
 #
