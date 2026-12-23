@@ -561,14 +561,25 @@ class _RequestLogMixin(_StoreState):
         """
         if not profile_update:
             return
+        dumped = {
+            k: json.dumps(v, ensure_ascii=False) for k, v in profile_update.items()
+        }
+        # SQLite's JSON path unescapes backslashes and json() maps NaN/Infinity
+        # to null; for those inputs the Python merge is the one that matches
+        # ``dict.update``.
+        if any("\\" in str(k) or '"' in str(k) for k in dumped) or any(
+            "NaN" in v or "Infinity" in v for v in dumped.values()
+        ):
+            await self._merge_profile_in_python(entry_id, profile_update)
+            return
         # One statement, merged inside SQLite: the key-by-key replace the
         # Python ``dict.update`` did, without reading the row back first.  A
         # missing or unusable (non-object) stored profile starts from ``{}``.
         sets = ", ".join("?, json(?)" for _ in profile_update)
         params: list[Any] = []
-        for key, value in profile_update.items():
+        for key, text in dumped.items():
             params.append(_json_path(key))
-            params.append(json.dumps(value, ensure_ascii=False))
+            params.append(text)
         try:
             cur = await self._conn.execute(
                 "UPDATE request_log SET profile = json_set("
