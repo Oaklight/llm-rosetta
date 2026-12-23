@@ -488,7 +488,25 @@ class TestFailedUnitsAndCheckpoints:
         assert await pm.get_log_entry("r00001") is None  # not landed by accident
         assert await pm.get_log_entry("r00002") is not None
 
-    async def test_a_cancelled_write_is_rolled_back(self, pm):
+    async def test_a_write_cancelled_before_it_ran_leaves_nothing(self, pm):
+        # The writer is queued behind another unit and is cancelled before its
+        # statements run: nothing of it may reach the next commit.
+        async with pm.transaction():
+            t = asyncio.create_task(pm.insert_log_entries([_row(1)]))
+            await asyncio.sleep(0.01)
+            t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await pm.insert_log_entries([_row(2)])
+        assert await pm.get_log_entry("r00001") is None
+        assert await pm.get_log_entry("r00002") is not None
+
+    async def test_a_write_cancelled_during_its_commit_is_not_left_pending(self, pm):
+        # A commit already handed to the worker thread cannot be recalled (the
+        # old per-write path committed it too, whatever the caller saw).  The
+        # group commit therefore finishes it before the cancellation is
+        # delivered, so the row is either durable or absent, never pending on
+        # the shared connection for a stranger's commit to land.
         entered, release = asyncio.Event(), asyncio.Event()
         orig = pm._conn.commit
 
@@ -501,11 +519,15 @@ class TestFailedUnitsAndCheckpoints:
         t = asyncio.create_task(pm.insert_log_entries([_row(1)]))
         await entered.wait()
         t.cancel()
+        await asyncio.sleep(0.01)
+        assert not t.done()  # the commit is not abandoned half-way
+        release.set()
         with pytest.raises(asyncio.CancelledError):
             await t
         pm._conn.commit = orig
+        assert not pm._conn.in_transaction  # nothing left pending
         await pm.insert_log_entries([_row(2)])
-        assert await pm.get_log_entry("r00001") is None
+        assert await pm.get_log_entry("r00001") is not None
         assert await pm.get_log_entry("r00002") is not None
 
     async def test_checkpoint_does_not_wait_behind_a_reader(self, pm):

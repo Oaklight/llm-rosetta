@@ -17,6 +17,7 @@ from ._common import (
     logger,
 )
 from ._state import _StoreState
+from .group_commit import NO_WRITE
 
 
 _LINK_BATCH = 1000
@@ -166,17 +167,24 @@ class _RequestLogMixin(_StoreState):
     # Request log
     # ------------------------------------------------------------------
 
-    @_serialised
     async def insert_log_entries(self, entries: list[dict[str, Any]]) -> None:
-        """Insert request log entries, pruning oldest if over capacity."""
+        """Insert request log entries, pruning oldest if over capacity.
+
+        Returns once the rows are committed.  Concurrent calls share a commit
+        (:class:`~.group_commit.GroupCommit`); a call that finds the writer
+        idle commits by itself.
+        """
         if not entries:
             return
-        cursor = await self._conn.executemany(
-            _INSERT_SQL, [_insert_row(e) for e in entries]
+        rows = [_insert_row(e) for e in entries]
+
+        async def write(conn: aiosqlite.Connection) -> int:
+            cursor = await conn.executemany(_INSERT_SQL, rows)
+            return cursor.rowcount
+
+        await self._group.run(
+            write, lambda inserted: self._note_success_rows(entries, inserted)
         )
-        inserted = cursor.rowcount
-        await self._conn.commit()
-        self._note_success_rows(entries, inserted)
         if self._tracker.note_insert("request_log", len(entries)):
             await self._prune()
         elif await self._over_success_cap():
@@ -213,7 +221,15 @@ class _RequestLogMixin(_StoreState):
         :class:`~..retention.RetentionTracker`, which always recounts.
         """
         if self._success_count is None:
-            self._success_count = await self.count_success_entries(include_hidden=True)
+            commits = self._group.commits
+            count = await self.count_success_entries(include_hidden=True)
+            # A batch that committed during the count was skipped by the
+            # after-commit callback (the cache was None); keep the cache
+            # unset so the next check recounts instead of storing a low count.
+            if self._group.commits == commits and self._success_count is None:
+                self._success_count = count
+            else:
+                return count > self._retention.success_max
         return self._success_count > self._retention.success_max
 
     def _forget_success_count(self) -> None:
@@ -584,7 +600,6 @@ class _RequestLogMixin(_StoreState):
         await self._conn.commit()
         self._forget_success_count()
 
-    @_serialised
     async def finalize_entry(
         self,
         entry_id: str,
@@ -630,34 +645,38 @@ class _RequestLogMixin(_StoreState):
         profile = {key: profile[key] for key in dumped} if profile else None
         if not profile and not sets:
             return
-        in_sql = bool(profile) and not _needs_python_merge(dumped)
-        while True:
-            row_sets, row_params = list(sets), list(params)
-            if profile:
-                part = await self._profile_assignment(
-                    entry_id, profile, dumped, in_sql=in_sql
-                )
-                if part is None:
-                    logger.debug("finalize_entry: entry %s not found", entry_id)
-                    return
-                row_sets.append(part[0])
-                row_params.extend(part[1])
-            try:
-                cur = await self._conn.execute(
-                    f"UPDATE request_log SET {', '.join(row_sets)} WHERE id = ?",  # noqa: S608
-                    (*row_params, entry_id),
-                )
-            except aiosqlite.OperationalError as exc:
-                if in_sql and "json" in str(exc).lower():
-                    # An SQLite build without the JSON functions.
-                    in_sql = False
-                    continue
-                raise
-            break
-        if cur.rowcount == 0:
-            logger.debug("finalize_entry: entry %s not found", entry_id)
-            return
-        await self._conn.commit()
+
+        async def write(conn: aiosqlite.Connection) -> bool:
+            in_sql = bool(profile) and not _needs_python_merge(dumped)
+            while True:
+                row_sets, row_params = list(sets), list(params)
+                if profile:
+                    part = await self._profile_assignment(
+                        entry_id, profile, dumped, in_sql=in_sql
+                    )
+                    if part is None:
+                        logger.debug("finalize_entry: entry %s not found", entry_id)
+                        return NO_WRITE
+                    row_sets.append(part[0])
+                    row_params.extend(part[1])
+                try:
+                    cur = await conn.execute(
+                        f"UPDATE request_log SET {', '.join(row_sets)} WHERE id = ?",  # noqa: S608
+                        (*row_params, entry_id),
+                    )
+                except aiosqlite.OperationalError as exc:
+                    if in_sql and "json" in str(exc).lower():
+                        # An SQLite build without the JSON functions.
+                        in_sql = False
+                        continue
+                    raise
+                break
+            if cur.rowcount == 0:
+                logger.debug("finalize_entry: entry %s not found", entry_id)
+                return NO_WRITE
+            return True
+
+        await self._group.run(write)
 
     async def _profile_assignment(
         self,
