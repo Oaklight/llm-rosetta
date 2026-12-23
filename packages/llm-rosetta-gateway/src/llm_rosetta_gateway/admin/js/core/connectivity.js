@@ -77,7 +77,8 @@ function _paint() {
   const badge = _el('connectivityStatusBadge');
   if (badge) {
     badge.textContent = statusText;
-    badge.dataset.state = status.status || 'disabled';
+    const tag = badge.closest('.connectivity-state');
+    if (tag) tag.dataset.state = status.status || 'disabled';
   }
   const providerName = _el('connectivityStatusProvider');
   if (providerName) providerName.textContent = status.provider || cfg.provider || 'none';
@@ -113,6 +114,12 @@ function _paint() {
     if (el) el.value = value == null ? '' : String(value);
   };
   set('connectivityBinary', opts.binary);
+  const binaryInput = _el('connectivityBinary');
+  if (binaryInput) {
+    binaryInput.placeholder = view.cloudflared
+      ? t('placeholder.connectivityBinaryResolved', { path: view.cloudflared })
+      : t('placeholder.connectivityBinary');
+  }
   set('connectivityTimeout', opts.timeout);
   set('connectivityProxy', opts.proxy);
   set('connectivityHostname', opts.hostname);
