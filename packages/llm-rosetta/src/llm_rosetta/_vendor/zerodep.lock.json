@@ -1,5 +1,5 @@
 {
-  "generated_by": "zerodep 2026.10.24",
+  "generated_by": "zerodep 2026.12.13",
   "lock_version": 1,
   "modules": {
     "profiler": {
@@ -28,15 +28,15 @@
     },
     "yaml": {
       "files": {
-        "yaml.py": "5433d7b3580b112ade9e1777d18e40d2a27fa4258818c10cd64fb7803934d0e9"
+        "yaml.py": "7f093ec0e6c7f6bd2c88b5029cb02f9f585459d10eee025aa05bda496d129b49"
       },
       "requested": true,
-      "upstream_hash": "0b5ac3e3980f027dbf90f8516a4c465f5b49d9250a0164f4b0696b586d9e7b78",
-      "version": "0.4.0"
+      "upstream_hash": "fbeea9731fe207bbcbe622334d1ba43562ec22e3cceb701ffca5cf233eb23a12",
+      "version": "0.4.6"
     }
   },
   "source": {
-    "ref": "v2026.11.30",
+    "ref": "v2026.12.18",
     "repo": "Oaklight/zerodep"
   }
 }
