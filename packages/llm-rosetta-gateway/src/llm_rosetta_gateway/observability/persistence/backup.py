@@ -52,9 +52,24 @@ class _BackupMixin(_StoreState):
             except OSError:
                 pass
 
+    def _sweep_stale_tmp(self) -> None:
+        """Remove copies a crash left behind.
+
+        A copy still being written has a fresh mtime, so only a ``.tmp`` that
+        has not changed for an hour is an orphan.
+        """
+        cutoff = time.time() - 3600
+        for stale in self._backup_dir.glob("*.db.tmp"):
+            try:
+                if stale.stat().st_mtime < cutoff:
+                    stale.unlink()
+            except OSError:
+                pass
+
     def _backup_target(self, prefix: str, label: str = "") -> tuple[Path, Path]:
         """The final and the in-progress path of a new backup."""
         self._backup_dir.mkdir(parents=True, exist_ok=True)
+        self._sweep_stale_tmp()
         ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         base = f"{prefix}{label}{ts}"
         final = self._backup_dir / f"{base}.db"
@@ -125,7 +140,8 @@ class _BackupMixin(_StoreState):
 
         The snapshot is ``VACUUM INTO`` from a read-only connection: one read
         transaction, so a consistent image, and in WAL mode it never blocks the
-        writer.  ``quick_check`` then runs on the *copy*, so the integrity scan
+        writer.  (It does hold the WAL open for its duration, so a checkpoint
+        cannot truncate until it ends, and it shares the disk with the writer.)  ``quick_check`` then runs on the *copy*, so the integrity scan
         costs the live connections nothing.  A snapshot that fails the check
         is discarded and the earlier backups are left alone.
 
@@ -169,6 +185,7 @@ class _BackupMixin(_StoreState):
             raise sqlite3.OperationalError("interrupted")
         src = sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True)
         self._snapshot_conn = src
+        src.set_progress_handler(self._snapshot_should_stop, 1000)
         try:
             src.execute("VACUUM INTO ?", (str(dest),))
         finally:
@@ -178,12 +195,22 @@ class _BackupMixin(_StoreState):
             raise sqlite3.OperationalError("interrupted")
         copy = sqlite3.connect(str(dest))
         self._snapshot_conn = copy
+        copy.set_progress_handler(self._snapshot_should_stop, 1000)
         try:
             row = copy.execute("PRAGMA quick_check").fetchone()
         finally:
             self._snapshot_conn = None
             copy.close()
         return str(row[0]) if row else "no result"
+
+    def _snapshot_should_stop(self) -> int:
+        """Progress-handler callback: non-zero aborts the running statement.
+
+        ``Connection.interrupt`` only reaches a statement that is already
+        running; polling the flag also covers a stop that arrives just before
+        the statement starts.
+        """
+        return 1 if self._snapshot_stop.is_set() else 0
 
     def _interrupt_snapshot(self) -> None:
         """Abort a snapshot in progress (shutdown); its thread cleans up."""
@@ -199,15 +226,18 @@ class _BackupMixin(_StoreState):
         """Background task: a scheduled backup when one is due."""
         await asyncio.sleep(_BACKUP_INITIAL_DELAY)
         while True:
+            failed = False
             try:
-                await self.scheduled_backup()
+                failed = (await self.scheduled_backup())["status"] == "failed"
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                failed = True
                 logger.warning("Periodic backup error: %s", exc)
-            await asyncio.sleep(
-                max(60.0, min(self._backup_wait(), _BACKUP_POLL_INTERVAL))
-            )
+            # A failure leaves no new file, so the store still looks due; wait
+            # a full poll rather than repeating a heavy copy every minute.
+            delay = _BACKUP_POLL_INTERVAL if failed else self._backup_wait()
+            await asyncio.sleep(max(60.0, min(delay, _BACKUP_POLL_INTERVAL)))
 
     def start_backup_task(self) -> None:
         """Start the scheduled backup task (a no-op when disabled)."""
