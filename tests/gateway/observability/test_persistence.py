@@ -1013,3 +1013,59 @@ class TestScheduledBackupShutdown:
         await pm.close()
         backups = tmp_path / "backups"
         assert not backups.exists() or not list(backups.iterdir())
+
+
+class TestScheduledBackupRobustness:
+    async def test_failed_backup_waits_a_full_poll_before_retrying(
+        self, tmp_path, monkeypatch
+    ):
+        import asyncio
+
+        from llm_rosetta_gateway.observability.persistence import backup
+
+        monkeypatch.setattr(backup, "_BACKUP_INITIAL_DELAY", 0)
+        sleeps: list[float] = []
+        real_sleep = asyncio.sleep
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            await real_sleep(0.01 if delay == 0 else 5)
+
+        monkeypatch.setattr(backup.asyncio, "sleep", fake_sleep)
+        monkeypatch.setattr(
+            PersistenceManager, "_sync_snapshot", lambda self, dest: "corrupt"
+        )
+        pm = await PersistenceManager.create(str(tmp_path))
+        pm.start_backup_task()
+        for _ in range(100):
+            await real_sleep(0.02)
+            if len(sleeps) >= 2:
+                break
+        await pm.close()
+        assert sleeps[1] == backup._BACKUP_POLL_INTERVAL
+
+    async def test_stop_flag_set_before_the_statement_starts_aborts_it(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.scheduled_backup(force=True)  # something to copy
+        pm._snapshot_stop.set()  # a shutdown that lands before the statement
+        with pytest.raises(Exception, match="interrupted"):
+            pm._sync_snapshot(tmp_path / "x.db.tmp")
+        await pm.close()
+
+    async def test_orphaned_tmp_copies_are_swept(self, tmp_path):
+        import os
+        import time
+
+        pm = await PersistenceManager.create(str(tmp_path))
+        backups = tmp_path / "backups"
+        backups.mkdir()
+        stale = backups / "gateway-20200101-000000.db.tmp"
+        fresh = backups / "gateway-20991231-000000.db.tmp"
+        stale.write_bytes(b"x")
+        fresh.write_bytes(b"x")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+        await pm.scheduled_backup(force=True)
+        assert not stale.exists()
+        assert fresh.exists()  # could be a copy in progress
+        await pm.close()
