@@ -289,6 +289,19 @@ class LifecycleContext:
             self._fold_current_attempt("started")
             self._attempt_phase = "outcome"
 
+    def note_attempt_fact(self, fact: str) -> None:
+        """Record attempt evidence without settling route breaker admission.
+
+        Auxiliary calls such as token preflight did not acquire the route's
+        reservation.  They may prove work started, or preserve possible work as
+        unknown, but must never release or settle that reservation.
+        """
+        if fact not in ("not_started", "started", "unknown"):
+            fact = "unknown"
+        if self._attempt_phase == "entered":
+            self._fold_current_attempt(fact)
+            self._attempt_phase = "outcome" if fact == "started" else "idle"
+
     def finish_attempt(self, status: int, *, outcome: bool = False) -> None:
         """Settle one admission using the upstream, not request, ledger.
 
@@ -391,6 +404,13 @@ def finish_attempt(status: int) -> None:
     ctx = current_lifecycle()
     if ctx is not None:
         ctx.finish_attempt(status, outcome=True)
+
+
+def note_attempt_fact(fact: str) -> None:
+    """Record auxiliary attempt evidence without consuming breaker admission."""
+    ctx = current_lifecycle()
+    if ctx is not None:
+        ctx.note_attempt_fact(fact)
 
 
 def note_upstream_started() -> None:
