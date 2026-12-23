@@ -914,6 +914,7 @@ async def run_gateway(
     persistence = getattr(app, "persistence", None)
     if persistence is not None:
         persistence.start_wal_task()
+        persistence.start_backup_task()
 
     logger.info(
         "Periodic cleanup armed (interval=%ds, initial_delay=%ds)",

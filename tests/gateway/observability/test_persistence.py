@@ -500,45 +500,277 @@ class TestWALCheckpoint:
         assert pm._wal_task is None
 
 
-class TestBackupAndIntegrity:
-    async def test_backup_created_on_open(self, tmp_path):
-        pm = await PersistenceManager.create(str(tmp_path))
-        await pm.close()
-        # Re-open: should create a backup of existing DB
-        pm2 = await PersistenceManager.create(str(tmp_path))
-        backup_dir = tmp_path / "backups"
-        assert backup_dir.exists()
-        backups = list(backup_dir.glob("gateway-*.db"))
-        assert len(backups) == 1
-        assert backups[0].stat().st_size > 0
-        await pm2.close()
+def _downgrade(tmp_path, to_version):
+    """Make a closed store look like it was last migrated at *to_version*."""
+    import sqlite3
 
-    async def test_backup_keeps_max_copies(self, tmp_path):
-        # Create initial DB
+    conn = sqlite3.connect(str(tmp_path / "gateway.db"))
+    conn.execute("DELETE FROM schema_version WHERE version > ?", (to_version,))
+    conn.commit()
+    conn.close()
+
+
+def _version(path):
+    import sqlite3
+
+    conn = sqlite3.connect(str(path))
+    try:
+        return conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+    finally:
+        conn.close()
+
+
+class TestStartupBackupPolicy:
+    async def test_current_store_restart_does_no_backup_or_scan(
+        self, tmp_path, monkeypatch
+    ):
         pm = await PersistenceManager.create(str(tmp_path))
         await pm.close()
-        # Re-open 5 times to create 5 backups
+
+        def boom(*_a, **_k):
+            raise AssertionError("a current store must not be copied or scanned")
+
+        monkeypatch.setattr(PersistenceManager, "_sync_backup", boom)
+        monkeypatch.setattr(PersistenceManager, "_sync_snapshot", boom)
+        pm2 = await PersistenceManager.create(str(tmp_path))
+        await pm2.close()
+        assert not (tmp_path / "backups").exists()
+
+    async def test_fresh_store_has_no_backup(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        assert not (tmp_path / "backups").exists()
+        await pm.close()
+
+    async def test_migration_is_backed_up_before_it_writes(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        _downgrade(tmp_path, 3)
+        pm2 = await PersistenceManager.create(str(tmp_path))
+        await pm2.close()
+        backups = list((tmp_path / "backups").glob("premigrate-v3-*.db"))
+        assert len(backups) == 1
+        assert _version(backups[0]) == 3  # the copy predates the migration
+        assert _version(tmp_path / "gateway.db") == (
+            PersistenceManager.expected_schema_version()
+        )
+
+    async def test_failed_backup_blocks_the_migration(self, tmp_path, monkeypatch):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        _downgrade(tmp_path, 3)
+
+        def fail(self, dest):
+            dest.write_bytes(b"partial")
+            raise OSError("disk full")
+
+        monkeypatch.setattr(PersistenceManager, "_sync_backup", fail)
+        with pytest.raises(OSError, match="disk full"):
+            await PersistenceManager.create(str(tmp_path))
+        assert _version(tmp_path / "gateway.db") == 3
+        names = [p.name for p in (tmp_path / "backups").iterdir()]
+        assert names == []  # no partial file is left looking like a backup
+
+    async def test_failed_backup_keeps_earlier_backups(self, tmp_path, monkeypatch):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        _downgrade(tmp_path, 3)
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        before = sorted((tmp_path / "backups").iterdir())
+        _downgrade(tmp_path, 3)
+        monkeypatch.setattr(
+            PersistenceManager,
+            "_sync_backup",
+            lambda self, dest: (_ for _ in ()).throw(OSError("nope")),
+        )
+        with pytest.raises(OSError):
+            await PersistenceManager.create(str(tmp_path))
+        assert sorted((tmp_path / "backups").iterdir()) == before
+
+    async def test_missing_version_table_is_legacy(self, tmp_path):
+        import sqlite3
+
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        conn = sqlite3.connect(str(tmp_path / "gateway.db"))
+        conn.execute("DROP TABLE schema_version")
+        conn.commit()
+        conn.close()
+        pm2 = await PersistenceManager.create(str(tmp_path))
+        await pm2.close()
+        assert len(list((tmp_path / "backups").glob("premigrate-v0-*.db"))) == 1
+
+    async def test_backup_false_skips_the_copy(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        _downgrade(tmp_path, 3)
+        pm2 = await PersistenceManager.create(str(tmp_path), backup=False)
+        await pm2.close()
+        assert not (tmp_path / "backups").exists()
+
+    async def test_unreadable_store_is_refused_untouched(self, tmp_path):
+        db = tmp_path / "gateway.db"
+        db.write_bytes(b"this is not a sqlite database" * 100)
+        before = db.read_bytes()
+        with pytest.raises(RuntimeError, match="cannot read"):
+            await PersistenceManager.create(str(tmp_path))
+        assert db.read_bytes() == before
+        assert not (tmp_path / "backups").exists()
+
+    async def test_legacy_files_on_existing_store_are_backed_up(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        (tmp_path / "metrics.json").write_text("{}")
+        pm2 = await PersistenceManager.create(str(tmp_path))
+        await pm2.close()
+        assert len(list((tmp_path / "backups").glob("premigrate-*.db"))) == 1
+
+
+class TestInspectStore:
+    def _inspect(self, tmp_path):
+        from llm_rosetta_gateway.observability.persistence.store_state import (
+            inspect_store,
+        )
+
+        return inspect_store(
+            tmp_path / "gateway.db", PersistenceManager.expected_schema_version()
+        )
+
+    async def test_states(self, tmp_path):
+        from llm_rosetta_gateway.observability.persistence.store_state import (
+            StoreState,
+        )
+
+        assert self._inspect(tmp_path).state is StoreState.FRESH
+        (tmp_path / "gateway.db").write_bytes(b"")
+        assert self._inspect(tmp_path).state is StoreState.FRESH
+        (tmp_path / "gateway.db").unlink()
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        assert self._inspect(tmp_path).state is StoreState.CURRENT
+        _downgrade(tmp_path, 3)
+        found = self._inspect(tmp_path)
+        assert (found.state, found.version) == (StoreState.LEGACY, 3)
+        _downgrade(tmp_path, 0)
+        assert self._inspect(tmp_path).state is StoreState.LEGACY
+        import sqlite3
+
+        conn = sqlite3.connect(str(tmp_path / "gateway.db"))
+        conn.execute("INSERT INTO schema_version VALUES (999, 'x')")
+        conn.commit()
+        conn.close()
+        assert self._inspect(tmp_path).state is StoreState.NEWER
+
+    def test_wal_only_version_is_read_without_writing(self, tmp_path):
+        import sqlite3
+
+        from llm_rosetta_gateway.observability.persistence.store_state import (
+            StoreState,
+        )
+
+        db = tmp_path / "gateway.db"
+        writer = sqlite3.connect(str(db))
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE request_log (id TEXT)")
+        writer.execute("CREATE TABLE schema_version (version INTEGER, applied_at TEXT)")
+        writer.execute("INSERT INTO schema_version VALUES (2, 'x')")
+        writer.commit()
+        wal = tmp_path / "gateway.db-wal"
+        assert wal.stat().st_size > 0
+        main_before = db.stat().st_size
+        wal_before = wal.stat().st_size
+        found = self._inspect(tmp_path)
+        assert (found.state, found.version) == (StoreState.LEGACY, 2)
+        assert db.stat().st_size == main_before
+        assert wal.stat().st_size == wal_before
+        writer.close()
+
+
+class TestScheduledBackup:
+    async def test_snapshot_is_checked_and_recent_one_skips(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        first = await pm.scheduled_backup()
+        assert first["status"] == "ok"
+        assert first["integrity"] == "ok"
+        assert _version(first["path"]) == PersistenceManager.expected_schema_version()
+        assert (await pm.scheduled_backup())["status"] == "skipped"
+        assert len(list((tmp_path / "backups").glob("gateway-*.db"))) == 1
+        await pm.close()
+
+    async def test_unchanged_store_is_not_copied_again(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path), backup_interval=1)
+        assert (await pm.scheduled_backup())["status"] == "ok"
+        import os
+        import time
+
+        for p in (tmp_path / "backups").glob("gateway-*.db"):
+            old = time.time() - 100
+            os.utime(p, (old, old))
+        for p in tmp_path.glob("gateway.db*"):
+            os.utime(p, (old - 100, old - 100))
+        assert (await pm.scheduled_backup())["status"] == "skipped"
+        await pm.close()
+
+    async def test_rotation_keeps_newest_copies_only(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        for _ in range(5):
+            assert (await pm.scheduled_backup(force=True))["status"] == "ok"
+        assert len(list((tmp_path / "backups").glob("gateway-*.db"))) == 3
+        assert not list((tmp_path / "backups").glob("*.tmp"))
+        await pm.close()
+
+    async def test_failed_integrity_keeps_good_backups(self, tmp_path, monkeypatch):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.scheduled_backup(force=True)
+        good = sorted((tmp_path / "backups").iterdir())
+        monkeypatch.setattr(
+            PersistenceManager, "_sync_snapshot", lambda self, dest: "row 1 corrupt"
+        )
+        result = await pm.scheduled_backup(force=True)
+        assert result["status"] == "failed"
+        assert sorted((tmp_path / "backups").iterdir()) == good
+        await pm.close()
+
+    async def test_does_not_touch_premigration_backups(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path))
+        await pm.close()
+        _downgrade(tmp_path, 3)
+        pm = await PersistenceManager.create(str(tmp_path))
+        for _ in range(5):
+            await pm.scheduled_backup(force=True)
+        assert len(list((tmp_path / "backups").glob("premigrate-*.db"))) == 1
+        await pm.close()
+
+    async def test_task_runs_after_delay_and_stops_cleanly(self, tmp_path, monkeypatch):
         import asyncio
 
-        for _ in range(5):
-            await asyncio.sleep(0.01)  # ensure unique timestamps
-            pm = await PersistenceManager.create(str(tmp_path))
-            await pm.close()
-        backup_dir = tmp_path / "backups"
-        backups = list(backup_dir.glob("gateway-*.db"))
-        assert len(backups) <= 3  # _BACKUP_MAX_KEEP
+        from llm_rosetta_gateway.observability.persistence import backup
 
-    async def test_integrity_check_passes_on_new_db(self, tmp_path):
+        monkeypatch.setattr(backup, "_BACKUP_INITIAL_DELAY", 0.05)
         pm = await PersistenceManager.create(str(tmp_path))
+        pm.start_backup_task()
+        assert not (tmp_path / "backups").exists()  # nothing at readiness
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if list((tmp_path / "backups").glob("gateway-*.db")):
+                break
+        assert list((tmp_path / "backups").glob("gateway-*.db"))
         await pm.close()
-        # Re-open triggers integrity check
-        pm2 = await PersistenceManager.create(str(tmp_path))
-        await pm2.close()  # no error = integrity ok
+        assert pm._backup_task is None
 
-    async def test_no_backup_on_fresh_db(self, tmp_path):
+    async def test_close_cancels_task_before_it_starts(self, tmp_path):
         pm = await PersistenceManager.create(str(tmp_path))
-        backup_dir = tmp_path / "backups"
-        assert not backup_dir.exists()
+        pm.start_backup_task()
+        assert pm._backup_task is not None
+        await pm.close()
+        assert pm._backup_task is None
+        assert not (tmp_path / "backups").exists()
+
+    async def test_interval_zero_disables_the_task(self, tmp_path):
+        pm = await PersistenceManager.create(str(tmp_path), backup_interval=0)
+        pm.start_backup_task()
+        assert pm._backup_task is None
         await pm.close()
 
 
@@ -749,3 +981,35 @@ class TestUsageByModel:
         windows = (await pm.query_usage_by_model())["groups"][0]["windows"]
         assert windows["24h"]["total_tokens"] == 100
         assert windows["7d"]["total_tokens"] == 107
+
+
+class TestScheduledBackupShutdown:
+    async def test_close_interrupts_a_running_snapshot_and_removes_its_file(
+        self, tmp_path
+    ):
+        import asyncio
+        import threading
+
+        pm = await PersistenceManager.create(str(tmp_path))
+        started = threading.Event()
+        real = PersistenceManager._sync_snapshot
+
+        def slow(self, dest):
+            started.set()
+            while not self._snapshot_stop.wait(0.01):
+                pass
+            return real(self, dest)  # raises: the stop flag is set
+
+        PersistenceManager._sync_snapshot = slow
+        try:
+            task = asyncio.create_task(pm.scheduled_backup(force=True))
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            PersistenceManager._sync_snapshot = real
+        await pm.close()
+        backups = tmp_path / "backups"
+        assert not backups.exists() or not list(backups.iterdir())
