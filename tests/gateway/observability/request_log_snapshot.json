@@ -21,7 +21,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_0/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v1 applied",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
@@ -41,11 +40,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_0/backups/premigrate-v0-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_0/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -457,7 +455,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_1/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -476,11 +473,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_1/backups/premigrate-v1-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_1/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -883,7 +879,6 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_10/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
    "INFO Migration v13 applied",
@@ -893,11 +888,10 @@
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_10/backups/premigrate-v10-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_10/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -1299,7 +1293,6 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_11/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v12 applied",
    "INFO Migration v13 applied",
    "INFO Migration v14 applied",
@@ -1308,11 +1301,10 @@
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_11/backups/premigrate-v11-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_11/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -1713,7 +1705,6 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_12/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v13 applied",
    "INFO Migration v14 applied",
    "INFO Migration v15 applied",
@@ -1721,11 +1712,10 @@
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_12/backups/premigrate-v12-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_12/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -2125,18 +2115,16 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_13/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v14 applied",
    "INFO Migration v15 applied",
    "INFO Migration v16 applied",
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_13/backups/premigrate-v13-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_13/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -2535,17 +2523,15 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_14/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v15 applied",
    "INFO Migration v16 applied",
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_14/backups/premigrate-v14-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_14/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -2943,16 +2929,14 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_15/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v16 applied",
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_15/backups/premigrate-v15-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_15/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -3349,15 +3333,13 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_16/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_16/backups/premigrate-v16-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_16/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -3753,14 +3735,12 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_17/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_17/backups/premigrate-v17-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_17/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -4155,13 +4135,11 @@
   "log_first_open": [
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_18/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_18/backups/premigrate-v18-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_18/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -4555,12 +4533,10 @@
  "at_19": {
   "log_first_open": [
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_19/backups/gateway-<ts>.db (<size> MB)",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_19/backups/premigrate-v19-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_19/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -4971,7 +4947,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_2/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -4989,11 +4964,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_2/backups/premigrate-v2-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_2/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -5385,12 +5359,8 @@
   "schema_version": 20
  },
  "at_20": {
-  "log_first_open": [
-   "INFO Database backup created: <store-root>/at_20/backups/gateway-<ts>.db (<size> MB)"
-  ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_20/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_first_open": [],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -5800,7 +5770,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_3/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -5817,11 +5786,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_3/backups/premigrate-v3-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_3/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -6230,7 +6198,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_4/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -6246,11 +6213,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_4/backups/premigrate-v4-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_4/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -6658,7 +6624,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_5/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -6673,11 +6638,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_5/backups/premigrate-v5-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_5/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -7084,7 +7048,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_6/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -7098,11 +7061,10 @@
    "INFO Migration v20 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_6/backups/premigrate-v6-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_6/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -7508,7 +7470,6 @@
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_7/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -7521,11 +7482,10 @@
    "INFO Migration v19 applied",
    "INFO Migration v20 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_7/backups/premigrate-v7-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_7/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -7930,7 +7890,6 @@
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/at_8/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -7942,11 +7901,10 @@
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
    "INFO Migration v20 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/at_8/backups/premigrate-v8-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_8/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -8350,7 +8308,6 @@
    "INFO Applying migration v18: add batch_client_jobs so a cross-dialect batch keeps its client-to-upstream mapping",
    "INFO Applying migration v19: let a batch be emulated by a gateway job, item by item",
    "INFO Applying migration v20: add monitor_rollup so monitor charts never scan the request log",
-   "INFO Database backup created: <store-root>/at_9/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -8361,11 +8318,10 @@
    "INFO Migration v17 applied",
    "INFO Migration v18 applied",
    "INFO Migration v19 applied",
-   "INFO Migration v20 applied"
+   "INFO Migration v20 applied",
+   "INFO Pre-migration backup created: <store-root>/at_9/backups/premigrate-v9-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/at_9/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -8799,9 +8755,7 @@
    "INFO Migration v8 applied",
    "INFO Migration v9 applied"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/fresh/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
@@ -9213,7 +9167,6 @@
    "INFO Applying migration v7: add request_log.request_id so an X-Request-Id resolves to a row",
    "INFO Applying migration v8: add request_log.ttft_ms so a stream's generation rate is measurable",
    "INFO Applying migration v9: rename request_log.model_type 'embedding' to 'embeddings'",
-   "INFO Database backup created: <store-root>/pre_registry/backups/gateway-<ts>.db (<size> MB)",
    "INFO Migration v10 applied",
    "INFO Migration v11 applied",
    "INFO Migration v12 applied",
@@ -9232,11 +9185,10 @@
    "INFO Migration v6 applied",
    "INFO Migration v7 applied",
    "INFO Migration v8 applied",
-   "INFO Migration v9 applied"
+   "INFO Migration v9 applied",
+   "INFO Pre-migration backup created: <store-root>/pre_registry/backups/premigrate-v0-<ts>.db (<size> MB)"
   ],
-  "log_second_open": [
-   "INFO Database backup created: <store-root>/pre_registry/backups/gateway-<ts>.db (<size> MB)"
-  ],
+  "log_second_open": [],
   "schema": {
    "columns": [
     [
