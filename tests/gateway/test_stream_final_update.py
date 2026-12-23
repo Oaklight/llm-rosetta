@@ -191,6 +191,104 @@ class TestFinalizeEntry:
         assert e is not None
         assert e["profile"] == {"x": 1}
 
+    async def test_a_profile_value_that_is_not_json_costs_only_its_key(self, pm):
+        """Old: ttft and usage landed even when the profile could not."""
+        await pm.insert_log_entries([_row(profile={"k": 1})])
+
+        await pm.finalize_entry(
+            "r1",
+            profile={"good": 1, "bad": {1, 2}},
+            ttft_ms=5.0,
+            usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+        )
+
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"k": 1, "good": 1}
+        assert e["ttft_ms"] == 5.0
+        assert e["total_tokens"] == 3
+
+    async def test_only_unserialisable_keys_still_write_ttft_and_usage(self, pm):
+        await pm.insert_log_entries([_row(profile={"k": 1})])
+
+        await pm.finalize_entry(
+            "r1",
+            profile={"bad": object()},
+            ttft_ms=5.0,
+            usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+        )
+
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"k": 1}
+        assert e["ttft_ms"] == 5.0
+        assert e["output_tokens"] == 2
+
+    async def test_a_build_without_json_functions_merges_in_python(self, pm):
+        """The ``json_set`` failure retries as one Python-merged statement."""
+        from llm_rosetta_gateway._vendor import aiosqlite
+
+        await pm.insert_log_entries([_row(profile={"a": 1})])
+        real = pm._conn.execute
+        refused = []
+
+        async def execute(sql, *args, **kwargs):
+            if "json_set" in sql:
+                refused.append(sql)
+                raise aiosqlite.OperationalError("no such function: json_set")
+            return await real(sql, *args, **kwargs)
+
+        pm._conn.execute = execute  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+        commits = _count_commits(pm)
+
+        await pm.finalize_entry(
+            "r1",
+            profile={"b": 2},
+            ttft_ms=7.5,
+            usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+        )
+
+        assert len(refused) == 1
+        assert commits[0] == 1
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"a": 1, "b": 2}
+        assert e["ttft_ms"] == 7.5
+        assert e["total_tokens"] == 3
+
+    async def test_a_json_free_build_that_still_fails_raises(self, pm):
+        """The retry happens once; a second failure is not swallowed."""
+        from llm_rosetta_gateway._vendor import aiosqlite
+
+        await pm.insert_log_entries([_row()])
+
+        async def execute(sql, *args, **kwargs):
+            raise aiosqlite.OperationalError("json is broken, so is the disk")
+
+        pm._conn.execute = execute  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+
+        with pytest.raises(aiosqlite.OperationalError):
+            await pm.finalize_entry("r1", profile={"a": 1})
+
+    async def test_a_stream_that_reports_only_output_tokens_is_recorded(self, pm):
+        """Before: the three-argument ``update_usage`` raised ``TypeError`` for
+        this usage (no input count), the stream's best-effort ``except``
+        swallowed it, and the row kept NULL token columns although the
+        metrics counter had counted them.  Now the row carries them."""
+        from llm_rosetta.contracts.usage import usage_columns
+
+        columns = usage_columns({"completion_tokens": 5})
+        assert "input_tokens" not in columns
+        await pm.insert_log_entries([_row()])
+
+        await pm.finalize_entry("r1", usage=columns)
+
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["output_tokens"] == 5
+        assert e["total_tokens"] == 5
+        assert "input_tokens" not in e
+
     async def test_update_entry_profile_is_the_profile_only_form(self, pm):
         await pm.insert_log_entries([_row(profile={"a": 1})])
         await pm.update_entry_profile("r1", {"b": 2})
@@ -289,7 +387,8 @@ class _Stream:
 
 def _processor():
     processor = MagicMock()
-    processor.process_chunk.return_value = []
+    # One event per chunk, so a consumer sees output while the stream runs.
+    processor.process_chunk.return_value = [{"e": 1}]
     processor.get_accumulated_usage.return_value = {
         "prompt_tokens": 10,
         "completion_tokens": 5,
@@ -318,7 +417,7 @@ def _generator(stream, log, entry_id):
         stream=stream,
         processor=_processor(),
         model="m",
-        format_sse=lambda event: "",
+        format_sse=lambda event: "x",
         entry_id=entry_id,
         request_log=log,
     )
@@ -373,8 +472,10 @@ class TestStreamEndings:
         assert commits[0] == 1
         e = await pm.get_log_entry(entry_id)
         assert e is not None
-        assert e["profile"]["stream_chunks"] >= 1
-        assert "ttft_ms" in e
+        # Left after the first chunk's event: one chunk seen, not complete.
+        assert e["profile"]["stream_chunks"] == 1
+        assert e["profile"]["stream_complete"] is True
+        assert e["ttft_ms"] == e["profile"]["stream_ttfb_ms"]
 
     async def test_a_stream_with_no_chunks_leaves_the_ttft_column_empty(self, pm):
         log, entry_id = await _logged(pm)
@@ -435,7 +536,7 @@ class TestStreamEndings:
                 stream=_Stream([{"a": 1}]),
                 processor=_processor(),
                 model="m",
-                format_sse=lambda event: "",
+                format_sse=lambda event: "x",
                 entry_id="entry-1",
                 request_log=log,
                 metrics=metrics,
