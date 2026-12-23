@@ -50,7 +50,12 @@ print("| cell | n | " + " | ".join(f"{m} base→opt" for m, _ in metrics) + " |"
 print("|" + "---|" * (len(metrics) + 2))
 for c in sorted(cells, key=key):
     b = cells[c].get("base", [])
-    o = cells[c].get("opt", []) or cells[c].get("opt3", []) or cells[c].get("opt4", [])
+    o = (
+        cells[c].get("opt", [])
+        or cells[c].get("opt3", [])
+        or cells[c].get("opt4", [])
+        or cells[c].get("opt6", [])
+    )
     parts = []
     for _, f in metrics:
         parts.append(f"{med(b, f):.1f}→{med(o, f):.1f}")
