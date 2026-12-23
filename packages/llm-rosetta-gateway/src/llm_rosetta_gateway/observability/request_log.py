@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +20,23 @@ from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
 
 if TYPE_CHECKING:
     from .persistence import PersistenceManager
+
+
+#: The fields ``RequestLogEntry.to_dict`` always emits.  ``model_type`` is one
+#: because its column holds a value on every row.
+_ALWAYS_PRESENT = frozenset(
+    {
+        "id",
+        "timestamp",
+        "model",
+        "source_provider",
+        "target_provider",
+        "is_stream",
+        "status_code",
+        "duration_ms",
+        "model_type",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -142,46 +159,18 @@ class RequestLogEntry:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-serializable dict."""
-        d: dict[str, Any] = {
-            "id": self.id,
-            "timestamp": self.timestamp,
-            "model": self.model,
-            "source_provider": self.source_provider,
-            "target_provider": self.target_provider,
-            "is_stream": self.is_stream,
-            "status_code": self.status_code,
-            "duration_ms": self.duration_ms,
-            # Always present, unlike the optional counters: the column has a
-            # value on every row, so a dict without it would not be the row.
-            "model_type": self.model_type,
+        """Return a JSON-serializable dict.
+
+        Optional fields are absent, not null, when they were not measured: a
+        reader that sums a column must not count a row it cannot see.  The
+        always-present ones are those that have a value on every row, so a dict
+        without them would not be the row.
+        """
+        return {
+            f.name: value
+            for f in fields(self)
+            if (value := getattr(self, f.name)) is not None or f.name in _ALWAYS_PRESENT
         }
-        # Optional fields are absent, not null, when they were not measured:
-        # a reader that sums a column must not count a row it cannot see.
-        for key, value in (
-            ("error_detail", self.error_detail),
-            ("api_key_label", self.api_key_label),
-            ("target_provider_name", self.target_provider_name),
-            ("ttft_ms", self.ttft_ms),
-            ("client_ip", self.client_ip),
-            ("profile", self.profile),
-            ("input_tokens", self.input_tokens),
-            ("output_tokens", self.output_tokens),
-            ("total_tokens", self.total_tokens),
-            ("cache_read_tokens", self.cache_read_tokens),
-            ("cache_creation_tokens", self.cache_creation_tokens),
-            ("reasoning_tokens", self.reasoning_tokens),
-            ("api_key_bucket", self.api_key_bucket),
-            ("request_id", self.request_id),
-            ("user_agent", self.user_agent),
-            ("conversation_id", self.conversation_id),
-            ("upstream_model", self.upstream_model),
-            ("peer_ip", self.peer_ip),
-            ("forwarded_for", self.forwarded_for),
-        ):
-            if value is not None:
-                d[key] = value
-        return d
 
 
 def _match_status(status_code: int, status_filter: str) -> bool:
