@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import uuid
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
