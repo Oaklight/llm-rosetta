@@ -554,7 +554,7 @@ class TestTheDeadline:
         )
         assert isinstance(response, StreamingResponse)
         assert "hi" in str([part async for part in response._generator])
-        profile = log.update_profile.await_args.args[1]
+        profile = log.finalize_stream.await_args.kwargs["profile"]
         assert profile["stream_duration_ms"] >= profile["stream_ttfb_ms"] >= 90
 
     def test_a_stalled_lane_answers_504(self):

@@ -1,0 +1,400 @@
+"""A stream's final write-back is one statement and one commit.
+
+The row is written when the handler returns, before a stream's body runs.  What
+only the body knows (the stream metrics, the first-chunk time, the token usage)
+used to be written back as three ``UPDATE`` + ``commit`` units.  These tests pin
+that the one write sets the same columns the three did, leaves absent parts
+alone, and still lands on every way a stream can end.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+import pytest
+
+from llm_rosetta_gateway.observability import (
+    PersistenceManager,
+    RequestLog,
+    RequestLogEntry,
+)
+from llm_rosetta_gateway.proxy import _stream_event_generator
+
+
+@pytest.fixture()
+async def pm(tmp_path):
+    manager = await PersistenceManager.create(str(tmp_path))
+    yield manager
+    await manager.close()
+
+
+def _row(row_id: str = "r1", **extra):
+    row = {
+        "id": row_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "model": "m",
+        "source_provider": "s",
+        "target_provider": "t",
+        "is_stream": True,
+        "status_code": 200,
+        "duration_ms": 12.0,
+    }
+    row.update(extra)
+    return row
+
+
+def _count_commits(pm: PersistenceManager) -> list[int]:
+    """Wrap the writer connection's ``commit`` and count its calls."""
+    counter = [0]
+    real = pm._conn.commit
+
+    async def counting() -> None:
+        counter[0] += 1
+        await real()
+
+    pm._conn.commit = counting  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+    return counter
+
+
+class TestFinalizeEntry:
+    async def test_all_three_parts_are_one_commit(self, pm):
+        await pm.insert_log_entries([_row(profile={"a": 1})])
+        commits = _count_commits(pm)
+
+        await pm.finalize_entry(
+            "r1",
+            profile={"stream_duration_ms": 900.5, "stream_complete": True},
+            ttft_ms=88.25,
+            usage={
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "total_tokens": 15,
+                "cache_read_tokens": 3,
+            },
+        )
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {
+            "a": 1,
+            "stream_duration_ms": 900.5,
+            "stream_complete": True,
+        }
+        assert e["ttft_ms"] == 88.25
+        assert (e["input_tokens"], e["output_tokens"], e["total_tokens"]) == (10, 5, 15)
+        assert e["cache_read_tokens"] == 3
+        # A ledger column the usage did not name is NULL, as a first write
+        # would have left it (and the row omits a NULL optional field).
+        assert "cache_creation_tokens" not in e
+        assert "reasoning_tokens" not in e
+
+    async def test_an_absent_part_leaves_its_columns_alone(self, pm):
+        await pm.insert_log_entries(
+            [
+                _row(
+                    profile={"keep": True},
+                    ttft_ms=50.0,
+                    input_tokens=7,
+                    output_tokens=8,
+                    total_tokens=15,
+                )
+            ]
+        )
+
+        await pm.finalize_entry("r1", profile={"x": 1})
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"keep": True, "x": 1}
+        assert e["ttft_ms"] == 50.0
+        assert e["input_tokens"] == 7
+
+        await pm.finalize_entry("r1", ttft_ms=60.0)
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["ttft_ms"] == 60.0
+        assert e["profile"] == {"keep": True, "x": 1}
+        assert e["output_tokens"] == 8
+
+        await pm.finalize_entry(
+            "r1", usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3}
+        )
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["total_tokens"] == 3
+        assert e["ttft_ms"] == 60.0
+
+    async def test_nothing_to_write_is_not_a_commit(self, pm):
+        await pm.insert_log_entries([_row()])
+        commits = _count_commits(pm)
+
+        await pm.finalize_entry("r1")
+        await pm.finalize_entry("r1", profile={})
+
+        assert commits[0] == 0
+
+    async def test_a_missing_row_is_not_an_error_or_a_commit(self, pm):
+        commits = _count_commits(pm)
+
+        await pm.finalize_entry(
+            "nope",
+            profile={"a": 1},
+            ttft_ms=1.0,
+            usage={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        )
+        await pm.finalize_entry("nope", profile={"a\\b": float("nan")})
+
+        assert commits[0] == 0
+
+    @pytest.mark.parametrize(
+        "update",
+        [
+            {"a\\b": 1},  # a backslash in a key: SQLite's JSON path would unescape it
+            {'q"k': 1},
+            {"n": float("nan")},  # json() maps NaN to null; dict.update keeps it
+        ],
+    )
+    async def test_keys_the_json_path_cannot_carry_merge_in_python(self, pm, update):
+        await pm.insert_log_entries([_row(profile={"a": 1})])
+        commits = _count_commits(pm)
+
+        await pm.finalize_entry(
+            "r1",
+            profile=update,
+            ttft_ms=5.0,
+            usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+        )
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["ttft_ms"] == 5.0
+        assert e["total_tokens"] == 3
+        assert e["profile"]["a"] == 1
+        key = next(iter(update))
+        assert key in e["profile"]
+
+    async def test_a_non_object_stored_profile_starts_from_empty(self, pm):
+        await pm.insert_log_entries([_row()])
+        await pm._conn.execute(
+            "UPDATE request_log SET profile = '[1, 2]' WHERE id = 'r1'"
+        )
+        await pm._conn.commit()
+
+        await pm.finalize_entry("r1", profile={"x": 1})
+
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"x": 1}
+
+    async def test_update_entry_profile_is_the_profile_only_form(self, pm):
+        await pm.insert_log_entries([_row(profile={"a": 1})])
+        await pm.update_entry_profile("r1", {"b": 2})
+        e = await pm.get_log_entry("r1")
+        assert e is not None
+        assert e["profile"] == {"a": 1, "b": 2}
+
+
+class TestDurability:
+    """What a hard kill can lose is the final write, never the row."""
+
+    async def test_the_row_is_visible_before_and_the_final_state_after(self, tmp_path):
+        manager = await PersistenceManager.create(str(tmp_path))
+        try:
+            await manager.insert_log_entries([_row(output_tokens=None)])
+
+            def read() -> tuple:
+                # A separate process-level connection: only committed data shows.
+                conn = sqlite3.connect(str(manager.db_path))
+                try:
+                    return conn.execute(
+                        "SELECT ttft_ms, total_tokens, profile FROM request_log"
+                    ).fetchone()
+                finally:
+                    conn.close()
+
+            assert read() == (None, None, None)
+
+            await manager.finalize_entry(
+                "r1",
+                profile={"stream_complete": True},
+                ttft_ms=12.5,
+                usage={"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
+            )
+
+            ttft, total, profile = read()
+            assert (ttft, total) == (12.5, 3)
+            assert json.loads(profile) == {"stream_complete": True}
+        finally:
+            await manager.close()
+
+
+class TestInMemoryLog:
+    async def test_the_in_memory_log_takes_the_same_write(self):
+        log = RequestLog(persistence=None)
+        entry = RequestLogEntry.create(
+            model="m",
+            source_provider="s",
+            target_provider="t",
+            is_stream=True,
+            status_code=200,
+            duration_ms=5.0,
+            profile={"a": 1},
+        )
+        await log.add(entry)
+
+        await log.finalize_stream(
+            entry.id,
+            profile={"b": 2},
+            ttft_ms=3.14159,
+            usage={"input_tokens": 4, "output_tokens": 5, "total_tokens": 9},
+        )
+
+        got = await log.get_entry(entry.id)
+        assert got is not None
+        assert got["profile"] == {"a": 1, "b": 2}
+        assert got["ttft_ms"] == 3.14
+        assert got["total_tokens"] == 9
+
+
+class _Stream:
+    """An upstream stream that yields *chunks*, then ends or raises."""
+
+    status_code = 200
+
+    def __init__(self, chunks, error: BaseException | None = None):
+        self._chunks = list(chunks)
+        self._error = error
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self._chunks:
+            return self._chunks.pop(0)
+        if self._error is not None:
+            raise self._error
+        raise StopAsyncIteration
+
+
+def _processor():
+    processor = MagicMock()
+    processor.process_chunk.return_value = []
+    processor.get_accumulated_usage.return_value = {
+        "prompt_tokens": 10,
+        "completion_tokens": 5,
+        "total_tokens": 15,
+    }
+    return processor
+
+
+async def _logged(pm: PersistenceManager) -> tuple[RequestLog, str]:
+    log = RequestLog(persistence=pm)
+    entry = RequestLogEntry.create(
+        model="m",
+        source_provider="chat_completions",
+        target_provider="chat_completions",
+        is_stream=True,
+        status_code=200,
+        duration_ms=4.0,
+    )
+    await log.add(entry)
+    return log, entry.id
+
+
+def _generator(stream, log, entry_id):
+    return _stream_event_generator(
+        source_provider="chat_completions",
+        stream=stream,
+        processor=_processor(),
+        model="m",
+        format_sse=lambda event: "",
+        entry_id=entry_id,
+        request_log=log,
+    )
+
+
+class TestStreamEndings:
+    """Each way a stream ends writes its final state once."""
+
+    async def test_a_completed_stream(self, pm):
+        log, entry_id = await _logged(pm)
+        commits = _count_commits(pm)
+
+        async for _ in _generator(_Stream([{"a": 1}, {"a": 2}]), log, entry_id):
+            pass
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert e["profile"]["stream_complete"] is True
+        assert e["profile"]["stream_chunks"] == 2
+        assert e["profile"]["stream_ttfb_ms"] == e["ttft_ms"]
+        assert e["profile"]["stream_duration_ms"] >= e["ttft_ms"]
+        assert (e["input_tokens"], e["output_tokens"], e["total_tokens"]) == (10, 5, 15)
+
+    async def test_an_upstream_error_mid_stream(self, pm):
+        log, entry_id = await _logged(pm)
+        commits = _count_commits(pm)
+
+        with pytest.raises(RuntimeError):
+            async for _ in _generator(
+                _Stream([{"a": 1}], error=RuntimeError("boom")), log, entry_id
+            ):
+                pass
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert e["profile"]["stream_complete"] is False
+        assert e["profile"]["stream_error"] == "boom"
+        assert e["profile"]["stream_chunks"] == 1
+        assert e["total_tokens"] == 15
+
+    async def test_a_client_that_leaves_early(self, pm):
+        log, entry_id = await _logged(pm)
+        commits = _count_commits(pm)
+
+        generator = _generator(_Stream([{"a": 1}, {"a": 2}, {"a": 3}]), log, entry_id)
+        async for _ in generator:
+            break
+        await generator.aclose()
+
+        assert commits[0] == 1
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert e["profile"]["stream_chunks"] >= 1
+        assert "ttft_ms" in e
+
+    async def test_a_stream_with_no_chunks_leaves_the_ttft_column_empty(self, pm):
+        log, entry_id = await _logged(pm)
+
+        async for _ in _generator(_Stream([]), log, entry_id):
+            pass
+
+        e = await pm.get_log_entry(entry_id)
+        assert e is not None
+        assert "ttft_ms" not in e
+        assert "stream_ttfb_ms" not in e["profile"]
+        assert e["profile"]["stream_chunks"] == 0
+
+    async def test_a_write_that_fails_does_not_fail_the_response(self):
+        log = MagicMock()
+
+        async def refuse(*args, **kwargs):
+            raise RuntimeError("store is gone")
+
+        log.finalize_stream = refuse
+
+        out = [part async for part in _generator(_Stream([{"a": 1}]), log, "entry-1")]
+
+        assert out is not None

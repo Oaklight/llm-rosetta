@@ -828,36 +828,3 @@ class _UsageMixin(_StoreState):
             await self._conn.commit()
             logger.info("Backfilled the usage bucket of %d log rows", updated)
         return updated
-
-    @_serialised
-    async def update_entry_usage(
-        self,
-        entry_id: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        total_tokens: int | None,
-        *,
-        cache_read_tokens: int | None = None,
-        cache_creation_tokens: int | None = None,
-        reasoning_tokens: int | None = None,
-    ) -> None:
-        """Write back token usage for an existing log entry.
-
-        Used by the streaming path to record usage extracted from the
-        final stream event.
-        """
-        await self._conn.execute(
-            "UPDATE request_log SET input_tokens = ?, output_tokens = ?, "
-            "total_tokens = ?, cache_read_tokens = ?, "
-            "cache_creation_tokens = ?, reasoning_tokens = ? WHERE id = ?",
-            (
-                input_tokens,
-                output_tokens,
-                total_tokens,
-                cache_read_tokens,
-                cache_creation_tokens,
-                reasoning_tokens,
-                entry_id,
-            ),
-        )
-        await self._conn.commit()
