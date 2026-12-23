@@ -110,6 +110,12 @@ class LifecycleContext:
     #: ``unknown`` until a transport call is entered; this avoids attributing
     #: early local failures to a provider.  ``unknown`` never proves failure.
     upstream_attempt: str = "unknown"
+    #: Current transport-call phase.  Entry is tentative; an actual outcome is
+    #: folded into the request aggregate before another attempt can begin.
+    _attempt_phase: str = field(default="idle", repr=False)
+    #: Aggregate of earlier attempts, distinct from the current call.  ``none``
+    #: means no earlier call; ``unknown`` conservatively preserves possible work.
+    _prior_attempt: str = field(default="none", repr=False)
     #: Set when the request was refused by local lane capacity.
     local_capacity: bool = False
     #: Set when the caller's task was actually cancelled.  This does not prove
@@ -173,6 +179,10 @@ class LifecycleContext:
 
     def start_attempt(self, provider: str) -> Response | None:
         """Use the reservation, or acquire one for a same-provider retry."""
+        if self._attempt_phase in ("entered", "outcome"):
+            self._fold_current_attempt(
+                "started" if self._attempt_phase == "outcome" else "unknown"
+            )
         if self._reserved_for != provider and not self.reserve_attempt(provider):
             return self.breaker_rejection(provider)
         self._reserved_for = None
@@ -184,28 +194,56 @@ class LifecycleContext:
             self._breaker.release_unused_probe(self._probe)
         self._breaker = self._probe = self._reserved_for = None
 
+    def _fold_current_attempt(self, outcome: str) -> None:
+        """Fold the current call into the aggregate before starting another.
+
+        ``outcome`` is ``started`` for an actual non-local result, ``unknown``
+        when a call was entered but its result cannot be established, and
+        ``not_started`` only for positive proof that no work began.
+        """
+        if outcome not in ("not_started", "started", "unknown"):
+            outcome = "unknown"
+        if self._prior_attempt == "started" or outcome == "started":
+            self._prior_attempt = "started"
+        elif self._prior_attempt == "unknown" or outcome == "unknown":
+            self._prior_attempt = "unknown"
+        else:
+            self._prior_attempt = "not_started"
+        self._attempt_phase = "idle"
+        if self._prior_attempt == "started" or self.upstream_attempt == "started":
+            # Direct assignment is supported for embedders/tests that set the
+            # aggregate themselves; never downgrade positive evidence.
+            self._prior_attempt = "started"
+            self.upstream_attempt = "started"
+        elif self._prior_attempt == "not_started":
+            self.upstream_attempt = "not_started"
+        else:
+            self.upstream_attempt = "unknown"
+
     def note_local_capacity(
         self, facts: Mapping[str, Any], metrics: Any | None = None
     ) -> None:
-        """Record a local refusal and the lane's upstream-attempt fact.
+        """Merge one local refusal without erasing earlier attempt evidence.
 
-        ``not_started`` excludes this attempt from the upstream ledger.  A
-        started or unknown fact can only describe an earlier failover attempt;
-        it never turns the local refusal into provider failure evidence.
+        The lane fact describes only the current call.  Earlier failover work
+        remains sticky, while a tentative transport entry can still be proven
+        ``not_started`` by the lane.  ``unknown`` remains conservative: it may
+        follow process spawn and must not be reclassified as local-only.
         """
         self.local_capacity = True
         self.request_outcome = "local_capacity"
         attempt = facts.get("upstream_attempt", "unknown")
         if attempt not in ("not_started", "started", "unknown"):
             attempt = "unknown"
-        self.upstream_attempt = attempt
+        self._fold_current_attempt(attempt)
+        self._attempt_phase = "local_refused"
         self.profile = {
             **(self.profile or {}),
             "local_capacity": dict(facts),
             "request_outcome": self.request_outcome,
             "upstream_attempt": self.upstream_attempt,
         }
-        if attempt == "not_started":
+        if attempt == "not_started" and self._prior_attempt == "not_started":
             self.cancel_unsent_attempt()
         if metrics is not None and not self._local_capacity_counted:
             provider = str(facts.get("provider") or self.provider_name or "local")
@@ -213,14 +251,17 @@ class LifecycleContext:
             self._local_capacity_counted = True
 
     def note_upstream_started(self) -> None:
-        """Mark that a transport call was entered, without proving a send.
+        """Mark tentative entry into a transport call, not an upstream result.
 
-        This is deliberately weaker than a network-send assertion.  It keeps
-        quota accounting conservative while leaving provider attribution to the
-        attempt's actual result.
+        A following local ``not_started`` fact can still prove that no work
+        began.  Before another call starts, an unresolved entry is folded as
+        ``unknown`` so possible work is not silently discarded.
         """
-        if self.upstream_attempt == "unknown":
-            self.upstream_attempt = "started"
+        if self._attempt_phase in ("entered", "outcome"):
+            self._fold_current_attempt(
+                "started" if self._attempt_phase == "outcome" else "unknown"
+            )
+        self._attempt_phase = "entered"
 
     def note_abandoned(self) -> None:
         """Record host-observed abandonment, not task cancellation."""
@@ -242,7 +283,13 @@ class LifecycleContext:
             "cancelled": True,
         }
 
-    def finish_attempt(self, status: int) -> None:
+    def note_upstream_outcome(self) -> None:
+        """Record an actual non-local response from the current transport call."""
+        if self._attempt_phase == "entered":
+            self._fold_current_attempt("started")
+            self._attempt_phase = "outcome"
+
+    def finish_attempt(self, status: int, *, outcome: bool = False) -> None:
         """Settle one admission using the upstream, not request, ledger.
 
         A local-capacity row never proves provider failure.  For an abandoned
@@ -250,6 +297,15 @@ class LifecycleContext:
         the probe without recording success or failure.  Actual results keep
         their existing attribution.
         """
+        if outcome or self.request_outcome == "normal":
+            # A normal HTTP response is an actual route outcome, including a
+            # typed route that returns its upstream's 502 without calling the
+            # helper.  Cancellation/abandonment/local refusal is not promoted.
+            self.note_upstream_outcome()
+        elif self._attempt_phase == "entered":
+            # Final cleanup is not evidence of an upstream response.  Preserve
+            # possible work as unknown rather than promoting it to started.
+            self._fold_current_attempt("unknown")
         breaker, self._breaker = self._breaker, None
         if breaker is None:
             return
@@ -334,7 +390,7 @@ def finish_attempt(status: int) -> None:
     """Record a transport outcome before any other provider can be selected."""
     ctx = current_lifecycle()
     if ctx is not None:
-        ctx.finish_attempt(status)
+        ctx.finish_attempt(status, outcome=True)
 
 
 def note_upstream_started() -> None:

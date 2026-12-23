@@ -8,6 +8,7 @@ of the upstream quota/breaker/capacity accounting.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -433,6 +434,42 @@ class TestRebuildAccounting:
         assert metrics.by_local_capacity_provider == {"claude-school": 1}
 
 
+class TestAttemptRebuildEquivalence:
+    def test_started_local_refusal_rebuild_matches_live_accounting(self):
+        from llm_rosetta_gateway.observability.metrics import (
+            _RebuildAccumulator,
+            request_accounting,
+        )
+
+        profile = {
+            "request_outcome": "local_capacity",
+            "upstream_attempt": "started",
+            "local_capacity": {
+                "provider": "b",
+                "upstream_attempt": "not_started",
+            },
+        }
+        assert request_accounting(profile, 503) == (True, False, False)
+        acc = _RebuildAccumulator()
+        acc.add(
+            {
+                "model": "m",
+                "source_provider": "messages",
+                "target_provider": "messages",
+                "target_provider_name": "b",
+                "is_stream": False,
+                "status_code": 503,
+                "profile": profile,
+            }
+        )
+        rebuilt = MetricsCollector()
+        acc.apply(rebuilt)
+        assert rebuilt.total_requests == 1
+        assert rebuilt.total_errors == 0
+        assert rebuilt.total_local_capacity_refusals == 1
+        assert rebuilt.by_local_capacity_provider == {"b": 1}
+
+
 class TestGatewayAppDisconnect:
     async def test_dispatch_sets_the_predicate_on_the_request(self):
         from llm_rosetta_gateway.app.http_app import GatewayApp
@@ -710,24 +747,28 @@ class TestCancellationCleanupBound:
         assert len(rows) == 1
 
 
-class TestAttemptStateTransitions:
-    async def test_early_failure_is_not_attributed_to_provider(self):
+class TestAttemptStateRegression:
+    """Reproduce attempt-fact merging before changing its state model."""
+
+    def test_started_is_not_downgraded_by_a_later_local_fact(self):
         from llm_rosetta_gateway.proxy.lifecycle import LifecycleContext
 
-        config = _config()
-        ctx = LifecycleContext(
-            config=config,
-            app=SimpleNamespace(),
-            request_id="r",
-            entry_id="e",
-            model_type="llm",
-            body={},
-        )
-        assert ctx.upstream_attempt == "unknown"
-        ctx.request_outcome = "failed"
-        assert ctx.upstream_attempt == "unknown"
+        for fact in ("not_started", "unknown"):
+            ctx = LifecycleContext(
+                config=_config(),
+                app=SimpleNamespace(),
+                request_id="r",
+                entry_id="e",
+                model_type="llm",
+                body={},
+            )
+            ctx.upstream_attempt = "started"
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt=fact).as_profile()
+            )
+            assert ctx.upstream_attempt == "started", fact
 
-    async def test_transport_entry_marks_started_for_quota_conservation(self):
+    def test_tentative_transport_entry_does_not_erase_proven_not_started(self):
         from llm_rosetta_gateway.proxy.lifecycle import (
             LifecycleContext,
             _lifecycle_var,
@@ -745,6 +786,175 @@ class TestAttemptStateTransitions:
         token = _lifecycle_var.set(ctx)
         try:
             note_upstream_started()
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt="not_started").as_profile()
+            )
+            assert ctx.upstream_attempt == "not_started"
+        finally:
+            _lifecycle_var.reset(token)
+
+
+class TestAttemptStateMatrix:
+    def test_current_fact_merges_with_earlier_aggregate(self):
+        from llm_rosetta_gateway.proxy.lifecycle import LifecycleContext
+
+        expected = {
+            ("none", "not_started"): "not_started",
+            ("none", "unknown"): "unknown",
+            ("none", "started"): "started",
+            ("unknown", "not_started"): "unknown",
+            ("unknown", "unknown"): "unknown",
+            ("unknown", "started"): "started",
+            ("started", "not_started"): "started",
+            ("started", "unknown"): "started",
+            ("started", "started"): "started",
+        }
+        for (prior, fact), final in expected.items():
+            ctx = LifecycleContext(
+                config=_config(),
+                app=SimpleNamespace(),
+                request_id="r",
+                entry_id="e",
+                model_type="llm",
+                body={},
+            )
+            if prior != "none":
+                ctx._prior_attempt = prior
+                ctx.upstream_attempt = prior
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt=fact).as_profile()
+            )
+            assert ctx.upstream_attempt == final, (prior, fact)
+
+    def test_unresolved_entry_is_conserved_before_another_attempt(self):
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+            note_upstream_started,
+        )
+
+        ctx = LifecycleContext(
+            config=_config(),
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        token = _lifecycle_var.set(ctx)
+        try:
+            note_upstream_started()
+            note_upstream_started()
+            assert ctx.upstream_attempt == "unknown"
+            ctx.finish_attempt(200, outcome=True)
+            assert ctx.upstream_attempt == "started"
+        finally:
+            _lifecycle_var.reset(token)
+
+
+class TestTentativeEntryFinalization:
+    async def test_cancellation_after_entry_does_not_prove_started(self):
+        metrics = MetricsCollector()
+        rows: list[Any] = []
+
+        class _Log:
+            async def add(self, entry: Any) -> None:
+                rows.append(entry)
+
+            async def update_profile(self, *args: Any, **kwargs: Any) -> None:
+                return None
+
+        request = _request(_app(metrics))
+        from llm_rosetta_gateway.ops.base import OpsContext
+
+        request.app.ops_ctx = OpsContext(metrics=metrics, request_log=_Log())
+
+        async def handler(request: Any, config: Any) -> Any:
+            from llm_rosetta_gateway.proxy.lifecycle import note_upstream_started
+
+            note_upstream_started()
+            raise asyncio.CancelledError
+
+        with pytest.raises(asyncio.CancelledError):
+            await instrumented_handler(
+                request, _config(), handler, source_format="messages"
+            )
+        # Entry alone is not an actual outcome.  Cancellation remains possible
+        # work, but must not be promoted to proven started by final cleanup.
+        assert metrics.total_requests == 1
+        assert metrics.total_errors == 0
+        assert request.state.log_entry_id
+        assert len(rows) == 1
+        assert rows[0].profile["upstream_attempt"] == "unknown"
+        assert rows[0].profile["request_outcome"] == "cancelled"
+
+
+class TestFailoverCapacityMetrics:
+    async def test_real_attempt_then_local_refusal_conserves_one_request(self):
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            finish_attempt,
+            note_upstream_started,
+        )
+
+        metrics = MetricsCollector()
+        request = _request(_app(metrics))
+        request.state.is_disconnected = lambda: False
+
+        async def handler(request: Any, config: Any) -> Any:
+            # Model the settled real A attempt, then B's local admission.
+            note_upstream_started()
+            finish_attempt(429)
+            note_upstream_started()
+            raise LaneSaturatedError(
+                "full", provider="b", upstream_attempt="not_started"
+            )
+
+        response = await instrumented_handler(
+            request, _config(), handler, source_format="messages"
+        )
+        assert response.status_code == 503
+        assert metrics.total_requests == 1
+        assert metrics.total_errors == 0
+        assert metrics.total_local_capacity_refusals == 1
+
+
+class TestAttemptStateTransitions:
+    async def test_early_failure_is_not_attributed_to_provider(self):
+        from llm_rosetta_gateway.proxy.lifecycle import LifecycleContext
+
+        config = _config()
+        ctx = LifecycleContext(
+            config=config,
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        assert ctx.upstream_attempt == "unknown"
+        ctx.request_outcome = "failed"
+        assert ctx.upstream_attempt == "unknown"
+
+    async def test_transport_outcome_marks_started_for_quota_conservation(self):
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+            note_upstream_started,
+        )
+
+        ctx = LifecycleContext(
+            config=_config(),
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        token = _lifecycle_var.set(ctx)
+        try:
+            note_upstream_started()
+            assert ctx.upstream_attempt == "unknown"
+            ctx.finish_attempt(200, outcome=True)
             assert ctx.upstream_attempt == "started"
         finally:
             _lifecycle_var.reset(token)

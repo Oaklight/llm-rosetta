@@ -12,7 +12,7 @@ from llm_rosetta.contracts.usage import read_body_usage
 from ..observability.logging import (
     get_logger,
 )
-from .lifecycle import note_upstream_started
+from .lifecycle import finish_attempt, note_upstream_started
 from ..transport import (
     LaneAbandonedError,
     LaneSaturatedError,
@@ -98,6 +98,9 @@ async def _run_preflight(
             preflight_body,
             extra_headers=extra_headers,
         )
+        # Preflight has no normal proxy finish_attempt boundary.  Settle its
+        # actual response now so a later local refusal cannot erase this work.
+        finish_attempt(resp.status_code)
         if resp.is_error:
             logger.debug("Preflight request failed with status %d", resp.status_code)
             return None
@@ -112,5 +115,7 @@ async def _run_preflight(
         # had already refused or abandoned it.
         raise
     except Exception:
+        # Entered work with no established response remains possible work.
+        finish_attempt(500)
         logger.debug("Preflight request error", exc_info=True)
         return None

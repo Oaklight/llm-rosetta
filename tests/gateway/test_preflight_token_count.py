@@ -241,6 +241,112 @@ class TestRunPreflight:
                 )
             )
 
+    def test_successful_preflight_is_not_erased_by_later_local_refusal(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+            note_upstream_started,
+        )
+
+        transport = AsyncMock()
+        transport.send.return_value = UpstreamResponse(
+            status_code=200,
+            body={"usage": {"input_tokens": 3}},
+            raw_content=b"{}",
+        )
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        ctx = LifecycleContext(
+            config=GatewayConfig({"providers": {}, "models": {}}),
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        token = _lifecycle_var.set(ctx)
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result == 3
+            assert ctx.upstream_attempt == "started"
+            note_upstream_started()
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt="not_started").as_profile()
+            )
+            assert ctx.upstream_attempt == "started"
+        finally:
+            _lifecycle_var.reset(token)
+
+    def test_active_reservation_and_exception_keep_conservative_state(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+        )
+
+        config = GatewayConfig(
+            {
+                "providers": {
+                    "p": {
+                        "type": "messages",
+                        "api_key": "synthetic",
+                        "base_url": "https://p.test",
+                    }
+                },
+                "models": {},
+            }
+        )
+        ctx = LifecycleContext(
+            config=config,
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        assert ctx.reserve_attempt("p")
+        token = _lifecycle_var.set(ctx)
+        transport = AsyncMock()
+        transport.send.side_effect = ConnectionError("synthetic failure")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://p.test/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result is None
+            # An active reservation is settled by the explicit preflight error
+            # path; a later local fact cannot erase possible work.
+            assert ctx.upstream_attempt == "started"
+            assert ctx._breaker is None
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt="not_started").as_profile()
+            )
+            assert ctx.upstream_attempt == "started"
+        finally:
+            _lifecycle_var.reset(token)
+
     def test_null_body_response(self):
         transport = AsyncMock()
         transport.send.return_value = UpstreamResponse(
