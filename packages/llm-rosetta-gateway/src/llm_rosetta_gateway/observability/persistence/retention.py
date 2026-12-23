@@ -36,14 +36,23 @@ class _RetentionMixin(_StoreState):
         """Run VACUUM; return True on success, False if locked."""
         try:
             await self._conn.execute("VACUUM")
-        except Exception:
-            logger.warning("VACUUM skipped — database is locked by another connection")
+        except Exception as exc:
+            logger.warning("VACUUM skipped: %s", exc)
             return False
         return True
 
-    async def _conditional_vacuum(self, total_deleted: int) -> bool:
-        """VACUUM only when enough rows were deleted to justify the cost."""
-        if total_deleted >= _VACUUM_THRESHOLD:
+    async def _conditional_vacuum(
+        self, total_deleted: int, *, allow_vacuum: bool = True
+    ) -> bool:
+        """VACUUM only when enough rows were deleted to justify the cost.
+
+        The writer connection is the one every request-log insert goes
+        through, so a VACUUM stalls the request path for its whole run (about
+        16 s and a WAL the size of the database on an 800 MB file).  A caller
+        that runs unattended passes ``allow_vacuum=False``: the freed pages are
+        reused by later inserts, and an operator can still queue ``data.vacuum``.
+        """
+        if allow_vacuum and total_deleted >= _VACUUM_THRESHOLD:
             return await self._vacuum()
         if total_deleted > 0:
             try:
@@ -91,14 +100,16 @@ class _RetentionMixin(_StoreState):
             total += deleted
         return total
 
-    async def settle_deletions(self, total_deleted: int) -> bool:
+    async def settle_deletions(
+        self, total_deleted: int, *, allow_vacuum: bool = True
+    ) -> bool:
         """Vacuum or checkpoint after a batched delete.
 
         The same rule the single-shot cleanup paths use: a big deletion earns
         a VACUUM, a small one only a WAL truncation.  Public because a job
         handler deletes in its own loop and still owes the store this step.
         """
-        return await self._conditional_vacuum(total_deleted)
+        return await self._conditional_vacuum(total_deleted, allow_vacuum=allow_vacuum)
 
     @_serialised
     async def sweep_orphan_bodies(self) -> int:
