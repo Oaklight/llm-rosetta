@@ -8,6 +8,36 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [未发布]
 
+## v0.14.2 — 2026-12-23
+
+### 新增
+- **出站连通性发布**：网关可通过 Cloudflare 隧道对外发布。管理面板启动和停止发布并给状态着色；`llm-rosetta gateway connectivity` 安装固定版本的 `cloudflared` 二进制，`serve --connectivity` 选择提供方。
+- **本地 lane 有界准入**：本地 lane 限制并发与排队工作量，对饱和的调用方返回 `Retry-After` 并报告容量。`llm_rosetta.contracts` 新增附加的 lane 容量契约（`LaneSaturatedError`、`LaneAbandonedError`、`LaneRequestContext`、`LaneCapacityReporter`）；`SURFACE_VERSION` 不变。
+- **管理面板更新提示**：品牌旁的更新标签打开关于页，列出两个包版本、检查核心/网关兼容性并标记更新；二进制安装自行更新，pip 路径不保留 wheel 缓存。
+- **提供方登录面板**：shim 声明 `key_label`，提供方编辑器在密钥框上方显示登录面板；设备码带复制按钮显示，不再有粘贴框。
+- **管理面板提供方与模型控件**：禁用提供方的配额从缓存读取并按需探测；拉取模型通过所选模型类型的 face shim 执行；扩展卡片可折叠并显示显示名；行操作为图标按钮，密钥从操作列编辑。
+- **模型模态**（[#2136](https://github.com/Oaklight/llm-rosetta/pull/2136)）：`/v1/models` 在 capabilities 之外公布 `input_modalities`。
+
+### 变更
+- **持久化读写路径**：仪表盘与历史读取走只读连接；请求日志裁剪按批在容量上限以下执行；流的 profile、首 token 时间和用量在一条语句中写回，一次流只需两次提交而不是四次，每次插入的 `COUNT` 和 profile 回读被去掉。
+- **请求日志列**只拼写一次，驱动插入、查询和读取规则。
+- **每周清理**不再对请求日志写入连接执行 `VACUUM`，改为截断 WAL；运维仍可排队 `data.vacuum`。
+- **管理面板搜索**按子串匹配，提供方预设不再提供 base type 下拉框。
+- **内置 zerodep 模块**：core 与 gateway 的 yaml 0.4.0 → 0.4.6，gateway 的 httpclient 0.8.0 → 0.8.3。
+
+### 修复
+- **Open Responses 流式**：交错的内容块、注释和空槽路由到各自的块，内容块与消息标识在往返后保留。
+- **请求日志**：被取消的流会完成其行，日志写入失败时指标用量计数照常记录，非 JSON 的 profile 值只丢弃自身键，失败的请求不计入用量统计。
+- **持久化**：失败的写入单元回滚，计数上限裁剪先重新计数，SQLite 缺少 JSON 函数时 profile 合并回退到 Python。
+- **Cloudflare 模型列表**（[#2140](https://github.com/Oaklight/llm-rosetta/pull/2140)）：读取 `{result: [...]}` 信封。
+- **退休名称**（[#2142](https://github.com/Oaklight/llm-rosetta/pull/2142)）：`openai_chatgpt` 在已迁移厂商和退休名称中改名为 `chatgpt`。
+- **视觉探测**（[#2143](https://github.com/Oaklight/llm-rosetta/pull/2143)）使用二进制 JSON 和更充分的推理证据。
+- **管理面板修复**：连通性状态徽标和二进制提示随语言切换翻译；提示解析出的 `cloudflared` 二进制并为发布状态着色；配额条在重绘和刷新失败后保留；提供方列表滚动而不是压缩名称列；排序表头保留对齐类；更新标签适配默认栏宽；预设 shim 标志作为回退；模型搜索按子串匹配并按 face 过滤（[#2144](https://github.com/Oaklight/llm-rosetta/pull/2144)、[#2145](https://github.com/Oaklight/llm-rosetta/pull/2145)）；`provider_groups` 保持隐藏（[#2146](https://github.com/Oaklight/llm-rosetta/pull/2146)）。
+- **加载器**：manifest schema 声明 `connection.key_label`。
+
+### 基础设施
+- **网关基准**：新增模拟上游数据库测试装置、匹配的 A/B 套件驱动和冷启动 profile，并在 README 中记录方法、复现步骤和最终 c6 结果。
+
 ## v0.14.1 — 2026-12-19
 
 ### 新增
