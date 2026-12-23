@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
 
 from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
@@ -25,6 +25,110 @@ _LINK_BATCH = 1000
 def _json_path(key: str) -> str:
     """The SQLite JSON path for the top-level object member *key*."""
     return '$."' + str(key).replace('"', '\\"') + '"'
+
+
+#: The request-log columns in table order.  The ``INSERT``, the ``SELECT`` and
+#: ``_row_to_dict`` all read this one list, so a column is added here and in the
+#: schema migration, nowhere else in this package.
+_LOG_COLUMNS = (
+    "id",
+    "timestamp",
+    "model",
+    "source_provider",
+    "target_provider",
+    "is_stream",
+    "status_code",
+    "duration_ms",
+    "error_detail",
+    "api_key_label",
+    "target_provider_name",
+    "client_ip",
+    "profile",
+    "input_tokens",
+    "output_tokens",
+    "total_tokens",
+    "cache_read_tokens",
+    "cache_creation_tokens",
+    "reasoning_tokens",
+    "api_key_bucket",
+    "model_type",
+    "request_id",
+    "ttft_ms",
+    "user_agent",
+    "conversation_id",
+    "upstream_model",
+    "peer_ip",
+    "forwarded_for",
+)
+
+#: Columns a row dict must carry; a missing one is a ``KeyError``, not a NULL.
+_REQUIRED_COLUMNS = frozenset(
+    {
+        "id",
+        "timestamp",
+        "model",
+        "source_provider",
+        "target_provider",
+        "is_stream",
+        "status_code",
+        "duration_ms",
+    }
+)
+
+#: Columns a read leaves out of the dict when the row holds NULL.  Every other
+#: column is returned as ``None`` (``target_provider_name`` and ``user_agent``
+#: among them, as they always were).
+_OMIT_WHEN_NULL = frozenset(
+    {
+        "error_detail",
+        "api_key_label",
+        "client_ip",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cache_read_tokens",
+        "cache_creation_tokens",
+        "reasoning_tokens",
+        "api_key_bucket",
+        "request_id",
+        "ttft_ms",
+        "conversation_id",
+        "upstream_model",
+        "peer_ip",
+        "forwarded_for",
+    }
+)
+
+_INSERT_SQL = (
+    f"INSERT OR IGNORE INTO request_log ({', '.join(_LOG_COLUMNS)}) "
+    f"VALUES ({', '.join('?' for _ in _LOG_COLUMNS)})"
+)
+
+
+def _column_getter(column: str) -> Callable[[dict[str, Any]], Any]:
+    """How a row dict yields *column*'s value for the ``INSERT``."""
+    if column == "is_stream":
+        return lambda e: int(e["is_stream"])
+    if column == "profile":
+        return lambda e: json.dumps(e["profile"]) if e.get("profile") else None
+    if column == "model_type":
+        # Coerced rather than left to the column default: a NULL would fall
+        # out of every model-type breakdown, and a row that no breakdown
+        # counts is a row the report cannot reconcile.
+        return lambda e: e.get("model_type") or DEFAULT_MODEL_TYPE
+    if column in _REQUIRED_COLUMNS:
+        return lambda e: e[column]
+    # Absent when not measured (``ttft_ms`` on a non-stream row, every column
+    # added after a row was written).
+    return lambda e: e.get(column)
+
+
+_INSERT_GETTERS = tuple(_column_getter(c) for c in _LOG_COLUMNS)
+
+
+def _insert_row(entry: dict[str, Any]) -> tuple[Any, ...]:
+    """The ``INSERT`` parameters of one row dict, in ``_LOG_COLUMNS`` order."""
+    return tuple(get(entry) for get in _INSERT_GETTERS)
 
 
 def _json_members(profile: dict[str, Any] | None) -> dict[str, str]:
@@ -61,91 +165,13 @@ class _RequestLogMixin(_StoreState):
     # Request log
     # ------------------------------------------------------------------
 
-    _LOG_COLUMNS = [
-        "id",
-        "timestamp",
-        "model",
-        "source_provider",
-        "target_provider",
-        "is_stream",
-        "status_code",
-        "duration_ms",
-        "error_detail",
-        "api_key_label",
-        "target_provider_name",
-        "client_ip",
-        "profile",
-        "input_tokens",
-        "output_tokens",
-        "total_tokens",
-        "cache_read_tokens",
-        "cache_creation_tokens",
-        "reasoning_tokens",
-        "api_key_bucket",
-        "model_type",
-        "request_id",
-        "ttft_ms",
-        "user_agent",
-        "conversation_id",
-        "upstream_model",
-        "peer_ip",
-        "forwarded_for",
-    ]
-
     @_serialised
     async def insert_log_entries(self, entries: list[dict[str, Any]]) -> None:
         """Insert request log entries, pruning oldest if over capacity."""
         if not entries:
             return
         cursor = await self._conn.executemany(
-            "INSERT OR IGNORE INTO request_log "
-            "(id, timestamp, model, source_provider, target_provider, "
-            "is_stream, status_code, duration_ms, error_detail, api_key_label, "
-            "target_provider_name, client_ip, profile, "
-            "input_tokens, output_tokens, total_tokens, "
-            "cache_read_tokens, cache_creation_tokens, reasoning_tokens, "
-            "api_key_bucket, model_type, request_id, ttft_ms, user_agent, "
-            "conversation_id, upstream_model, peer_ip, forwarded_for) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    e["id"],
-                    e["timestamp"],
-                    e["model"],
-                    e["source_provider"],
-                    e["target_provider"],
-                    int(e["is_stream"]),
-                    e["status_code"],
-                    e["duration_ms"],
-                    e.get("error_detail"),
-                    e.get("api_key_label"),
-                    e.get("target_provider_name"),
-                    e.get("client_ip"),
-                    json.dumps(e["profile"]) if e.get("profile") else None,
-                    e.get("input_tokens"),
-                    e.get("output_tokens"),
-                    e.get("total_tokens"),
-                    e.get("cache_read_tokens"),
-                    e.get("cache_creation_tokens"),
-                    e.get("reasoning_tokens"),
-                    e.get("api_key_bucket"),
-                    # Coerced rather than left to the column default: a NULL
-                    # would fall out of every model-type breakdown, and a row
-                    # that no breakdown counts is a row the report cannot
-                    # reconcile.
-                    e.get("model_type") or DEFAULT_MODEL_TYPE,
-                    e.get("request_id"),
-                    # Absent on a non-stream row and on every row written
-                    # before the column existed.
-                    e.get("ttft_ms"),
-                    e.get("user_agent"),
-                    e.get("conversation_id"),
-                    e.get("upstream_model"),
-                    e.get("peer_ip"),
-                    e.get("forwarded_for"),
-                )
-                for e in entries
-            ],
+            _INSERT_SQL, [_insert_row(e) for e in entries]
         )
         inserted = cursor.rowcount
         await self._conn.commit()
@@ -279,7 +305,7 @@ class _RequestLogMixin(_StoreState):
         total = count_row[0] if count_row else 0
 
         rows = await self._rconn().execute_fetchall(
-            f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log {where_sql} "
+            f"SELECT {', '.join(_LOG_COLUMNS)} FROM request_log {where_sql} "
             f"ORDER BY timestamp DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
@@ -297,7 +323,7 @@ class _RequestLogMixin(_StoreState):
         """
         vis_sql, vis_params = self._visible("request_log")
         row = await self._rconn().execute_fetchone(
-            f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log "
+            f"SELECT {', '.join(_LOG_COLUMNS)} FROM request_log "
             f"WHERE id = ?{_and(vis_sql)}",
             (entry_id, *vis_params),
         )
@@ -693,7 +719,7 @@ class _RequestLogMixin(_StoreState):
     @classmethod
     def _row_to_dict(cls, row: tuple[Any, ...]) -> dict[str, Any]:
         d: dict[str, Any] = {}
-        for col, val in zip(cls._LOG_COLUMNS, row):
+        for col, val in zip(_LOG_COLUMNS, row):
             if col == "is_stream":
                 d[col] = bool(val)
             elif col == "profile":
@@ -703,28 +729,7 @@ class _RequestLogMixin(_StoreState):
                     except (json.JSONDecodeError, TypeError):
                         d[col] = None
                 # omit if None (match old behavior for optional fields)
-            elif (
-                col
-                in (
-                    "error_detail",
-                    "api_key_label",
-                    "client_ip",
-                    "input_tokens",
-                    "output_tokens",
-                    "total_tokens",
-                    "cache_read_tokens",
-                    "cache_creation_tokens",
-                    "reasoning_tokens",
-                    "api_key_bucket",
-                    "request_id",
-                    "ttft_ms",
-                    "conversation_id",
-                    "upstream_model",
-                    "peer_ip",
-                    "forwarded_for",
-                )
-                and val is None
-            ):
+            elif col in _OMIT_WHEN_NULL and val is None:
                 continue  # omit None optional fields (match old behavior)
             else:
                 d[col] = val
