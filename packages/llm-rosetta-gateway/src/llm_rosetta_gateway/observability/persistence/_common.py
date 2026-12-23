@@ -36,30 +36,59 @@ class _WriteLock:
     :class:`asyncio.Lock` does.
     """
 
-    __slots__ = ("_lock", "_owner", "_depth", "_rollback")
+    __slots__ = ("_lock", "_owner", "_depth", "_rollback", "_queued", "barrier")
 
     def __init__(self, rollback: Callable[[], Awaitable[Any]] | None = None) -> None:
         self._lock = asyncio.Lock()
         self._owner: asyncio.Task[Any] | None = None
         self._depth = 0
         self._rollback = rollback
+        self._queued = 0
+        #: Awaited by an ordinary unit right after it takes the lock, before
+        #: its first statement.  The group committer sets it so a unit that
+        #: may roll back never starts while grouped statements are pending.
+        self.barrier: Callable[[], Awaitable[None]] | None = None
 
     def locked(self) -> bool:
         return self._lock.locked()
+
+    @property
+    def queued(self) -> int:
+        """Tasks waiting for the lock right now (the holder is not counted)."""
+        return self._queued
 
     def held_by_current_task(self) -> bool:
         """True inside a unit of work this task opened (it may read its own writes)."""
         task = asyncio.current_task()
         return task is not None and self._owner is task
 
-    async def __aenter__(self) -> None:
+    async def _enter(self, *, settle: bool) -> None:
         task = asyncio.current_task()
         if task is not None and self._owner is task:
             self._depth += 1
             return
-        await self._lock.acquire()
+        self._queued += 1
+        try:
+            await self._lock.acquire()
+        finally:
+            self._queued -= 1
         self._owner = task
         self._depth = 1
+        if settle and self.barrier is not None:
+            try:
+                await self.barrier()
+            except BaseException:
+                self._owner = None
+                self._depth = 0
+                self._lock.release()
+                raise
+
+    async def __aenter__(self) -> None:
+        await self._enter(settle=True)
+
+    def group(self) -> _GroupEntry:
+        """Enter the lock as a grouped unit: no barrier, the batch stays open."""
+        return _GroupEntry(self)
 
     async def __aexit__(self, exc_type: object, *exc: object) -> None:
         # A unit that fails or is cancelled leaves its statements pending on the
@@ -74,6 +103,26 @@ class _WriteLock:
         if self._depth == 0:
             self._owner = None
             self._lock.release()
+
+
+class _GroupEntry:
+    """``async with lock.group():`` — the lock without the settle barrier.
+
+    It never rolls back on exit: the unit does its own undo.
+    """
+
+    __slots__ = ("_lock",)
+
+    def __init__(self, lock: _WriteLock) -> None:
+        self._lock = lock
+
+    async def __aenter__(self) -> None:
+        await self._lock._enter(settle=False)
+
+    async def __aexit__(self, exc_type: object, *exc: object) -> None:
+        # A grouped unit undoes itself (``GroupCommit`` rolls back to its own
+        # savepoint); a full rollback here would discard the batch's other rows.
+        await self._lock.__aexit__(None)
 
 
 _F = TypeVar("_F", bound=Callable[..., Awaitable[Any]])

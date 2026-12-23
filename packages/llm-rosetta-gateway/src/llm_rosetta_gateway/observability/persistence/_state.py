@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ..._vendor import aiosqlite
     from ._common import _WriteLock
+    from .group_commit import GroupCommit
     from ..retention import RetentionPolicy, RetentionTracker
     from ..visibility import VisibilityFilter
 
@@ -42,6 +43,7 @@ class _StoreState:
 
         _visibility: VisibilityFilter
         _txn_lock: _WriteLock
+        _group: GroupCommit
         _success_count: int | None
         on_prune: Callable[[str, int], Awaitable[None]] | None
 

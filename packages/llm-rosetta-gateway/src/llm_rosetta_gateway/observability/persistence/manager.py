@@ -27,6 +27,7 @@ from .backup import _BackupMixin
 from .connection import _ConnectionMixin
 from .dump_export import _DumpExportMixin
 from .dumps import _DumpsMixin
+from .group_commit import GroupCommit
 from .legacy import _LegacyMixin
 from .metrics import _MetricsMixin
 from .ops_log import _OpsLogMixin
@@ -152,6 +153,9 @@ class PersistenceManager(
         #: Serialises a multi-statement write (hide + enqueue) so no other
         #: handler's statement can land in the middle of the unit.
         self._txn_lock = _WriteLock(lambda: self._conn.rollback())
+        #: Lets request-log writes that queue behind each other share one
+        #: durable commit (see :mod:`.group_commit`).
+        self._group = GroupCommit(self._txn_lock, lambda: self._conn)
         #: Successful request-log rows, hidden ones included; ``None`` until
         #: counted, and again after any path that deletes request-log rows.
         self._success_count: int | None = None
@@ -368,6 +372,10 @@ class PersistenceManager(
             self._read_conn = None
         if self._conn is None:
             return
+        try:
+            await self._group.close()
+        except Exception:
+            pass
         try:
             await self._conn.commit()
         except Exception:
