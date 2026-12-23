@@ -126,9 +126,10 @@ class _RequestLogMixin(_StoreState):
         if self._tracker.note_insert("request_log", len(entries)):
             await self._prune()
         elif await self._over_success_cap():
-            # The cached count is the exact count, so the prune need not
-            # recount before deleting the excess.
-            await self._prune(known_count=self._success_count)
+            # The cache only decides *whether* to prune; the prune recounts, so
+            # a stale cache (rows deleted by another process) cannot make it
+            # delete rows that are within the cap.
+            await self._prune()
 
     def _note_success_rows(
         self, entries: list[dict[str, Any]], inserted: int | None
