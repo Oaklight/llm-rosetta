@@ -14,6 +14,7 @@ from ..observability.logging import (
 )
 from .lifecycle import note_upstream_started
 from ..transport import (
+    LaneAbandonedError,
     LaneSaturatedError,
     ProviderInfo,
     UpstreamTransport,
@@ -105,9 +106,10 @@ async def _run_preflight(
         count = _extract_preflight_input_tokens(resp.body, target_provider)
         logger.debug("Preflight input_tokens: %s", count)
         return count
-    except LaneSaturatedError:
-        # The lane refused before any upstream send.  Swallowing it would let
-        # the real turn proceed and report a success the lane never admitted.
+    except (LaneAbandonedError, LaneSaturatedError):
+        # The lane refused or the client left before any upstream send.
+        # Swallowing either would let the real turn proceed after the host
+        # had already refused or abandoned it.
         raise
     except Exception:
         logger.debug("Preflight request error", exc_info=True)

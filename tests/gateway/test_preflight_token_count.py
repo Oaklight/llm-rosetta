@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import pytest
 from unittest.mock import AsyncMock
 
 from llm_rosetta_gateway.proxy import (
@@ -11,6 +12,7 @@ from llm_rosetta_gateway.proxy import (
     _run_preflight,
 )
 from llm_rosetta_gateway.transport._base import UpstreamResponse
+from llm_rosetta.contracts.transport import LaneAbandonedError, LaneSaturatedError
 from llm_rosetta.ir.context import StreamContext
 from llm_rosetta.converters.llm.messages.converter import MessagesConverter
 from llm_rosetta.ir.model.stream import StreamStartEvent
@@ -204,6 +206,40 @@ class TestRunPreflight:
             )
         )
         assert result is None
+
+    def test_abandonment_is_not_swallowed(self):
+        transport = AsyncMock()
+        transport.send.side_effect = LaneAbandonedError("client left")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+
+        with pytest.raises(LaneAbandonedError):
+            asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+
+    def test_saturation_is_not_swallowed(self):
+        transport = AsyncMock()
+        transport.send.side_effect = LaneSaturatedError("full")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+
+        with pytest.raises(LaneSaturatedError):
+            asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
 
     def test_null_body_response(self):
         transport = AsyncMock()
