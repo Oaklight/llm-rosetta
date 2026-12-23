@@ -226,7 +226,14 @@ def main():
                 "queue_wait_ms": round(st["queue_wait_total_s"] / n * 1e3, 3),
             },
             gw_cpu_s=round(cpu1 - cpu0, 2),
-            host={"node": platform.node(), "cpus": os.cpu_count()},
+            host={
+                "node": platform.node(),
+                "cpus": os.cpu_count(),
+                "python": platform.python_version(),
+                "sqlite": __import__("sqlite3").sqlite_version,
+                "limit": a.limit,
+                "template_db": bool(a.template_db),
+            },
         )
         line = json.dumps(res)
         print(line)
