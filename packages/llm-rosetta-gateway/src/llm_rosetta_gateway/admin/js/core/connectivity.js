@@ -67,19 +67,40 @@ function _optionsFor(provider, storedOptions, tokenSet, storedProvider) {
   return opts;
 }
 
+/**
+ * Paint the labels built from translated strings and the cached view: the
+ * status badge, whose key follows the live state so a later `applyI18n()`
+ * translates the current state instead of the markup's default, and the
+ * binary hint, whose text carries the resolved path and so cannot be a
+ * `data-i18n-placeholder`.  Called from `_paint()` and on a language change.
+ */
+function _paintLabels() {
+  const view = _view;
+  if (!view) return;
+  const status = view.status || {};
+  const key = 'connectivity.status.' + (status.status || 'disabled');
+  const badge = _el('connectivityStatusBadge');
+  if (badge) {
+    badge.dataset.i18n = key;
+    badge.textContent = t(key);
+    const tag = badge.closest('.connectivity-state');
+    if (tag) tag.dataset.state = status.status || 'disabled';
+  }
+  const binaryInput = _el('connectivityBinary');
+  if (binaryInput) {
+    binaryInput.placeholder = view.cloudflared
+      ? t('placeholder.connectivityBinaryResolved', { path: view.cloudflared })
+      : t('placeholder.connectivityBinary');
+  }
+}
+
 function _paint() {
   const view = _view;
   if (!view) return;
   const status = view.status || {};
   const cfg = view.connectivity || { provider: 'none', fallback: false, options: {} };
   const opts = cfg.options || {};
-  const statusText = t('connectivity.status.' + (status.status || 'disabled'));
-  const badge = _el('connectivityStatusBadge');
-  if (badge) {
-    badge.textContent = statusText;
-    const tag = badge.closest('.connectivity-state');
-    if (tag) tag.dataset.state = status.status || 'disabled';
-  }
+  _paintLabels();
   const providerName = _el('connectivityStatusProvider');
   if (providerName) providerName.textContent = status.provider || cfg.provider || 'none';
   const originRow = _el('connectivityOriginRow');
@@ -114,12 +135,6 @@ function _paint() {
     if (el) el.value = value == null ? '' : String(value);
   };
   set('connectivityBinary', opts.binary);
-  const binaryInput = _el('connectivityBinary');
-  if (binaryInput) {
-    binaryInput.placeholder = view.cloudflared
-      ? t('placeholder.connectivityBinaryResolved', { path: view.cloudflared })
-      : t('placeholder.connectivityBinary');
-  }
   set('connectivityTimeout', opts.timeout);
   set('connectivityProxy', opts.proxy);
   set('connectivityHostname', opts.hostname);
@@ -324,6 +339,7 @@ function onConnectivityProviderChange() {
 Object.assign(window, {
   renderConnectivity,
   loadConnectivityView,
+  repaintConnectivityLabels: _paintLabels,
   saveConnectivity,
   startConnectivity,
   stopConnectivity,
