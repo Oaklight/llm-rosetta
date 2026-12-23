@@ -34,15 +34,24 @@ from ..proxy.lifecycle import (
     current_lifecycle,
     finish_typed,
     instrumented_handler,
+    note_upstream_started,
 )
 from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy import extract_model
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
-from ..proxy.errors import error_response_for_source
+from ..proxy.errors import (
+    error_response_for_source,
+    local_capacity_response,
+    note_local_capacity_refusal,
+)
 from ..proxy.relay import relay_response
-from ..transport import UpstreamConnectionError, UpstreamTimeoutError
+from ..transport import (
+    LaneSaturatedError,
+    UpstreamConnectionError,
+    UpstreamTimeoutError,
+)
 
 from .routes_llm import (
     _resolve_or_error,
@@ -139,7 +148,9 @@ def _usage(body: dict[str, Any] | None) -> dict[str, Any]:
     return converted
 
 
-async def handle_responses_compact(request: Any, config: GatewayConfig) -> Response:
+async def handle_responses_compact(  # noqa: C901 - refusal paths are explicit per route
+    request: Any, config: GatewayConfig
+) -> Response:
     """Serve one compaction request."""
     request_id = get_request_id(request)
 
@@ -248,6 +259,7 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
     if isinstance(lane_transport, Response):
         return lane_transport
     try:
+        note_upstream_started()
         resp = await lane_transport.send(
             provider_info,
             upstream_url,
@@ -267,24 +279,31 @@ async def handle_responses_compact(request: Any, config: GatewayConfig) -> Respo
         if not resp.is_error:
             attempt.served()
         return relay_response(resp, request_id)
+    except LaneSaturatedError as exc:
+        # A local lane is full; nothing reached the upstream.
+        note_local_capacity_refusal(ctx, request, exc)
+        status_code = 503
+        error_detail = str(exc)
+        return local_capacity_response(SOURCE_FORMAT, exc)
     except UpstreamConnectionError as exc:
         status_code, error_detail, response = _transport_failure(
             request_id, exc, attempt
         )
         return response
     finally:
-        await finish_typed(
-            request,
-            model=model,
-            source_provider=SOURCE_FORMAT,
-            target_provider=route.target_provider,
-            provider_name=route.provider_name,
-            status_code=status_code,
-            duration_ms=(time.monotonic() - started) * 1000,
-            error_detail=error_detail,
-            model_type="llm",
-            usage=usage or None,
-        )
+        if ctx is None or not ctx.local_capacity:
+            await finish_typed(
+                request,
+                model=model,
+                source_provider=SOURCE_FORMAT,
+                target_provider=route.target_provider,
+                provider_name=route.provider_name,
+                status_code=status_code,
+                duration_ms=(time.monotonic() - started) * 1000,
+                error_detail=error_detail,
+                model_type="llm",
+                usage=usage or None,
+            )
 
 
 async def route_responses_compact(request: Any) -> Response | StreamingResponse:

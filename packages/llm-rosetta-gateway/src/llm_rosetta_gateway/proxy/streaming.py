@@ -48,7 +48,12 @@ from .errors import (
     error_response_for_source,
 )
 from ..middleware.circuit_breaker import CircuitBreaker
-from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
+from .lifecycle import (
+    detach_stream_breaker,
+    finish_attempt,
+    note_upstream_started,
+    start_attempt,
+)
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
@@ -958,6 +963,7 @@ async def handle_streaming(  # noqa: C901
         if rejection is not None:
             return rejection, profile
         t_connect = time.perf_counter()
+        note_upstream_started()
         try:
             stream, first_chunk, chunk_iterator, stream_error_text = await open_stream(
                 lane_transport.send_streaming(

@@ -466,7 +466,9 @@ class _RequestLogMixin(_StoreState):
             "SELECT model, source_provider, target_provider, "
             "target_provider_name, is_stream, status_code, "
             "input_tokens, output_tokens, total_tokens, "
-            "cache_read_tokens, cache_creation_tokens, reasoning_tokens "
+            "cache_read_tokens, cache_creation_tokens, reasoning_tokens, "
+            "CASE WHEN status_code IN (499, 503) OR status_code >= 500 "
+            "THEN profile END AS profile "
             f"FROM request_log{_where(vis_sql)}",
             vis_params,
         )
@@ -488,6 +490,7 @@ class _RequestLogMixin(_StoreState):
                     "cache_read_tokens": r[9],
                     "cache_creation_tokens": r[10],
                     "reasoning_tokens": r[11],
+                    "profile": r[12],
                 }
 
     async def count_log_entries(self, *, include_hidden: bool = False) -> int:

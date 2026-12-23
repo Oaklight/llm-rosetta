@@ -338,6 +338,10 @@ class GatewayConfig:
     tool_search_top_k: int
     tool_search_min_relative_score: float
     disabled_extensions: tuple[str, ...]
+    #: Treat a client's read-side EOF as a disconnect while a handler is
+    #: still running (a process lane's queue).  Off would leave a FIN-only
+    #: client holding a slot until the queue deadline.
+    disconnect_on_eof: bool
     self_update: bool
     shims: ShimSources
     socket: str | None

@@ -22,6 +22,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
     JSONResponse,
     Response,
 )
+from .http_app import GatewayApp
 
 from ..middleware.auth import (
     AuthState,
@@ -666,11 +667,12 @@ async def create_app(
     )
     transports = _lane_transports(ext, transport, config.upstream_timeout, config)
 
-    app = App(
+    app = GatewayApp(
         max_body_size=ext.max_body_size
         if ext.max_body_size is not None
         else config.max_body_size,
         read_timeout=config.read_timeout,
+        dispatch_disconnect_on_eof=config.disconnect_on_eof,
     )
 
     # Expose the shim-source outcome to the admin API, and record the applied

@@ -211,6 +211,13 @@ async def get_metrics(request: Any) -> Response:
     if config is not None and config.circuit_breaker_registry.enabled:
         snap["circuit_breakers"] = config.circuit_breaker_registry.get_all_states()
 
+    # Live process-lane capacity, when a lane reports it.  Same data as
+    # /admin/api/capacity, so the dashboard's existing metrics poll sees it.
+    # With no process lane there is nothing to add and the payload keeps its
+    # existing shape.
+    capacity = _lane_capacity_payload(request)
+    if capacity["lanes"]:
+        snap["lane_capacity"] = capacity
     return JSONResponse(snap)
 
 
@@ -293,6 +300,36 @@ async def get_monitor_series(request: Any) -> Response:
             {"error": "minutes and buckets must be integers"}, status_code=400
         )
     return JSONResponse(metrics.monitor_series(minutes, buckets))
+
+
+def _lane_capacity_payload(request: Any) -> dict[str, Any]:
+    """In-memory capacity of the process lanes this gateway runs."""
+    lanes: dict[str, Any] = {}
+    for key, transport in sorted(admin_context(request).transports().items()):
+        reader = getattr(transport, "capacity_snapshot", None)
+        if not callable(reader):
+            continue
+        try:
+            lanes[key] = reader()
+        except Exception:  # noqa: BLE001 - a metrics read must not fail
+            lanes[key] = {"error": "capacity_snapshot failed"}
+    metrics = admin_context(request).metrics()
+    return {
+        "lanes": lanes,
+        "local_capacity_refusals": getattr(metrics, "total_local_capacity_refusals", 0),
+        "by_provider": dict(getattr(metrics, "by_local_capacity_provider", {})),
+    }
+
+
+async def get_lane_capacity(request: Any) -> Response:
+    """Live capacity of the process lanes this gateway runs.
+
+    A lane that implements the optional ``capacity_snapshot()`` capability
+    (the official Claude CLI lane is one) reports its own limits, active and
+    pending counts, oldest pending age, admission counters and stage latency
+    distributions.  The snapshot is in memory; reading it writes nothing.
+    """
+    return JSONResponse(_lane_capacity_payload(request))
 
 
 async def get_circuit_breaker_states(request: Any) -> Response:
