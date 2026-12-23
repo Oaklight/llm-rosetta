@@ -27,6 +27,33 @@ def _json_path(key: str) -> str:
     return '$."' + str(key).replace('"', '\\"') + '"'
 
 
+def _json_members(profile: dict[str, Any] | None) -> dict[str, str]:
+    """Each profile key's JSON text; a value that is not JSON is left out.
+
+    A lane's own profile is extension data.  One bad value must cost only its
+    own key: the separate writes the final one replaced let the other parts
+    land when the profile could not.
+    """
+    dumped: dict[str, str] = {}
+    for key, value in (profile or {}).items():
+        try:
+            dumped[key] = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError, OverflowError):
+            logger.debug("finalize_entry: profile key %r is not JSON", key)
+    return dumped
+
+
+def _needs_python_merge(dumped: dict[str, str]) -> bool:
+    """True when SQLite's JSON functions would not match ``dict.update``.
+
+    SQLite's JSON path unescapes backslashes and ``json()`` maps NaN/Infinity
+    to null.
+    """
+    return any("\\" in str(k) or '"' in str(k) for k in dumped) or any(
+        "NaN" in v or "Infinity" in v for v in dumped.values()
+    )
+
+
 class _RequestLogMixin(_StoreState):
     """Request-log rows: insert, query, count and in-place updates."""
 
@@ -541,8 +568,9 @@ class _RequestLogMixin(_StoreState):
         The row is written when the handler returns, before a stream's body
         runs; the first-chunk time, the token usage and the stream metrics
         arrive afterwards.  They used to be three ``UPDATE`` + ``commit``
-        units; one statement is one commit, and a crash can no longer leave
-        the row with some of the three.
+        units; one statement is one commit, so a hard kill leaves the row with
+        all three or none of them.  A profile key that is not JSON is dropped
+        on its own; it does not cost the other parts.
 
         Each part is optional and leaves its columns alone when absent:
 
@@ -568,40 +596,22 @@ class _RequestLogMixin(_StoreState):
             for column in LEDGER_COLUMNS:
                 sets.append(f"{column} = ?")
                 params.append(usage.get(column))
+        dumped = _json_members(profile)
+        profile = {key: profile[key] for key in dumped} if profile else None
         if not profile and not sets:
             return
-        # SQLite's JSON path unescapes backslashes and json() maps NaN/Infinity
-        # to null; for those inputs the Python merge is the one that matches
-        # ``dict.update``.
-        dumped = {
-            k: json.dumps(v, ensure_ascii=False) for k, v in (profile or {}).items()
-        }
-        in_sql = bool(profile) and not (
-            any("\\" in str(k) or '"' in str(k) for k in dumped)
-            or any("NaN" in v or "Infinity" in v for v in dumped.values())
-        )
+        in_sql = bool(profile) and not _needs_python_merge(dumped)
         while True:
             row_sets, row_params = list(sets), list(params)
-            if profile and in_sql:
-                # Merged inside SQLite: the key-by-key replace ``dict.update``
-                # did, without reading the row back.  A missing or unusable
-                # (non-object) stored profile starts from ``{}``.
-                pairs = ", ".join("?, json(?)" for _ in dumped)
-                row_sets.append(
-                    "profile = json_set("
-                    "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
-                    f"THEN profile ELSE '{{}}' END, {pairs})"
+            if profile:
+                part = await self._profile_assignment(
+                    entry_id, profile, dumped, in_sql=in_sql
                 )
-                for key, text in dumped.items():
-                    row_params.append(_json_path(key))
-                    row_params.append(text)
-            elif profile:
-                merged = await self._merged_profile(entry_id, profile)
-                if merged is None:
+                if part is None:
                     logger.debug("finalize_entry: entry %s not found", entry_id)
                     return
-                row_sets.append("profile = ?")
-                row_params.append(merged)
+                row_sets.append(part[0])
+                row_params.extend(part[1])
             try:
                 cur = await self._conn.execute(
                     f"UPDATE request_log SET {', '.join(row_sets)} WHERE id = ?",  # noqa: S608
@@ -618,6 +628,38 @@ class _RequestLogMixin(_StoreState):
             logger.debug("finalize_entry: entry %s not found", entry_id)
             return
         await self._conn.commit()
+
+    async def _profile_assignment(
+        self,
+        entry_id: str,
+        profile: dict[str, Any],
+        dumped: dict[str, str],
+        *,
+        in_sql: bool,
+    ) -> tuple[str, list[Any]] | None:
+        """The ``SET`` fragment that merges *profile* into the stored profile.
+
+        Merged inside SQLite when it can be, which is the key-by-key replace
+        ``dict.update`` does without reading the row back; a missing or
+        unusable (non-object) stored profile starts from ``{}``.  ``None``
+        when the Python merge finds no such row.
+        """
+        if in_sql:
+            pairs = ", ".join("?, json(?)" for _ in dumped)
+            params: list[Any] = []
+            for key, text in dumped.items():
+                params.append(_json_path(key))
+                params.append(text)
+            return (
+                "profile = json_set("
+                "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
+                f"THEN profile ELSE '{{}}' END, {pairs})",
+                params,
+            )
+        merged = await self._merged_profile(entry_id, profile)
+        if merged is None:
+            return None
+        return "profile = ?", [merged]
 
     async def update_entry_profile(
         self, entry_id: str, profile_update: dict[str, Any]
