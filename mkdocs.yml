@@ -187,6 +187,9 @@ nav:
           - CLI Cross-Format Testing: gateway/validation-cli.md
           - SDK & Integration Tests: gateway/validation-sdk.md
           - Compliance Testing: gateway/validation-comply.md
+  - Blog:
+      - blog/index.md
+      - "Gateway database performance": blog/gateway-db-scale.md
   - Reference:
       - api/index.md
       - Library API:
