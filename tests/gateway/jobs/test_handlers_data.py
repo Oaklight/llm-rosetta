@@ -530,16 +530,18 @@ async def _big_cleanup(tmp_path, monkeypatch, source: str) -> list[int]:
         return await original()
 
     monkeypatch.setattr(pm, "_vacuum", counting)
-    await enqueue_cleanup(
-        manager,
-        mode="age",
-        tables=("request_log",),
-        max_age_days=30,
-        source=source,
-    )
-    await manager.drain()
-    assert await pm.count_log_entries(include_hidden=True) == 0
-    await pm.close()
+    try:
+        await enqueue_cleanup(
+            manager,
+            mode="age",
+            tables=("request_log",),
+            max_age_days=30,
+            source=source,
+        )
+        await manager.drain()
+        assert await pm.count_log_entries(include_hidden=True) == 0
+    finally:
+        await pm.close()
     return vacuums
 
 
