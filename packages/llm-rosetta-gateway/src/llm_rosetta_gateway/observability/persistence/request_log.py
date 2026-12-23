@@ -27,9 +27,10 @@ def _json_path(key: str) -> str:
     return '$."' + str(key).replace('"', '\\"') + '"'
 
 
-#: The request-log columns in table order.  The ``INSERT``, the ``SELECT`` and
-#: ``_row_to_dict`` all read this one list, so a column is added here and in the
-#: schema migration, nowhere else in this package.
+#: The request-log columns, in the order the ``INSERT`` and the ``SELECT`` use.
+#: Both and ``_row_to_dict`` read this one list; the per-column rules below sit
+#: beside it.  A new column is added here, to ``RequestLogEntry`` and in a schema
+#: migration, and the tests fail until it has been given a rule.
 _LOG_COLUMNS = (
     "id",
     "timestamp",
@@ -730,7 +731,7 @@ class _RequestLogMixin(_StoreState):
                         d[col] = None
                 # omit if None (match old behavior for optional fields)
             elif col in _OMIT_WHEN_NULL and val is None:
-                continue  # omit None optional fields (match old behavior)
+                continue
             else:
                 d[col] = val
         return d
