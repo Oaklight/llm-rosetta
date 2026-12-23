@@ -1646,6 +1646,10 @@ export function applyI18n() {
   window.repaintShimCatalog?.();
   // The inventory's update badges are built from translated strings too.
   window.repaintShimUpdateBadges?.();
+  // The connectivity status badge's key follows the live state and its binary
+  // hint carries the resolved path, so the pane rebuilds both from its cached
+  // view rather than from the markup defaults.
+  window.repaintConnectivityLabels?.();
   // Read the Docs serves the two translations under different paths, so the
   // docs link follows the interface language instead of the site root's
   // English redirect.
