@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -76,13 +77,27 @@ def main(argv: list[str] | None = None) -> int:
     jobs = spec["build"]["jobs"]
 
     steps: list[tuple[str, list[str]]] = []
-    if jobs.get("pre_build"):
-        steps.append(("pre_build", _commands(jobs["pre_build"])))
+    # Read the Docs runs these phases in this order before ``build``.  A
+    # branch that builds with Node (``npm ci`` under ``install``) fails here
+    # with ``next: not found`` if the install phase is skipped.
+    for phase in (
+        "post_checkout",
+        "pre_install",
+        "install",
+        "post_install",
+        "pre_build",
+    ):
+        if jobs.get(phase):
+            steps.append((phase, _commands(jobs[phase])))
     build = jobs["build"]
     html = build["html"] if isinstance(build, dict) else build
     steps.append(("build", _commands(html)))
 
     env = _redirect_env(repo_root)
+    # Read the Docs tells the build where to put its output; a branch that
+    # copies its site there needs the variable, and the copy is scratch here.
+    output = tempfile.mkdtemp(prefix="rtd-output-")
+    env.setdefault("READTHEDOCS_OUTPUT", output)
     # A previous run — or an interrupted one — leaves the branch's clone
     # behind, and ``git clone`` refuses a destination that exists.  RTD always
     # starts from a clean checkout; locally that has to be arranged.
@@ -102,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         # Never leave the branch's clone behind, on success or failure: it is
         # scratch, and a stale one makes the next run fail on the clone.
         shutil.rmtree(branch / "src_repo", ignore_errors=True)
+        shutil.rmtree(output, ignore_errors=True)
     return 0
 
 

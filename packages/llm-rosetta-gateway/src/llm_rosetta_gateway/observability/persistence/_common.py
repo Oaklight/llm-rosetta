@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
 import logging
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, TypeVar
 from urllib.parse import quote
 
 from llm_rosetta.contracts.usage import ADDITIVE_CACHE_STANDARDS
@@ -15,6 +17,127 @@ from ..retention import RetentionPolicy
 logger = logging.getLogger("llm-rosetta.observability")
 
 _DB_FILENAME = "gateway.db"
+
+
+class _WriteLock:
+    """Task-reentrant lock that serialises units of work on the shared connection.
+
+    The store has one connection, so "pending statements" are one pool: any
+    ``commit()`` commits every coroutine's writes and any ``rollback()`` discards
+    them.  A write method therefore holds this lock from its first statement to
+    its commit, and :meth:`PersistenceManager.transaction` holds it for its whole
+    block, so a unit is never committed half-done by a neighbour and never rolled
+    back with a neighbour's rows in it.
+
+    It is reentrant per task because the write methods call one another
+    (``insert_log_entries`` -> ``_prune``, ``cleanup_by_age`` ->
+    ``_batched_delete``) and a method called inside a ``transaction()`` block
+    must not deadlock against its own caller.  Waiters queue FIFO, as
+    :class:`asyncio.Lock` does.
+    """
+
+    __slots__ = ("_lock", "_owner", "_depth", "_rollback", "_queued", "barrier")
+
+    def __init__(self, rollback: Callable[[], Awaitable[Any]] | None = None) -> None:
+        self._lock = asyncio.Lock()
+        self._owner: asyncio.Task[Any] | None = None
+        self._depth = 0
+        self._rollback = rollback
+        self._queued = 0
+        #: Awaited by an ordinary unit right after it takes the lock, before
+        #: its first statement.  The group committer sets it so a unit that
+        #: may roll back never starts while grouped statements are pending.
+        self.barrier: Callable[[], Awaitable[None]] | None = None
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    @property
+    def queued(self) -> int:
+        """Tasks waiting for the lock right now (the holder is not counted)."""
+        return self._queued
+
+    def held_by_current_task(self) -> bool:
+        """True inside a unit of work this task opened (it may read its own writes)."""
+        task = asyncio.current_task()
+        return task is not None and self._owner is task
+
+    async def _enter(self, *, settle: bool) -> None:
+        task = asyncio.current_task()
+        if task is not None and self._owner is task:
+            self._depth += 1
+            return
+        self._queued += 1
+        try:
+            await self._lock.acquire()
+        finally:
+            self._queued -= 1
+        self._owner = task
+        self._depth = 1
+        if settle and self.barrier is not None:
+            try:
+                await self.barrier()
+            except BaseException:
+                self._owner = None
+                self._depth = 0
+                self._lock.release()
+                raise
+
+    async def __aenter__(self) -> None:
+        await self._enter(settle=True)
+
+    def group(self) -> _GroupEntry:
+        """Enter the lock as a grouped unit: no barrier, the batch stays open."""
+        return _GroupEntry(self)
+
+    async def __aexit__(self, exc_type: object, *exc: object) -> None:
+        # A unit that fails or is cancelled leaves its statements pending on the
+        # shared connection; the next writer's commit would land them.  The
+        # outermost holder rolls them back before anyone else can run.
+        if exc_type is not None and self._depth == 1 and self._rollback is not None:
+            try:
+                await self._rollback()
+            except Exception:  # noqa: BLE001 - the original error is the one to raise
+                logger.debug("rollback after a failed unit raised", exc_info=True)
+        self._depth -= 1
+        if self._depth == 0:
+            self._owner = None
+            self._lock.release()
+
+
+class _GroupEntry:
+    """``async with lock.group():`` — the lock without the settle barrier.
+
+    It never rolls back on exit: the unit does its own undo.
+    """
+
+    __slots__ = ("_lock",)
+
+    def __init__(self, lock: _WriteLock) -> None:
+        self._lock = lock
+
+    async def __aenter__(self) -> None:
+        await self._lock._enter(settle=False)
+
+    async def __aexit__(self, exc_type: object, *exc: object) -> None:
+        # A grouped unit undoes itself (``GroupCommit`` rolls back to its own
+        # savepoint); a full rollback here would discard the batch's other rows.
+        await self._lock.__aexit__(None)
+
+
+_F = TypeVar("_F", bound=Callable[..., Awaitable[Any]])
+
+
+def _serialised(fn: _F) -> _F:
+    """Run a write method as one unit under the store's write lock."""
+
+    @functools.wraps(fn)
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        async with self._txn_lock:
+            return await fn(self, *args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+
 
 # Legacy filenames for migration
 _LEGACY_LOG = "request_log.jsonl"
@@ -28,10 +151,27 @@ DEFAULT_OPS_INFO_MAX = _RP_DEFAULTS.ops_info_max
 DEFAULT_OPS_WARN_MAX = _RP_DEFAULTS.ops_warn_max
 
 _PRUNE_BATCH_SIZE = 5000
+#: A count-cap prune leaves ``min(_PRUNE_SLACK_MAX, cap // _PRUNE_SLACK_DIVISOR)``
+#: rows of headroom, so the next prune is that many inserts away.
+_PRUNE_SLACK_MAX = 100
+_PRUNE_SLACK_DIVISOR = 500
 _VACUUM_THRESHOLD = 1000
 
 _BACKUP_DIR = "backups"
 _BACKUP_MAX_KEEP = 3
+#: Prefix of the scheduled snapshot, and of the copy taken before a migration.
+#: Each kind rotates on its own, so a run of daily snapshots never deletes the
+#: one copy that predates a schema change.
+_BACKUP_PREFIX = "gateway-"
+_PREMIGRATE_PREFIX = "premigrate-"
+#: A scheduled backup runs at most this often, anchored on the newest one on
+#: disk so a restart does not reset the clock.
+DEFAULT_BACKUP_INTERVAL = 24 * 3600
+#: How long after start the first due-check waits, so the copy never competes
+#: with the first requests and the startup passes.
+_BACKUP_INITIAL_DELAY = 600
+#: How often the task re-checks whether a backup is due.
+_BACKUP_POLL_INTERVAL = 3600
 
 # --- Progress watermarks ---------------------------------------------------
 #

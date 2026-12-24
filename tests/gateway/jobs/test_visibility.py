@@ -355,25 +355,28 @@ def _reads(pm: PersistenceManager) -> dict[str, Callable[[], Any]]:
 
 
 async def _capture(pm: PersistenceManager, call: Callable[[], Any]) -> list[str]:
-    """Run *call*, returning every SQL statement it sent to the connection."""
+    """Run *call*, returning every SQL statement it sent to either connection."""
     seen: list[str] = []
-    conn = pm._conn
     names = ("execute", "execute_fetchall", "execute_fetchone")
-    original = {name: getattr(conn, name) for name in names}
+    patched: list[tuple[Any, str, Any]] = []
 
-    def wrap(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
         async def recording(sql: str, *args: Any, **kwargs: Any) -> Any:
             seen.append(sql)
             return await fn(sql, *args, **kwargs)
 
         return recording
 
-    for name in names:
-        setattr(conn, name, wrap(name, original[name]))
+    for conn in (pm._conn, pm._read_conn):
+        if conn is None:
+            continue
+        for name in names:
+            patched.append((conn, name, getattr(conn, name)))
+            setattr(conn, name, wrap(getattr(conn, name)))
     try:
         await call()
     finally:
-        for name, fn in original.items():
+        for conn, name, fn in patched:
             setattr(conn, name, fn)
     return seen
 

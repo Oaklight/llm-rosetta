@@ -6,7 +6,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from ._common import (
+    _serialised,
     _PRUNE_BATCH_SIZE,
+    _PRUNE_SLACK_DIVISOR,
+    _PRUNE_SLACK_MAX,
     _VACUUM_THRESHOLD,
     logger,
 )
@@ -33,22 +36,32 @@ class _RetentionMixin(_StoreState):
         """Run VACUUM; return True on success, False if locked."""
         try:
             await self._conn.execute("VACUUM")
-        except Exception:
-            logger.warning("VACUUM skipped — database is locked by another connection")
+        except Exception as exc:
+            logger.warning("VACUUM skipped: %s", exc)
             return False
         return True
 
-    async def _conditional_vacuum(self, total_deleted: int) -> bool:
-        """VACUUM only when enough rows were deleted to justify the cost."""
-        if total_deleted >= _VACUUM_THRESHOLD:
+    async def _conditional_vacuum(
+        self, total_deleted: int, *, allow_vacuum: bool = True
+    ) -> bool:
+        """VACUUM only when enough rows were deleted to justify the cost.
+
+        The writer connection is the one every request-log insert goes
+        through, so a VACUUM stalls the request path for its whole run (about
+        16 s and a WAL the size of the database on an 800 MB file).  A caller
+        that runs unattended passes ``allow_vacuum=False``: the freed pages are
+        reused by later inserts, and an operator can still queue ``data.vacuum``.
+        """
+        if allow_vacuum and total_deleted >= _VACUUM_THRESHOLD:
             return await self._vacuum()
         if total_deleted > 0:
             try:
-                await self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                await self._checkpoint_truncate()
             except Exception as exc:
                 logger.warning("WAL checkpoint after deletion failed: %s", exc)
         return False
 
+    @_serialised
     async def delete_batch(
         self,
         table: str,
@@ -71,6 +84,8 @@ class _RetentionMixin(_StoreState):
             (*params, limit),
         )
         await self._conn.commit()
+        if table == "request_log":
+            self._forget_success_count()
         return cur.rowcount
 
     async def _batched_delete(
@@ -85,15 +100,18 @@ class _RetentionMixin(_StoreState):
             total += deleted
         return total
 
-    async def settle_deletions(self, total_deleted: int) -> bool:
+    async def settle_deletions(
+        self, total_deleted: int, *, allow_vacuum: bool = True
+    ) -> bool:
         """Vacuum or checkpoint after a batched delete.
 
         The same rule the single-shot cleanup paths use: a big deletion earns
         a VACUUM, a small one only a WAL truncation.  Public because a job
         handler deletes in its own loop and still owes the store this step.
         """
-        return await self._conditional_vacuum(total_deleted)
+        return await self._conditional_vacuum(total_deleted, allow_vacuum=allow_vacuum)
 
+    @_serialised
     async def sweep_orphan_bodies(self) -> int:
         """Delete dump bodies no error dump references; returns how many."""
         removed = await self._delete_orphan_bodies()
@@ -138,8 +156,9 @@ class _RetentionMixin(_StoreState):
         error_dumps_deleted = await self._batched_delete(
             "error_dumps", "timestamp < ?", (cutoff,)
         )
-        dump_bodies_deleted = await self._delete_orphan_bodies()
-        await self._conn.commit()
+        async with self._txn_lock:
+            dump_bodies_deleted = await self._delete_orphan_bodies()
+            await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(error_dumps_deleted)
         size_after = self.db_path.stat().st_size
 
@@ -168,8 +187,9 @@ class _RetentionMixin(_StoreState):
         error_dumps_deleted = await self._batched_delete(
             "error_dumps", "timestamp < ?", (cutoff,)
         )
-        dump_bodies_deleted = await self._delete_orphan_bodies()
-        await self._conn.commit()
+        async with self._txn_lock:
+            dump_bodies_deleted = await self._delete_orphan_bodies()
+            await self._conn.commit()
         total = request_log_deleted + error_dumps_deleted
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
@@ -204,8 +224,9 @@ class _RetentionMixin(_StoreState):
             result[f"{table}_deleted"] = n
             total += n
         if "error_dumps" in tables:
-            result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
+                await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
         result.update(
@@ -232,8 +253,9 @@ class _RetentionMixin(_StoreState):
             result[f"{table}_deleted"] = n
             total += n
         if "error_dumps" in tables:
-            result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                result["dump_bodies_deleted"] = await self._delete_orphan_bodies()
+                await self._conn.commit()
         vacuum_ok = await self._conditional_vacuum(total)
         size_after = self.db_path.stat().st_size
         result.update(
@@ -252,17 +274,19 @@ class _RetentionMixin(_StoreState):
         if rl_excess > 0:
             while rl_excess > 0:
                 batch = min(rl_excess, _PRUNE_BATCH_SIZE)
-                await self._conn.execute(
-                    "DELETE FROM request_log "
-                    "WHERE rowid IN ("
-                    "    SELECT rowid FROM request_log "
-                    "    WHERE status_code < 400 "
-                    "    ORDER BY timestamp ASC "
-                    "    LIMIT ?"
-                    ")",
-                    (batch,),
-                )
-                await self._conn.commit()
+                async with self._txn_lock:
+                    await self._conn.execute(
+                        "DELETE FROM request_log "
+                        "WHERE rowid IN ("
+                        "    SELECT rowid FROM request_log "
+                        "    WHERE status_code < 400 "
+                        "    ORDER BY timestamp ASC "
+                        "    LIMIT ?"
+                        ")",
+                        (batch,),
+                    )
+                    await self._conn.commit()
+                    self._forget_success_count()
                 rl_trimmed += batch
                 rl_excess -= batch
 
@@ -270,18 +294,19 @@ class _RetentionMixin(_StoreState):
         dump_excess = max(0, dump_count - self._retention.dump_max)
         dumps_trimmed = 0
         if dump_excess > 0:
-            await self._conn.execute(
-                "DELETE FROM error_dumps "
-                "WHERE rowid IN ("
-                "    SELECT rowid FROM error_dumps "
-                "    ORDER BY timestamp ASC "
-                "    LIMIT ?"
-                ")",
-                (dump_excess,),
-            )
-            dumps_trimmed = dump_excess
-            await self._delete_orphan_bodies()
-            await self._conn.commit()
+            async with self._txn_lock:
+                await self._conn.execute(
+                    "DELETE FROM error_dumps "
+                    "WHERE rowid IN ("
+                    "    SELECT rowid FROM error_dumps "
+                    "    ORDER BY timestamp ASC "
+                    "    LIMIT ?"
+                    ")",
+                    (dump_excess,),
+                )
+                dumps_trimmed = dump_excess
+                await self._delete_orphan_bodies()
+                await self._conn.commit()
 
         ops_trimmed = 0
         for severity, cap in (
@@ -295,16 +320,16 @@ class _RetentionMixin(_StoreState):
             count = row[0] if row else 0
             excess = max(0, count - cap)
             if excess > 0:
-                await self._conn.execute(
-                    f"DELETE FROM ops_log WHERE rowid IN ("  # noqa: S608
-                    f"  SELECT rowid FROM ops_log WHERE {where} "
-                    f"  ORDER BY timestamp ASC LIMIT ?"
-                    f")",
-                    (excess,),
-                )
+                async with self._txn_lock:
+                    await self._conn.execute(
+                        f"DELETE FROM ops_log WHERE rowid IN ("  # noqa: S608
+                        f"  SELECT rowid FROM ops_log WHERE {where} "
+                        f"  ORDER BY timestamp ASC LIMIT ?"
+                        f")",
+                        (excess,),
+                    )
+                    await self._conn.commit()
                 ops_trimmed += excess
-        if ops_trimmed > 0:
-            await self._conn.commit()
 
         total = rl_trimmed + dumps_trimmed + ops_trimmed
         vacuum_ok = await self._conditional_vacuum(total)
@@ -318,6 +343,7 @@ class _RetentionMixin(_StoreState):
             "vacuum": vacuum_ok,
         }
 
+    @_serialised
     async def _prune_error_dumps(self) -> None:
         """Remove oldest error dumps beyond the retention cap.
 
@@ -358,37 +384,54 @@ class _RetentionMixin(_StoreState):
         Error rows (status_code >= 400) are not pruned by count — they
         are bounded by age-based cleanup only.
 
-        Deletes the oldest *excess* rows by rowid.  When the excess is
-        large (e.g. first run against a bloated table), deletion is
-        batched to avoid holding a long write-lock.
+        The count and the first delete batch are one locked unit, so the cached
+        count that follows is exact.  A large excess (e.g. first run against a
+        bloated table) is deleted in further batches, one locked unit each, to
+        avoid holding the write lock throughout; the cache is then dropped
+        because inserts may have run between the batches.
         """
-        count = await self.count_success_entries(include_hidden=True)
-        excess = count - self._retention.success_max
-        if excess <= 0:
-            return
-
-        was_large = excess > _PRUNE_BATCH_SIZE
-        while excess > 0:
-            batch = min(excess, _PRUNE_BATCH_SIZE)
-            await self._conn.execute(
-                "DELETE FROM request_log "
-                "WHERE rowid IN ("
-                "    SELECT rowid FROM request_log "
-                "    WHERE status_code < 400 "
-                "    ORDER BY timestamp ASC "
-                "    LIMIT ?"
-                ")",
-                (batch,),
-            )
-            await self._conn.commit()
-            excess -= batch
-
-        if was_large:
+        cap = self._retention.success_max
+        # Prune to a little below the cap, not to it: a store that sits at its
+        # cap would otherwise run a DELETE, an ops-log row and two commits on
+        # every insert.  The count never exceeds ``success_max``; it is just
+        # ``slack`` rows lower after each prune (0 for a small cap, so a cap
+        # of a few hundred rows stays exact).
+        target = cap - min(_PRUNE_SLACK_MAX, cap // _PRUNE_SLACK_DIVISOR)
+        async with self._txn_lock:
+            count = await self.count_success_entries(include_hidden=True)
+            self._success_count = count
+            if count <= cap:
+                return
+            excess = count - target
+            first = min(excess, _PRUNE_BATCH_SIZE)
+            await self._delete_oldest_successes(first)
+            self._success_count = count - first
+        remaining = excess - first
+        while remaining > 0:
+            batch = min(remaining, _PRUNE_BATCH_SIZE)
+            async with self._txn_lock:
+                await self._delete_oldest_successes(batch)
+            remaining -= batch
+        if excess > _PRUNE_BATCH_SIZE:
+            self._forget_success_count()
             try:
-                await self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                await self._checkpoint_truncate()
             except Exception as exc:
                 logger.warning("WAL checkpoint after prune failed: %s", exc)
 
-        pruned = count - self._retention.success_max  # original excess
-        if pruned > 0 and self.on_prune is not None:
-            await self.on_prune("request_log", pruned)
+        if excess > 0 and self.on_prune is not None:
+            await self.on_prune("request_log", excess)
+
+    async def _delete_oldest_successes(self, batch: int) -> None:
+        """Delete the *batch* oldest successful rows and commit (caller holds the lock)."""
+        await self._conn.execute(
+            "DELETE FROM request_log "
+            "WHERE rowid IN ("
+            "    SELECT rowid FROM request_log "
+            "    WHERE status_code < 400 "
+            "    ORDER BY timestamp ASC "
+            "    LIMIT ?"
+            ")",
+            (batch,),
+        )
+        await self._conn.commit()

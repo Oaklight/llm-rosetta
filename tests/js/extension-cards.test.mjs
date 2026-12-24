@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 
 import {
   cardStatus, extensionCards, installOutcome, installRequest, programRow, programStatus,
+  programVersions,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/extension-cards.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,8 @@ const claude = (over = {}) => ({
   state: 'loaded',
   external: [{
     name: 'claude', status: 'missing', found: null, minimum: '2.1.299',
-    install: { version: '2.1.299', source: 'npm' }, install_command: CMD, ...over,
+    install: { version: '2.1.299', source: 'npm' }, install_action: 'install',
+    install_command: CMD, ...over,
   }],
 });
 
@@ -56,6 +58,61 @@ test('a ready program has no command, and a program with no install has none eit
   assert.equal(programRow({ name: 'x', status: 'ready', install_command: null }).command, null);
   assert.equal(programRow({ name: 'x', status: 'missing', install: null }).command, null);
   assert.equal(programRow({ name: 'x', status: 'missing', install: null }).pinned, null);
+});
+
+test('the server names the action, and only install or upgrade count', () => {
+  const up = programRow({ name: 'x', status: 'ready', install_action: 'upgrade', install_command: CMD,
+    install: { version: '2.1.356' } });
+  assert.equal(up.action, 'upgrade');
+  assert.equal(up.status, 'ready'); // compatible: the card is not badged
+  assert.equal(up.command, CMD);
+  assert.equal(programRow({ name: 'x', install_action: 'install' }).action, 'install');
+  for (const bad of [undefined, null, '', 'downgrade', 'rm -rf', 7, {}]) {
+    assert.equal(programRow({ name: 'x', install_action: bad }).action, null);
+  }
+});
+
+test('an upgradeable ready program does not make its card need attention', () => {
+  assert.equal(cardStatus([{ status: 'ready', action: 'upgrade' }]), 'ready');
+});
+
+test('the Upgrade label exists in both languages', () => {
+  const src = readFileSync(I18N, 'utf8');
+  assert.equal((src.match(/'ext\.upgradeBtn'/g) || []).length, 2);
+});
+
+test('the row names the installed version and, when it differs, the pinned one', () => {
+  const upgrade = claude({
+    status: 'ready', found: '2.1.299', install: { version: '2.1.356', source: 'npm' },
+    install_action: 'upgrade', install_command: CMD,
+  });
+  assert.deepEqual(programVersions(upgrade.external[0]), [
+    { key: 'ext.found', params: { v: '2.1.299' } },
+    { key: 'ext.pinned', params: { v: '2.1.356' } },
+  ]);
+  // A missing program has no installed version to report, so the minimum stands
+  // in its place; the pinned version still shows what the install would bring.
+  assert.deepEqual(programVersions(claude().external[0]), [
+    { key: 'ext.minimum', params: { v: '2.1.299' } },
+    { key: 'ext.pinned', params: { v: '2.1.299' } },
+  ]);
+  // Current: one number is enough, and the row never repeats it.
+  const current = claude({
+    status: 'ready', found: '2.1.356', install_action: null, install_command: null,
+  });
+  assert.deepEqual(programVersions(current.external[0]), [
+    { key: 'ext.found', params: { v: '2.1.356' } },
+  ]);
+  assert.deepEqual(programVersions({ name: 'x', status: 'unknown' }), []);
+});
+
+test('the card paints the version facts it builds', () => {
+  const page = readFileSync(
+    join(HERE, '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/tabs/extensions-page.js'),
+    'utf8',
+  );
+  assert.match(page, /programVersions\(raw\)\.map\(\(v\) => t\(v\.key, v\.params\)\)/);
+  assert.match(page, /class="ext-program-versions"/);
 });
 
 test('a card takes the worst status of its programs', () => {

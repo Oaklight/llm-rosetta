@@ -128,7 +128,11 @@ class TestTheListing:
 
 
 def _manifest_with_cli(
-    ext_id: str, *, minimum: str | None = None, install: bool = True
+    ext_id: str,
+    *,
+    minimum: str | None = None,
+    install: bool = True,
+    pin: str = "2.1.299",
 ) -> str:
     base = plugin_yaml(ext_id, "0.1.0", [f"{ext_id}--chat_completions"])
     lines = [
@@ -142,7 +146,7 @@ def _manifest_with_cli(
         lines += [
             "    install:",
             '      npm: "@acme/cli"',
-            '      version: "2.1.299"',
+            f'      version: "{pin}"',
         ]
     return base + "\n".join(lines) + "\n"
 
@@ -230,6 +234,89 @@ class TestAnExternalProgramHasThreeStates:
 
         assert (program["status"], program["found"]) == ("ready", "2.1.299")
         assert program["install_command"] is None
+
+    def test_a_compatible_program_below_the_pin_offers_an_upgrade(self, ext_dir, tools):
+        _install(
+            ext_dir,
+            "acme",
+            _manifest_with_cli("acme", minimum="2.1.299", pin="2.1.356"),
+        )
+        _put_cli(tools, "acme", "2.1.299")
+        load_providers()
+
+        program = self._program()
+
+        # Compatible (found >= minimum) and upgradeable (found < pin) are separate.
+        assert (program["status"], program["found"]) == ("ready", "2.1.299")
+        assert program["install_action"] == "upgrade"
+        assert program["install_command"] == "llm-rosetta ext install-cli acme"
+
+    def test_a_program_at_the_pin_offers_nothing(self, ext_dir, tools):
+        _install(
+            ext_dir,
+            "acme",
+            _manifest_with_cli("acme", minimum="2.1.299", pin="2.1.356"),
+        )
+        _put_cli(tools, "acme", "2.1.356")
+        load_providers()
+
+        program = self._program()
+
+        assert program["status"] == "ready"
+        assert (program["install_action"], program["install_command"]) == (None, None)
+
+    def test_a_program_newer_than_the_pin_is_never_offered_a_downgrade(
+        self, ext_dir, tools
+    ):
+        _install(
+            ext_dir,
+            "acme",
+            _manifest_with_cli("acme", minimum="2.1.299", pin="2.1.356"),
+        )
+        _put_cli(tools, "acme", "2.2.0")
+        load_providers()
+
+        program = self._program()
+
+        assert program["status"] == "ready"
+        assert (program["install_action"], program["install_command"]) == (None, None)
+
+    def test_the_pin_is_the_manifests_so_a_new_pin_needs_no_gateway_edit(
+        self, ext_dir, tools
+    ):
+        _install(ext_dir, "acme", _manifest_with_cli("acme", pin="1.0.0"))
+        _put_cli(tools, "acme", "1.0.5")
+        load_providers()
+        assert self._program()["install_action"] is None
+
+        _install(ext_dir, "acme", _manifest_with_cli("acme", pin="1.1.0"))
+        load_providers()
+        assert self._program()["install_action"] == "upgrade"
+
+    def test_an_unusable_program_keeps_the_install_action(self, ext_dir, tools):
+        _install(ext_dir, "acme", _manifest_with_cli("acme", minimum="2.1.299"))
+        load_providers()
+        assert self._program()["install_action"] == "install"
+
+        _put_cli(tools, "acme", "2.0.0")
+        assert self._program()["install_action"] == "install"  # too_old
+
+    def test_a_version_that_cannot_be_ordered_offers_no_upgrade(self, ext_dir, tools):
+        _install(ext_dir, "acme", _manifest_with_cli("acme", pin="2.1.356"))
+        _put_cli(tools, "acme", "2.1")  # not MAJOR.MINOR.PATCH
+        load_providers()
+
+        program = self._program()
+
+        assert program["status"] == "ready"
+        assert program["install_action"] is None
+
+    def test_a_program_with_no_pin_has_no_action_however_old(self, ext_dir, tools):
+        _install(ext_dir, "acme", _manifest_with_cli("acme", install=False))
+        _put_cli(tools, "acme", "0.0.1")
+        load_providers()
+
+        assert self._program()["install_action"] is None
 
     def test_a_program_with_no_install_spec_has_no_command(self, ext_dir, tools):
         _install(ext_dir, "acme", _manifest_with_cli("acme", install=False))

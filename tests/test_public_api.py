@@ -137,7 +137,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "resolve_model_type",
             "resolve_shim",
             # Shim registry, write side and loaders
+            "PROVIDER_GROUP_FILE",
             "builtin_providers_dir",
+            "describe_vendor_manifest",
             "leaf_connection",
             "load_providers",
             "load_providers_from_dir",
@@ -244,7 +246,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 129,
+        "max_count": 131,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count
@@ -353,7 +355,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "BatchDeclaration",
             "ConnectionConfig",
             "ErrorClassRule",
+            "GroupChannelPreset",
             "McpSupport",
+            "ProviderGroupPreset",
             "ProviderShim",
             "QuotaDeclaration",
             "ReasoningCapability",
@@ -365,7 +369,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "VendorManifest",
             "load_providers_from_dir",
         ],
-        "max_count": 15,
+        "max_count": 17,
     },
     "llm_rosetta.contracts.extension": {
         "items": [
@@ -455,9 +459,13 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
     # package share these names without either importing the other.
     "llm_rosetta.contracts.transport": {
         "items": [
+            "LaneAbandonedError",
+            "LaneCapacityReporter",
             "LaneModelCatalogue",
             "LaneProbe",
             "LaneReadingSink",
+            "LaneRequestContext",
+            "LaneSaturatedError",
             "LaneTokenCounter",
             "TransportProvider",
             "UpstreamConnectionError",
@@ -465,8 +473,10 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "UpstreamStream",
             "UpstreamTimeoutError",
             "UpstreamTransport",
+            "current_lane_request_context",
+            "use_lane_request_context",
         ],
-        "max_count": 10,
+        "max_count": 16,
     },
     # ``api`` re-exports the module object, so its ``__all__`` is the surface a
     # host reads through ``api.retired_names`` (#919 decision 4, #1630).  Every

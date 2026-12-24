@@ -76,7 +76,7 @@ class TestRequestLogEntryTokenFields:
 
 class TestRequestLogUpdateUsage:
     @pytest.mark.asyncio
-    async def test_update_usage_in_memory(self):
+    async def test_finalize_stream_usage_in_memory(self):
         log = RequestLog(persistence=None)
         entry = RequestLogEntry.create(
             model="gpt-4o",
@@ -88,7 +88,10 @@ class TestRequestLogUpdateUsage:
         )
         await log.add(entry)
 
-        await log.update_usage(entry.id, 200, 100, 300)
+        await log.finalize_stream(
+            entry.id,
+            usage={"input_tokens": 200, "output_tokens": 100, "total_tokens": 300},
+        )
 
         d = await log.get_entry(entry.id)
         assert d is not None
@@ -97,9 +100,12 @@ class TestRequestLogUpdateUsage:
         assert d["total_tokens"] == 300
 
     @pytest.mark.asyncio
-    async def test_update_usage_nonexistent_id(self):
+    async def test_finalize_stream_nonexistent_id(self):
         log = RequestLog(persistence=None)
-        await log.update_usage("nonexistent", 100, 50, 150)
+        await log.finalize_stream(
+            "nonexistent",
+            usage={"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
+        )
 
 
 class TestMetricsCollectorTokenTracking:
@@ -329,7 +335,7 @@ class TestPersistenceTokenColumns:
         assert "total_tokens" not in e
 
     @pytest.mark.asyncio
-    async def test_update_entry_usage(self, pm):
+    async def test_finalize_entry_usage(self, pm):
         entry = RequestLogEntry.create(
             model="gpt-4o",
             source_provider="openai_chat",
@@ -340,7 +346,10 @@ class TestPersistenceTokenColumns:
         )
         await pm.insert_log_entries([entry.to_dict()])
 
-        await pm.update_entry_usage(entry.id, 200, 100, 300)
+        await pm.finalize_entry(
+            entry.id,
+            usage={"input_tokens": 200, "output_tokens": 100, "total_tokens": 300},
+        )
 
         e = await pm.get_log_entry(entry.id)
         assert e is not None
@@ -764,7 +773,7 @@ class TestExtendedTokenFields:
         assert "reasoning_tokens" not in d
 
     @pytest.mark.asyncio
-    async def test_update_usage_with_extended_tokens(self):
+    async def test_finalize_stream_usage_with_extended_tokens(self):
         log = RequestLog(max_entries=10)
         entry = RequestLogEntry.create(
             model="claude-sonnet-4-6",
@@ -775,14 +784,16 @@ class TestExtendedTokenFields:
             duration_ms=500.0,
         )
         await log.add(entry)
-        await log.update_usage(
+        await log.finalize_stream(
             entry.id,
-            input_tokens=1000,
-            output_tokens=500,
-            total_tokens=1500,
-            cache_read_tokens=300,
-            cache_creation_tokens=100,
-            reasoning_tokens=200,
+            usage={
+                "input_tokens": 1000,
+                "output_tokens": 500,
+                "total_tokens": 1500,
+                "cache_read_tokens": 300,
+                "cache_creation_tokens": 100,
+                "reasoning_tokens": 200,
+            },
         )
         entries, _ = await log.get_entries()
         updated = next(e for e in entries if e["id"] == entry.id)
@@ -939,7 +950,7 @@ class TestPersistenceExtendedTokenColumns:
         assert rows[0]["reasoning_tokens"] == 200
 
     @pytest.mark.asyncio
-    async def test_update_entry_usage_with_extended_tokens(self, pm):
+    async def test_finalize_entry_usage_with_extended_tokens(self, pm):
         entry = RequestLogEntry.create(
             model="claude-sonnet-4-6",
             source_provider="openai_chat",
@@ -949,14 +960,16 @@ class TestPersistenceExtendedTokenColumns:
             duration_ms=500.0,
         )
         await pm.insert_log_entries([entry.to_dict()])
-        await pm.update_entry_usage(
+        await pm.finalize_entry(
             entry.id,
-            1000,
-            500,
-            1500,
-            cache_read_tokens=300,
-            cache_creation_tokens=100,
-            reasoning_tokens=200,
+            usage={
+                "input_tokens": 1000,
+                "output_tokens": 500,
+                "total_tokens": 1500,
+                "cache_read_tokens": 300,
+                "cache_creation_tokens": 100,
+                "reasoning_tokens": 200,
+            },
         )
         rows, _ = await pm.query_log_entries(limit=1)
         assert rows[0]["cache_read_tokens"] == 300

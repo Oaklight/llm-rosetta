@@ -17,7 +17,11 @@ import pytest
 import llm_rosetta_gateway.app as app_module
 from llm_rosetta_gateway._vendor.httpserver import App, JSONResponse
 from llm_rosetta_gateway.config import GatewayConfig
-from llm_rosetta_gateway.proxy.lifecycle import begin_typed, finish_typed
+from llm_rosetta_gateway.proxy.lifecycle import (
+    begin_typed,
+    finish_typed,
+    note_upstream_started,
+)
 from llm_rosetta_gateway.model_types import (
     ModelTypeDescriptor,
     RouteSpec,
@@ -260,6 +264,9 @@ class TestTypedRouteCircuitBreaker:
             )
             if rejection is not None:
                 return rejection
+            # The handler stands in for a typed route that reached its
+            # upstream: mark the attempt so the 502 can be attributed.
+            note_upstream_started()
             return JSONResponse({"error": "bad gateway"}, status_code=502)
 
         app = _CapturingApp()

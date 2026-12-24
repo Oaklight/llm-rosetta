@@ -63,7 +63,7 @@ import { storageGetJson, storageSetJson } from './core/storage.js';
   }
   function targets(){
     const out = [];
-    for(const card of document.querySelectorAll('.provider-card')){
+    for(const card of document.querySelectorAll('.provider-card:not(.provider-group-card)')){
       const name = card.querySelector('.pc-name-text')?.innerText.trim();
       if(name) out.push([card, name, false]);
     }

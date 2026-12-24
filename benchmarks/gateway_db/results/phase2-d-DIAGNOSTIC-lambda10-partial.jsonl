@@ -1,0 +1,4 @@
+{"host":"lambda10","status":"diagnostic-only, superseded; cp page-cache writeback not synced before run (confound)","label":"base","log_rps":44,"dump_rps":5,"log_p50":0.95,"log_p95":58.1,"log_p99":1402.3,"dump_p99":1510.3,"read_p99":10.5,"wal_max_mb":4.7,"ckpt_max_ms":26.6}
+{"host":"lambda10","status":"diagnostic-only","label":"base","log_rps":44,"dump_rps":0.66,"rep":1,"log_p50":1.0,"log_p95":193.8,"log_p99":925.6,"log_max":1132.9,"wal_max_mb":4.0}
+{"host":"lambda10","status":"diagnostic-only","label":"base","log_rps":44,"dump_rps":0.66,"rep":2,"log_p50":1.0,"log_p95":2.5,"log_p99":23.9,"log_max":35.4,"wal_max_mb":4.0}
+{"host":"lambda10","status":"diagnostic-only","label":"base","log_rps":44,"dump_rps":0.66,"rep":3,"log_p50":1.0,"log_p95":1173.0,"log_p99":2006.9,"log_max":2215.6,"wal_max_mb":4.0}

@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from llm_rosetta_gateway._vendor.httpserver import Response
 
@@ -54,6 +54,9 @@ from ..transport import (
     UpstreamConnectionError,
 )
 from ..transport.token_refresh import force_refresh
+
+if TYPE_CHECKING:
+    from ..transport import LaneSaturatedError
 
 logger = get_logger()
 
@@ -908,3 +911,53 @@ def model_not_found_fields(source_provider: ProviderType) -> dict[str, str]:
         "error_code": "model_not_found",
         "google_status": "NOT_FOUND",
     }
+
+
+def local_capacity_response(
+    source_provider: ProviderType,
+    exc: LaneSaturatedError,
+) -> Response:
+    """The 503 a locally saturated lane returns, with ``Retry-After``.
+
+    A process lane whose slots and bounded queue are full refuses before any
+    bytes reach the vendor.  That is a local capacity condition, not an
+    upstream refusal, so the body is a 503 in the client's own envelope and
+    the header tells it when to retry.  The caller records
+    ``local_capacity`` in the request profile; nothing feeds the upstream
+    quota/breaker/capacity ladders.
+    """
+    from ..transport import LaneSaturatedError
+
+    assert isinstance(exc, LaneSaturatedError)
+    response = error_response_for_source(
+        source_provider,
+        503,
+        str(exc),
+        error_code=exc.reason,
+    )
+    response.headers["Retry-After"] = exc.retry_after_header()
+    response.headers["x-rosetta-local-capacity"] = exc.reason
+    return response
+
+
+def note_local_capacity_refusal(
+    ctx: Any,
+    request: Any,
+    exc: LaneSaturatedError,
+) -> None:
+    """Record a local-capacity refusal on the lifecycle, once.
+
+    A process lane that refuses before any upstream send leaves two facts:
+    the request has no upstream outcome, and the capacity counter is the
+    refusal's ledger.  Doing both here keeps the handlers' branch count low
+    and the accounting identical on every route.
+
+    Args:
+        ctx: The current lifecycle context, when one is active.
+        request: The request, for its app's metrics collector.
+        exc: The lane's saturation error.
+    """
+    if ctx is None:
+        return
+    metrics = getattr(getattr(request, "app", None), "metrics", None)
+    ctx.note_local_capacity(exc.as_profile(), metrics)

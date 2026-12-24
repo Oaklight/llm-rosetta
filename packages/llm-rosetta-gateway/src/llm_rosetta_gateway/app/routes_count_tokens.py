@@ -48,13 +48,16 @@ from ..proxy.lifecycle import (
     current_lifecycle,
     finish_typed,
     instrumented_handler,
+    note_upstream_started,
 )
 from ..observability.logging import get_logger
 from ..middleware.auth import api_key_context_var
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..proxy import error_response_for_source, extract_model, relay_response
+from ..proxy.errors import local_capacity_response, note_local_capacity_refusal
 from ..proxy.attempt import UpstreamAttempt, attempt_upstream
 from ..transport import (
+    LaneSaturatedError,
     UpstreamConnectionError,
     UpstreamTimeoutError,
     provider_lane_key,
@@ -204,7 +207,9 @@ def _note_lane(ctx: Any, *, model: str, route: Any) -> None:
     )
 
 
-async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> Response:
+async def handle_messages_count_tokens(  # noqa: C901 - refusal paths are explicit per route
+    request: Any, config: GatewayConfig
+) -> Response:
     """Serve one token-count request."""
     request_id = get_request_id(request)
 
@@ -314,6 +319,7 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
     status_code = 500
     error_detail: str | None = None
     try:
+        note_upstream_started()
         if callable(count_tokens):
             resp = await count_tokens(
                 provider_info,
@@ -340,6 +346,12 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
         if not resp.is_error:
             attempt.served()
         return _relay(resp, request_id)
+    except LaneSaturatedError as exc:
+        # A local lane is full; nothing reached the upstream.
+        note_local_capacity_refusal(ctx, request, exc)
+        status_code = 503
+        error_detail = str(exc)
+        return local_capacity_response(SOURCE_FORMAT, exc)
     except UpstreamConnectionError as exc:
         status_code, error_detail, response = _transport_failure(
             request_id, exc, attempt
@@ -347,19 +359,21 @@ async def handle_messages_count_tokens(request: Any, config: GatewayConfig) -> R
         return response
     finally:
         # A count is not a completion: nothing was spent, so the ledger records
-        # the request and its status but no usage.
-        await finish_typed(
-            request,
-            model=model,
-            source_provider=SOURCE_FORMAT,
-            target_provider=route.target_provider,
-            provider_name=route.provider_name,
-            status_code=status_code,
-            duration_ms=(time.monotonic() - started) * 1000,
-            error_detail=error_detail,
-            model_type="llm",
-            usage=None,
-        )
+        # the request and its status but no usage.  A local capacity refusal
+        # records neither: it is not an upstream outcome.
+        if ctx is None or not ctx.local_capacity:
+            await finish_typed(
+                request,
+                model=model,
+                source_provider=SOURCE_FORMAT,
+                target_provider=route.target_provider,
+                provider_name=route.provider_name,
+                status_code=status_code,
+                duration_ms=(time.monotonic() - started) * 1000,
+                error_detail=error_detail,
+                model_type="llm",
+                usage=None,
+            )
 
 
 async def route_messages_count_tokens(request: Any) -> Response | StreamingResponse:

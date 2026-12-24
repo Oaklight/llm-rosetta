@@ -184,14 +184,21 @@ test('typed pickers never see group channels', () => {
   assert.equal(providerGroupsForType({}, 'llm'), null);
 });
 
-test('the config payload and fetch picker gate provider groups', () => {
+test('provider groups are a released feature, not a gated one', () => {
   const payload = readFileSync(join(
     HERE,
     '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/'
       + 'admin/routes/config/payload.py',
   ), 'utf8');
-  assert.match(payload, /LLM_ROSETTA_DEV_PROVIDER_GROUPS/);
-  assert.match(payload, /def provider_groups_enabled/);
+  assert.doesNotMatch(payload, /LLM_ROSETTA_DEV_PROVIDER_GROUPS/);
+  assert.doesNotMatch(payload, /def provider_groups_enabled/);
+  assert.match(payload, /"provider_groups": _provider_groups_payload\(config\)/);
+  const routes = readFileSync(join(
+    HERE,
+    '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/'
+      + 'admin/routes/config/__init__.py',
+  ), 'utf8');
+  assert.doesNotMatch(routes, /if provider_groups_enabled\(\)/);
   const fetchModels = read('components/fetch-models.js');
   assert.match(fetchModels, /function _fetchProviderNames\(modelType/);
   assert.match(fetchModels, /_renderFetchProviderMenu\(modelType\)/);

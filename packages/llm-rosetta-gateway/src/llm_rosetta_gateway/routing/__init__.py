@@ -47,6 +47,7 @@ from .rules import (
     RuleFacts,
     RulesStage,
     facts_from_ir,
+    reads_tokens,
     matches,
     parse_rules,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "create_strategy",
     "extract_prefix_from_ir",
     "facts_from_ir",
+    "reads_tokens",
     "matches",
     "parse_model_routing",
     "parse_rules",

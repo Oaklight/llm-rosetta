@@ -48,7 +48,13 @@ from .errors import (
     error_response_for_source,
 )
 from ..middleware.circuit_breaker import CircuitBreaker
-from .lifecycle import detach_stream_breaker, finish_attempt, start_attempt
+from ..middleware.request_context import request_context_var
+from .lifecycle import (
+    detach_stream_breaker,
+    finish_attempt,
+    note_upstream_started,
+    start_attempt,
+)
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
@@ -91,35 +97,6 @@ logger = get_logger()
 _REFUSAL_MESSAGE = (
     "The upstream response ended in a state this endpoint cannot express: {reason}"
 )
-
-
-async def _write_back_stream_meta(
-    request_log: Any,
-    entry_id: str,
-    profile: dict[str, Any],
-    ttfb_ms: float | None,
-) -> None:
-    """Record what only the stream body knows, after the row already exists.
-
-    Both writes are best-effort: a log that cannot take them must not turn a
-    served response into a failed one.
-
-    Args:
-        request_log: The log the row went into.
-        entry_id: The row to update.
-        profile: Stream metrics to merge into the profile JSON.
-        ttfb_ms: Milliseconds to the first chunk, or ``None`` if none came.
-    """
-    try:
-        await request_log.update_profile(entry_id, profile)
-    except Exception:
-        logger.debug("Failed to write stream profile for %s", entry_id)
-    # The column, not just the profile: the rate view reads it per row, and a
-    # JSON lookup on every row would be a scan.
-    try:
-        await request_log.update_ttft(entry_id, ttfb_ms)
-    except Exception:
-        logger.debug("Failed to write ttft for %s", entry_id)
 
 
 def _terminal_error_sse(
@@ -190,33 +167,20 @@ def _terminal_error_sse(
         return []
 
 
-async def _write_back_stream_usage(
-    processor: Any,
-    entry_id: str | None,
-    request_log: Any | None,
-    metrics: Any | None,
-    model: str,
-    provider_name: str | None = None,
-) -> None:
-    """Extract accumulated token usage from the stream processor and persist it."""
+def _stream_usage_columns(processor: Any) -> dict[str, int] | None:
+    """The ledger columns of the usage a stream accumulated, if it reported any.
+
+    The same normalization the non-streaming leg writes, so both legs fill a
+    row identically — the total included.  ``None`` when the stream reported
+    no input or output count, which leaves the row's token columns alone.
+    """
     usage = getattr(processor, "get_accumulated_usage", lambda: None)()
-    if not usage or not entry_id or request_log is None:
-        return
-    # The same normalization the non-streaming leg writes, so both legs fill a
-    # row identically — the total included.
+    if not usage:
+        return None
     columns = usage_columns(usage)
     if "input_tokens" not in columns and "output_tokens" not in columns:
-        return
-    try:
-        await request_log.update_usage(entry_id, **columns)
-    except Exception:
-        logger.debug("Failed to write usage for %s", entry_id)
-    if metrics is not None:
-        metrics.record_usage(
-            model=model,
-            provider_name=provider_name,
-            **columns,
-        )
+        return None
+    return columns
 
 
 def _flush_and_finalize(
@@ -289,8 +253,8 @@ async def _finish_stream_log(
 ) -> None:
     """Write a finished stream's facts back to its request-log row.
 
-    Best-effort: both write-backs already swallow their own failures, and a
-    stream with no row has nothing to record.
+    Best-effort: the write swallows its own failure, and a stream with no row
+    has nothing to record.
 
     Args:
         stream: The upstream stream, read for its lane profile.
@@ -317,15 +281,33 @@ async def _finish_stream_log(
     if stream_error is not None:
         stream_profile["stream_error"] = stream_error.message[:500]
     stream_profile.update(_lane_profile(stream))
-    await _write_back_stream_meta(request_log, entry_id, stream_profile, ttfb_ms)
-    await _write_back_stream_usage(
-        processor,
-        entry_id,
-        request_log,
-        metrics,
-        reported_model,
-        provider_name=dump_ctx.provider_name if dump_ctx else None,
-    )
+    columns = _stream_usage_columns(processor)
+    # The client-visible time to headers is known by now (the response started
+    # before the first chunk was written).  Carry it in this write rather than
+    # in a second UPDATE after the response completes.
+    rctx = request_context_var.get()
+    timing = rctx.timing if rctx is not None else None
+    if timing is not None and timing.ttfb_ms is not None:
+        stream_profile["ttfb_ms"] = timing.ttfb_ms
+    # One write for what only the body knows (the stream metrics, the
+    # first-chunk time, a column because the rate view reads it per row and a
+    # JSON lookup on every row would be a scan, and the token usage) and for
+    # the time to headers.  Best-effort: a log that cannot take it must not
+    # turn a served response into a failed one.
+    try:
+        await request_log.finalize_stream(
+            entry_id, profile=stream_profile, ttft_ms=ttfb_ms, usage=columns
+        )
+        if timing is not None and timing.ttfb_ms is not None:
+            timing.persisted = True
+    except Exception:
+        logger.debug("Failed to write the stream's final state for %s", entry_id)
+    if columns is not None and metrics is not None:
+        metrics.record_usage(
+            model=reported_model,
+            provider_name=dump_ctx.provider_name if dump_ctx else None,
+            **columns,
+        )
 
 
 def _finish_stream_capture(
@@ -995,6 +977,7 @@ async def handle_streaming(  # noqa: C901
         if rejection is not None:
             return rejection, profile
         t_connect = time.perf_counter()
+        note_upstream_started()
         try:
             stream, first_chunk, chunk_iterator, stream_error_text = await open_stream(
                 lane_transport.send_streaming(

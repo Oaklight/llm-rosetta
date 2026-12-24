@@ -340,6 +340,10 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
     # replaces the running code -- on by accident.
     config.update_check = _server.get("update_check", True) is True
     config.self_update = _server.get("self_update", True) is True
+    # Read-side EOF also occurs when a client legally half-closes its request
+    # side but still reads the response.  It is not proof of abandonment, so
+    # this is opt-in for hosts whose clients never half-close.
+    config.disconnect_on_eof = _server.get("disconnect_on_eof", False) is True
 
     # upstream_timeout: entire upstream HTTP lifecycle (connect + headers
     # + per-chunk streaming reads).  read_timeout: how long the inbound
@@ -743,3 +747,18 @@ def parse_max_tool_description_length_overrides(
             if val is not None:
                 result[pname] = int(val)
     return result
+
+
+def apply_connectivity_settings(config: GatewayConfig, section: Any) -> None:
+    """Parse the top-level ``connectivity`` section.
+
+    Args:
+        config: The config being built.
+        section: The raw ``connectivity`` mapping, or ``None`` when absent.
+
+    Raises:
+        ValueError: If the section is malformed.
+    """
+    from ..connectivity.settings import parse_connectivity_section
+
+    config.connectivity = parse_connectivity_section(section)

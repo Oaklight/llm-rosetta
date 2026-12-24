@@ -55,6 +55,11 @@ _REMOVED_LEAF_KEYS: dict[str, str] = {
     "intrinsic_tools": "tools.intrinsic_tools",
 }
 
+#: The vendor-root preset file for one-shot group registration.  A separate
+#: file beside ``provider.yaml`` keeps an older core, which ignores it, able to
+#: load the vendor's leaves unchanged.
+PROVIDER_GROUP_FILE = "provider_group.yaml"
+
 #: Keys that make a ``provider.yaml`` a shim rather than a vendor manifest.
 #: ``base`` stays on the list although the loader no longer reads it: a file
 #: that still declares it is a shim to be refused with the ``format:`` message,
