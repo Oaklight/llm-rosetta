@@ -8,6 +8,23 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [未发布]
 
+## v0.14.3 — 2026-12-24
+
+### 新增
+- **外部 CLI 升级**（[#2182](https://github.com/Oaklight/llm-rosetta/pull/2182)）：当程序兼容（不低于清单的 `minimum`）但低于清单固定的版本时，扩展卡片提供「升级」。服务端分别判断兼容性与可升级性，更新的版本不会被建议降级，安装 API 不变。扩展清单里的新版本固定值无需改动网关。
+
+### 变更
+- **请求日志写入合并提交**（[#2176](https://github.com/Oaklight/llm-rosetta/pull/2176)）：并发的请求日志写入共用一次 `COMMIT`。写入只在覆盖它的提交完成后才确认；失败的写入单元通过 savepoint 单独回滚；低负载下单个写入立即提交，没有定时器。在与生产形态匹配的基准中，5 倍负载下每请求提交数从 2.1 降到 0.3，最长提交停顿从 2989 ms 降到 411 ms；请求延迟和吞吐没有变化。写入语义、行 ID 和错误转储外键均不变。
+- **备份不再拖慢启动**（[#2175](https://github.com/Oaklight/llm-rosetta/pull/2175)）：无需迁移的存储在打开时不复制也不扫描。只有迁移前才做一次必需的原子 `premigrate-v<N>-<ts>.db` 副本。每日的定时备份在独立任务中、通过只读连接运行，检查的是副本而不是在线文件，成功后才轮换。没有新增配置项。
+
+### 修复
+- **预检放弃**（[#2177](https://github.com/Oaklight/llm-rosetta/pull/2177)）：客户端在预检于本地 lane 队列中等待时断开，不再继续进入真正的请求。
+- **本地拒绝时的尝试事实**（[#2178](https://github.com/Oaklight/llm-rosetta/pull/2178)）：本地 lane 的拒绝不再抹掉先前的 `started` 尝试事实，也不再把暂定的进入提升为 `started`；已证明的 `not_started` 会保留。
+- **TypeSafe 模型列表**（[#2179](https://github.com/Oaklight/llm-rosetta/pull/2179)）：`typesafe--systemone` shim 声明 `models_path: /v1/models`，拉取模型不再请求 `/models` 并得到 404。
+
+### 基础设施
+- **网关性能证据**（[#2180](https://github.com/Oaklight/llm-rosetta/pull/2180)）：与生产形态匹配的压测框架、被否决候选的基准工具和脱敏结果、以及 durable group commit 的匹配结果，归档在 `benchmarks/gateway_db/` 并附索引（`EVIDENCE.md`）。不含运行时代码。
+
 ## v0.14.2 — 2026-12-23
 
 ### 新增
