@@ -11,9 +11,24 @@ model_limits:
   minimax-m2.7:
     context_window: 196608
     max_output_tokens: 131072
-  minimax-m3:
-    context_window: 1048576
-    max_output_tokens: 512000
+  # Compare Models (https://platform.minimax.io/docs/guides/text-models-matrix)
+  # states these as "1M" / "Max 256K" / "Max 512K" / "Max 384K"; the Supported
+  # Models tables spell the context as 1,000,000.  Read as decimal, in tokens.
+  # The matrix also lists a *default* output (128K, 64K for M3, 8K/64K for
+  # DeepSeek-Flash), which the table has no field for.
+  minimax-m4:
+    context_window: 1000000
+    max_output_tokens: 256000
+  minimax-m4-highspeed:
+    context_window: 1000000
+    max_output_tokens: 256000
   minimax-m3.1-flash:
-    context_window: 1048576
-    max_output_tokens: 524288
+    context_window: 1000000
+    max_output_tokens: 512000
+  minimax-m3:
+    context_window: 1000000
+    max_output_tokens: 512000
+  # Third-party model MiniMax hosts; a compatibility target only.
+  deepseek-flash:
+    context_window: 1000000
+    max_output_tokens: 384000

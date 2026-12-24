@@ -168,6 +168,18 @@
     "free_source": false
   },
   {
+    "name": "minimax--open_responses",
+    "model_type": "llm",
+    "format": "open_responses",
+    "base_url": "https://api.minimaxi.com/v1",
+    "api_key_env": "MINIMAX_API_KEY",
+    "default_path": null,
+    "group": null,
+    "group_label": null,
+    "display_name": null,
+    "free_source": false
+  },
+  {
     "name": "openai--chat_completions",
     "model_type": "llm",
     "format": "chat_completions",

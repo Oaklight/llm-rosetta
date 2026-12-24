@@ -172,6 +172,7 @@ class TestLoadProviders:
             # MiniMax stays: it is the minimax embeddings format's vendor.
             "minimax--chat_completions",
             "minimax--messages",
+            "minimax--open_responses",
             "openai--chat_completions",
             "openai--openai_decisions",
             "openai--open_responses",
@@ -290,7 +291,8 @@ class TestLoadProviders:
         load_providers_with_moved()
         s = get_shim("minimax--chat_completions")
         assert s is not None
-        assert len(s.post_ir_transforms) == 2  # strip_fields + inject_reasoning_split
+        # strip_fields + inject_reasoning_split + three sampling-field policies
+        assert len(s.post_ir_transforms) == 5
         assert len(s.pre_ir_transforms) == 1  # parse_think_tags
         body = {
             "logprobs": True,
@@ -2144,7 +2146,7 @@ class TestBuiltinModelLimits:
     def test_minimax_declares_its_models(self):
         shim = get_shim("minimax--chat_completions")
         assert shim is not None and shim.model_limits is not None
-        assert shim.model_limits["minimax-m3"].context_window == 1048576
+        assert shim.model_limits["minimax-m3"].context_window == 1_000_000
 
     def test_every_declared_value_is_a_positive_integer(self):
         for name in ("openai--chat_completions", "minimax--chat_completions"):
