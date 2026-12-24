@@ -1,0 +1,85 @@
+samples 2056
+--- inclusive
+ 44.3% <module> (<string>)
+ 42.0% main (llm_rosetta_gateway/cli/__init__.py)
+ 42.0% serve_main (llm_rosetta_gateway/cli/__init__.py)
+ 41.2% run (asyncio/runners.py)
+ 41.2% Runner.run (asyncio/runners.py)
+ 41.2% BaseEventLoop.run_until_complete (asyncio/base_events.py)
+ 41.2% BaseEventLoop.run_forever (asyncio/base_events.py)
+ 41.1% BaseEventLoop._run_once (asyncio/base_events.py)
+ 38.4% Handle._run (asyncio/events.py)
+ 30.4% App._serve_one (llm_rosetta_gateway/_vendor/httpserver.py)
+ 29.2% App._handle_connection (llm_rosetta_gateway/_vendor/httpserver.py)
+ 28.9% _invoke (llm_rosetta_gateway/_vendor/httpserver.py)
+ 28.8% App._route_request (llm_rosetta_gateway/_vendor/httpserver.py)
+ 28.8% App._dispatch (llm_rosetta_gateway/_vendor/httpserver.py)
+ 28.8% _proxy_handler (llm_rosetta_gateway/app/routes_llm.py)
+ 28.8% instrumented_handler (llm_rosetta_gateway/proxy/lifecycle.py)
+ 28.7% GatewayApp._dispatch (llm_rosetta_gateway/app/http_app.py)
+ 28.7% _llm_route_handler.<locals>._route (llm_rosetta_gateway/app/routes_llm.py)
+ 28.7% handle_messages (llm_rosetta_gateway/app/routes_llm.py)
+ 28.6% App._invoke_route (llm_rosetta_gateway/_vendor/httpserver.py)
+ 28.6% GatewayApp._dispatch_with_disconnect (llm_rosetta_gateway/app/http_app.py)
+ 22.3% _proxy_handler.<locals>._handle (llm_rosetta_gateway/app/routes_llm.py)
+ 22.1% _handle_llm (llm_rosetta_gateway/app/routes_llm.py)
+ 22.1% handle_streaming (llm_rosetta_gateway/proxy/streaming.py)
+ 13.0% _prepare_or_serve_mcp (llm_rosetta_gateway/proxy/streaming.py)
+--- leaf
+ 12.8% JSONEncoder.iterencode (json/encoder.py:258)
+  8.7% 
+  8.2% Handle._run (asyncio/events.py:88)
+  6.3% JSONDecoder.raw_decode (json/decoder.py:354)
+  3.4% StreamingResponse._aiter_chunked (llm_rosetta_gateway/_vendor/httpclient.py:1242)
+  2.1% BaseEventLoop.create_task (asyncio/base_events.py:474)
+  2.1% wait_for (asyncio/tasks.py:519)
+  1.9% _SelectorSocketTransport.write (asyncio/selector_events.py:1075)
+  1.8% StreamReader.readuntil (asyncio/streams.py:669)
+  1.5% stream_chunks (llm_rosetta_gateway/proxy/stream_reads.py:163)
+  1.4% JSONDecoder.raw_decode (json/decoder.py:357)
+  1.3% _format_sse_messages (llm_rosetta_gateway/transport/sse_format.py:43)
+  1.2% _aiter_chunked_frames (llm_rosetta_gateway/_vendor/httpclient.py:3422)
+  1.1% _create_fn (dataclasses.py:473)
+  1.1% BaseEventLoop.call_at (asyncio/base_events.py:787)
+  0.9% wait (asyncio/tasks.py:464)
+  0.9% _SelectorSocketTransport.write (asyncio/selector_events.py:1086)
+  0.9% BaseEventLoop._run_once (asyncio/base_events.py:1999)
+  0.9% StreamProcessor.process_chunk (llm_rosetta/pipeline/chat/streaming.py:342)
+  0.7% StreamProcessor.process_chunk (llm_rosetta/pipeline/chat/streaming.py:361)
+  0.7% StreamingResponse._write (llm_rosetta_gateway/_vendor/httpserver.py:1180)
+  0.7% _compile_bytecode (<frozen importlib._bootstrap_external>:757)
+  0.7% _forward_stream_chunks (llm_rosetta_gateway/proxy/streaming.py:410)
+  0.6% BaseEventLoop.call_later (asyncio/base_events.py:769)
+  0.6% StreamReader.readline (asyncio/streams.py:549)
+stream-related 19.4% of 2056 samples
+  4.6% total  process_chunk
+  3.4% total  _aiter_chunked
+  2.4% total  StreamingResponse._write
+  2.1% total  wait_for
+  1.8% total  _format_sse_messages
+  1.8% total  _aiter_chunked_frames
+  1.2% total  _write_chunk_frame
+  0.9% total  create_task
+  0.9% total  stream_chunks
+  0.1% total  other
+  0.1% total  raw_decode
+  0.0% total  _detect_stream
+  0.0% total  readuntil
+--- top leaf chains within stream stacks
+  3.6% StreamProcessor.process_chunk <- _forward_stream_chunks
+  3.4% StreamingResponse._aiter_chunked
+  2.0% wait_for <- _aiter_chunked_frames
+  1.4% _aiter_chunked_frames <- StreamingResponse._aiter_chunked
+  1.3% _format_sse_messages <- _forward_stream_chunks
+  1.3% StreamingResponse._write <- App._serve_one
+  0.6% ensure_future <- StreamingResponse._write
+  0.5% _forward_stream_chunks
+  0.4% _SelectorSocketTransport.write <- BaseEventLoop.call_at <- StreamProcessor.process_chunk
+  0.3% _forward_stream_chunks <- _stream_event_generator <- Handle._run
+  0.3% _aiter_chunked_frames
+  0.3% ChatCompletionsConverter.stream_response_from_provider <- _write_chunk_frame <- StreamingResponse._write
+  0.3% BaseEventLoop.create_task <- ensure_future <- StreamingResponse._write
+  0.2% BaseEventLoop.create_task <- _write_chunk_frame <- StreamingResponse._write
+{"source": "messages", "chunks": 400, "us_per_chunk_median": 11.27, "min": 10.71, "max": 12.13, "sha": "966f85e71aa49b14"} {"layered_us_per_chunk_median": 13.29, "min": 12.71, "max": 14.09, "sha": "966f85e71aa49b14"} 
+{"source": "messages", "chunks": 400, "us_per_chunk_median": 11.19, "min": 10.81, "max": 12.09, "sha": "966f85e71aa49b14"} {"layered_us_per_chunk_median": 13.53, "min": 12.98, "max": 14.36, "sha": "966f85e71aa49b14"} 
+{"source": "messages", "chunks": 400, "us_per_chunk_median": 11.23, "min": 10.94, "max": 11.96, "sha": "966f85e71aa49b14"} {"layered_us_per_chunk_median": 14.13, "min": 13.52, "max": 14.87, "sha": "966f85e71aa49b14"} 

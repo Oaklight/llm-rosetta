@@ -10,6 +10,8 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
+import sys
 import time
 
 ap = argparse.ArgumentParser()
@@ -18,13 +20,26 @@ ap.add_argument("--ttft", type=float, default=0.30)
 ap.add_argument("--chunks", type=int, default=40)
 ap.add_argument("--gap", type=float, default=0.02)
 ap.add_argument("--log", default="/dev/null")
+ap.add_argument(
+    "--shape",
+    choices=("simple", "realistic"),
+    default="simple",
+    help="realistic: role chunk, 1-6 word deltas, tool-call fragments, "
+    "finish chunk and a separate usage chunk (SYNTHETIC, seeded)",
+)
 ap.add_argument("--digests", default="/dev/null", help="sha1 of each request body")
 args = ap.parse_args()
 logf = open(args.log, "a", buffering=1)
 digf = open(args.digests, "a", buffering=1)
 
 
+sys.path.insert(0, os.path.dirname(__file__))
+from stream_shape import realistic_chunk  # noqa: E402
+
+
 def chunk(i, last=False):
+    if args.shape == "realistic":
+        return f"data: {json.dumps(realistic_chunk(i, args.chunks + 1))}\n\n".encode()
     d = {
         "id": "chatcmpl-x",
         "object": "chat.completion.chunk",
