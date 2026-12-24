@@ -204,7 +204,7 @@ def closed_ends(
     Returns ``(ends, call_ids, calls_at_end)``: the boundaries, every tool-call
     id declared in the segment in order, and how many of those ids lie before
     each boundary.  ``None`` when the segment cannot be cut safely at all: a
-    message that is not a plain dict, a system role, a result with no call in
+    message that is not a plain dict, a leading system message, a result with no call in
     the segment, or a block shape this prototype does not model.
     """
     pending: set[str] = set()
@@ -217,7 +217,10 @@ def closed_ends(
         if not isinstance(m, dict):
             return None
         role = m.get("role")
-        if role not in ("user", "assistant"):
+        # A system message after the first message is converted where it
+        # stands (rewritten in place, never moved); one that leads the list
+        # would join the system instruction, a global effect.
+        if role not in ("user", "assistant") and not (role == "system" and i > 0):
             return None
         blocks = _blocks_of(m)
         if blocks is None or not _scan_blocks(blocks, role, declared, pending, ids):
