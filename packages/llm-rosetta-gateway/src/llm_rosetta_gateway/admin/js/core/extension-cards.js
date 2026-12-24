@@ -38,6 +38,30 @@ export function programRow(program) {
 }
 
 /**
+ * The version facts a card row shows, as i18n keys with their parameters.
+ *
+ * The installed version is what the program reports; when it cannot report
+ * one, the row states the minimum instead.  The pinned version follows only
+ * when it differs from what is installed, so a ready program needs no second
+ * number and an older one says both: what it runs and what it can become.
+ *
+ * @param {object|null} program one record of the listing's `external`
+ * @returns {Array<{key: string, params: object}>}
+ */
+export function programVersions(program) {
+  const row = programRow(program);
+  const out = [];
+  if (row.found) out.push({ key: 'ext.found', params: { v: row.found } });
+  else if (row.minimum) out.push({ key: 'ext.minimum', params: { v: row.minimum } });
+  // Only when the server offers an action: a program newer than the pin is
+  // never shown a downgrade, and a current one needs no second number.
+  if (row.action && row.pinned && row.pinned !== row.found) {
+    out.push({ key: 'ext.pinned', params: { v: row.pinned } });
+  }
+  return out;
+}
+
+/**
  * The request that installs one program of an extension.
  *
  * Only the program's name travels: the version, the source and the checksum are
