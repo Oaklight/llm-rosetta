@@ -138,6 +138,11 @@ from llm_rosetta.pipeline import (
     typed_response_usage,
 )
 from llm_rosetta.pipeline.chat.preread import PreReadRequest, preread_request
+from llm_rosetta.pipeline.prefix_cache import (
+    PrefixCache,
+    convert_messages_request as convert_messages_with_prefix_cache,
+    scope_refusal as prefix_cache_refusal,
+)
 from llm_rosetta.pipeline.enforcement import reasoning_capability
 from llm_rosetta.profiling import DeepProfiler
 from llm_rosetta.shims import (
@@ -209,10 +214,13 @@ __all__ = [
     "ConversionError",
     "ConversionPipeline",
     "PreReadRequest",
+    "PrefixCache",
     "UnrepresentableFinishReason",
+    "convert_messages_with_prefix_cache",
     "flatten_system_content",
     "get_converter_class",
     "get_converter_for_provider",
+    "prefix_cache_refusal",
     "preread_request",
     # Typed pipelines (embeddings, rerank, decisions)
     "DecisionConversionPipeline",

@@ -434,3 +434,116 @@ def test_editing_the_returned_system_message_does_not_reach_the_cursor(store):
     first["messages"][0]["content"] = "edited by a caller"
     again = _cached(_body(msgs), SESSION, store)
     assert _same(again, _run(_body(msgs)))
+
+
+# -- what a caller needs to finish a request that ran on the tail only ----------
+
+
+def _noted(body, session, store, *, notes, info):
+    """Run with a ``record`` hook that reports one note per segment run."""
+    calls = []
+
+    def run(b):
+        calls.append(len(b["messages"]))
+        return _run(b)
+
+    def record():
+        return ((f"warned-{len(calls)}",), f"head-{len(calls)}")
+
+    out = pc.convert_messages_request(
+        copy.deepcopy(body),
+        session,
+        run,
+        extra=b"x",
+        cache=store,
+        info=info,
+        record=record,
+    )
+    notes.append(list(calls))
+    return out
+
+
+def test_a_hit_hands_back_the_prefix_warnings_and_head(store):
+    msgs = _history(40)
+    notes: list = []
+    for n in (41, 61, 71):
+        info: dict = {}
+        _noted(_body(msgs[:n]), SESSION, store, notes=notes, info=info)
+    info = {}
+    got = _noted(_body(msgs), SESSION, store, notes=notes, info=info)
+    assert _same(got, _run(_body(msgs)))
+    assert info["hit"] and info["covered"] >= info["reused"] > 0
+    assert info["head"] is not None and info["head"].startswith("head-")
+    assert info["replay"] and all(w.startswith("warned-") for w in info["replay"])
+
+
+def _ledger(notes):
+    return pc._Cursor(
+        fp=b"",
+        keys=[],
+        out=[],
+        ends=[(10, 10, 0), (20, 20, 0), (30, 30, 0), (40, 40, 0)],
+        call_ids=[],
+        call_sigs=[],
+        size=0,
+        notes=notes,
+    )
+
+
+def test_a_cut_inside_a_segment_that_warned_backs_off_to_its_start():
+    warned = _ledger([(20, ()), (40, ("lost something",))])
+    assert pc._snap_to_segment(warned, (30, 30, 0)) == (20, 20, 0)
+    # A cut on a segment end is not inside one.
+    assert pc._snap_to_segment(warned, (40, 40, 0)) == (40, 40, 0)
+    assert pc._snap_to_segment(warned, (20, 20, 0)) == (20, 20, 0)
+
+
+def test_a_cut_inside_a_clean_segment_stays_where_it_is():
+    clean = _ledger([(20, ()), (40, ())])
+    assert pc._snap_to_segment(clean, (30, 30, 0)) == (30, 30, 0)
+
+
+def test_a_url_image_is_never_cut(store):
+    msgs = _history(30)
+    msgs[0]["content"] = [
+        {"type": "image", "source": {"type": "url", "url": "http://x.invalid/a.png"}},
+        {"type": "text", "text": "go"},
+    ]
+    assert pc.closed_ends(msgs, 0, len(msgs) - 4) is None
+
+
+def test_the_scope_guard_names_what_it_refuses(monkeypatch):
+    ok = _body(_history(3))
+    assert pc.scope_refusal(ok, source="messages", target="chat_completions") is None
+    assert pc.scope_refusal(ok, source="messages", target="messages")
+    assert pc.scope_refusal(ok, source="chat_completions", target="chat_completions")
+    mcp = {**ok, "mcp_servers": [{"name": "s"}]}
+    assert pc.scope_refusal(mcp, source="messages", target="chat_completions")
+    server_tool = {**ok, "tools": [{"type": "web_search_20250305", "name": "w"}]}
+    assert pc.scope_refusal(server_tool, source="messages", target="chat_completions")
+
+    class _Global:
+        def __repr__(self) -> str:
+            return "truncate_images(3)"
+
+    class _Shim:
+        ir_transforms = (_Global(),)
+        pre_ir_transforms = ()
+        post_ir_transforms = ()
+
+    import llm_rosetta.contracts.resolver as resolver
+
+    monkeypatch.setattr(resolver, "resolve_shim", lambda s: _Shim())
+    why = pc.scope_refusal(
+        ok, source="messages", target="chat_completions", shim="anything"
+    )
+    assert why and "whole request" in why
+
+
+def test_the_snapshot_reports_counters_and_size(store):
+    msgs = _history(30)
+    _prime(_body(msgs[:41]), SESSION, store)
+    _cached(_body(msgs), SESSION, store)
+    snap = store.snapshot()
+    assert snap["hit"] >= 1 and snap["bytes"] > 0 and snap["sessions"] == 1
+    assert {"miss", "skip", "refused", "evict", "msgs_reused", "max_bytes"} <= set(snap)

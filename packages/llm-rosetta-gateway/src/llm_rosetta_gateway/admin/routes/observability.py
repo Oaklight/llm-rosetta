@@ -208,6 +208,11 @@ async def get_metrics(request: Any) -> Response:
 
     # Include circuit breaker states when the feature is enabled
     config: GatewayConfig | None = admin_context(request).served_config()
+    # Conversion prefix cache counters (``server.prefix_cache``): hits, misses,
+    # skipped and refused requests, evictions, bytes held, sessions held.
+    prefix_cache = getattr(config, "prefix_cache", None)
+    if prefix_cache is not None:
+        snap["prefix_cache"] = prefix_cache.snapshot()
     if config is not None and config.circuit_breaker_registry.enabled:
         snap["circuit_breakers"] = config.circuit_breaker_registry.get_all_states()
 
