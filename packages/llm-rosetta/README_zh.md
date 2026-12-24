@@ -7,42 +7,24 @@
 <p align="center">
   <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?color=green" alt="PyPI"></a>
   <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/pyversions/llm-rosetta" alt="Python"></a>
-  <a href="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml"><img src="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
 </p>
 
 <p align="center">
   <a href="https://llm-rosetta.readthedocs.io/en/latest/getting-started/library-quickstart/"><img src="https://img.shields.io/badge/docs-English-2f6fdd" alt="Docs (English)"></a>
   <a href="https://llm-rosetta.readthedocs.io/zh-cn/latest/getting-started/library-quickstart/"><img src="https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-2f6fdd" alt="Docs (中文)"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Oaklight/llm-rosetta/blob/master/packages/llm-rosetta/README_en.md">English</a> | 中文
 </p>
 
-统一的 LLM API 适配器：通过中心化中间表示（IR），在 OpenAI Chat Completions、
+LLM-Rosetta 的核心库：格式中立的中间表示（IR），以及 OpenAI Chat Completions、
 Open Responses、Anthropic Messages、Google generateContent 和 Google
-Interactions 之间双向转换。
+Interactions 的双向转换器，另含 embedding、rerank 和 decision 格式。
 
-这是**核心发行包**。在 Python 3.11+ 上没有第三方运行时依赖；Python 3.10 上也只
-需要 `typing_extensions`，它用于向后移植较新的 typing 功能。它从不导入网关。
-
-## 三种控制粒度与一个工具箱
-
-| | 工具箱 | 原始转换器 | 管线 |
-|---|---|---|---|
-| **适用场景** | 转换单个 IR 值或工具 | 在自己的循环里转换单条链路 | 一次调用完成 source → IR → target |
-| **入口** | `tool_ops`、`transforms`、`capabilities` | `ChatCompletionsConverter()` | `convert()` / `ConversionPipeline` |
-| **调用提供方** | 你 | 你 | 你 |
-
-网关发行包在管线之上再加一层——一个自托管的 HTTP 代理，负责调用提供方、路由、
-密钥和管理面板。
-
-三种粒度共用同一套 IR 和转换器，工具箱也基于同一套 IR。`tool_ops` 把单个工具
-定义、选择、调用或结果在提供方方言与 IR 之间转换；`transforms` 和 `capabilities`
-只执行一次字段变换或能力处理，不需要创建转换器。管线会解析两侧的 shim，因此目标
-shim 的默认值可能让输出与原始转换器不同——Anthropic 默认的 `cache_control`
-断点就是一例。
+在任意两种受支持格式之间转换请求、响应或流。转换器与厂商无关：厂商差异由小型
+提供方 shim 声明，转换损失会以 warning 报告。
 
 ## 安装
 
@@ -50,19 +32,29 @@ shim 的默认值可能让输出与原始转换器不同——Anthropic 默认�
 pip install llm-rosetta
 ```
 
-需要 **Python ≥ 3.10**。
+需要 **Python ≥ 3.10**。Python 3.11+ 没有第三方运行时依赖；Python 3.10 只增加
+`typing_extensions`。本包从不导入网关。
 
 ## 快速开始
 
-原始转换器——只转换单条链路，提供方调用由你完成：
+管线：解析 shim，一次调用完成 source → IR → target。
 
 ```python
-from llm_rosetta import ChatCompletionsConverter, MessagesConverter
+from llm_rosetta import convert, detect_provider
 
 openai_request = {
     "model": "gpt-4o",
     "messages": [{"role": "user", "content": "Hello!"}],
 }
+
+detect_provider(openai_request)                          # 'chat_completions'
+anthropic_request = convert(openai_request, target_provider="messages")
+```
+
+原始转换器：只取一条链路，提供方调用由你完成。
+
+```python
+from llm_rosetta import ChatCompletionsConverter, MessagesConverter
 
 ir = ChatCompletionsConverter().request_from_provider(openai_request)
 anthropic_request, warnings = MessagesConverter().request_to_provider(ir)
@@ -71,48 +63,51 @@ anthropic_request, warnings = MessagesConverter().request_to_provider(ir)
 ir_response = MessagesConverter().response_from_provider(response)
 ```
 
-管线——一次调用完成 source → IR → target，并处理 shim 解析：
+流式转换是有状态的；转换器跨 chunk 持有一个 `StreamContext`。见
+[流式处理](https://llm-rosetta.readthedocs.io/zh-cn/latest/guide/streaming/)。
 
-```python
-from llm_rosetta import convert, detect_provider
+## 把 IR 作为应用载荷
 
-detect_provider(openai_request)  # 'chat_completions'
-anthropic_request = convert(openai_request, target_provider="messages")
-```
+IR 有类型且厂商中立。把对话历史、路由状态或评测数据保存在 IR 里，只在调用边界
+渲染成提供方的方言。切换提供方只需更换渲染器，应用的数据模型不变；新增一种格式
+也不会给应用增加格式相关的分支。
 
-流式转换是有状态的；原始转换器用一个 `StreamContext` 跨 chunk 保存状态。详见
-[流式转换](https://llm-rosetta.readthedocs.io/zh-cn/latest/guide/streaming/)。
-
-## 用 IR 作为 payload
-
-IR 是类型化的、提供方中立的。你可以把对话历史、路由状态或评测数据保存在 IR 里，
-只在调用边界把它渲染成目标提供方的方言。换提供方时改变的是渲染器，不是应用的数据
-模型。因为 payload 始终保存在 IR 里，支持另一种 API 格式不会给应用增加格式专用
-分支。
+`tool_ops`、变换原语和能力 pass 都作用在同一套 IR 上，无需构建转换器。
 
 ## 支持的格式
 
 | 模型类型 | 格式 |
-|----------|------|
-| LLM（chat） | `chat_completions`、`open_responses`、`messages`、`google_generate`、`google_interactions` |
+|---------|------|
+| LLM（对话） | `chat_completions`、`open_responses`、`messages`、`google_generate`、`google_interactions`、`acp`（仅上游） |
 | Embeddings | `openai`、`cohere`、`jina`、`voyage`、`google_generate`、`minimax` |
 | Rerank | `jina`、`cohere`、`voyage` |
 | Decisions | `systemone`、`openai_decisions` |
 
-每种格式都能与 IR 互转（请求和响应）；chat 格式还支持流式 chunk 转换。
-`open_responses` 是提供方中立的 Open Responses 规范；OpenAI profile
-（`openai--open_responses` shim）在此基础上增加 `resp_` ID、`store: true` 和
-回显字段。
+每种格式都能在请求和响应方向与 IR 互转；对话格式还支持流式 chunk 转换。
+`open_responses` 是厂商中立的 Open Responses 规范；OpenAI 配置
+（`openai--open_responses` shim）补充其 `resp_` ID、`store: true` 和回显字段。
 
-提供方差异由 39 个提供方 shim 声明，覆盖 19 个提供方前缀，转换器因此保持通用。
+## 提供方 Shim 与扩展
+
+提供方 shim 声明厂商的基础格式、连接默认值和字段级变换。核心随附模型厂商自己的
+API 密钥通道，以及每种 embedding、rerank 和 decision 格式的一个真实厂商。其他
+厂商以扩展形式发布在
+[contrib 仓库](https://github.com/Oaklight/llm-rosetta-ext-contrib)：
+
+```bash
+llm-rosetta ext install <vendor>
+```
+
+`llm-rosetta` 在导入时加载已安装的扩展；如果要加载之后才安装的扩展，调用
+`llm_rosetta.extensions.load_extensions()`。
 
 ## 文档
 
-- [完整 README](https://github.com/Oaklight/llm-rosetta/blob/master/README_zh.md)
-- [文档](https://llm-rosetta.readthedocs.io/zh-cn/latest/)
-- [网关发行包](https://pypi.org/project/llm-rosetta-gateway/)——增加 HTTP 代理、
-  路由、密钥和管理面板
+- [完整 README](https://github.com/Oaklight/llm-rosetta#readme)
+- [库快速开始](https://llm-rosetta.readthedocs.io/zh-cn/latest/getting-started/library-quickstart/)
+- [网关发行包](https://pypi.org/project/llm-rosetta-gateway/) —— 增加 HTTP
+  代理、路由、密钥和管理面板
 
 ## 许可证
 
-本项目使用 MIT 许可证——详见 [LICENSE](https://github.com/Oaklight/llm-rosetta/blob/master/LICENSE)。
+MIT —— 详见 [LICENSE](https://github.com/Oaklight/llm-rosetta/blob/master/LICENSE)。
