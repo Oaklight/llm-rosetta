@@ -264,6 +264,34 @@ class TestPlatformKey:
         monkeypatch.setattr(_tools, "_has_musl_loader", lambda: loader)
         assert _tools._is_musl() is musl
 
+    def test_an_unreadable_executable_falls_back_to_the_loader(self, monkeypatch):
+        # The onefile binary's sys.executable is a temp path it no longer has.
+        def unreadable(*_args):
+            raise OSError(2, "No such file or directory")
+
+        monkeypatch.setattr(_tools.platform, "libc_ver", unreadable)
+        monkeypatch.setattr(_tools, "_has_musl_loader", lambda: True)
+        assert _tools._is_musl() is True
+        monkeypatch.setattr(_tools, "_has_musl_loader", lambda: False)
+        assert _tools._is_musl() is False
+
+    def test_the_real_binary_names_the_libc_when_the_executable_cannot(
+        self, monkeypatch
+    ):
+        def by_path(path=None):
+            if path is None:
+                raise OSError(2, "No such file or directory")
+            return ("glibc", "2.40")
+
+        monkeypatch.setattr(_tools.platform, "libc_ver", by_path)
+        monkeypatch.setattr(_tools.sys, "argv", ["llm-rosetta-gateway"])
+        monkeypatch.setattr(
+            _tools.shutil, "which", lambda _name: "/usr/local/bin/llm-rosetta-gateway"
+        )
+        monkeypatch.setattr(_tools, "_has_musl_loader", lambda: True)
+        assert _tools._libc_name() == "glibc"
+        assert _tools._is_musl() is False
+
     def test_macos_has_no_libc(self, monkeypatch):
         monkeypatch.setattr(_tools.sys, "platform", "darwin")
         monkeypatch.setattr(_tools.platform, "machine", lambda: "arm64")
