@@ -37,6 +37,28 @@ ap.add_argument(
     "messages->chat_completions body once, in ts order, with its session id; "
     "no data is printed or written, only aggregates",
 )
+ap.add_argument(
+    "--sequential",
+    action="store_true",
+    help="with --replay: one request at a time (the upstream digest order is "
+    "then the replay order)",
+)
+ap.add_argument(
+    "--mutate",
+    action="store_true",
+    help="with --replay --sequential: after each body of 128 or more messages, "
+    "also send edited variants of it (tool renamed, old message edited, "
+    "cache_control moved, history compacted, system changed, option changed); "
+    "the digests of off and prefix runs must still be equal",
+)
+ap.add_argument(
+    "--expand",
+    type=int,
+    default=0,
+    help="with --replay: send the last N+1 valid prefixes of each long recorded "
+    "body as consecutive turns, sessions interleaved (derived data, see "
+    "replay_dumps.expand_turns)",
+)
 ap.add_argument("--pid", type=int, required=True, help="gateway PID, for /proc CPU")
 ap.add_argument("--out", required=True)
 ap.add_argument("--label", default="")
@@ -112,21 +134,102 @@ def pct(xs, p):
     )
 
 
-async def replay_main():
-    """One open-loop pass over recorded bodies (bodies never leave memory)."""
+def _mutations(b: dict):
+    """Edited copies of a Messages body; each is a request a client could send."""
+    import copy
+
+    msgs = b.get("messages") or []
+    if len(msgs) < 128:
+        return
+    if b.get("tools"):
+        m = copy.deepcopy(b)
+        m["tools"][0]["name"] = str(m["tools"][0]["name"]) + "_x"
+        yield "tool_renamed", m
+    m = copy.deepcopy(b)
+    for msg in m["messages"][5:40]:
+        c = msg.get("content")
+        if isinstance(c, str):
+            msg["content"] = c + " (edited)"
+            break
+        if isinstance(c, list) and c and isinstance(c[0], dict) and c[0].get("text"):
+            c[0]["text"] = c[0]["text"] + " (edited)"
+            break
+    yield "old_message_edited", m
+    m = copy.deepcopy(b)
+    last = m["messages"][-1]
+    if isinstance(last.get("content"), str):
+        last["content"] = [{"type": "text", "text": last["content"]}]
+    if isinstance(last.get("content"), list) and last["content"]:
+        if isinstance(last["content"][-1], dict):
+            last["content"][-1]["cache_control"] = {"type": "ephemeral"}
+    yield "cache_control_moved", m
+    for i in range(len(msgs) // 2, len(msgs) - 4):
+        c = msgs[i].get("content")
+        plain = isinstance(c, str) or not any(
+            isinstance(x, dict) and x.get("type") == "tool_result" for x in c or ()
+        )
+        if msgs[i].get("role") == "user" and plain:
+            m = copy.deepcopy(b)
+            m["messages"] = [
+                {"role": "user", "content": "summary of the conversation so far"}
+            ] + m["messages"][i:]
+            yield "compacted", m
+            break
+    m = copy.deepcopy(b)
+    m["system"] = "a different system prompt"
+    yield "system_changed", m
+    m = copy.deepcopy(b)
+    m["max_tokens"] = int(m.get("max_tokens", 1000)) + 1
+    yield "option_changed", m
+
+
+def _interleave(recs: list[dict]) -> list[dict]:
+    """Turn j of every session, then turn j + 1: sessions run side by side."""
+    by: dict[str, list[dict]] = {}
+    for r in recs:
+        by.setdefault(r["sess"], []).append(r)
+    rows = list(by.values())
+    out: list[dict] = []
+    for j in range(max(len(x) for x in rows)):
+        out += [x[j] for x in rows if j < len(x)]
+    return out
+
+
+def _replay_bodies() -> list[tuple[bytes, str | None]]:
+    """The encoded bodies to send, in order, with the session each belongs to."""
     import replay_dumps
 
     recs = [
         r
-        for r in replay_dumps.load(args.replay, replayable=True)
+        for r in replay_dumps.load(args.replay, replayable=True, expand=args.expand)
         if r["src"] == "messages" and r["fmt"] == "chat_completions"
     ]
+    if args.expand:
+        recs = _interleave(recs)
     bodies = []
+    last_long: dict[str, dict] = {}
     for r in recs:
         b = json.loads(r["raw"])
         b["model"] = "claude-sonnet-5-5"  # the benchmark config's only model
         b["stream"] = True  # the fake upstream always streams
         bodies.append((json.dumps(b).encode(), r["sess"]))
+        if args.mutate and r["sess"] and len(b.get("messages") or []) >= 128:
+            last_long[r["sess"]] = b
+    # After the plain pass every session's cursor is primed: re-send its last long
+    # body between the edited variants, so each variant is tried against a cursor
+    # that holds that session's history.
+    for sess, b in last_long.items():
+        again = json.dumps(b).encode()
+        bodies.append((again, sess))
+        for _kind, mb in _mutations(b):
+            bodies.append((json.dumps(mb).encode(), sess))
+            bodies.append((again, sess))
+    return bodies
+
+
+async def replay_main():
+    """One open-loop pass over recorded bodies (bodies never leave memory)."""
+    bodies = _replay_bodies()
     rng = random.Random(5)
     res, lag = [], []
     conn = aiohttp.TCPConnector(limit=0)
@@ -178,12 +281,21 @@ async def replay_main():
         c0, w0 = cpu_s(args.pid), time.perf_counter()
         tasks = []
         for raw, sess in bodies:
+            if args.sequential:
+                await one(raw, sess)
+                continue
             tasks.append(asyncio.create_task(one(raw, sess)))
             await asyncio.sleep(rng.expovariate(args.rate))
         await asyncio.gather(*tasks)
         c1, w1 = cpu_s(args.pid), time.perf_counter()
         stop.set()
         await pt
+        counters = None
+        try:  # the counters of ``server.prefix_cache`` (open admin in this bench)
+            async with http.get(args.url + "/admin/api/metrics") as r:
+                counters = (await r.json()).get("prefix_cache")
+        except Exception:  # noqa: BLE001
+            counters = None
     ok = [r for r in res if r["status"] == 200]
     codes = {}
     for r in res:
@@ -205,6 +317,7 @@ async def replay_main():
         "ttfb_p95_ms": round(pct([r["ttfb"] for r in ok], 95) * 1e3),
         "total_p95_ms": round(pct([r["total"] for r in ok], 95) * 1e3),
         "health_p95_ms": round(pct(lag, 95) * 1e3, 1),
+        "prefix_cache": counters,
     }
     print(json.dumps(out))
     json.dump({"summary": out}, open(args.out, "w"))
