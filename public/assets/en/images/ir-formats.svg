@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 190" role="img" aria-label="Source API format to Target API format">
+ <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#7890a3"/></marker>
+ <style>text{font-family:system-ui,sans-serif;text-anchor:middle;fill:#334155;font-size:17px}.node{fill:#f1f5f8;stroke:#a5b4c2}.ir{fill:#e2edf6;stroke:#7890a3}.small{font-size:13px}.strong{font-weight:600}.arrow{stroke:#7890a3;stroke-width:1.6;marker-end:url(#arrow)}@media(prefers-color-scheme:dark){text{fill:#dce5ed}.node{fill:#303b48;stroke:#75879a}.ir{fill:#29445c;stroke:#75879a}}</style></defs>
+ <rect x="8" y="56" width="202" height="78" rx="10" class="node"/>
+ <text x="109" y="86" class="strong">Source API format</text><text x="109" y="110" class="small">e.g. Chat Completions</text>
+ <path d="M210 95H342" class="arrow"/><text x="276" y="79" class="strong">Decode</text><text x="276" y="118" class="small">Source converter</text>
+ <rect x="342" y="56" width="216" height="78" rx="10" class="ir"/>
+ <text x="450" y="85" class="strong">IR</text><text x="450" y="110" class="small">Shared data model</text>
+ <path d="M558 95H690" class="arrow"/><text x="624" y="79" class="strong">Encode</text><text x="624" y="118" class="small">Target converter</text>
+ <rect x="690" y="56" width="202" height="78" rx="10" class="node"/>
+ <text x="791" y="86" class="strong">Target API format</text><text x="791" y="110" class="small">e.g. Anthropic Messages</text>
+ </svg>

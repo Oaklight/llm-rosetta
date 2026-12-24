@@ -1,0 +1,870 @@
+{
+  "name": "LLM-Rosetta",
+  "children": [
+    {
+      "type": "page",
+      "name": "首页",
+      "url": "/zh-cn/"
+    },
+    {
+      "type": "folder",
+      "name": "快速入门",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "安装",
+          "url": "/zh-cn/getting-started/installation/"
+        },
+        {
+          "type": "page",
+          "name": "下载与发布",
+          "url": "/zh-cn/getting-started/downloads/"
+        },
+        {
+          "type": "page",
+          "name": "核心概念",
+          "url": "/zh-cn/guide/concepts/"
+        },
+        {
+          "type": "page",
+          "name": "库快速开始",
+          "url": "/zh-cn/getting-started/library-quickstart/"
+        },
+        {
+          "type": "page",
+          "name": "网关快速开始",
+          "url": "/zh-cn/getting-started/gateway-quickstart/"
+        },
+        {
+          "type": "page",
+          "name": "迁移到 0.14",
+          "url": "/zh-cn/guide/migrating-to-0.14/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "转换库",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "转换请求与响应",
+          "url": "/zh-cn/guide/converters/"
+        },
+        {
+          "type": "page",
+          "name": "转换流式响应",
+          "url": "/zh-cn/guide/streaming/"
+        },
+        {
+          "type": "page",
+          "name": "使用中间表示",
+          "url": "/zh-cn/guide/ir-types/"
+        },
+        {
+          "type": "page",
+          "name": "保留多轮对话状态",
+          "url": "/zh-cn/guide/turn-bridge/"
+        },
+        {
+          "type": "page",
+          "name": "转换推理内容",
+          "url": "/zh-cn/guide/reasoning/"
+        },
+        {
+          "type": "page",
+          "name": "批量请求",
+          "url": "/zh-cn/guide/batch/"
+        },
+        {
+          "type": "folder",
+          "name": "API 格式",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "文本生成",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "概览",
+                  "url": "/zh-cn/guide/api-standards/"
+                },
+                {
+                  "type": "page",
+                  "name": "OpenAI Chat Completions",
+                  "url": "/zh-cn/guide/formats/chat-completions/"
+                },
+                {
+                  "type": "page",
+                  "name": "OpenAI Responses",
+                  "url": "/zh-cn/guide/formats/openai-responses/"
+                },
+                {
+                  "type": "page",
+                  "name": "Open Responses",
+                  "url": "/zh-cn/guide/formats/open-responses/"
+                },
+                {
+                  "type": "page",
+                  "name": "Anthropic Messages",
+                  "url": "/zh-cn/guide/formats/messages/"
+                },
+                {
+                  "type": "page",
+                  "name": "Google Generate Content",
+                  "url": "/zh-cn/guide/formats/google-generate/"
+                },
+                {
+                  "type": "page",
+                  "name": "Google Interactions",
+                  "url": "/zh-cn/guide/formats/google-interactions/"
+                },
+                {
+                  "type": "page",
+                  "name": "Agent Client Protocol (ACP)",
+                  "url": "/zh-cn/guide/formats/acp/"
+                },
+                {
+                  "type": "page",
+                  "name": "字段与值映射",
+                  "url": "/zh-cn/guide/formats/mapping/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "向量嵌入",
+              "url": "/zh-cn/guide/embedding-formats/"
+            },
+            {
+              "type": "page",
+              "name": "重排序",
+              "url": "/zh-cn/guide/rerank-formats/"
+            },
+            {
+              "type": "page",
+              "name": "决策",
+              "url": "/zh-cn/guide/decision-formats/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "示例",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "跨服务方对话",
+              "url": "/zh-cn/examples/cross-provider/"
+            },
+            {
+              "type": "page",
+              "name": "工具调用",
+              "url": "/zh-cn/examples/tool-calling/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "网关",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "概览",
+          "url": "/zh-cn/gateway/"
+        },
+        {
+          "type": "folder",
+          "name": "部署",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "文件与目录",
+              "url": "/zh-cn/gateway/paths/"
+            },
+            {
+              "type": "page",
+              "name": "升级与回滚",
+              "url": "/zh-cn/gateway/upgrading/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "配置",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "概览",
+              "url": "/zh-cn/gateway/configuration/"
+            },
+            {
+              "type": "folder",
+              "name": "服务方",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Configuration Providers",
+                  "url": "/zh-cn/gateway/configuration-providers/"
+                },
+                {
+                  "type": "page",
+                  "name": "LLM 提供方",
+                  "url": "/zh-cn/gateway/configuration-providers-llm/"
+                },
+                {
+                  "type": "page",
+                  "name": "扩展安装",
+                  "url": "/zh-cn/gateway/configuration-providers-extensions/"
+                },
+                {
+                  "type": "page",
+                  "name": "Embedding、Rerank 与 Decision",
+                  "url": "/zh-cn/gateway/configuration-providers-other/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "路由",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Configuration Routing",
+                  "url": "/zh-cn/gateway/configuration-routing/"
+                },
+                {
+                  "type": "page",
+                  "name": "模型路由",
+                  "url": "/zh-cn/gateway/configuration-routing-models/"
+                },
+                {
+                  "type": "page",
+                  "name": "故障转移与验证",
+                  "url": "/zh-cn/gateway/configuration-routing-resilience/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "认证与访问控制",
+              "url": "/zh-cn/gateway/configuration-authentication/"
+            },
+            {
+              "type": "page",
+              "name": "连接配置",
+              "url": "/zh-cn/gateway/configuration-connectivity/"
+            },
+            {
+              "type": "page",
+              "name": "运行时",
+              "url": "/zh-cn/gateway/configuration-runtime/"
+            },
+            {
+              "type": "page",
+              "name": "配置示例",
+              "url": "/zh-cn/gateway/configuration-example/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "客户端接入",
+          "url": "/zh-cn/gateway/cli-integrations/"
+        },
+        {
+          "type": "folder",
+          "name": "管理",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "管理面板",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "概览",
+                  "url": "/zh-cn/gateway/admin-panel/"
+                },
+                {
+                  "type": "page",
+                  "name": "控制台",
+                  "url": "/zh-cn/gateway/admin-panel-console/"
+                },
+                {
+                  "type": "folder",
+                  "name": "服务方与 Shim",
+                  "root": false,
+                  "children": [
+                    {
+                      "type": "page",
+                      "name": "Admin Panel Providers",
+                      "url": "/zh-cn/gateway/admin-panel-providers/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "管理提供方",
+                      "url": "/zh-cn/gateway/admin-panel-providers-manage/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "管理 Shim",
+                      "url": "/zh-cn/gateway/admin-panel-providers-shims/"
+                    }
+                  ]
+                },
+                {
+                  "type": "folder",
+                  "name": "模型与路由",
+                  "root": false,
+                  "children": [
+                    {
+                      "type": "page",
+                      "name": "Admin Panel Models",
+                      "url": "/zh-cn/gateway/admin-panel-models/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "管理模型",
+                      "url": "/zh-cn/gateway/admin-panel-models-manage/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "管理路由",
+                      "url": "/zh-cn/gateway/admin-panel-models-routing/"
+                    }
+                  ]
+                },
+                {
+                  "type": "page",
+                  "name": "API Key 与认证",
+                  "url": "/zh-cn/gateway/admin-panel-keys/"
+                },
+                {
+                  "type": "page",
+                  "name": "仪表盘与可观测性",
+                  "url": "/zh-cn/gateway/admin-panel-monitoring/"
+                },
+                {
+                  "type": "page",
+                  "name": "设置与维护",
+                  "url": "/zh-cn/gateway/admin-panel-settings/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "工具搜索",
+              "url": "/zh-cn/guide/tool-search/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "运维",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "概览",
+              "url": "/zh-cn/gateway/operations/"
+            },
+            {
+              "type": "page",
+              "name": "健康检查与监控",
+              "url": "/zh-cn/gateway/operations-health/"
+            },
+            {
+              "type": "page",
+              "name": "日志与请求追踪",
+              "url": "/zh-cn/gateway/operations-logging/"
+            },
+            {
+              "type": "page",
+              "name": "用量与额度",
+              "url": "/zh-cn/gateway/operations-usage/"
+            },
+            {
+              "type": "page",
+              "name": "故障排查",
+              "url": "/zh-cn/gateway/operations-troubleshooting/"
+            },
+            {
+              "type": "page",
+              "name": "性能调优",
+              "url": "/zh-cn/gateway/operations-performance/"
+            },
+            {
+              "type": "page",
+              "name": "备份与恢复",
+              "url": "/zh-cn/gateway/operations-backup/"
+            },
+            {
+              "type": "page",
+              "name": "生产部署",
+              "url": "/zh-cn/gateway/operations-production/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "CLI 参考",
+          "url": "/zh-cn/gateway/cli/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "提供方与扩展",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "提供方兼容性",
+          "url": "/zh-cn/guide/compatibility/"
+        },
+        {
+          "type": "folder",
+          "name": "扩展",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "概览",
+              "url": "/zh-cn/guide/extensions/"
+            },
+            {
+              "type": "page",
+              "name": "扩展结构",
+              "url": "/zh-cn/guide/extensions-structure/"
+            },
+            {
+              "type": "page",
+              "name": "安装与管理",
+              "url": "/zh-cn/guide/extensions-install/"
+            },
+            {
+              "type": "page",
+              "name": "网关集成",
+              "url": "/zh-cn/guide/extensions-gateway/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "提供方 Shim",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "概览",
+              "url": "/zh-cn/guide/shims/"
+            },
+            {
+              "type": "folder",
+              "name": "架构与生命周期",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Shims Architecture",
+                  "url": "/zh-cn/guide/shims-architecture/"
+                },
+                {
+                  "type": "page",
+                  "name": "Shim 架构",
+                  "url": "/zh-cn/guide/shims-architecture-structure/"
+                },
+                {
+                  "type": "page",
+                  "name": "Shim 生命周期",
+                  "url": "/zh-cn/guide/shims-architecture-lifecycle/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "Shim 目录",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Shims Catalogue",
+                  "url": "/zh-cn/guide/shims-catalogue/"
+                },
+                {
+                  "type": "page",
+                  "name": "扩展与内置 Shim",
+                  "url": "/zh-cn/guide/shims-catalogue-sources/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "配置与能力",
+              "url": "/zh-cn/guide/shims-configuration/"
+            },
+            {
+              "type": "page",
+              "name": "转换规则",
+              "url": "/zh-cn/guide/shims-transforms/"
+            },
+            {
+              "type": "page",
+              "name": "使用 Shim",
+              "url": "/zh-cn/guide/shims-usage/"
+            },
+            {
+              "type": "page",
+              "name": "开发 Shim",
+              "url": "/zh-cn/guide/shims-development/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "Shim 归属与成熟度",
+          "url": "/zh-cn/guide/shim-placement/"
+        },
+        {
+          "type": "page",
+          "name": "提供方额度",
+          "url": "/zh-cn/guide/quota/"
+        },
+        {
+          "type": "page",
+          "name": "提供方参考",
+          "url": "/zh-cn/guide/providers/"
+        },
+        {
+          "type": "page",
+          "name": "提供方推理行为",
+          "url": "/zh-cn/guide/provider-reasoning/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "架构",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "系统概览",
+          "url": "/zh-cn/architecture/"
+        },
+        {
+          "type": "page",
+          "name": "中间表示",
+          "url": "/zh-cn/architecture/ir/"
+        },
+        {
+          "type": "page",
+          "name": "转换管线",
+          "url": "/zh-cn/architecture/pipeline/"
+        },
+        {
+          "type": "page",
+          "name": "服务方适配",
+          "url": "/zh-cn/architecture/provider-adaptation/"
+        },
+        {
+          "type": "page",
+          "name": "传输架构",
+          "url": "/zh-cn/architecture/transport/"
+        },
+        {
+          "type": "page",
+          "name": "网关架构",
+          "url": "/zh-cn/architecture/gateway/"
+        },
+        {
+          "type": "page",
+          "name": "扩展体系",
+          "url": "/zh-cn/architecture/extensions/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "参考",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "API 概览",
+          "url": "/zh-cn/api/"
+        },
+        {
+          "type": "folder",
+          "name": "网关 API",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "Admin API",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "概览",
+                  "url": "/zh-cn/api/admin/"
+                },
+                {
+                  "type": "page",
+                  "name": "认证与 Key",
+                  "url": "/zh-cn/api/admin-auth/"
+                },
+                {
+                  "type": "page",
+                  "name": "配置 API",
+                  "url": "/zh-cn/api/admin-config/"
+                },
+                {
+                  "type": "page",
+                  "name": "可观测性与错误",
+                  "url": "/zh-cn/api/admin-observability/"
+                },
+                {
+                  "type": "page",
+                  "name": "维护与性能分析",
+                  "url": "/zh-cn/api/admin-maintenance/"
+                },
+                {
+                  "type": "page",
+                  "name": "模型测试",
+                  "url": "/zh-cn/api/admin-testing/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "可观测性 API",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "概览",
+                  "url": "/zh-cn/api/observability/"
+                },
+                {
+                  "type": "page",
+                  "name": "指标与性能分析",
+                  "url": "/zh-cn/api/observability-metrics/"
+                },
+                {
+                  "type": "page",
+                  "name": "请求记录",
+                  "url": "/zh-cn/api/observability-requests/"
+                },
+                {
+                  "type": "page",
+                  "name": "持久化与保留",
+                  "url": "/zh-cn/api/observability-persistence/"
+                },
+                {
+                  "type": "page",
+                  "name": "操作日志",
+                  "url": "/zh-cn/api/observability-operations/"
+                },
+                {
+                  "type": "page",
+                  "name": "错误转储",
+                  "url": "/zh-cn/api/observability-errors/"
+                },
+                {
+                  "type": "page",
+                  "name": "用量账本",
+                  "url": "/zh-cn/api/observability-usage/"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "库 API",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "公开 API",
+              "url": "/zh-cn/api/public-api/"
+            },
+            {
+              "type": "page",
+              "name": "IR 类型",
+              "url": "/zh-cn/api/types/"
+            },
+            {
+              "type": "page",
+              "name": "类型化转换管线",
+              "url": "/zh-cn/api/typed-pipelines/"
+            },
+            {
+              "type": "page",
+              "name": "推理能力配置",
+              "url": "/zh-cn/api/reasoning/"
+            },
+            {
+              "type": "page",
+              "name": "转换器",
+              "url": "/zh-cn/api/converters/"
+            },
+            {
+              "type": "page",
+              "name": "批处理",
+              "url": "/zh-cn/api/batch/"
+            },
+            {
+              "type": "page",
+              "name": "Tool Ops",
+              "url": "/zh-cn/api/tool-ops/"
+            },
+            {
+              "type": "page",
+              "name": "Shims",
+              "url": "/zh-cn/api/shims/"
+            },
+            {
+              "type": "page",
+              "name": "工具函数",
+              "url": "/zh-cn/api/utils/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "扩展契约",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Transport 契约",
+              "url": "/zh-cn/api/transport-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "扩展契约",
+              "url": "/zh-cn/api/extension-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "额度与用量契约",
+              "url": "/zh-cn/api/quota-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "路由与能力契约",
+              "url": "/zh-cn/api/routing-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "认证契约",
+              "url": "/zh-cn/api/auth-contracts/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "开发",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "贡献指南",
+          "url": "/zh-cn/contributing/guide/"
+        },
+        {
+          "type": "page",
+          "name": "代码风格",
+          "url": "/zh-cn/contributing/style-guide/"
+        },
+        {
+          "type": "page",
+          "name": "命名约定",
+          "url": "/zh-cn/contributing/naming-conventions/"
+        },
+        {
+          "type": "page",
+          "name": "添加转换器",
+          "url": "/zh-cn/contributing/adding-a-converter/"
+        },
+        {
+          "type": "page",
+          "name": "添加扩展",
+          "url": "/zh-cn/contributing/adding-an-extension/"
+        },
+        {
+          "type": "page",
+          "name": "自定义 Transport",
+          "url": "/zh-cn/gateway/custom-transports/"
+        },
+        {
+          "type": "page",
+          "name": "嵌入式网关",
+          "url": "/zh-cn/gateway/integration/"
+        },
+        {
+          "type": "page",
+          "name": "管理面板主题",
+          "url": "/zh-cn/contributing/admin-themes/"
+        },
+        {
+          "type": "page",
+          "name": "测试与验证",
+          "url": "/zh-cn/contributing/testing/"
+        },
+        {
+          "type": "page",
+          "name": "合规性测试",
+          "url": "/zh-cn/gateway/validation-comply/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "研究与发布",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "更新日志",
+          "url": "/zh-cn/changelog/"
+        },
+        {
+          "type": "folder",
+          "name": "博客",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Index",
+              "url": "/zh-cn/blog/"
+            },
+            {
+              "type": "page",
+              "name": "网关数据库性能",
+              "url": "/zh-cn/blog/gateway-db-scale/"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
