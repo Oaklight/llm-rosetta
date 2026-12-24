@@ -108,7 +108,7 @@ upstream; for example, Ollama exposes three of them.
 
 ## Admin Console
 
-![Admin console](https://llm-rosetta.readthedocs.io/en/latest/gateway/images/admin-dashboard.png)
+![Admin console](https://raw.githubusercontent.com/Oaklight/llm-rosetta/docs_en/public/assets/en/gateway/images/admin-dashboard.png)
 
 Use it to manage providers, models, API keys, routing, extensions, logs and
 observability data without hand-editing the config file.

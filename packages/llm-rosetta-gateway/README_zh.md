@@ -99,7 +99,7 @@ generateContent 和 Google Interactions，以及 embedding、rerank 和 decision
 
 ## 管理面板
 
-![管理面板](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/images/admin-dashboard.png)
+![管理面板](https://raw.githubusercontent.com/Oaklight/llm-rosetta/docs_zh/public/assets/zh-cn/gateway/images/admin-dashboard.png)
 
 通过它管理提供方、模型、API 密钥、路由、扩展、日志和可观测性数据，无需手动编辑
 配置文件。
