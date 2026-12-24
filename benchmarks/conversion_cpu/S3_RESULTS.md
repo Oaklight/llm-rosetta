@@ -359,3 +359,124 @@ The 3 "errors" per cell are the one body per pass that fails conversion (HTTP 40
 Reuse is the limit, not the algorithm: only 57 of 119 bodies are long enough, 18 hit (reused fraction of a hit: median 0.99, min 0.23), 30 are cold or have a new context and 9 are seeds.  The sample holds the failed turn of each session, so consecutive turns are rare (sessions with at least 2 bodies: 9 of 19).  The sample cannot say how often live traffic would hit.  The number to measure on live traffic is the share of requests with 128 or more messages whose predecessor in the same session shares at least 128 identical leading messages (count only, no content); 28 of the 35 same-session pairs in this sample do.  When reuse is as high as in the synthetic runs the per-hit gain is real (-21% here), but the capacity gain depends on that share and on the share of long requests.
 
 **Decision update.**  The per-hit gain holds up on real bodies (smaller than synthetic because loads and dumps are a larger share), output is byte-identical, and the cost without reuse is bounded (+6% for 128-399 messages, 0% above).  The capacity claim (+45-55%) does not transfer: on this mix it is about +3%.  Do not wire S3 into the gateway on the strength of the synthetic result.  The next steps are the live reuse-share count above, P1 (the real `read_request` share is 42%), and the JSON path (loads and dumps are 30% of a real request and the pure-Python JSON state costs +250%).
+
+
+## 10. Gateway integration (default off) and validation on the real sample
+
+`server.prefix_cache` (`enabled`, default `false`; `max_bytes`, default 64 MiB; `idle_ttl`, default 1800 s) turns the cache on for Messages -> Chat Completions requests that declare a session id.  The blockers listed in section 8 are resolved as follows.
+
+| Blocker | Resolution |
+|---|---|
+| Routing facts read the tail-only IR | Rule facts come from the P1 pre-read (#2198).  The stages that fingerprint the IR (`session_header`, `conversation_identity`, `provider_key_affinity`) read `system_instruction` and the first two messages: the cursor keeps that head from the segment that held message 0 and the gateway hands the stages the head plus the tail |
+| Warnings of the prefix not replayed | Every segment's losses are stored with the cursor and written again into the request's sink before the tail's own, each logged once; a cut that would split a segment that warned backs off to that segment's start |
+| `log_original_request` sees the tail | The summary counts the whole history; with `debug.log_bodies` on, the cache is off so the full IR is logged.  `request_conversion_ms` in the profile is the time of every segment |
+| Gateway imports core privately | Only `llm_rosetta.api` (`PrefixCache`, `convert_messages_with_prefix_cache`, `prefix_cache_refusal`), with `test_public_api` updated |
+| Private `_store` / `_ttl` | `ProviderMetadataStore.entry_stamps(scope, ids)`: a comparable stamp per call id that changes whenever `inject_into_request` would write something different (a live entry's creation time, or the signatures another route issued for the same call) |
+| Scope | `prefix_cache_refusal`: Messages source, Chat target, no `mcp_servers`, no built-in or server tool, shim transforms limited to the ones that act on one message or one field (an unknown one refuses), no URL image or document (the converter downloads it), no tool-search bridge, no declared session -> ordinary path (counted as `refused` / `skip`) |
+| Isolation, budget | Cursor key = client key hash + provider + model + the declared session id; the route's conversion options are in the fingerprint; a config reload builds an empty cache; byte budget and idle TTL come from the setting; a failure inside the cache falls back to the full conversion |
+| Counters | `/admin/api/metrics` carries `prefix_cache`: `hit`, `miss`, `skip`, `refused`, `error`, `evict`, `msgs_reused`, `bytes`, `sessions`, `max_bytes`, `idle_ttl_s` |
+
+Late (non-leading) system messages and the shim's `hoist_late_system_messages` rewrite are converted in place per message and verified byte for byte.
+
+### Validation through the gateway (real sample; aggregates only; fake upstream; lambda10)
+
+Sequential replay with the setting off and on; the fake upstream keeps the sha1 of every body it receives.
+
+| replay | upstream bodies off / on | equal | differing | prefix cache counters (on): hit / miss / skip / error |
+|---|---|---|---|---|
+| recorded bodies, messages -> chat_completions, ts order | 118 / 118 | yes | 0 | 18 / 40 / 57 / 1 |
+| recorded bodies + one edited variant each (tool renamed, old message edited, cache_control moved, compacted, system changed, option changed) after every long body | 458 / 458 | yes | 0 | 0 / 387 / 74 / 7 (each variant replaces the cursor; correctness run) |
+| recorded bodies, then each session's last long body re-sent between its six variants (cursor primed) | 261 / 261 | yes | 0 | 39 / 158 / 61 / 1 |
+| last 9 valid prefixes of each long recorded body as consecutive turns (derived), 11 sessions | 396 / 396 | yes | 0 | 362 / 34 / 0 / 0 |
+
+"error" counts conversions that raised `ConversionError` (the one recorded body that cannot be converted, and its variants); they take the ordinary path and fail as they do with the setting off (HTTP 400 in both modes).
+Gateway CPU per request, sequential, off -> on: recorded order 72.1 -> 70.9 ms; consecutive turns 105.6 -> 84.4 ms (-20%).
+
+Mutations (`loadgen.py --replay --mutate`): tool renamed, an old message edited, `cache_control` moved to the last block, history compacted, system prompt changed, an option changed.  Every upstream body is byte-identical with the setting off and on (719 mutated and plain bodies over the two mutation runs).  Unit tests (`tests/gateway/test_prefix_conversion.py`) repeat these on synthetic histories and add: model alias, provider-metadata entry changed, late system messages, two sessions, no declared session, server tool, two clients with the same session string (two cursors), warnings replayed once per request, routing stages seeing the head, and the profile.
+
+### Consecutive turns (derived from the real bodies)
+
+The recorded sample keeps one failed turn per session, so reuse between recorded bodies is rare.  To measure the regime a live session is in, each of the 44 long recorded bodies (>= 144 messages, 11 sessions) is also replayed as its last 9 valid prefixes (a user message with every tool call answered), oldest first: the history a client would have sent over the last 9 turns.  The messages are the recorded ones.  In-process, 5 matched reps, master vs S3, per-request digests equal in 1980 of 1980 cells:
+
+size quartile edges (bytes): [2317803, 2705295, 3000751]; reps: {'master': 5, 's3': 5}
+
+| group | n | variant | CPU ms/req mean | p50 | p95 | net vs master (mean) | RSS end MB |
+|---|---|---|---|---|---|---|---|
+| all | 396 | master | 65.12 [60.23-66.90] | 62.51 [58.17-66.26] | 107.50 [96.43-111.95] |  | 1238 [1238-1238] |
+| all | 396 | s3 | 50.11 [49.22-54.02] | 46.37 [45.53-49.86] | 86.43 [83.52-93.70] | -23.1% | 1241 [1241-1241] |
+| size Q1 | 99 | master | 36.13 [33.96-36.67] | 27.83 [26.07-28.75] | 58.86 [57.77-66.54] |  |  |
+| size Q1 | 99 | s3 | 33.68 [32.55-35.81] | 27.39 [26.95-29.68] | 59.54 [56.59-60.66] | -6.8% |  |
+| size Q2 | 99 | master | 64.50 [58.57-66.11] | 60.39 [53.95-61.58] | 72.52 [67.35-92.16] |  |  |
+| size Q2 | 99 | s3 | 46.36 [45.17-50.43] | 41.78 [39.94-44.38] | 60.88 [54.20-75.10] | -28.1% |  |
+| size Q3 | 92 | master | 70.20 [66.05-73.72] | 69.07 [64.30-71.62] | 79.32 [73.29-87.45] |  |  |
+| size Q3 | 92 | s3 | 52.07 [51.21-56.20] | 47.50 [46.43-51.28] | 65.13 [61.79-73.82] | -25.8% |  |
+| size Q4 | 106 | master | 88.07 [81.26-91.32] | 78.87 [71.93-83.77] | 120.00 [105.04-138.41] |  |  |
+| size Q4 | 106 | s3 | 68.18 [66.83-73.34] | 58.71 [56.70-66.08] | 124.26 [117.08-136.02] | -22.6% |  |
+| pair messages->chat_completions | 396 | master | 65.12 [60.23-66.90] | 62.51 [58.17-66.26] | 107.50 [96.43-111.95] |  |  |
+| pair messages->chat_completions | 396 | s3 | 50.11 [49.22-54.02] | 46.37 [45.53-49.86] | 86.43 [83.52-93.70] | -23.1% |  |
+| messages->chat_completions, msgs 128-399 | 72 | master | 28.96 [28.01-29.70] | 26.89 [25.40-27.49] | 41.48 [35.53-47.75] |  |  |
+| messages->chat_completions, msgs 128-399 | 72 | s3 | 28.10 [27.95-31.45] | 27.02 [26.26-29.20] | 40.86 [40.19-57.14] | -3.0% |  |
+| messages->chat_completions, msgs >=400 | 324 | master | 73.19 [67.39-75.17] | 65.94 [60.02-68.00] | 109.66 [100.54-116.03] |  |  |
+| messages->chat_completions, msgs >=400 | 324 | s3 | 55.03 [53.93-59.25] | 47.50 [46.34-51.10] | 89.66 [87.82-116.99] | -24.8% |  |
+
+Output equivalence (per request digest vs master rep0):
+  master: differing cells 0 of 1980; by pair {}
+  s3: differing cells 0 of 1980; by pair {}
+  conversion errors under master: {} (n=0)
+
+S3 stats (rep0):
+  eligible messages->chat 396; with >=128 msgs 396; hits 362
+  reused fraction on hits: 0.99 [0.23-1.00]
+  cache bytes 18837982 sessions 11 stats {'hit': 362, 'miss': 34, 'skip': 0, 'refused': 0, 'error': 0, 'evict': 0, 'msgs_reused': 302994}
+  RSS base/end MB 1228/1241
+  hits: 362 requests, CPU -20.2% vs master
+  >=128 msgs without reuse: 34 requests, CPU +0.9% vs master
+
+Gateway, same turns, sessions interleaved, open loop, 3 gateway cores (n = 2 per cell: the third repetition was stopped to free the host):
+
+| offered rps | mode | n | served rps | CPU ms/req | loop cores | TTFB p50 ms | TTFB p95 ms | /health p95 ms | SSE gap p99 ms | RSS MB | errors |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 9 | off | 2 | 7.47 [7.33-7.62] | 122 [119-126] | 0.91 [0.91-0.92] | 4403 [4242-4564] | 21222 [20153-22291] | 447 [432-462] | - | 2067 [2059-2075] | 0 |
+| 9 | prefix | 2 | 8.05 [8.05-8.06] | 104 [103-104] | 0.83 [0.83-0.84] | 791 [698-884] | 3132 [3023-3240] | 438 [373-504] | - | 630 [625-634] | 0 |
+| 12 | off | 2 | 8.13 [8.01-8.25] | 123 [121-125] | 1.00 [1.00-1.00] | 21872 [21719-22026] | 36738 [36103-37373] | 19235 [7672-30798] | - | 3246 [3192-3301] | 0 |
+| 12 | prefix | 2 | 9.70 [9.61-9.78] | 99 [99-100] | 0.96 [0.96-0.97] | 4415 [2845-5985] | 18658 [18188-19129] | 1476 [882-2071] | - | 1929 [1901-1957] | 0 |
+| 16 | off | 2 | 8.05 [7.75-8.35] | 124 [119-129] | 1.00 [0.99-1.00] | 32303 [30482-34124] | 43944 [42803-45085] | 42204 [39345-45062] | - | 3390 [3348-3432] | 0 |
+| 16 | prefix | 2 | 10.71 [10.70-10.71] | 93 [93-93] | 1.00 [1.00-1.00] | 16429 [15057-17801] | 27800 [26410-29191] | 24317 [20405-28229] | - | 3048 [3028-3068] | 0 |
+| 20 | off | 2 | 8.21 [7.89-8.53] | 122 [117-126] | 1.00 [0.99-1.00] | 34249 [32759-35739] | 43986 [42498-45475] | 41663 [40382-42944] | - | 3432 [3404-3460] | 0 |
+| 20 | prefix | 2 | 10.68 [10.28-11.09] | 93 [89-97] | 0.99 [0.99-1.00] | 23527 [22378-24676] | 32810 [31995-33625] | 31402 [29679-33125] | - | 3093 [3060-3126] | 0 |
+status {'200': 3168}
+prefix runs (hit,miss,skip,bytes) [(358, 38, 0, 18837982), (359, 37, 0, 18837982), (359, 37, 0, 18837982), (361, 35, 0, 18837982), (362, 34, 0, 18837982), (362, 34, 0, 18837982), (362, 34, 0, 18837982), (362, 34, 0, 18837982)]
+
+On these turns the cache serves 358-362 of 396 requests from the prefix (91%), and the gateway sustains 9.7-10.7 req/s where the setting off saturates at about 8 req/s: +19% at offered 12, +33% at 16, +30% at 20; CPU per request -19% to -25%; at offered 12, TTFB p95 36.7 -> 18.7 s; at offered 9, 21.2 -> 3.1 s (the off run is already queueing: loop 0.91 core, RSS 2 GB against 0.6 GB).  The cache held 18.8 MB for 11 sessions.
+
+### Recorded order (hits are rare), gateway end to end
+
+The 119 recorded messages -> chat_completions bodies once each in ts order, 3 reps: no measurable difference in either direction (CPU per request within the reps' ranges; one prefix cell at offered 16 is slower inside a wide range).
+
+rep 4 master done
+| offered rps | mode | n | served rps | CPU ms/req | loop cores | TTFB p50 ms | TTFB p95 ms | /health p95 ms | SSE gap p99 ms | RSS MB | errors |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 9 | off | 3 | 7.44 [7.41-7.44] | 98 [97-99] | 0.73 [0.73-0.74] | 746 [709-748] | 1967 [1952-2386] | 285 [266-340] | - | 306 [279-311] | 3 |
+| 9 | prefix | 3 | 7.43 [7.43-7.44] | 98 [93-100] | 0.73 [0.70-0.75] | 912 [694-963] | 1819 [1797-2155] | 393 [311-512] | - | 315 [312-341] | 3 |
+| 12 | off | 3 | 9.42 [9.36-9.52] | 89 [88-93] | 0.85 [0.84-0.88] | 1747 [1525-1970] | 4699 [4269-5068] | 1096 [900-1365] | - | 423 [413-469] | 3 |
+| 12 | prefix | 3 | 9.59 [9.50-9.62] | 90 [88-96] | 0.87 [0.84-0.93] | 3383 [1468-5157] | 5640 [3309-8497] | 922 [869-1969] | - | 514 [357-603] | 3 |
+| 16 | off | 3 | 10.14 [9.83-10.54] | 91 [87-94] | 0.93 [0.92-0.93] | 5623 [5514-5827] | 8868 [7833-9113] | 2030 [1517-4895] | - | 625 [620-628] | 3 |
+| 16 | prefix | 3 | 9.09 [8.75-10.84] | 103 [84-107] | 0.94 [0.91-0.94] | 6853 [5202-7903] | 10038 [7788-11018] | 2689 [2161-5330] | - | 612 [611-618] | 3 |
+| 20 | off | 3 | 10.46 [9.30-11.06] | 89 [84-100] | 0.94 [0.94-0.94] | 6616 [5973-7589] | 9140 [8413-10205] | 1503 [823-2115] | - | 623 [620-624] | 3 |
+| 20 | prefix | 3 | 10.99 [10.36-11.06] | 85 [84-91] | 0.94 [0.94-0.95] | 5948 [5742-6724] | 8473 [8302-9214] | 663 [558-1826] | - | 612 [609-617] | 3 |
+status {'200': 1416, '400': 12}
+counters sample {'hit': 18, 'miss': 40, 'skip': 57, 'refused': 0, 'error': 1, 'evict': 0, 'msgs_reused': 15414, 'bytes': 9884128, 'sessions': 22, 'max_bytes': 67108864, 'idle_ttl_s': 1800.0}
+hits per run [18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19]
+
+### Expected effect in production (extrapolation, not a measurement)
+
+Live request log (read-only, 19 885 messages -> chat_completions requests, 422 conversations): 97.9% of requests have a same-conversation predecessor; of the consecutive pairs 58.9% are long (previous input >= 60k tokens, a proxy for >= 128 messages) and extend the previous request, 14.7% are long and reset (compaction or new history), 25.7% short and extending, 0.7% short and resetting; the gap between consecutive requests of a conversation has p50 5.5 s and p95 40 s, so a cursor is warm and 1800 s of idle TTL is ample.  Caveats: input tokens only approximate the message count, and the log's conversation id may be a derived one (a derived id can merge projects; the cache never uses one, it needs the declared id).
+
+The measured per-request effect on real consecutive turns is -20.2% per hit and +0.9% per long request without reuse; short histories are untouched.  With a fraction h of the long requests hitting (the first two requests of a conversation cannot; 0.75 is the prior above less that warm-up), the conversion-path CPU of a long request changes by -20.2% x h + 0.9% x (1 - h):
+
+| h | 0.5 | 0.6 | 0.75 | 0.8 |
+|---|---|---|---|---|
+| long request | -9.7% | -11.8% | -14.9% | -16.0% |
+| all requests if long ones carry 90% of the conversion CPU | -8.7% | -10.6% | -13.4% | -14.4% |
+
+Gateway CPU per request also holds the HTTP path, so the end-to-end change is smaller than the in-process one at low h and approaches the consecutive-turn measurement above (-19% to -25% CPU per request, +19% to +33% capacity) when h is high.  Treat the capacity figure as the upper end of the range for a mix with this many long requests; the recorded-order run is the lower end.
