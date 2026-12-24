@@ -2551,10 +2551,12 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
       <label for="vgLabel" data-i18n="vendorGroup.label">Group label</label>
       <input id="vgLabel">
     </div>
+    <label class="route-check" id="vgReplaceRow" hidden><input type="checkbox" id="vgReplace"> <span data-i18n="vendorGroup.replace">Replace the existing group</span></label>
     <div class="form-group">
       <label for="vgApiKey" data-i18n="vendorGroup.apiKey">API key</label>
       <input id="vgApiKey" type="password" autocomplete="off">
     </div>
+    <div id="vgOverrides"></div>
     <div id="vgAuthFields"></div>
     <div id="vgResult" class="pg-impact"></div>
     <div class="panel-foot">

@@ -544,6 +544,10 @@ class AdminConfigDocument(Protocol):
         """Store *entry* under *group_id* in the ``provider_groups`` section."""
         ...
 
+    def delete_group_entry(self, group_id: str) -> Any:
+        """Remove one group's raw entry and return it."""
+        ...
+
     def group_channels(self, group_id: str) -> dict[str, Any] | None:
         """Return one group's channel mapping, or ``None``."""
         ...

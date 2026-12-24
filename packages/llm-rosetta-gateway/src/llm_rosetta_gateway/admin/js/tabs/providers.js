@@ -49,6 +49,7 @@ import {
   registrationMode,
   vendorOptions,
   selectedPreset,
+  pickChannel,
   registrationPayload,
   registrationSummary,
 } from '../core/vendor-registration.js';
@@ -3662,10 +3663,6 @@ async function createGroupAlias(index) {
 function renderProviders() {
   // Also reached from applyI18n(), so the collapsed summary is re-translated
   // on a language switch.
-  const registerBtn = document.getElementById('providerRegisterBtn');
-  if (registerBtn) {
-    registerBtn.style.display = S.configData.provider_groups_enabled ? '' : 'none';
-  }
   const grid = document.getElementById('providerGrid');
   const providers = S.configData.providers || {};
   const allEntries = Object.entries(providers);
@@ -4561,6 +4558,8 @@ async function loadConfig(prefetchedData) {
 let _vendorPresets = [];
 /** The dialog's current mode: `group` (default) or `single`. */
 let _vendorMode = 'group';
+/** The vendor whose per-vendor inputs are rendered; avoids wiping edits. */
+let _vendorRendered = null;
 
 function _vg(id) { return document.getElementById(id); }
 
@@ -4594,6 +4593,7 @@ function _renderVendorSelect() {
 function _renderVendorChannelSelect(preset) {
   const select = _vg('vgChannel');
   if (!select) return;
+  const current = select.value;
   select.innerHTML = '';
   for (const channel of (preset && preset.channels) || []) {
     const opt = document.createElement('option');
@@ -4602,7 +4602,7 @@ function _renderVendorChannelSelect(preset) {
     opt.disabled = channel.available === false;
     select.appendChild(opt);
   }
-  if (preset) select.value = preset.default_channel || '';
+  select.value = pickChannel(preset, current);
 }
 
 /** Render the credentials inputs the vendor's manifest declares. */
@@ -4636,11 +4636,52 @@ function _renderVendorAuthFields(preset) {
   }
 }
 
+/** Render per-channel base URL and models path overrides (advanced). */
+function _renderVendorOverrides(preset) {
+  const host = _vg('vgOverrides');
+  if (!host) return;
+  host.innerHTML = '';
+  const channels = (preset && preset.channels) || [];
+  if (!channels.length) return;
+  const heading = document.createElement('div');
+  heading.className = 'form-group';
+  const title = document.createElement('label');
+  title.textContent = t('vendorGroup.overrides');
+  heading.appendChild(title);
+  host.appendChild(heading);
+  for (const channel of channels) {
+    const block = document.createElement('div');
+    block.className = 'form-group';
+    block.dataset.vgOverride = channel.id;
+    for (const [key, labelKey, placeholder] of [
+      ['base_url', 'vendorGroup.baseUrl', 'https://upstream.example.com'],
+      ['models_path', 'vendorGroup.modelsPath', '/models'],
+    ]) {
+      const label = document.createElement('label');
+      const inputId = `vg_${key}_${channel.id}`;
+      label.setAttribute('for', inputId);
+      label.textContent = `${t(labelKey)} — ${channel.id}`;
+      const input = document.createElement('input');
+      input.id = inputId;
+      input.dataset.vgChannel = channel.id;
+      input.dataset.vgOverrideKey = key;
+      input.placeholder = placeholder;
+      input.autocomplete = 'off';
+      block.append(label, input);
+    }
+    host.appendChild(block);
+  }
+}
+
 /** Refresh the dialog after the vendor or mode changes. */
 function onVendorPresetChange() {
   const preset = selectedPreset(_vendorPresets, _vg('vgVendor')?.value);
   _renderVendorChannelSelect(preset);
-  _renderVendorAuthFields(preset);
+  if (_vendorRendered !== (preset && preset.vendor)) {
+    _renderVendorAuthFields(preset);
+    _renderVendorOverrides(preset);
+    _vendorRendered = preset ? preset.vendor : null;
+  }
   const label = _vg('vgLabel');
   if (label) label.value = (preset && preset.label) || '';
   const name = _vg('vgName');
@@ -4669,6 +4710,13 @@ function _syncVendorMode() {
   if (_vg('vgChannelRow')) _vg('vgChannelRow').hidden = group;
   if (_vg('vgNameRow')) _vg('vgNameRow').hidden = group;
   if (_vg('vgLabelRow')) _vg('vgLabelRow').hidden = !group;
+  if (_vg('vgReplaceRow')) {
+    _vg('vgReplaceRow').hidden = !(group && preset && preset.registered);
+  }
+  const selectedChannel = _vg('vgChannel')?.value;
+  document.querySelectorAll('#vgOverrides [data-vg-override]').forEach((block) => {
+    block.hidden = !group && block.dataset.vgOverride !== selectedChannel;
+  });
   const hint = _vg('vgModeHint');
   if (hint) {
     hint.textContent = t(group ? 'vendorGroup.modeGroupHint' : 'vendorGroup.modeSingleHint');
@@ -4692,6 +4740,7 @@ function setVendorMode(mode) {
 async function openVendorRegistration() {
   _vendorMode = 'group';
   _vendorPresets = [];
+  _vendorRendered = null;
   if (_vg('vgResult')) _vg('vgResult').textContent = '';
   if (_vg('vgApiKey')) _vg('vgApiKey').value = '';
   setVendorMode('group');
@@ -4719,6 +4768,12 @@ async function saveVendorRegistration() {
   document.querySelectorAll('#vgAuthFields input[data-vg-field]').forEach((input) => {
     authFields[input.dataset.vgField] = input.value;
   });
+  const overrides = {};
+  document.querySelectorAll('#vgOverrides input[data-vg-channel]').forEach((input) => {
+    const channel = input.dataset.vgChannel;
+    if (!overrides[channel]) overrides[channel] = {};
+    overrides[channel][input.dataset.vgOverrideKey] = input.value;
+  });
   const body = registrationPayload({
     mode: _vendorMode,
     channel: _vg('vgChannel')?.value,
@@ -4726,6 +4781,8 @@ async function saveVendorRegistration() {
     label: _vg('vgLabel')?.value,
     apiKey: _vg('vgApiKey')?.value,
     authFields,
+    overrides,
+    replace: _vg('vgReplace')?.checked === true,
   });
   try {
     const payload = await withBusyButton(

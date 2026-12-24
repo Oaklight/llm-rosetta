@@ -347,3 +347,150 @@ def test_the_registered_group_loads_as_a_gateway_config(tmp_path, monkeypatch):
     config = GatewayConfig(json.loads(deep.read_text()))
     assert "acme/messages" in config.providers
     assert "acme/messages" in config.providers
+
+
+def test_binding_never_targets_an_excluded_channel():
+    """A route to a channel the registration did not write is ineligible."""
+    preset = ProviderGroupPreset(
+        vendor="acme",
+        label="Acme",
+        channels=(
+            GroupChannelPreset(id="chat", shim="openai--chat_completions"),
+            GroupChannelPreset(id="messages", shim="anthropic--messages"),
+            GroupChannelPreset(id="resp", shim="openai--open_responses"),
+        ),
+        default_channel="messages",
+        model_routes=(("m", "messages"),),
+    )
+    discovered = {"chat": {"models": ["m"]}, "resp": {"models": ["m"]}}
+    bound, unbound = bind_discovered_models(
+        preset, discovered, enabled_channels={"chat", "resp"}
+    )
+    # The route and the default both name `messages`, which is not enabled:
+    # the model is reported by two channels and must not be guessed.
+    assert bound == {}
+    assert unbound == ("m",)
+
+
+@pytest.mark.asyncio
+async def test_malformed_overrides_and_undeclared_auth_fields_are_400(
+    tmp_path, monkeypatch
+):
+    root = _vendor_tree(tmp_path)
+    monkeypatch.setattr(routes, "_shim_roots", lambda request: [("builtin", "", root)])
+
+    async def fake_discover(request, provider, model_type=None):
+        return {"models": []}, 200
+
+    monkeypatch.setattr(routes, "discover_upstream_models", fake_discover)
+
+    bad_overrides = _request(
+        tmp_path,
+        {},
+        path_params={"vendor": "acme"},
+        body={"mode": "group", "channel_overrides": {"chat": "nope"}},
+    )
+    assert (await routes.register_vendor_group(bad_overrides)).status_code == 400
+
+    bad_auth = _request(
+        tmp_path,
+        {},
+        path_params={"vendor": "acme"},
+        body={"mode": "group", "auth_fields": {"nope": "x"}},
+    )
+    assert (await routes.register_vendor_group(bad_auth)).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_replace_keeps_the_stored_credential(tmp_path, monkeypatch):
+    root = _vendor_tree(tmp_path)
+    monkeypatch.setattr(routes, "_shim_roots", lambda request: [("builtin", "", root)])
+
+    async def fake_discover(request, provider, model_type=None):
+        return {"models": []}, 200
+
+    monkeypatch.setattr(routes, "discover_upstream_models", fake_discover)
+    raw = {
+        "config_version": 6,
+        "provider_groups": {
+            "acme": {
+                "label": "Old",
+                "api_key": "stored-secret",
+                "channels": {"chat": {"shim": "openai--chat_completions"}},
+            }
+        },
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"vendor": "acme"},
+        body={"mode": "group", "replace": True, "discover": False},
+    )
+
+    payload = json.loads((await routes.register_vendor_group(request)).body)
+
+    assert payload["ok"] is True
+    group = _on_disk(request)["provider_groups"]["acme"]
+    assert group["api_key"] == "stored-secret"
+    assert set(group["channels"]) == {"chat", "messages", "resp"}
+
+
+@pytest.mark.asyncio
+async def test_a_model_write_failure_rolls_the_new_group_back(tmp_path, monkeypatch):
+    root = _vendor_tree(tmp_path)
+    monkeypatch.setattr(routes, "_shim_roots", lambda request: [("builtin", "", root)])
+
+    async def fake_discover(request, provider, model_type=None):
+        return {"models": ["m1"]}, 200
+
+    monkeypatch.setattr(routes, "discover_upstream_models", fake_discover)
+
+    async def refuse(request, bound):
+        return [], routes.JSONResponse({"error": "refused"}, status_code=400)
+
+    monkeypatch.setattr(routes, "_write_bound_models", refuse)
+    request = _request(
+        tmp_path,
+        {},
+        path_params={"vendor": "acme"},
+        body={"mode": "group", "api_key": "k"},
+    )
+
+    payload = json.loads((await routes.register_vendor_group(request)).body)
+
+    assert payload["rolled_back"] is True
+    assert payload["saved"] is False
+    assert payload["created_models"] == []
+    assert _on_disk(request)["provider_groups"] == {}
+
+
+@pytest.mark.asyncio
+async def test_a_single_model_write_failure_does_not_claim_success(
+    tmp_path, monkeypatch
+):
+    root = _vendor_tree(tmp_path)
+    monkeypatch.setattr(routes, "_shim_roots", lambda request: [("builtin", "", root)])
+
+    async def fake_discover(request, provider, model_type=None):
+        return {"models": ["m1"]}, 200
+
+    monkeypatch.setattr(routes, "discover_upstream_models", fake_discover)
+
+    async def refuse(request, bound):
+        return [], routes.JSONResponse({"error": "refused"}, status_code=500)
+
+    monkeypatch.setattr(routes, "_write_bound_models", refuse)
+    request = _request(
+        tmp_path,
+        {},
+        path_params={"vendor": "acme"},
+        body={"mode": "single", "name": "acme-one", "api_key": "k"},
+    )
+
+    response = await routes.register_vendor_group(request)
+    payload = json.loads(response.body)
+
+    assert response.status_code == 500
+    assert payload["saved"] is True
+    assert payload["created_models"] == []
+    assert "refused" in payload["error"]
