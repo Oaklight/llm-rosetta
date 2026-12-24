@@ -77,11 +77,18 @@ def group_entry_from_preset(
     """
     declared = {channel.id for channel in preset.channels}
     overrides = channel_overrides or {}
+    if not isinstance(overrides, dict):
+        raise ValueError("channel_overrides must be a mapping of channel id to fields")
     unknown = set(overrides) - declared
     if unknown:
         raise ValueError(
             f"channel override names undeclared channel(s) {', '.join(sorted(unknown))}"
         )
+    for channel_id, values in overrides.items():
+        if not isinstance(values, dict):
+            raise ValueError(
+                f"channel_overrides.{channel_id} must be a mapping of fields"
+            )
     credentials = {
         "api_key",
         "token_command",
@@ -168,6 +175,7 @@ def bind_discovered_models(
     discovered: dict[str, dict[str, Any]],
     *,
     existing: set[str] | None = None,
+    enabled_channels: set[str] | None = None,
 ) -> tuple[dict[str, tuple[str, str | None]], tuple[str, ...]]:
     """Bind each discovered model to exactly one channel.
 
@@ -189,12 +197,20 @@ def bind_discovered_models(
         preset: The vendor's declaration.
         discovered: ``{channel id: {"models": [...], "upstream_map": {...}}}``.
         existing: Model names the document already defines.
+        enabled_channels: Channels the registration actually wrote.  A route
+            to any other channel is ineligible, so a model is never bound to
+            a provider id that does not exist.
 
     Returns:
         ``(bound, unbound)`` where *bound* maps a model to
         ``(runtime provider id, upstream model or None)``.
     """
     existing = existing or set()
+    enabled = (
+        set(enabled_channels)
+        if enabled_channels is not None
+        else {c.id for c in preset.channels}
+    )
     reported: dict[str, list[str]] = {}
     upstream: dict[str, dict[str, str]] = {}
     for channel_id, payload in discovered.items():
@@ -211,7 +227,7 @@ def bind_discovered_models(
         if model in existing:
             continue
         routed = preset.channel_for(model)
-        if routed is not None:
+        if routed is not None and routed in enabled:
             channel = routed
         else:
             channels = reported[model]
@@ -252,7 +268,10 @@ def plan_registration(
         enabled_faces=enabled_faces,
     )
     models, unbound = bind_discovered_models(
-        preset, discovered or {}, existing=existing
+        preset,
+        discovered or {},
+        existing=existing,
+        enabled_channels=set(group["channels"]),
     )
     return RegistrationPlan(
         group_id=preset.vendor,

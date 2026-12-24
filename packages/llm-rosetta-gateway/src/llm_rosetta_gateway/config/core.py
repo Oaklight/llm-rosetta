@@ -101,12 +101,16 @@ def _compile_provider_groups(
 def _credential_mechanism(pinfo: ProviderInfo, shim_name: str | None) -> Any:
     """What obtains this entry's credential, as a value two entries can compare.
 
-    The shim's ``auth.py`` exchange is identified by the shim that ships it;
-    an argv ``token_command`` by its command.  ``None`` for an entry that does
-    not mint.
+    The shim's ``auth.py`` exchange is identified by its class, not by the
+    leaf that attaches it: a vendor manifest attaches one exchange to every
+    leaf, so two leaves of one vendor are one sign-in even though their shims
+    differ.  Two different exchange classes stay distinct.  An argv
+    ``token_command`` is identified by its command.  ``None`` for an entry
+    that does not mint.
     """
     if pinfo.auth_exchange is not None:
-        return ("auth_exchange", shim_name or type(pinfo.auth_exchange).__name__)
+        cls = type(pinfo.auth_exchange)
+        return ("auth_exchange", cls.__module__, cls.__qualname__)
     command = pinfo.token_command
     if command is None:
         return None

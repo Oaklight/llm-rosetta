@@ -45,6 +45,16 @@ export function vendorOptions(presets) {
     .sort((a, b) => a.vendor.localeCompare(b.vendor));
 }
 
+/** The channel a select shows: the current one when the preset still offers
+ * it, else the preset's default.  A channel change must not snap back. */
+export function pickChannel(preset, current) {
+  const channels = (preset && preset.channels) || [];
+  if (current && channels.some((c) => c.id === current && c.available !== false)) {
+    return current;
+  }
+  return (preset && preset.default_channel) || '';
+}
+
 /** The preset a select value names, or null. */
 export function selectedPreset(presets, vendor) {
   return (presets || []).find((preset) => preset.vendor === vendor) || null;
@@ -83,7 +93,27 @@ export function registrationPayload(form) {
     ),
   );
   if (Object.keys(fields).length) body.auth_fields = fields;
+  if (form.replace === true) body.replace = true;
   if (form.discover === false) body.discover = false;
+  const overrides = form.overrides || {};
+  const cleaned = {};
+  for (const [channel, values] of Object.entries(overrides)) {
+    const entry = {};
+    for (const key of ['base_url', 'models_path']) {
+      if (typeof values[key] === 'string' && values[key] !== '') {
+        entry[key] = values[key];
+      }
+    }
+    if (Object.keys(entry).length) cleaned[channel] = entry;
+  }
+  if (Object.keys(cleaned).length) {
+    if (mode === 'single') {
+      const one = cleaned[form.channel];
+      if (one) body.overrides = one;
+    } else {
+      body.channel_overrides = cleaned;
+    }
+  }
   return body;
 }
 

@@ -42,7 +42,6 @@ from .payload import (
     _base_formats_payload,
     _get_model_type_metadata,
     get_config,
-    provider_groups_enabled,
 )
 from .provider_groups import (
     create_group_alias,
@@ -192,52 +191,49 @@ def register_config_routes(app: Any) -> None:
     # Provider groups: one card per account, one route pair per channel.  The
     # compiled id carries ``/``, so the group and channel are separate path
     # parameters and the handlers join them; a ``<name>`` segment cannot.
-    # The feature is still in development: the public registration is gated
-    # with the config payload (see payload.provider_groups_enabled).
-    if provider_groups_enabled():
-        app.route("/admin/api/config/provider-groups/<group>", methods=["PUT"])(
-            _guard("providers", put_provider_group)
-        )
-        app.route("/admin/api/config/provider-groups/<group>", methods=["DELETE"])(
-            _guard("providers", delete_provider_group)
-        )
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>",
-            methods=["PUT"],
-        )(_guard("providers", put_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>",
-            methods=["DELETE"],
-        )(_guard("providers", delete_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/toggle",
-            methods=["POST"],
-        )(_guard("providers", toggle_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/impact",
-            methods=["GET"],
-        )(_guard("providers", get_group_channel_impact))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/models",
-            methods=["GET"],
-        )(_guard("providers", fetch_group_channel_models))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
-            methods=["POST"],
-        )(_guard("providers", test_group_channel))
-        app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
-            _guard("providers", create_group_alias)
-        )
-        # Vendor presets: the installed shim trees declare one group preset per
-        # vendor; registering it writes the group (or one flat provider) and
-        # binds discovered models to their measured channel.
-        app.route("/admin/api/config/provider-groups/presets", methods=["GET"])(
-            list_vendor_group_presets
-        )
-        app.route(
-            "/admin/api/config/provider-groups/presets/<vendor>/register",
-            methods=["POST"],
-        )(_guard("providers", register_vendor_group))
+    app.route("/admin/api/config/provider-groups/<group>", methods=["PUT"])(
+        _guard("providers", put_provider_group)
+    )
+    app.route("/admin/api/config/provider-groups/<group>", methods=["DELETE"])(
+        _guard("providers", delete_provider_group)
+    )
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["PUT"],
+    )(_guard("providers", put_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["DELETE"],
+    )(_guard("providers", delete_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/toggle",
+        methods=["POST"],
+    )(_guard("providers", toggle_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/impact",
+        methods=["GET"],
+    )(_guard("providers", get_group_channel_impact))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/models",
+        methods=["GET"],
+    )(_guard("providers", fetch_group_channel_models))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
+        methods=["POST"],
+    )(_guard("providers", test_group_channel))
+    app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
+        _guard("providers", create_group_alias)
+    )
+    # Vendor presets: the installed shim trees declare one group preset per
+    # vendor; registering it writes the group (or one flat provider) and
+    # binds discovered models to their measured channel.
+    app.route("/admin/api/config/provider-groups/presets", methods=["GET"])(
+        list_vendor_group_presets
+    )
+    app.route(
+        "/admin/api/config/provider-groups/presets/<vendor>/register",
+        methods=["POST"],
+    )(_guard("providers", register_vendor_group))
     app.route("/admin/api/config/models/<path:name>", methods=["PUT"])(
         _guard("models", put_model)
     )

@@ -6,6 +6,7 @@ import {
   registrationMode,
   vendorOptions,
   selectedPreset,
+  pickChannel,
   registrationPayload,
   registrationSummary,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/vendor-registration.js';
@@ -88,4 +89,49 @@ test('the summary reports what was bound and what failed', () => {
   assert.match(lines[1], /Bound 1 model/);
   assert.match(lines[2], /Left unbound/);
   assert.match(lines[3], /Discovery failed for resp/);
+});
+
+test('group overrides carry every channel; single sends only its channel', () => {
+  const group = registrationPayload({
+    mode: 'group',
+    overrides: {
+      chat: { base_url: 'http://127.0.0.1:1/chat', models_path: '' },
+      messages: { base_url: '', models_path: '' },
+      resp: { models_path: '/models' },
+    },
+  });
+  assert.deepEqual(group.channel_overrides, {
+    chat: { base_url: 'http://127.0.0.1:1/chat' },
+    resp: { models_path: '/models' },
+  });
+  const single = registrationPayload({
+    mode: 'single',
+    channel: 'messages',
+    overrides: {
+      messages: { base_url: 'http://127.0.0.1:1/messages' },
+      chat: { base_url: 'http://127.0.0.1:1/chat' },
+    },
+  });
+  assert.deepEqual(single.overrides, { base_url: 'http://127.0.0.1:1/messages' });
+});
+
+test('a channel selection survives a re-render unless the vendor changed', () => {
+  const preset = {
+    default_channel: 'chat',
+    channels: [
+      { id: 'chat', available: true },
+      { id: 'messages', available: true },
+      { id: 'broken', available: false },
+    ],
+  };
+  assert.equal(pickChannel(preset, 'messages'), 'messages');
+  assert.equal(pickChannel(preset, 'broken'), 'chat');
+  assert.equal(pickChannel(preset, 'nope'), 'chat');
+  assert.equal(pickChannel(preset, ''), 'chat');
+  assert.equal(pickChannel(null, 'chat'), '');
+});
+
+test('replace is sent only when asked', () => {
+  assert.equal(registrationPayload({ mode: 'group', replace: true }).replace, true);
+  assert.equal('replace' in registrationPayload({ mode: 'group' }), false);
 });

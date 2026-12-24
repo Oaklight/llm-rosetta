@@ -15,7 +15,10 @@ and connectivity handlers explicitly.
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import json
+import time
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
@@ -30,6 +33,7 @@ from llm_rosetta.api import (
 from ..connectivity import test_provider_connectivity
 
 from .._shared import (
+    _apply_auth_fields,
     _get_config_io,
     _get_config_path,
     _qp,
@@ -738,29 +742,54 @@ async def list_vendor_group_presets(request: Any, **kwargs: Any) -> Response:
     )
 
 
-def _preset_for(request: Any, vendor: str) -> tuple[Any | None, Response | None]:
-    """Look up one vendor's preset, or the refusal to return."""
+def _preset_for(
+    request: Any, vendor: str
+) -> tuple[Any | None, tuple[dict[str, Any], ...], Response | None]:
+    """Look up one vendor's preset and declared auth fields, or the refusal."""
     for _origin, item in _iter_vendor_presets(request):
         if isinstance(item, Exception):
             continue
-        preset, _fields = item
+        preset, fields = item
         if preset.vendor == vendor:
-            return preset, None
-    return None, JSONResponse(
-        {"error": f"No vendor group preset named '{vendor}' is installed"},
-        status_code=404,
+            return preset, fields, None
+    return (
+        None,
+        (),
+        JSONResponse(
+            {"error": f"No vendor group preset named '{vendor}' is installed"},
+            status_code=404,
+        ),
     )
 
 
-def _preset_auth(body: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
-    """Read the one credential a registration collects."""
+def _preset_auth(
+    body: dict[str, Any], fields: tuple[dict[str, Any], ...] = ()
+) -> tuple[str | None, dict[str, str] | None]:
+    """Read and validate the one credential a registration collects.
+
+    ``auth_fields`` goes through the same validator a provider save uses (key
+    shape, string values, length bounds) and may name only the inputs this
+    vendor's manifest declares.  An undeclared key is refused rather than
+    stored, so every channel cannot inherit a field no exchange reads.
+    """
     api_key = body.get("api_key")
     if api_key is not None and not isinstance(api_key, str):
         raise ValueError("api_key must be a string")
-    auth_fields = body.get("auth_fields")
-    if auth_fields is not None and not isinstance(auth_fields, dict):
-        raise ValueError("auth_fields must be an object")
-    return (api_key or None), auth_fields
+    if "auth_fields" not in body:
+        return (api_key or None), None
+    entry: dict[str, Any] = {}
+    _apply_auth_fields(entry, body, None)
+    cleaned = entry.get("auth_fields")
+    if not cleaned:
+        return (api_key or None), None
+    declared = {str(field.get("key")) for field in fields if field.get("key")}
+    unexpected = sorted(set(cleaned) - declared)
+    if unexpected:
+        raise ValueError(
+            f"auth_fields names undeclared field(s) {', '.join(unexpected)}; "
+            f"this vendor declares {', '.join(sorted(declared)) or 'none'}"
+        )
+    return (api_key or None), cleaned
 
 
 def _preset_name_ok(name: Any) -> str:
@@ -774,11 +803,12 @@ def _preset_name_ok(name: Any) -> str:
 async def _register_single(
     request: Any,
     preset: Any,
+    fields: tuple[dict[str, Any], ...],
     body: dict[str, Any],
 ) -> Response:
     """Register one channel as a flat provider, never a group."""
     name = _preset_name_ok(body.get("name") or preset.vendor)
-    api_key, auth_fields = _preset_auth(body)
+    api_key, auth_fields = _preset_auth(body, fields)
     overrides = body.get("overrides") or {}
     if not isinstance(overrides, dict):
         return JSONResponse({"error": "overrides must be an object"}, status_code=400)
@@ -822,30 +852,121 @@ async def _register_single(
         "shim": entry.get("shim"),
     }
     if body.get("discover", True):
+        await _await_credentials(request, [name])
         payload, status = await discover_upstream_models(request, name)
         if status == 200 and "models" in payload:
             bound = {
                 model: (name, (payload.get("upstream_map") or {}).get(model))
                 for model in payload["models"]
             }
-            result["created_models"] = await _write_bound_models(request, bound)
+            created, write_error = await _write_bound_models(request, bound)
+            if write_error is not None:
+                return JSONResponse(
+                    {
+                        "error": (
+                            "Provider saved, but its discovered models were not: "
+                            + _response_message(write_error)
+                        ),
+                        "provider": name,
+                        "saved": True,
+                        "created_models": [],
+                    },
+                    status_code=write_error.status_code,
+                )
+            result["created_models"] = created
         else:
             result["discovery_error"] = payload.get("error")
     return JSONResponse(result)
 
 
+async def _await_credentials(
+    request: Any, runtime_ids: list[str], timeout: float = 5.0
+) -> None:
+    """Wait briefly for a just-saved provider's exchange to mint its token.
+
+    A shim with an ``auth.py`` exchange mints the credential asynchronously
+    after the reload; a discovery sent in that window is refused with "still
+    starting up", which would make a first registration always report failed
+    discovery.  The wait is bounded: a pending exchange that does not settle
+    is reported as the discovery error it is.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        config = _get_gateway_config(request)
+        providers = getattr(config, "providers", {}) or {}
+        pending = any(
+            getattr(providers.get(runtime_id), "credentials_pending", False)
+            for runtime_id in runtime_ids
+        )
+        if not pending or time.monotonic() >= deadline:
+            return
+        await asyncio.sleep(0.1)
+
+
+def _response_message(response: Response) -> str:
+    """The ``error`` text of a JSON response, for a caller's own envelope."""
+    try:
+        body = getattr(response, "body", b"")
+        data = json.loads(
+            body.decode() if isinstance(body, (bytes, bytearray)) else str(body)
+        )
+    except (ValueError, TypeError):
+        return "the model write was refused"
+    if isinstance(data, dict):
+        return str(data.get("error") or "the model write was refused")
+    return "the model write was refused"
+
+
+async def _rollback_group(
+    request: Any,
+    group_id: str,
+    previous: Any,
+    existed: bool,
+) -> bool:
+    """Undo a group write after its model phase failed.
+
+    A first registration removes the group; a replace restores the entry that
+    was there before.  The credential of a removed group is not retained
+    anywhere else, so a failure leaves the document as it was.
+
+    Returns:
+        Whether the rollback was saved and reloaded.
+    """
+    current = _get_gateway_config(request)
+    data_dir = getattr(current, "data_dir", None)
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return False
+        document = ctx.document
+        assert document is not None
+        if existed and isinstance(previous, dict):
+            document.set_group(group_id, copy.deepcopy(previous))
+        else:
+            document.delete_group_entry(group_id)
+        refusal = _preflight(ctx, data_dir)
+        if refusal is not None:
+            return False
+        ctx.commit()
+    return ctx.error is None
+
+
 async def _write_bound_models(
     request: Any, bound: dict[str, tuple[str, str | None]]
-) -> list[str]:
-    """Write model entries a registration discovered; existing ones stay."""
+) -> tuple[list[str], Response | None]:
+    """Write model entries a registration discovered; existing ones stay.
+
+    Nothing is reported as created unless the write was saved and the config
+    reloaded: a refusal or a save failure returns the error and no names, so
+    the caller never tells the operator a model is bound when it is not.
+    """
     if not bound:
-        return []
+        return [], None
     current = _get_gateway_config(request)
     data_dir = getattr(current, "data_dir", None)
     created: list[str] = []
     async with config_mutate(request) as ctx:
         if ctx.error:
-            return created
+            return [], ctx.error
         document = ctx.document
         assert document is not None
         existing = set(document.model_names())
@@ -856,9 +977,11 @@ async def _write_bound_models(
             created.append(model)
         refusal = _preflight(ctx, data_dir)
         if refusal is not None:
-            return created
+            return [], refusal
         ctx.commit()
-    return created
+    if ctx.error:
+        return [], ctx.error
+    return created, None
 
 
 async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
@@ -879,15 +1002,24 @@ async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
         return JSONResponse(
             {"error": "mode must be 'group' or 'single'"}, status_code=400
         )
-    preset, refusal = _preset_for(request, vendor)
+    preset, fields, refusal = _preset_for(request, vendor)
     if refusal is not None:
         return refusal
     assert preset is not None
     if mode == "single":
-        return await _register_single(request, preset, body)
+        return await _register_single(request, preset, fields, body)
+    return await _register_group(request, preset, fields, body)
 
+
+async def _register_group(
+    request: Any,
+    preset: Any,
+    fields: tuple[dict[str, Any], ...],
+    body: dict[str, Any],
+) -> Response:
+    """Group mode: write the credential scope, discover, bind, or roll back."""
     try:
-        api_key, auth_fields = _preset_auth(body)
+        api_key, auth_fields = _preset_auth(body, fields)
         plan = catalogue().vendor_group_plan(
             preset,
             api_key=api_key,
@@ -910,13 +1042,17 @@ async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
 
     current = _get_gateway_config(request)
     data_dir = getattr(current, "data_dir", None)
+    previous_entry: Any = None
+    existed = False
+    group_entry = plan.group
     async with config_mutate(request) as ctx:
         if ctx.error:
             return ctx.error
         document = ctx.document
         assert document is not None
-        exists = document.group_entry(plan.group_id) is not None
-        if exists and not body.get("replace"):
+        existing_entry = document.group_entry(plan.group_id)
+        existed = isinstance(existing_entry, dict)
+        if existed and not body.get("replace"):
             return JSONResponse(
                 {
                     "error": f"Provider group '{plan.group_id}' already exists",
@@ -924,7 +1060,18 @@ async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
                 },
                 status_code=409,
             )
-        document.set_group(plan.group_id, plan.group)
+        if existed:
+            previous_entry = copy.deepcopy(existing_entry)
+            # A replace updates the preset's channels and keeps what this
+            # registration did not set: the stored credential, the operator's
+            # logo and group settings.
+            group_entry = copy.deepcopy(existing_entry)
+            group_entry.update(plan.group)
+            for key in list(group_entry):
+                if isinstance(key, str) and key.endswith("_shim"):
+                    if key not in plan.group:
+                        group_entry.pop(key)
+        document.set_group(plan.group_id, group_entry)
         refusal = _preflight(ctx, data_dir)
         if refusal is not None:
             return refusal
@@ -943,6 +1090,9 @@ async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
     }
     if not body.get("discover", True):
         return JSONResponse(result)
+    await _await_credentials(
+        request, [f"{plan.group_id}/{channel}" for channel in plan.group["channels"]]
+    )
     discovered: dict[str, dict[str, Any]] = {}
     for channel in plan.group["channels"]:
         payload, status = await discover_upstream_models(
@@ -958,8 +1108,30 @@ async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
         current = _get_gateway_config(request)
         existing = set(getattr(current, "models", {}) or {})
         bound, unbound = catalogue().vendor_group_bind(
-            preset, discovered, existing=existing
+            preset,
+            discovered,
+            existing=existing,
+            enabled_channels=set(plan.group["channels"]),
         )
-        result["created_models"] = await _write_bound_models(request, bound)
+        created, write_error = await _write_bound_models(request, bound)
+        if write_error is not None:
+            rolled_back = await _rollback_group(
+                request, plan.group_id, previous_entry, existed
+            )
+            return JSONResponse(
+                {
+                    "error": (
+                        "Group saved, but its discovered models were not: "
+                        + _response_message(write_error)
+                    ),
+                    "kind": "models_not_saved",
+                    "group": plan.group_id,
+                    "saved": not rolled_back,
+                    "rolled_back": rolled_back,
+                    "created_models": [],
+                },
+                status_code=write_error.status_code,
+            )
+        result["created_models"] = created
         result["unbound"] = list(unbound)
     return JSONResponse(result)
