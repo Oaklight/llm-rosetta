@@ -13,6 +13,7 @@ Everything is derived from a seed: two runs build byte-identical bodies.
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import random
@@ -86,8 +87,15 @@ class Conversation:
         n_tools: int = 93,
         mean_chars: int = 2700,
         model: str = "claude-sonnet-5-5",
+        mix: str | None = None,
     ) -> None:
         rng = random.Random(seed)
+        # ``mix`` = None is the original profile (same draws, same bytes).
+        # "mixed" adds large tool results, base64 images, many tiny turns and
+        # parallel tool calls; every extra draw comes from ``mrng`` so the
+        # main stream is untouched.
+        mrng = random.Random(seed * 7919 + 13) if mix == "mixed" else None
+        self.mix = mix
         self.seed = seed
         self.model = model
         self.session_id = f"{seed:08x}-0000-4000-8000-{seed:012x}"
@@ -125,7 +133,10 @@ class Conversation:
                     {"type": "text", "text": _text(rng, rng.randint(80, 900))}
                 )
                 pending = []
-                for _ in range(rng.choice([1, 1, 1, 2, 3])):
+                n_calls = rng.choice([1, 1, 1, 2, 3])
+                if mrng is not None and mrng.random() < 0.15:
+                    n_calls = mrng.randint(4, 8)  # parallel tool calls
+                for _ in range(n_calls):
                     n_id += 1
                     tid = f"toolu_{seed:04x}{n_id:06d}"
                     pending.append(tid)
@@ -145,6 +156,12 @@ class Conversation:
                 blocks = []
                 for tid in pending:
                     size = int(rng.lognormvariate(0, 0.9) * mean_chars * 0.42)
+                    if mrng is not None:
+                        roll = mrng.random()
+                        if roll < 0.012:  # a large tool result (50-500 KB)
+                            size = mrng.randint(50_000, 500_000)
+                        elif roll < 0.45:  # many small turns
+                            size = mrng.randint(20, 150)
                     blocks.append(
                         {
                             "type": "tool_result",
@@ -157,6 +174,19 @@ class Conversation:
                 if rng.random() < 0.2:
                     blocks.append(
                         {"type": "text", "text": _text(rng, rng.randint(40, 600))}
+                    )
+                if mrng is not None and mrng.random() < 0.02:  # a pasted image
+                    raw = bytes(mrng.getrandbits(8) for _ in range(64))
+                    blob = base64.b64encode(raw * mrng.randint(300, 2400)).decode()
+                    blocks.append(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": blob,
+                            },
+                        }
                     )
                 self.messages.append({"role": "user", "content": blocks})
 
@@ -221,3 +251,114 @@ def schedule(
         out.append(per[s][cursors[s]])
         cursors[s] += 1
     return out
+
+
+class Stream:
+    """A stateful request stream over one :class:`Conversation`.
+
+    Each ``next()`` grows the history by ``step`` messages of the conversation
+    pool and returns the body.  Two real-traffic events are modelled
+    (rates measured on the capture quoted in #1274: 2.3% each):
+
+    * **compaction**: the head of the history is replaced by one summary
+      message and the recent tail is kept, so everything before it is new;
+    * **tool-set change**: a tool is added (``extra_N``), changing the tool
+      list and the tool-name map but not any message.
+
+    A body is built from copies, so mutating it cannot leak into the pool.
+    """
+
+    def __init__(
+        self,
+        conv: Conversation,
+        *,
+        start_k: int = 41,
+        step: int = 2,
+        compaction: float = 0.0,
+        toolchange: float = 0.0,
+        seed: int = 1,
+    ) -> None:
+        self.conv = conv
+        self.step = step
+        self.compaction = compaction
+        self.toolchange = toolchange
+        self.rng = random.Random(seed * 104729 + conv.seed)
+        self.idx = list(range(start_k - 1)) if start_k > 1 else []
+        self.pool_next = start_k - 1
+        self.tools = copy.deepcopy(conv.tools)
+        self.n_extra = 0
+        self.n_summary = 0
+        self.events: list[str] = []
+
+    def _summary(self) -> dict:
+        self.n_summary += 1
+        rng = random.Random(self.conv.seed * 31 + self.n_summary)
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "<summary>\n" + _text(rng, 6000) + "\n</summary>",
+                }
+            ],
+        }
+
+    def next(self) -> tuple[dict, str]:
+        """Return ``(body, event)``; event is "", "compaction" or "toolchange"."""
+        conv = self.conv
+        event = ""
+        self.idx.extend(range(self.pool_next, self.pool_next + self.step))
+        self.pool_next += self.step
+        if self.pool_next >= len(conv.messages):
+            raise StopIteration
+        msgs = [copy.deepcopy(conv.messages[i]) if i >= 0 else None for i in self.idx]
+        roll = self.rng.random()
+        if roll < self.compaction and len(self.idx) > 80:
+            keep = self.rng.randrange(20, 60) | 1  # odd count keeps pairing
+            tail = self.idx[-keep:]
+            if tail and tail[0] % 2 == 0:  # must start on an assistant turn
+                tail = tail[1:]
+            self.idx = [-self.n_summary - 1] + tail
+            msgs = [self._summary()] + [copy.deepcopy(conv.messages[i]) for i in tail]
+            event = "compaction"
+        elif roll < self.compaction + self.toolchange:
+            self.n_extra += 1
+            rng = random.Random(self.n_extra * 977)
+            extra = make_tools(1, seed=100 + self.n_extra)[0]
+            extra["name"] = f"extra_{self.n_extra}"
+            self.tools.append(extra)
+            _ = rng
+            event = "toolchange"
+        # an earlier compaction left a summary placeholder (negative index)
+        for n, i in enumerate(self.idx):
+            if i < 0 and msgs[n] is None:
+                msgs[n] = self._summary_for(-i - 1)
+        marked = 0
+        for m in reversed(msgs):
+            if m["role"] == "user" and marked < 2:
+                m["content"][-1]["cache_control"] = {"type": "ephemeral"}
+                marked += 1
+        system = copy.deepcopy(conv.system)
+        system[-1]["cache_control"] = {"type": "ephemeral"}
+        body = {
+            "model": conv.model,
+            "max_tokens": 32000,
+            "stream": True,
+            "system": system,
+            "tools": copy.deepcopy(self.tools),
+            "messages": msgs,
+            "metadata": {"user_id": f"user_x_account__session_{conv.session_id}"},
+        }
+        return body, event
+
+    def _summary_for(self, n: int) -> dict:
+        rng = random.Random(self.conv.seed * 31 + n)
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "<summary>\n" + _text(rng, 6000) + "\n</summary>",
+                }
+            ],
+        }
