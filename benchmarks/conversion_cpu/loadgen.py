@@ -25,6 +25,8 @@ ap.add_argument("--duration", type=float, default=60.0)
 ap.add_argument("--sessions", type=int, default=6)
 ap.add_argument("--start-k", type=int, default=201)
 ap.add_argument("--no-session", action="store_true")
+ap.add_argument("--n-messages", type=int, default=400, help="messages per conversation")
+ap.add_argument("--mix", choices=["mixed"], default=None)
 ap.add_argument(
     "--ping-path", default="/__lag", help="a 404: cheap, still a full short request"
 )
@@ -104,14 +106,17 @@ def pct(xs, p):
 
 
 async def main():
-    convs = [workload.Conversation(s + 1) for s in range(args.sessions)]
+    convs = [
+        workload.Conversation(s + 1, n_messages=args.n_messages, mix=args.mix)
+        for s in range(args.sessions)
+    ]
     pos = [args.start_k] * args.sessions
     rng = random.Random(5)
     n_total = int(args.rate * args.duration)
     jobs = []
     for _ in range(n_total):
         s = rng.randrange(args.sessions)
-        k = min(pos[s], 399)
+        k = min(pos[s], args.n_messages - 1 - (1 - args.n_messages % 2))
         pos[s] += 2
         jobs.append((s, k))
     # Pre-encode bodies so the generator's own CPU stays out of the way.
