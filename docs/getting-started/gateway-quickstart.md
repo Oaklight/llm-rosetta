@@ -4,7 +4,9 @@ title: Gateway Quick Start
 
 # Gateway Quick Start
 
-Get a format-translating HTTP proxy running in under 5 minutes. The gateway is the fourth level of control: it owns the provider call, routing, keys and admin console, and keeps the upstream configuration in your deployment.
+Run a self-hosted HTTP proxy that accepts any supported LLM API format and
+forwards it to any configured upstream, converting on the fly. The gateway owns
+the provider call, routing, credentials and admin console.
 
 ## 1. Install
 
@@ -12,26 +14,35 @@ Get a format-translating HTTP proxy running in under 5 minutes. The gateway is t
 pip install llm-rosetta-gateway
 ```
 
-`pip install "llm-rosetta[gateway]"` also works as a transitional alias that installs both distributions.
-
-Or use Docker (Alpine binary, ~21 MB):
+`pip install "llm-rosetta[gateway]"` also works as a transitional alias that
+installs both distributions. Docker images are available too:
 
 ```bash
 docker pull oaklight/llm-rosetta-gateway:latest
 ```
 
-See [`docker/docker-compose.yaml`](https://github.com/Oaklight/llm-rosetta/blob/master/docker/docker-compose.yaml) for a ready-to-use Compose file with volume mounts, environment variables, and ALCF token passthrough.
+See [Installation](installation.md) for image variants and Compose files.
 
-## 2. Create a config file
+## 2. Create the config
 
-Create a `config.jsonc` (JSON with comments):
+```bash
+llm-rosetta-gateway init
+```
+
+This writes `<ROOT>/config.jsonc`. `<ROOT>` is the gateway's data directory:
+`$XDG_DATA_HOME/llm-rosetta` on Linux, `~/Library/Application Support/llm-rosetta`
+on macOS, `%LOCALAPPDATA%\llm-rosetta` on Windows, and `/config` in the
+container. `llm-rosetta-gateway paths` prints the resolved location.
+
+Edit the file. Add each upstream under `providers`, and map the model names
+clients send under `models`:
 
 ```jsonc
 {
   "providers": {
-    "my-openai":    { "type": "chat_completions",      "api_key": "${OPENAI_API_KEY}",    "base_url": "https://api.openai.com/v1" },
-    "my-anthropic": { "type": "messages",         "api_key": "${ANTHROPIC_API_KEY}",  "base_url": "https://api.anthropic.com" },
-    "my-google":    { "type": "google_generate",            "api_key": "${GOOGLE_API_KEY}",     "base_url": "https://generativelanguage.googleapis.com" }
+    "my-openai":    { "type": "chat_completions", "api_key": "${OPENAI_API_KEY}",    "base_url": "https://api.openai.com/v1" },
+    "my-anthropic": { "type": "messages",         "api_key": "${ANTHROPIC_API_KEY}", "base_url": "https://api.anthropic.com" },
+    "my-google":    { "type": "google_generate",  "api_key": "${GOOGLE_API_KEY}",    "base_url": "https://generativelanguage.googleapis.com" }
   },
   "models": {
     "gpt-4o": "my-openai",
@@ -42,37 +53,40 @@ Create a `config.jsonc` (JSON with comments):
   "server": {
     "host": "127.0.0.1",
     "port": 8765,
-    // Local demo only. For a shared deployment, bind 0.0.0.0 behind your
-    // own network controls, create a gateway key in /admin, and send it
-    // in the format's native auth header.
+    // Local demo only. On a shared host, bind behind your network controls,
+    // create a gateway key in /admin, and send it in the format's auth header.
     "open_on_no_keys": true
   }
 }
 ```
 
-Provider names are user-defined strings. The `type` field specifies the API standard (`chat_completions`, `open_responses`, `messages`, `google_generate`, `google_interactions`).
+Provider names are user-defined. `type` names the API standard or vendor shim.
+A bare format type such as `messages` or `google_generate` is vendor-neutral and
+needs `base_url`; a vendor shim such as `anthropic` supplies its default URL and
+credential environment variable.
+
+The gateway reads `<ROOT>/config.jsonc` by default. Pass `--config` to use
+another file ([Paths and the ROOT](../gateway/paths.md)).
 
 ## 3. Start the gateway
 
 ```bash
-llm-rosetta-gateway init     # writes a template config
-llm-rosetta-gateway          # serves on :8765
+llm-rosetta-gateway
 ```
 
-Without `--config`, the gateway reads `<ROOT>/config.jsonc` (see [Paths and the ROOT](../gateway/paths.md)). The pre-ROOT locations are migrated at the first start and are not searched afterwards.
-
-You can also specify a config file explicitly:
+It listens on the configured host and port, `http://localhost:8765` by default.
+With Docker, mount the config at `/config`:
 
 ```bash
-llm-rosetta-gateway --config /path/to/config.jsonc
+docker run -p 8765:8765 -v /path/to/config:/config oaklight/llm-rosetta-gateway
 ```
 
 ## 4. Send requests
 
-Use any provider's format — the gateway routes based on the model name:
+Use any supported format. The gateway routes by the `model` field:
 
 ```bash
-# Send OpenAI-format request, routed to Anthropic
+# OpenAI-format request, routed to an Anthropic model
 curl http://localhost:8765/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
@@ -81,12 +95,23 @@ curl http://localhost:8765/v1/chat/completions \
   }'
 ```
 
-Streaming works too — just add `"stream": true`.
+Add `"stream": true` for SSE streaming. The same model is also reachable
+through `/v1/messages`, `/v1/responses` and the Google routes: the source
+format is yours to choose.
+
+## 5. Open the admin console
+
+`http://localhost:8765/admin/` manages providers, models, API keys, routing,
+extensions and observability data. For a shared deployment, create a gateway
+key there and turn off `server.open_on_no_keys`.
+
+![Admin console](../gateway/images/admin-dashboard.png)
 
 ## Next Steps
 
 - [Configuration](../gateway/configuration.md) — full config reference
-- [CLI Reference](../gateway/cli.md) — all CLI options and subcommands
-- [CLI Integrations](../gateway/cli-integrations.md) — use with Claude Code, Codex, OpenCode and Kilo Code
+- [CLI Reference](../gateway/cli.md) — all commands and options
+- [CLI Integrations](../gateway/cli-integrations.md) — Claude Code, Codex,
+  OpenCode, Kilo Code and Ollama
+- [Extensions](../guide/extensions.md) — more providers and transports
 - [Three Levels and a Toolbox](../index.md#control-levels) — where the gateway sits
-- [Admin Panel](../gateway/admin-panel.md) — web UI for config and monitoring

@@ -109,70 +109,33 @@ nav:
   - Home: index.md
   - Getting Started:
       - Installation: getting-started/installation.md
-      - Migrating to 0.14: guide/migrating-to-0.14.md
       - Core Concepts: guide/concepts.md
       - Library Quick Start: getting-started/library-quickstart.md
       - Gateway Quick Start: getting-started/gateway-quickstart.md
-  - Guide:
-      - IR & Type System:
+      - Migrating to 0.14: guide/migrating-to-0.14.md
+  - Core Library:
+      - IR and Type System:
           - IR Types: guide/ir-types.md
           - API Layers: guide/api-layers.md
-          - API Formats:
-              - Text Generation: guide/api-standards.md
-              - Rerank: guide/rerank-formats.md
-              - Embedding: guide/embedding-formats.md
-              - Decision: guide/decision-formats.md
+      - API Formats:
+          - Text Generation: guide/api-standards.md
+          - Rerank: guide/rerank-formats.md
+          - Embedding: guide/embedding-formats.md
+          - Decision: guide/decision-formats.md
       - Converters:
           - Using Converters: guide/converters.md
           - Streaming: guide/streaming.md
           - Batch API: guide/batch.md
           - Multi-Turn State Bridge: guide/turn-bridge.md
           - Auto Detection: guide/auto-detection.md
-      - Providers:
-          - Provider Compatibility: guide/compatibility.md
-          - Extensions: guide/extensions.md
-          - Provider Shims: guide/shims.md
-          - Shim Placement and Maturity: guide/shim-placement.md
-          - Provider Quota: guide/quota.md
-          - Provider Reference:
-              - guide/providers/index.md
-              - OpenAI: guide/providers/openai.md
-              - Anthropic: guide/providers/anthropic.md
-              - Google: guide/providers/google.md
-              - DeepSeek: guide/providers/deepseek.md
-              - Moonshot: guide/providers/moonshot.md
-              - Qwen: guide/providers/qwen.md
-              - xAI: guide/providers/xai.md
-              - Zhipu: guide/providers/zhipu.md
-              - Volcengine: guide/providers/volcengine.md
-              - OpenRouter: guide/providers/openrouter.md
-              - MiniMax: guide/providers/minimax.md
-              - Z.ai: guide/providers/zai.md
-              - Cohere: guide/providers/cohere.md
-              - Groq: guide/providers/groq.md
-              - NVIDIA NIM: guide/providers/nvidia.md
-              - SiliconFlow: guide/providers/siliconflow.md
-              - ModelScope: guide/providers/modelscope.md
-              - Argo: guide/providers/argo.md
-              - AskSage: guide/providers/asksage.md
-              - ALCF: guide/providers/alcf.md
-              - Kilo: guide/providers/kilo.md
-              - OpenCode: guide/providers/opencode.md
-              - Plan (ChatGPT): guide/providers/openai_chatgpt.md
-              - Antigravity (Google): guide/providers/antigravity.md
-              - Claude (official CLI): guide/providers/claude-cli.md
-              - Free Endpoints: guide/providers/free.md
-          - Reasoning / Thinking: guide/reasoning.md
-          - Provider Reasoning Behavior: guide/provider-reasoning.md
       - Examples:
           - examples/index.md
           - Cross-Provider Conversation: examples/cross-provider.md
           - Tool Calling: examples/tool-calling.md
   - Gateway:
-      - gateway/index.md
+      - Overview: gateway/index.md
       - Configuration: gateway/configuration.md
       - Paths and the ROOT: gateway/paths.md
-      - Tool Search: guide/tool-search.md
       - Upgrading: gateway/upgrading.md
       - CLI:
           - CLI Reference: gateway/cli.md
@@ -180,18 +143,60 @@ nav:
       - Admin:
           - Admin Panel: gateway/admin-panel.md
           - Admin API: api/admin.md
+      - Tool Search: guide/tool-search.md
       - Integration Guide: gateway/integration.md
       - Observability: api/observability.md
       - Validation:
-          - gateway/validation.md
+          - Validation Overview: gateway/validation.md
           - CLI Cross-Format Testing: gateway/validation-cli.md
-          - SDK & Integration Tests: gateway/validation-sdk.md
+          - SDK and Integration Tests: gateway/validation-sdk.md
           - Compliance Testing: gateway/validation-comply.md
-  - Blog:
-      - blog/index.md
-      - "Gateway database performance": blog/gateway-db-scale.md
+  - Providers & Extensions:
+      - Provider Compatibility: guide/compatibility.md
+      - Extensions: guide/extensions.md
+      - Provider Shims: guide/shims.md
+      - Shim Placement and Maturity: guide/shim-placement.md
+      - Provider Quota: guide/quota.md
+      - Provider Reference:
+          - guide/providers/index.md
+          - OpenAI: guide/providers/openai.md
+          - Anthropic: guide/providers/anthropic.md
+          - Google: guide/providers/google.md
+          - DeepSeek: guide/providers/deepseek.md
+          - Moonshot: guide/providers/moonshot.md
+          - Qwen: guide/providers/qwen.md
+          - xAI: guide/providers/xai.md
+          - Zhipu: guide/providers/zhipu.md
+          - Volcengine: guide/providers/volcengine.md
+          - OpenRouter: guide/providers/openrouter.md
+          - MiniMax: guide/providers/minimax.md
+          - Z.ai: guide/providers/zai.md
+          - Cohere: guide/providers/cohere.md
+          - Groq: guide/providers/groq.md
+          - NVIDIA NIM: guide/providers/nvidia.md
+          - SiliconFlow: guide/providers/siliconflow.md
+          - ModelScope: guide/providers/modelscope.md
+          - Argo: guide/providers/argo.md
+          - AskSage: guide/providers/asksage.md
+          - ALCF: guide/providers/alcf.md
+          - Kilo: guide/providers/kilo.md
+          - OpenCode: guide/providers/opencode.md
+          - OpenDesign: guide/providers/opendesign.md
+          - ChatGPT: guide/providers/openai_chatgpt.md
+          - Antigravity (Google): guide/providers/antigravity.md
+          - Claude (official CLI): guide/providers/claude-cli.md
+          - Free Endpoints: guide/providers/free.md
+      - Reasoning and Thinking: guide/reasoning.md
+      - Provider Reasoning Behavior: guide/provider-reasoning.md
+  - Development:
+      - Contributing Guide: contributing/guide.md
+      - Architecture Guide: contributing/architecture.md
+      - Style Guide: contributing/style-guide.md
+      - Naming Conventions: contributing/naming-conventions.md
+      - Adding an Extension: contributing/adding-an-extension.md
+      - Admin Themes: contributing/admin-themes.md
   - Reference:
-      - api/index.md
+      - API Overview: api/index.md
       - Library API:
           - IR Types: api/types.md
           - IR Reasoning Types: api/ir-types.md
@@ -201,12 +206,9 @@ nav:
           - Tool Ops: api/tool-ops.md
           - Shims: api/shims.md
           - Utilities: api/utils.md
-      - Contributing:
-          - Contributing Guide: contributing/guide.md
-          - Style Guide: contributing/style-guide.md
-          - Architecture Guide: contributing/architecture.md
-          - Adding an Extension: contributing/adding-an-extension.md
-          - Naming Conventions: contributing/naming-conventions.md
-          - Admin Themes: contributing/admin-themes.md
+  - Research & Releases:
       - Roadmap: roadmap.md
       - Changelog: changelog.md
+      - Blog:
+          - blog/index.md
+          - "Gateway database performance": blog/gateway-db-scale.md

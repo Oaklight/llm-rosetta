@@ -9,31 +9,81 @@ hide:
   <img src="images/rosetta_stone.svg" alt="Rosetta Stone" style="width: 96px; flex-shrink: 0;">
   <div>
     <h1 style="margin: 0 0 0.2em 0;">LLM-Rosetta</h1>
-    <p style="margin: 0; font-size: 1.1em; opacity: 0.85;">A self-hosted, format-neutral translation layer for LLM provider APIs.</p>
+    <p style="margin: 0; font-size: 1.1em; opacity: 0.85;">A format-neutral translation layer for LLM APIs, as a library and a self-hosted gateway.</p>
     <p style="margin: 0.4em 0 0 0;">
-      <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?color=green" alt="PyPI"></a>
-      <a href="https://test.pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta%2Fjson&query=%24.info.version&label=TestPyPI&color=blue" alt="TestPyPI"></a>
-      <a href="https://github.com/Oaklight/llm-rosetta/releases/latest"><img src="https://img.shields.io/github/v/release/Oaklight/llm-rosetta?color=green" alt="Release"></a>
-      <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=Docker&color=blue" alt="Docker"></a>
+      <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?label=core&color=green" alt="PyPI (core)"></a>
+      <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?label=gateway&color=green" alt="PyPI (gateway)"></a>
       <a href="https://github.com/Oaklight/llm-rosetta/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
       <a href="https://arxiv.org/abs/2604.09360"><img src="https://img.shields.io/badge/arXiv-2604.09360-b31b1b.svg" alt="arXiv"></a>
     </p>
   </div>
 </div>
 
-Just as the Rosetta Stone enabled translation between ancient scripts, LLM-Rosetta bridges the gap between incompatible LLM provider APIs — letting any client speak its own format and reach any model source, while you keep control of every upstream.
+Accept a request in any supported LLM API format, convert it through a central
+Intermediate Representation (IR), and emit it in any other supported format.
+Requests, responses, streamed chunks, tool calls and reasoning blocks travel
+the same path. Your upstream credentials, routes and configuration stay in
+your deployment.
 
----
+<p align="center">
+  <img src="images/architecture.svg" alt="Clients in any API format connect through the gateway and its IR to model sources in any API format; the same converters are available as a Python library." style="width: 100%; max-width: 1000px;">
+</p>
 
-## The Problem
+## Start Here
 
-Different LLM providers use incompatible API formats. A request that works with OpenAI won't work with Anthropic or Google. Switching providers means rewriting integration code. Supporting N formats pairwise takes O(N²) adapters.
+<div class="grid cards" markdown>
 
-**LLM-Rosetta** introduces a central **Intermediate Representation (IR)** as a hub. Each format only needs one bidirectional converter to and from the IR, reducing the total to 2N.
+-   **Use the library**
 
-Provider A ↔ **IR** ↔ Provider B — any supported format in, any supported format out.
+    ---
 
----
+    Convert one request, response or stream between formats.
+
+    ```bash
+    pip install llm-rosetta
+    ```
+
+    [Library Quick Start :material-arrow-right:](getting-started/library-quickstart.md){ .md-button .md-button--primary }
+
+-   **Run the gateway**
+
+    ---
+
+    Serve any supported format and route it to any configured upstream.
+
+    ```bash
+    pip install llm-rosetta-gateway
+    llm-rosetta-gateway init
+    llm-rosetta-gateway
+    ```
+
+    [Gateway Quick Start :material-arrow-right:](getting-started/gateway-quickstart.md){ .md-button .md-button--primary }
+
+</div>
+
+## How It Works
+
+Supporting N formats pairwise takes O(N²) adapters. With an IR in the middle,
+each format needs one bidirectional converter to and from the IR, so any-to-any
+conversion follows. Adding a format means adding a converter; adding a vendor
+on an existing format means adding a shim, not another adapter.
+
+The same core serves both entry points:
+
+- The **library** exposes `convert()`, `ConversionPipeline` and the raw
+  converters. You own the provider call.
+- The **gateway** adds the HTTP proxy, routing, credentials, failover and
+  admin console. It owns the provider call.
+
+```mermaid
+flowchart LR
+    C[Client request<br/>any supported format] --> D[Detect source format]
+    D --> T[Convert to IR]
+    T --> R[Convert to upstream format]
+    R --> U[Upstream model source]
+    U --> B[Convert response back]
+    B --> C2[Client response<br/>its own format]
+```
 
 <a id="control-levels"></a>
 
@@ -46,126 +96,61 @@ Provider A ↔ **IR** ↔ Provider B — any supported format in, any supported 
 | **Provider call** | You | You | You | The gateway |
 | **Routing, keys, admin** | — | — | — | Built in |
 
-All three levels share the same IR and converters, and the toolbox operates on that same IR. Start at the level you need and move up without rewriting the translation. `tool_ops` converts one tool definition, choice, call or result between a provider dialect and IR; `llm_rosetta.contracts.transform` applies one body or IR transform without building a converter. The pipeline resolves both shims, so a target shim's defaults can make its body differ from the raw converter's — Anthropic's default `cache_control` breakpoint is one example.
-
-Python 3.11+ needs no third-party runtime dependency; 3.10 adds only `typing_extensions`, a backport of the standard library's `typing` module. That is unusual for a multi-provider gateway, and it means the same pipeline moves between applications and deployments without a dependency graph to resolve.
-
----
-
-## Quick Start
-
-=== "As a Library"
-
-    Convert one leg with a raw converter, or run the full source → IR → target
-    path with the pipeline:
-
-    ```python
-    from llm_rosetta import ChatCompletionsConverter, MessagesConverter, convert
-
-    openai_request = {
-        "model": "gpt-4o",
-        "messages": [{"role": "user", "content": "Hello!"}],
-    }
-
-    # Raw converter: one leg at a time
-    ir = ChatCompletionsConverter().request_from_provider(openai_request)
-    anthropic_request, warnings = MessagesConverter().request_to_provider(ir)
-
-    # Pipeline: source → IR → target in one call
-    anthropic_request = convert(openai_request, target_provider="messages")
-    ```
-
-    ```bash
-    pip install llm-rosetta
-    ```
-
-    [Library Quick Start →](getting-started/library-quickstart.md){ .md-button }
-
-=== "As a Gateway"
-
-    Run a local HTTP proxy that translates between formats in real time, and
-    keeps every upstream, credential and route in your deployment:
-
-    ```mermaid
-    flowchart LR
-        C1[Chat Completions] --> GW((Gateway))
-        C2[Responses API] --> GW
-        C3[Open Responses] --> GW
-        C4[Anthropic format] --> GW
-        C5[Google format] --> GW
-        GW --> P1[Anthropic API]
-        GW --> P2[Google API]
-        GW --> P3[OpenAI API]
-        GW --> P4[Any provider]
-    ```
-
-    ```bash
-    pip install llm-rosetta-gateway
-    llm-rosetta-gateway init
-    llm-rosetta-gateway
-    ```
-
-    A backend for **Claude Code**, **Antigravity CLI (agy)**, **OpenAI Codex CLI**,
-    **Kilo Code** and **OpenCode**, and a translating proxy in front of **Ollama**.
-    See [CLI Integrations](gateway/cli-integrations.md).
-
-    [Gateway Quick Start →](getting-started/gateway-quickstart.md){ .md-button }
-
----
+All levels share the IR and converters. The pipeline resolves both shims, so a
+target shim's defaults can make its body differ from the raw converter's —
+Anthropic's default `cache_control` breakpoint is one example.
 
 ## Supported Formats
 
-| Model type | Formats |
-|------------|---------|
-| LLM (chat) | `chat_completions`, `open_responses`, `messages`, `google_generate`, `google_interactions` |
-| Embeddings | `openai`, `cohere`, `jina`, `voyage`, `google_generate`, `minimax` |
-| Rerank | `jina`, `cohere`, `voyage` |
-| Decisions | `systemone`, `openai_decisions` |
+| Model type | Formats | Gateway routes |
+|------------|---------|----------------|
+| LLM (chat) | `chat_completions`, `open_responses`, `messages`, `google_generate`, `google_interactions` | `/v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1beta/models/…`, `/v1beta/interactions` |
+| Embeddings | `openai`, `cohere`, `jina`, `voyage`, `google_generate`, `minimax` | `/v1/embeddings` |
+| Rerank | `jina`, `cohere`, `voyage` | `/v1/rerank`, `/v2/rerank` |
+| Decisions | `systemone`, `openai_decisions` | `/v1/decisions`, `/v1/systemone` |
 
-Every format converts both to and from the IR, for requests and responses; chat
-formats also convert streamed chunks. See [API Standards](guide/api-standards.md)
-for detailed comparisons and [Provider Compatibility](guide/compatibility.md) for
-the provider matrix.
+Every format converts both to and from the IR for requests and responses; chat
+formats also convert streamed chunks. `acp` is an upstream-only lane that
+drives a local agent CLI. See [API Standards](guide/api-standards.md) for the
+format details and [Provider Compatibility](guide/compatibility.md) for the
+provider matrix.
 
----
-
-## Key Features
+## What You Get
 
 | | |
 |---|---|
-| **Three levels + a toolbox** | Toolbox, raw converter, pipeline, gateway — one IR underneath |
 | **Bidirectional conversion** | Requests, responses and streamed chunks in both directions |
 | **IR as the application payload** | Keep history and orchestration state provider-neutral |
-| **Provider shims** | 39 shims across 19 vendor prefixes declare field, auth and URL differences |
-| **Gateway + admin console** | HTTP proxy with routing, keys, logs, metrics and an admin UI |
-| **Zero third-party dependencies** | Nothing on Python 3.11+; `typing_extensions` on 3.10 only |
-| **Type safe** | Full TypedDict annotations for all types |
+| **Provider shims** | Declarative field, auth and URL differences without per-vendor converters |
+| **Gateway and admin console** | Routing, key rotation, failover, logs, metrics and usage reports |
+| **Small dependency surface** | No third-party runtime dependency on Python 3.11+; `typing_extensions` on 3.10 only |
+| **Typed IR** | TypedDict annotations for every supported format |
 
----
+## Common Uses
 
-## Use Cases
-
-**Multi-provider applications** — Build apps that switch between LLM providers without changing integration code. Use OpenAI in production and Claude for testing, or let users choose their provider.
-
-**AI coding tool proxy** — Run a single gateway serving Claude Code, Antigravity CLI, Codex CLI, and more, routing each to the right upstream.
-
-**Local model access** — Point the gateway at Ollama or LM Studio to let cloud-SDK-based tools talk to local models with automatic format conversion.
-
-**API migration** — Migrating providers? Convert existing request/response handling without rewriting business logic.
-
----
+- **Multi-provider applications** — switch models without changing the
+  application's data model.
+- **Coding-agent backend** — one gateway for Claude Code, Codex CLI,
+  Antigravity CLI, OpenCode and Kilo Code.
+- **Local models** — put Ollama or LM Studio behind a cloud-SDK-compatible
+  format.
+- **Migration** — convert an existing request/response path without rewriting
+  business logic.
 
 ## Documentation
 
-- **[Getting Started](getting-started/installation.md)** — Installation, core concepts, and quick starts
-- **[Guide](guide/converters.md)** — Converters, IR types, providers, streaming
-- **[Gateway](gateway/index.md)** — HTTP proxy, configuration, CLI integrations, admin panel
-- **[Reference](api/index.md)** — API documentation, examples, contributing, changelog
-- **[Contributing](contributing/guide.md)** — How to contribute, style guide, architecture
+- [Installation](getting-started/installation.md)
+- [Library Quick Start](getting-started/library-quickstart.md)
+- [Gateway Quick Start](getting-started/gateway-quickstart.md)
+- [Core Library](guide/ir-types.md)
+- [Gateway](gateway/index.md)
+- [Providers and Extensions](guide/extensions.md)
+- [Contributing](contributing/guide.md)
+- [Changelog](changelog.md)
 
 ## Citation
 
-If you use LLM-Rosetta in your research, please cite our paper:
+If you use LLM-Rosetta in your research, please cite:
 
 ```bibtex
 @article{ding2026llm,

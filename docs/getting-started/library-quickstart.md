@@ -4,39 +4,44 @@ title: Library Quick Start
 
 # Library Quick Start
 
-LLM-Rosetta exposes the same translation at three levels, with a toolbox for single values. This page starts at the raw converter; the pipeline (`convert()` / `ConversionPipeline`) adds shim resolution and warnings, and the gateway adds the HTTP proxy. See [Three Levels and a Toolbox](../index.md#control-levels) for the full picture.
+Convert a request, a response or a stream between any two supported LLM API
+formats. No API key, SDK or network call is needed for the conversion itself;
+you call the provider with your own client.
 
-## Hello World
+```bash
+pip install llm-rosetta
+```
 
-The simplest possible use: convert one dict to another. No API keys, no SDK, no network calls.
+Requires Python ≥ 3.10. On Python 3.11+ the core has no third-party runtime
+dependency; Python 3.10 adds only `typing_extensions`.
+
+## One-Call Conversion
+
+`convert()` detects the source format, resolves the source and target shims and
+runs source → IR → target in one call.
 
 ```python
-from llm_rosetta import ChatCompletionsConverter, MessagesConverter
+from llm_rosetta import convert
 
-# Convert an OpenAI request dict → Anthropic request dict
 openai_request = {
     "model": "gpt-4o",
     "messages": [{"role": "user", "content": "Hello!"}],
 }
 
-ir = ChatCompletionsConverter().request_from_provider(openai_request)
-anthropic_request, warnings = MessagesConverter().request_to_provider(ir)
-
-print(anthropic_request)
-# {'model': 'gpt-4o', 'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': 'Hello!'}]}], ...}
+anthropic_request = convert(openai_request, target_provider="messages")
 ```
 
-That's it — LLM-Rosetta only transforms data structures. You call the APIs yourself.
+Pass `baseline=True` to hand a same-format body back untouched. Use
+`ConversionPipeline` when you need to keep the pipeline object, pass a shim or
+read `pipeline.warnings`.
 
-## Full Conversion Example
+## Raw Converters
 
-A more complete workflow with system messages, generation config, and multiple messages:
+Use a converter directly when you want to translate one leg inside your own
+loop.
 
 ```python
 from llm_rosetta import ChatCompletionsConverter, MessagesConverter
-
-openai_conv = ChatCompletionsConverter()
-anthropic_conv = MessagesConverter()
 
 openai_request = {
     "model": "gpt-4o",
@@ -48,48 +53,57 @@ openai_request = {
     "max_tokens": 100,
 }
 
-# OpenAI → IR → Anthropic
-ir_request = openai_conv.request_from_provider(openai_request)
-anthropic_request, warnings = anthropic_conv.request_to_provider(ir_request)
+ir_request = ChatCompletionsConverter().request_from_provider(openai_request)
+anthropic_request, warnings = MessagesConverter().request_to_provider(ir_request)
 ```
 
-## Converting Responses
+`warnings` reports conversion losses. Then call the provider with your own
+client and convert the response back:
 
 ```python
-# After calling the Anthropic API with your own client
 response = client.messages.create(**anthropic_request)
 
-# Convert the response back to IR
-ir_response = anthropic_conv.response_from_provider(response.model_dump())
+ir_response = MessagesConverter().response_from_provider(response.model_dump())
 
-# Extract text from the IR response
 from llm_rosetta.ir.model import extract_text_content
 text = extract_text_content(ir_response["choices"][0]["message"])
 ```
 
-## Use the IR as Your Payload
-
-The IR is typed and provider-neutral. Keep conversation history, routing state or evaluation data in IR, and render it to a provider's dialect only at the call boundary. Switching providers changes the renderer, not your application's data model.
-
 ## Auto Detection
 
-Don't know the source format? Let LLM-Rosetta figure it out:
+`detect_provider()` identifies the source format from the request body:
 
 ```python
-from llm_rosetta import detect_provider, convert
+from llm_rosetta import detect_provider
 
-# Detect provider from request structure
-provider = detect_provider(some_request)
-
-# One-step conversion
-converted = convert(some_request, target_provider="messages")
+provider = detect_provider(some_request)   # e.g. 'chat_completions' or 'messages'
 ```
+
+The returned format name is what you pass to `convert(..., target_provider=...)`.
+See [Auto Detection](../guide/auto-detection.md) for the detection rules.
+
+## Streaming
+
+Streaming conversion is stateful. A converter keeps a `StreamContext` across
+chunks, so create one context per stream and pass it on every chunk. See
+[Streaming](../guide/streaming.md).
+
+## Use the IR as Your Payload
+
+The IR is typed and provider-neutral. Keep conversation history, routing state
+or evaluation data in IR, and render it to a provider's dialect only at the call
+boundary. Switching providers changes the renderer, not your application's data
+model.
+
+`tool_ops`, the transform primitives and the capability passes operate on the
+same IR without building a converter.
 
 ## Next Steps
 
-- [Core Concepts](../guide/concepts.md) — understand the hub-and-spoke architecture
-- [Using Converters](../guide/converters.md) — detailed converter usage and metadata preservation
-- [Streaming](../guide/streaming.md) — convert streaming chunks between providers
+- [Core Concepts](../guide/concepts.md) — the hub-and-spoke architecture
+- [Using Converters](../guide/converters.md) — converter usage and metadata
+- [Streaming](../guide/streaming.md) — chunk-by-chunk conversion
 - [IR Types](../guide/ir-types.md) — the Intermediate Representation type system
-- [Three Levels and a Toolbox](../index.md#control-levels) — toolbox, raw converter, pipeline, gateway
-- [Usage](../api/observability.md#usage) — measure tokens and read a report with no gateway
+- [Three Levels and a Toolbox](../index.md#control-levels) — toolbox, raw
+  converter, pipeline and gateway
+- [Usage](../api/observability.md#usage) — measure tokens and read a report
