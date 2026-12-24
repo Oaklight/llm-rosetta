@@ -50,7 +50,7 @@ openai_request = {
     "messages": [{"role": "user", "content": "Hello!"}],
 }
 
-detect_provider(openai_request)                          # 'chat_completions'
+detect_provider(openai_request)  # 'chat_completions'
 anthropic_request = convert(openai_request, target_provider="messages")
 ```
 
