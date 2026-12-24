@@ -3746,6 +3746,9 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .ext-requires { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .ext-requires-text { flex: 1; min-width: 0; }
 .ext-requires-act { display: inline-flex; align-items: center; gap: 6px; }
+/* What the program reports, then what the extension pins when the two
+   differ.  Tabular figures keep the row steady as a version changes. */
+.ext-program-versions { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ext-rows { display: flex; flex-direction: column; }
 .ext-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--hairline); }
 .ext-row:first-child { border-top: 0; }

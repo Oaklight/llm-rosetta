@@ -18,7 +18,7 @@ import { t, typeLabel, typeLabelAlt } from '../core/i18n.js';
 import { api, closeModal, copyText, esc, openModal, showToast, withBusyButton } from '../core/utils.js';
 import { cssValue, jsArg, logoUrl, safeUrl } from '../core/html.js';
 import { toggleCard } from '../core/disclosure.js';
-import { installOutcome, installRequest, programRow } from '../core/extension-cards.js';
+import { installOutcome, installRequest, programRow, programVersions } from '../core/extension-cards.js';
 import {
   checkUpdatesRequest, enableRequest, extensionForVendor, neededPrograms,
   planRequest, removalSummary, removeRequest, rowActions, skippedDeclaration,
@@ -244,9 +244,11 @@ function _programHtml(extId, raw) {
   const install = program.command && program.pinned
     ? `<button type="button" class="btn btn-sm" onclick="installExtensionProgram(this, ${jsArg(extId)}, ${jsArg(program.name)}, ${jsArg(program.pinned)})">${esc(label)}</button>`
     : '';
+  const versions = programVersions(raw).map((v) => t(v.key, v.params)).join(' \u00b7 ');
   return `<div class="ext-requires" data-status="${esc(program.status)}">`
     + `<span class="tag is-square ext-status ext-status-${esc(program.status)}">${esc(t('ext.status.' + program.status))}</span>`
     + `<span class="ext-requires-text">${esc(t('extMgr.requires', { name: program.name }))}</span>`
+    + (versions ? `<span class="ext-program-versions">${esc(versions)}</span>` : '')
     + `<span class="shim-vendor-meta">(${esc(used.join(', '))})</span>${install}</div>`;
 }
 
