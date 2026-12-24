@@ -137,6 +137,34 @@ def test_a_hit_is_byte_identical_and_reuses_the_prefix(store):
     assert _same(got, _run(_body(msgs)))
 
 
+def _with_late_system(msgs: list[dict], every: int = 6) -> list[dict]:
+    out: list[dict] = []
+    for i, m in enumerate(msgs):
+        out.append(m)
+        if m["role"] == "assistant" and i % every == 3:
+            out.append({"role": "system", "content": f"reminder {i}"})
+    return out
+
+
+def test_late_system_messages_are_converted_in_place_and_stay_identical(store):
+    msgs = _with_late_system(_history(30))
+    assert any(m["role"] == "system" for m in msgs)
+    _prime(_body(msgs[:45]), SESSION, store)
+    info: dict = {}
+    got = _cached(_body(msgs), SESSION, store, info=info)
+    assert info["hit"] and info["reused"] >= 30
+    assert _same(got, _run(_body(msgs)))
+
+
+def test_a_leading_system_message_is_never_cut(store):
+    msgs = [{"role": "system", "content": "lead"}, *_history(30)]
+    _prime(_body(msgs[:41]), SESSION, store)
+    info: dict = {}
+    got = _cached(_body(msgs), SESSION, store, info=info)
+    assert not info["hit"]
+    assert _same(got, _run(_body(msgs)))
+
+
 def test_no_session_converts_whole_and_stores_nothing(store):
     msgs = _history(30)
     info: dict = {}

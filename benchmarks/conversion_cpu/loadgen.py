@@ -30,6 +30,13 @@ ap.add_argument("--mix", choices=["mixed"], default=None)
 ap.add_argument(
     "--ping-path", default="/__lag", help="a 404: cheap, still a full short request"
 )
+ap.add_argument(
+    "--replay",
+    default=None,
+    help="PRIVATE JSONL of recorded bodies (see replay_dumps.py): replay each "
+    "messages->chat_completions body once, in ts order, with its session id; "
+    "no data is printed or written, only aggregates",
+)
 ap.add_argument("--pid", type=int, required=True, help="gateway PID, for /proc CPU")
 ap.add_argument("--out", required=True)
 ap.add_argument("--label", default="")
@@ -105,7 +112,107 @@ def pct(xs, p):
     )
 
 
+async def replay_main():
+    """One open-loop pass over recorded bodies (bodies never leave memory)."""
+    import replay_dumps
+
+    recs = [
+        r
+        for r in replay_dumps.load(args.replay, replayable=True)
+        if r["src"] == "messages" and r["fmt"] == "chat_completions"
+    ]
+    bodies = []
+    for r in recs:
+        b = json.loads(r["raw"])
+        b["model"] = "claude-sonnet-5-5"  # the benchmark config's only model
+        b["stream"] = True  # the fake upstream always streams
+        bodies.append((json.dumps(b).encode(), r["sess"]))
+    rng = random.Random(5)
+    res, lag = [], []
+    conn = aiohttp.TCPConnector(limit=0)
+    timeout = aiohttp.ClientTimeout(total=180)
+    async with aiohttp.ClientSession(connector=conn, timeout=timeout) as http:
+
+        async def one(raw, sess):
+            h = {
+                "content-type": "application/json",
+                "anthropic-version": "2023-06-01",
+                "x-api-key": "x",
+            }
+            if sess and not args.no_session:
+                h["x-claude-code-session-id"] = sess
+            t0 = time.perf_counter()
+            try:
+                async with http.post(
+                    args.url + "/v1/messages", data=raw, headers=h
+                ) as r:
+                    status, ttfb = r.status, None
+                    async for _ in r.content.iter_any():
+                        ttfb = ttfb or time.perf_counter() - t0
+                res.append(
+                    {"status": status, "ttfb": ttfb, "total": time.perf_counter() - t0}
+                )
+            except Exception as e:  # noqa
+                res.append(
+                    {
+                        "status": -1,
+                        "err": type(e).__name__,
+                        "ttfb": None,
+                        "total": time.perf_counter() - t0,
+                    }
+                )
+
+        async def pinger(stop):
+            while not stop.is_set():
+                t0 = time.perf_counter()
+                try:
+                    async with http.get(args.url + args.ping_path) as r:
+                        await r.read()
+                    lag.append(time.perf_counter() - t0)
+                except Exception:
+                    pass
+                await asyncio.sleep(0.05)
+
+        stop = asyncio.Event()
+        pt = asyncio.create_task(pinger(stop))
+        c0, w0 = cpu_s(args.pid), time.perf_counter()
+        tasks = []
+        for raw, sess in bodies:
+            tasks.append(asyncio.create_task(one(raw, sess)))
+            await asyncio.sleep(rng.expovariate(args.rate))
+        await asyncio.gather(*tasks)
+        c1, w1 = cpu_s(args.pid), time.perf_counter()
+        stop.set()
+        await pt
+    ok = [r for r in res if r["status"] == 200]
+    codes = {}
+    for r in res:
+        k = str(r.get("err", r["status"]))
+        codes[k] = codes.get(k, 0) + 1
+    out = {
+        "label": args.label,
+        "rate": args.rate,
+        "requests": len(res),
+        "ok": len(ok),
+        "status_counts": codes,
+        "wall_s": round(w1 - w0, 1),
+        "throughput_rps": round(len(ok) / (w1 - w0), 2),
+        "gateway_cpu_s": round(c1 - c0, 2),
+        "gateway_cpu_ms_per_req": round((c1 - c0) / max(1, len(res)) * 1e3, 1),
+        "gateway_cpu_cores": round((c1 - c0) / (w1 - w0), 3),
+        "gateway_rss_mb": round(rss(args.pid)),
+        "ttfb_p50_ms": round(pct([r["ttfb"] for r in ok], 50) * 1e3),
+        "ttfb_p95_ms": round(pct([r["ttfb"] for r in ok], 95) * 1e3),
+        "total_p95_ms": round(pct([r["total"] for r in ok], 95) * 1e3),
+        "health_p95_ms": round(pct(lag, 95) * 1e3, 1),
+    }
+    print(json.dumps(out))
+    json.dump({"summary": out}, open(args.out, "w"))
+
+
 async def main():
+    if args.replay:
+        return await replay_main()
     convs = [
         workload.Conversation(s + 1, n_messages=args.n_messages, mix=args.mix)
         for s in range(args.sessions)
