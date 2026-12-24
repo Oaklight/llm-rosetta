@@ -900,7 +900,8 @@ tr:hover td { background: var(--surface-2); }
 /* A page's own actions ride its search row rather than a header of their own:
    a header holding only a hidden title and these buttons left a band of empty
    page above the list (#1502 §13). */
-.page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+/* A phone-width toolbar wraps its action buttons rather than widening the page. */
+.page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .key-cell { display: flex; align-items: center; gap: 4px; }
 .key-cell code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-actions { display: flex; gap: 2px; flex-shrink: 0; }

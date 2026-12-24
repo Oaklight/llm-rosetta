@@ -355,7 +355,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "BatchDeclaration",
             "ConnectionConfig",
             "ErrorClassRule",
+            "GroupChannelPreset",
             "McpSupport",
+            "ProviderGroupPreset",
             "ProviderShim",
             "QuotaDeclaration",
             "ReasoningCapability",
@@ -367,7 +369,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "VendorManifest",
             "load_providers_from_dir",
         ],
-        "max_count": 15,
+        "max_count": 17,
     },
     "llm_rosetta.contracts.extension": {
         "items": [
