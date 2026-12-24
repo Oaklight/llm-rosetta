@@ -4738,7 +4738,7 @@ async function saveVendorRegistration() {
     await loadConfig();
   } catch (e) {
     if (_vg('vgResult')) _vg('vgResult').textContent = String(e.message || e);
-    showToast(t('vendorGroup.failed'), true);
+    showToast(t('vendorGroup.failed'), 'error');
   }
 }
 
