@@ -5,41 +5,33 @@
 <h1 align="center">llm-rosetta-gateway</h1>
 
 <p align="center">
-  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?color=green" alt="PyPI"></a>
-  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=TestPyPI&color=blue" alt="TestPyPI"></a>
-  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/pyversions/llm-rosetta-gateway" alt="Python"></a>
-  <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=Docker&color=blue" alt="Docker"></a>
+  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?label=stable&color=087D59&style=flat&labelColor=374151" alt="PyPI stable"></a>
+  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=preview&color=64748B&style=flat&labelColor=374151" alt="TestPyPI preview"></a>
+  <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=image&color=087D59&style=flat&labelColor=374151" alt="Docker image"></a>
 </p>
 
 <p align="center">
-  <a href="https://llm-rosetta.readthedocs.io/en/latest/gateway/"><img src="https://img.shields.io/badge/docs-English-2f6fdd" alt="Docs (English)"></a>
-  <a href="https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/"><img src="https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-2f6fdd" alt="Docs (中文)"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
+  <a href="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml"><img src="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-374151?style=flat&labelColor=374151" alt="MIT license"></a>
 </p>
 
 <p align="center">
   English | <a href="https://github.com/Oaklight/llm-rosetta/blob/master/packages/llm-rosetta-gateway/README_zh.md">中文</a>
 </p>
 
-A self-hosted HTTP proxy that accepts requests in any supported LLM API format
-and forwards them to any configured upstream provider, converting on the fly
-(including streaming for chat formats). It adds key rotation, routing, failover
-and an admin console.
+A self-hosted HTTP proxy for LLM APIs. It accepts a request in any supported
+format, routes it by model name, converts it to the upstream provider's format
+and converts the response back — including streaming for chat formats.
+
+It adds weighted round-robin and affinity routing, key rotation, failover,
+rate limits, request logs, usage reports and an admin console. Every upstream,
+credential and route stays in your deployment.
 
 This is the **gateway distribution**. It depends on `llm-rosetta` for the
-conversion core and adds no third-party runtime dependencies of its own. On
-Python 3.10, the core package also installs `typing_extensions`. The HTTP server
-and client are vendored, stdlib-only modules.
-
-The point is control: the configuration for every upstream, credential and
-route remains under your control. LLM-Rosetta itself does not add a hosted aggregator to the path.
-
-## The Top Level
-
-The core library gives you a toolbox, raw converters and a pipeline. The gateway
-adds the HTTP-proxy level: a proxy that owns the provider call, routing, keys and
-admin console. The same IR and converters run underneath, so the translation
-does not change when you move up.
+conversion core and adds no third-party runtime dependencies of its own: the
+HTTP server and client are vendored, stdlib-only modules. Python 3.10 also
+gets the core's `typing_extensions`; Python 3.11+ has no third-party runtime
+dependency at all.
 
 ## Install
 
@@ -47,26 +39,26 @@ does not change when you move up.
 pip install llm-rosetta-gateway
 ```
 
-`pip install "llm-rosetta[gateway]"` also works as a transitional alias that
-installs both distributions.
+`pip install "llm-rosetta[gateway]"` remains a transitional alias that installs
+both distributions.
 
 ## Run
 
 ```bash
-llm-rosetta-gateway init     # writes a template config
+llm-rosetta-gateway init     # writes <ROOT>/config.jsonc
 llm-rosetta-gateway          # serves http://localhost:8765
 ```
 
-The config is auto-discovered at `./config.jsonc`,
-`~/.config/llm-rosetta-gateway/config.jsonc` or
-`~/.llm-rosetta-gateway/config.jsonc`; pass `--config` to point elsewhere. The
-admin console is at `http://localhost:8765/admin/`.
+`<ROOT>` is the gateway's data directory: `$XDG_DATA_HOME/llm-rosetta` on
+Linux, `~/Library/Application Support/llm-rosetta` on macOS,
+`%LOCALAPPDATA%\llm-rosetta` on Windows, and `/config` in the container.
+`LLM_ROSETTA_HOME` moves it as a whole. Pass `--config` to use another file.
+The admin console is at `http://localhost:8765/admin/`.
 
 ## Configure
 
-List your upstreams under `providers`, and map each model name clients send to a
-provider under `models`. The gateway routes by model name and converts between
-the source and upstream formats:
+List upstreams under `providers` and map the model names clients send under
+`models`:
 
 ```jsonc
 {
@@ -81,18 +73,20 @@ the source and upstream formats:
   "server": {
     "host": "127.0.0.1",
     "port": 8765,
-    // Local demo only. For a shared deployment, bind 0.0.0.0 behind your
-    // own network controls, create a gateway key in /admin, and send it
-    // in the format's native auth header.
+    // Local demo only. On a shared host, bind behind your network controls,
+    // create a gateway key in /admin, and send it in the format's auth header.
     "open_on_no_keys": true
   }
 }
 ```
 
+A bare format type is vendor-neutral and must set `base_url`. A vendor shim
+such as `anthropic` or `openai` supplies the default URL and credential
+environment variable.
+
 ## Send a Request
 
-Send an OpenAI-format request to an Anthropic model — the gateway translates
-both directions, including streaming:
+Send an OpenAI-format request to an Anthropic model:
 
 ```bash
 curl http://localhost:8765/v1/chat/completions \
@@ -100,50 +94,24 @@ curl http://localhost:8765/v1/chat/completions \
   -d '{"model": "claude-sonnet-4-5", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-With a gateway key configured, send it in the format's native header —
+With a gateway key configured, send it in the format's native header:
 `Authorization: Bearer <key>` for OpenAI-style routes, `x-api-key: <key>` for
-Messages, `x-goog-api-key: <key>` (or `?key=<key>`) for Google. A plain
-`Authorization: Bearer` also works on every route; an OpenAI-style route rejects
-`x-api-key`.
+Messages, `x-goog-api-key: <key>` (or `?key=<key>`) for Google. A plain bearer
+token is accepted on every route; an OpenAI-style route rejects `x-api-key`.
 
-The gateway serves the OpenAI Chat Completions, Open Responses, Anthropic
-Messages, Google generateContent and Google Interactions routes, plus the
-embedding, rerank and decision endpoints.
+## Routes
+
+The gateway serves Chat Completions, Open Responses, Anthropic Messages,
+Google generateContent and Google Interactions, plus embeddings, rerank and
+decision endpoints. A server that implements one of these formats can be an
+upstream; for example, Ollama exposes three of them.
 
 ## Admin Console
 
-The built-in console at `http://localhost:8765/admin/` manages providers,
-models, API keys and observability data:
-
-Filter and search fields set `autocomplete="off"` to suppress browser form
-history. Explicit credential fields such as the login keep their
-`autocomplete="username"` / `"current-password"` values, so browser password
-managers are unaffected.
-
 ![Admin console](https://llm-rosetta.readthedocs.io/en/latest/gateway/images/admin-dashboard.png)
 
-## Why Not LiteLLM or OpenRouter?
-
-**OpenRouter is primarily a hosted service.** In its standard setup, OpenRouter
-manages provider access and routing, and your traffic passes through its
-service; it also offers bring-your-own-key options. That is its strength: you
-reach models without signing up with each vendor. LLM-Rosetta assumes the opposite — you own every
-upstream credential and run the gateway yourself.
-
-**LiteLLM is self-hostable and offers broad provider coverage.** It also
-provides team keys, budgets and spend tracking. Its core interface is primarily
-OpenAI-shaped; other formats are mapped onto that centre. LLM-Rosetta's IR
-belongs to no vendor: every supported format can sit on either side, so the
-client's dialect and the model source stay independent, and your application can
-keep its payload in IR.
-
-Coverage on both sides changes quickly; check their current docs.
-
-- **Choose OpenRouter** if you do not want to hold provider accounts at all.
-- **Choose LiteLLM** if you need broad provider coverage or team-level cost
-  controls.
-- **Choose LLM-Rosetta** if you own your model sources and need to serve clients
-  in different formats from them.
+Use it to manage providers, models, API keys, routing, extensions, logs and
+observability data without hand-editing the config file.
 
 ## Docker
 
@@ -151,7 +119,11 @@ Coverage on both sides changes quickly; check their current docs.
 docker run -p 8765:8765 -v /path/to/config:/config oaklight/llm-rosetta-gateway
 ```
 
-The image reads `/config/config.jsonc`.
+The image reads `/config/config.jsonc`. Three variants are published: the
+default Alpine binary (~21 MB), a glibc build, and a Python build that can run
+pip-based extensions. None carries Node.js or an agent CLI;
+`llm-rosetta ext install-cli <id>` installs them into `/config/tools`, where
+they survive an image change.
 
 ## CLI Integrations
 

@@ -62,6 +62,55 @@ def test_the_script_reads_the_branchs_own_yaml(tmp_path, monkeypatch):
     (repo / ".git").mkdir()  # placeholders: git is not reached for these steps
 
     monkeypatch.setattr(module, "_redirect_env", lambda root: {})
+    monkeypatch.delenv("READTHEDOCS_OUTPUT", raising=False)
 
     assert module.main([str(branch)]) == 1
     assert not (branch / "src_repo").exists()
+
+
+def test_the_install_phase_runs_before_the_build(tmp_path, monkeypatch):
+    """A Node branch installs with ``npm ci`` under ``install``; skipping it left
+    ``next: not found`` and turned docs-build red for every PR."""
+    module = _load()
+    branch = tmp_path / "docs_x"
+    branch.mkdir()
+    (branch / ".readthedocs.yaml").write_text(
+        "version: 2\n"
+        "build:\n"
+        "  jobs:\n"
+        "    install:\n"
+        "      - echo install >> order.txt\n"
+        "    pre_build:\n"
+        "      - echo pre_build >> order.txt\n"
+        "    build:\n"
+        "      html:\n"
+        "        - echo build >> order.txt\n"
+    )
+    monkeypatch.setattr(module, "_redirect_env", lambda root: {})
+    monkeypatch.delenv("READTHEDOCS_OUTPUT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["rtd_build.py"])
+
+    assert module.main([str(branch), "--repo-root", str(tmp_path)]) == 0
+    assert (branch / "order.txt").read_text().split() == [
+        "install",
+        "pre_build",
+        "build",
+    ]
+
+
+def test_the_build_gets_a_scratch_output_directory(tmp_path, monkeypatch):
+    module = _load()
+    branch = tmp_path / "docs_x"
+    branch.mkdir()
+    (branch / ".readthedocs.yaml").write_text(
+        "version: 2\n"
+        "build:\n"
+        "  jobs:\n"
+        "    build:\n"
+        "      html:\n"
+        '        - test -d "$READTHEDOCS_OUTPUT"\n'
+    )
+    monkeypatch.setattr(module, "_redirect_env", lambda root: {})
+    monkeypatch.setattr(sys, "argv", ["rtd_build.py"])
+
+    assert module.main([str(branch), "--repo-root", str(tmp_path)]) == 0

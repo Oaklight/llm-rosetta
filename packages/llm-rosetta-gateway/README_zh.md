@@ -5,37 +5,29 @@
 <h1 align="center">llm-rosetta-gateway</h1>
 
 <p align="center">
-  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?color=green" alt="PyPI"></a>
-  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=TestPyPI&color=blue" alt="TestPyPI"></a>
-  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/pyversions/llm-rosetta-gateway" alt="Python"></a>
-  <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=Docker&color=blue" alt="Docker"></a>
+  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?label=stable&color=087D59&style=flat&labelColor=374151" alt="PyPI stable"></a>
+  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=preview&color=64748B&style=flat&labelColor=374151" alt="TestPyPI preview"></a>
+  <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/docker/v/oaklight/llm-rosetta-gateway?label=image&color=087D59&style=flat&labelColor=374151" alt="Docker image"></a>
 </p>
 
 <p align="center">
-  <a href="https://llm-rosetta.readthedocs.io/en/latest/gateway/"><img src="https://img.shields.io/badge/docs-English-2f6fdd" alt="Docs (English)"></a>
-  <a href="https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/"><img src="https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-2f6fdd" alt="Docs (中文)"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
+  <a href="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml"><img src="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-374151?style=flat&labelColor=374151" alt="MIT license"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Oaklight/llm-rosetta/blob/master/packages/llm-rosetta-gateway/README_en.md">English</a> | 中文
 </p>
 
-自托管的 HTTP 代理：接受任意受支持格式的 LLM API 请求，转发给任意已配置的上游
-提供方，并实时完成转换（chat 格式也支持流式）。网关还提供密钥轮换、路由、故障
-转移和管理面板。
+自托管的 LLM API HTTP 代理。它接受任意受支持格式的请求，按模型名选择上游，转换成
+上游提供方的格式，再把响应转换回来——对话格式支持流式。
 
-这是**网关发行包**。它依赖 `llm-rosetta` 提供转换核心，本身不增加其他第三方
-运行时依赖。在 Python 3.10 上，核心包还会安装 `typing_extensions`。内置的 HTTP
-服务器和客户端模块仅使用标准库。
+它还提供加权轮询与亲和路由、密钥轮换、故障转移、限流、请求日志、用量报告和
+管理面板。每个上游、凭据和路由都留在你自己的部署里。
 
-重点在于掌控：每个上游的配置、凭据和路由都由你自己控制。LLM-Rosetta 本身不会在
-链路中增加托管聚合服务。
-
-## 最上层
-
-核心库提供工具箱、原始转换器和管线。网关再增加 HTTP 代理这一层：负责调用提供方、
-路由、密钥和管理面板。底层仍是同一套 IR 和转换器，向上迁移时翻译逻辑不变。
+这是**网关发行包**。它依赖 `llm-rosetta` 提供转换核心，本身不增加第三方运行时
+依赖：HTTP 服务器和客户端是仅使用标准库的内置模块。Python 3.10 还会安装核心的
+`typing_extensions`；Python 3.11+ 完全没有第三方运行时依赖。
 
 ## 安装
 
@@ -43,23 +35,23 @@
 pip install llm-rosetta-gateway
 ```
 
-`pip install "llm-rosetta[gateway]"` 是一个过渡别名，会同时安装两个发行包。
+`pip install "llm-rosetta[gateway]"` 仍是同时安装两个发行包的过渡别名。
 
 ## 运行
 
 ```bash
-llm-rosetta-gateway init     # 生成模板配置
+llm-rosetta-gateway init     # 写入 <ROOT>/config.jsonc
 llm-rosetta-gateway          # 在 http://localhost:8765 启动
 ```
 
-配置会自动在 `./config.jsonc`、`~/.config/llm-rosetta-gateway/config.jsonc` 或
-`~/.llm-rosetta-gateway/config.jsonc` 中查找；也可以用 `--config` 指定。管理面板
-位于 `http://localhost:8765/admin/`。
+`<ROOT>` 是网关的数据目录：Linux 上为 `$XDG_DATA_HOME/llm-rosetta`，macOS 上为
+`~/Library/Application Support/llm-rosetta`，Windows 上为
+`%LOCALAPPDATA%\llm-rosetta`，容器内为 `/config`。`LLM_ROSETTA_HOME` 可以整体
+移动它。用 `--config` 指定其他配置文件。管理面板位于 `http://localhost:8765/admin/`。
 
 ## 配置
 
-在 `providers` 中列出上游，在 `models` 中把客户端发送的模型名映射到某个提供方。
-网关按模型名路由，并在来源格式与上游格式之间转换：
+在 `providers` 下列出上游，在 `models` 下映射客户端发送的模型名：
 
 ```jsonc
 {
@@ -74,16 +66,19 @@ llm-rosetta-gateway          # 在 http://localhost:8765 启动
   "server": {
     "host": "127.0.0.1",
     "port": 8765,
-    // 仅用于本地演示。共享部署请绑定 0.0.0.0 并置于自己的网络控制之后，
-    // 在 /admin 生成网关密钥，再按各格式的原生鉴权头发送。
+    // 仅用于本地演示。在共享主机上，应放在你自己的网络控制之后，
+    // 在 /admin 创建网关密钥，并在该格式的认证头里发送它。
     "open_on_no_keys": true
   }
 }
 ```
 
+裸格式类型是厂商中立的，必须设置 `base_url`。像 `anthropic` 或 `openai` 这样的
+厂商 shim 会提供默认 URL 和凭据环境变量。
+
 ## 发送请求
 
-向 Anthropic 模型发送 OpenAI 格式的请求——网关会双向转换，也支持流式响应：
+向 Anthropic 模型发送一个 OpenAI 格式的请求：
 
 ```bash
 curl http://localhost:8765/v1/chat/completions \
@@ -91,40 +86,23 @@ curl http://localhost:8765/v1/chat/completions \
   -d '{"model": "claude-sonnet-4-5", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-配置了网关密钥后，按各格式的原生方式发送——OpenAI 风格路由用
-`Authorization: Bearer <key>`，Messages 用 `x-api-key: <key>`，Google 用
-`x-goog-api-key: <key>`（或 `?key=<key>`）。裸 `Authorization: Bearer` 在任何
-路由上也可用；反过来，OpenAI 风格路由会拒绝 `x-api-key`。
+配置了网关密钥后，在格式的原生认证头里发送：OpenAI 风格路由使用
+`Authorization: Bearer <key>`，Messages 使用 `x-api-key: <key>`，Google 使用
+`x-goog-api-key: <key>`（或 `?key=<key>`）。所有路由都接受普通 bearer token；
+OpenAI 风格路由不接受 `x-api-key`。
 
-网关支持 OpenAI Chat Completions、Open Responses、Anthropic Messages、
-Google generateContent 和 Google Interactions 路由，以及 embedding、rerank 和
-decision 端点。
+## 路由
+
+网关提供 Chat Completions、Open Responses、Anthropic Messages、Google
+generateContent 和 Google Interactions，以及 embedding、rerank 和 decision
+端点。实现这些格式之一的服务器都可以作为上游；例如 Ollama 暴露了其中三种。
 
 ## 管理面板
 
-内置管理面板位于 `http://localhost:8765/admin/`，可管理提供方、模型、API 密钥和
-可观测性数据：
-
-筛选和搜索输入框设置 `autocomplete="off"` 以关闭浏览器表单历史。登录等凭据字段保留各自声明的 `autocomplete="username"` / `"current-password"`，浏览器密码管理器不受影响。
-
 ![管理面板](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/images/admin-dashboard.png)
 
-## 为什么不用 LiteLLM 或 OpenRouter？
-
-**OpenRouter 主要是一项托管服务。** 在标准使用方式下，OpenRouter 管理提供方
-接入和路由，你的流量会经过其服务；它也提供自带密钥选项。这正是它的长处：不用在每家提供方分别注册就能用到模型。LLM-Rosetta 的前提相反——每个上游凭据都归你所有，网关由你
-自己运行。
-
-**LiteLLM 可自托管，并提供广泛的提供方支持。** 它还提供团队密钥、预算和花费追踪。
-它的核心接口基本沿用 OpenAI 格式，其他格式都映射到这个中心上。LLM-Rosetta 的 IR
-不属于任何提供方：每种支持的格式都能放在任意一侧，客户端方言和模型来源因此互相
-独立，应用也可以把 payload 保存在 IR 里。
-
-两边的覆盖范围都变化很快；请以它们当前的文档为准。
-
-- **选 OpenRouter**：你完全不想自己持有提供方账户。
-- **选 LiteLLM**：你需要广泛的提供方支持或团队级成本控制。
-- **选 LLM-Rosetta**：模型来源归你所有，而你需要用不同格式的客户端去访问它们。
+通过它管理提供方、模型、API 密钥、路由、扩展、日志和可观测性数据，无需手动编辑
+配置文件。
 
 ## Docker
 
@@ -132,17 +110,20 @@ decision 端点。
 docker run -p 8765:8765 -v /path/to/config:/config oaklight/llm-rosetta-gateway
 ```
 
-镜像读取 `/config/config.jsonc`。
+镜像读取 `/config/config.jsonc`。发布三种变体：默认的 Alpine 二进制（约 21 MB）、
+glibc 构建，以及可以运行基于 pip 的扩展的 Python 构建。它们都不携带 Node.js 或
+代理 CLI；`llm-rosetta ext install-cli <id>` 会把它们安装到 `/config/tools`，
+更换镜像后仍然保留。
 
 ## CLI 集成
 
-可将网关作为 Claude Code、Codex CLI、Aider、Antigravity CLI、OpenCode 和
-Kilo Code 的后端，也可将其作为 Ollama 的前置网关——见
+在 Claude Code、Codex CLI、Aider、Antigravity CLI、OpenCode 和 Kilo Code
+后面使用网关，也可以放在 Ollama 前面——见
 [CLI 集成](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/cli-integrations/)。
 
 ## 文档
 
-- [完整 README](https://github.com/Oaklight/llm-rosetta/blob/master/README_zh.md)
+- [完整 README](https://github.com/Oaklight/llm-rosetta#readme)
 - [网关快速开始](https://llm-rosetta.readthedocs.io/zh-cn/latest/getting-started/gateway-quickstart/)
 - [配置](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/configuration/)
 - [管理面板](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/admin-panel/)
@@ -150,4 +131,4 @@ Kilo Code 的后端，也可将其作为 Ollama 的前置网关——见
 
 ## 许可证
 
-本项目使用 MIT 许可证——详见 [LICENSE](https://github.com/Oaklight/llm-rosetta/blob/master/LICENSE)。
+MIT —— 详见 [LICENSE](https://github.com/Oaklight/llm-rosetta/blob/master/LICENSE)。

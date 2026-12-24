@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" width="100%" role="img" aria-label="LLM-Rosetta architecture: agent CLIs, SDKs and HTTP clients in any API format connect through a gateway around a central IR to hosted, local and extension model sources; the same converters are available as a Python library." style="max-width:100%;height:auto">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .card { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.5; }
+      .accent { fill: #dbeafe; stroke: #3b82f6; stroke-width: 1.5; }
+      .hub { fill: #1d4ed8; stroke: #1e40af; stroke-width: 2; }
+      .band { fill: #eef2ff; stroke: #818cf8; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0f172a; text-anchor: middle; font-size: 14px; }
+      .tb { font-weight: 700; }
+      .small { font-size: 11.5px; fill: #475569; }
+      .white { fill: #ffffff; }
+      .whitesmall { fill: #dbeafe; font-size: 12px; }
+      .wire { stroke: #64748b; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .lane { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #475569; font-size: 12px; text-anchor: middle; font-weight: 700; }
+    </style>
+  </defs>
+
+  <!-- Clients -->
+  <text x="100" y="46" class="lane">CLIENTS</text>
+  <rect x="20" y="64" width="170" height="62" rx="10" class="card"/>
+  <text x="105" y="90" class="t tb">Agent CLIs</text>
+  <text x="105" y="110" class="t small">Claude Code · Codex CLI</text>
+
+  <rect x="20" y="140" width="170" height="62" rx="10" class="card"/>
+  <text x="105" y="166" class="t tb">Coding tools</text>
+  <text x="105" y="186" class="t small">Aider · OpenCode · Kilo Code</text>
+
+  <rect x="20" y="216" width="170" height="62" rx="10" class="card"/>
+  <text x="105" y="242" class="t tb">SDKs</text>
+  <text x="105" y="262" class="t small">OpenAI · Anthropic · Google</text>
+
+  <rect x="20" y="292" width="170" height="62" rx="10" class="card"/>
+  <text x="105" y="318" class="t tb">Any HTTP client</text>
+  <text x="105" y="338" class="t small">curl · compatible apps</text>
+
+  <!-- Gateway boundary -->
+  <rect x="225" y="164" width="550" height="216" rx="16" class="band"/>
+  <text x="500" y="190" class="t tb">LLM-Rosetta gateway (self-hosted, optional)</text>
+
+  <rect x="247" y="214" width="126" height="62" rx="9" class="card"/>
+  <text x="310" y="240" class="t tb">Detect</text>
+  <text x="310" y="260" class="t small">source format</text>
+
+  <rect x="404" y="214" width="126" height="62" rx="9" class="accent"/>
+  <text x="467" y="240" class="t tb">Converter</text>
+  <text x="467" y="260" class="t small">format to IR</text>
+
+  <circle cx="634" cy="245" r="46" class="hub"/>
+  <text x="634" y="242" class="t tb white">IR</text>
+  <text x="634" y="261" class="t whitesmall">hub</text>
+
+  <rect x="708" y="214" width="52" height="62" rx="9" class="accent"/>
+  <text x="734" y="242" class="t tb">Emit</text>
+  <text x="734" y="260" class="t small">target</text>
+
+  <path d="M 373 245 L 398 245" class="wire"/>
+  <path d="M 530 245 L 584 245" class="wire"/>
+  <path d="M 680 245 L 702 245" class="wire"/>
+
+  <rect x="247" y="306" width="513" height="46" rx="9" class="card"/>
+  <text x="503" y="326" class="t tb">Routing · key rotation · failover · usage · admin</text>
+  <text x="503" y="343" class="t small">configuration, credentials and routes stay in your deployment</text>
+
+  <!-- Client wires -->
+  <path d="M 190 95 C 214 95 204 196 219 196" class="wire"/>
+  <path d="M 190 171 C 214 171 204 224 219 224" class="wire"/>
+  <path d="M 190 247 L 219 247" class="wire"/>
+  <path d="M 190 323 L 219 323" class="wire"/>
+
+  <!-- Model sources -->
+  <text x="895" y="46" class="lane">MODEL SOURCES</text>
+  <rect x="810" y="64" width="170" height="62" rx="10" class="card"/>
+  <text x="895" y="90" class="t tb">Hosted APIs</text>
+  <text x="895" y="110" class="t small">OpenAI · Anthropic</text>
+
+  <rect x="810" y="140" width="170" height="62" rx="10" class="card"/>
+  <text x="895" y="166" class="t tb">Google · DeepSeek</text>
+  <text x="895" y="186" class="t small">generateContent · chat</text>
+
+  <rect x="810" y="216" width="170" height="62" rx="10" class="card"/>
+  <text x="895" y="242" class="t tb">Local models</text>
+  <text x="895" y="262" class="t small">Ollama · LM Studio · vLLM</text>
+
+  <rect x="810" y="292" width="170" height="62" rx="10" class="card"/>
+  <text x="895" y="318" class="t tb">Extensions</text>
+  <text x="895" y="338" class="t small">OpenRouter · Groq · xAI</text>
+
+  <!-- Source wires -->
+  <path d="M 780 196 C 796 196 786 95 809 95" class="wire"/>
+  <path d="M 780 224 C 796 224 786 171 809 171" class="wire"/>
+  <path d="M 780 247 L 809 247" class="wire"/>
+  <path d="M 780 323 L 809 323" class="wire"/>
+
+  <!-- Library band -->
+  <rect x="20" y="412" width="960" height="52" rx="10" class="card"/>
+  <text x="500" y="435" class="t tb">The same IR and converters are a Python library</text>
+  <text x="500" y="454" class="t small">tool_ops · raw converters · convert() / ConversionPipeline — use one leg or the whole path without the gateway</text>
+</svg>
