@@ -52,6 +52,7 @@ from .fidelity import (
 from .image_fetch import fetch_image
 from .mcp_loop import serves_mcp
 from .mcp_resolve import resolve_mcp_groups
+from .prefix_conversion import convert_with_prefix_cache
 from .metadata import (
     ProviderMetadataStore,
     route_scope,
@@ -274,40 +275,61 @@ async def prepare_request(
         client=selection.identity.client,
     )
 
-    pipeline = ConversionPipeline(
-        route.source_provider,
-        route.target_provider,
-        target_shim=route.shim_name,
-        upstream_model=model,
-        model_capabilities=route.model_capabilities,
-        reasoning_config_override=route.reasoning_override,
-        supports_custom_tools=route.supports_custom_tools,
-        allow_permission_widening=route.allow_permission_widening,
-        mcp_executor=serves_mcp(route.source_provider, body),
-        log_warnings=not quiet,
-        max_tool_description_length=route.max_tool_description_length,
-        hoist_system_messages=route.hoist_system_messages,
-        image_fetcher=fetch_image,
-        session_key=session_key,
-    )
+    def new_pipeline(log: bool | None = None) -> ConversionPipeline:
+        return ConversionPipeline(
+            route.source_provider,
+            route.target_provider,
+            target_shim=route.shim_name,
+            upstream_model=model,
+            model_capabilities=route.model_capabilities,
+            reasoning_config_override=route.reasoning_override,
+            supports_custom_tools=route.supports_custom_tools,
+            allow_permission_widening=route.allow_permission_widening,
+            mcp_executor=serves_mcp(route.source_provider, body),
+            log_warnings=(not quiet) if log is None else log,
+            max_tool_description_length=route.max_tool_description_length,
+            hoist_system_messages=route.hoist_system_messages,
+            image_fetcher=fetch_image,
+            session_key=session_key,
+        )
 
     # Phase 1+2: Source → IR → Target
     try:
-        ir_request = pipeline.read_request(
-            body,
-            on_ir_ready=lambda ir: metadata_store.inject_into_request(
-                ir, route_scope(route, model)
-            ),
-            preread=selection.preread,
+        # The conversion prefix cache (``server.prefix_cache``, off by default):
+        # a long history this session already converted is reused, and only the new
+        # tail is read and written.  ``None`` means the request is out of scope.
+        cached = convert_with_prefix_cache(
+            cache=getattr(config, "prefix_cache", None),
+            route=route,
+            body=body,
+            model=model,
+            session_key=session_key,
+            client=selection.identity.client,
+            tool_search_bridge=tool_search_bridge,
+            metadata_store=metadata_store,
+            new_pipeline=new_pipeline,
+            quiet=quiet,
         )
-        if tool_search_bridge is not None:
-            tool_search_bridge.apply_request(ir_request)
-        listings = await _resolve_mcp(ir_request, route, config)
-        target_body = pipeline.write_request(ir_request, mcp_listings=listings)
-        if tool_search_bridge is not None:
-            # The corpus is the post-plan tool list: the client's tools plus
-            # the members plan_mcp_groups expanded (plus intrinsic kinds).
-            tool_search_bridge.augment_after_write(pipeline)
+        pipeline = cached.pipeline if cached is not None else new_pipeline()
+
+        if cached is not None:
+            target_body = cached.target_body
+        else:
+            ir_request = pipeline.read_request(
+                body,
+                on_ir_ready=lambda ir: metadata_store.inject_into_request(
+                    ir, route_scope(route, model)
+                ),
+                preread=selection.preread,
+            )
+            if tool_search_bridge is not None:
+                tool_search_bridge.apply_request(ir_request)
+            listings = await _resolve_mcp(ir_request, route, config)
+            target_body = pipeline.write_request(ir_request, mcp_listings=listings)
+            if tool_search_bridge is not None:
+                # The corpus is the post-plan tool list: the client's tools plus
+                # the members plan_mcp_groups expanded (plus intrinsic kinds).
+                tool_search_bridge.augment_after_write(pipeline)
     except ConversionError as exc:
         await dump_error(
             persistence,
@@ -338,7 +360,7 @@ async def prepare_request(
         route, body, target_body, "request", profile, model, persistence, entry_id
     )
 
-    log_original_request(pipeline.ir_request)
+    log_original_request(cached.log_ir if cached is not None else pipeline.ir_request)
 
     # Per-model system message flattening (gateway config override)
     if route.flatten_system:
@@ -349,7 +371,9 @@ async def prepare_request(
     log_converted_request(target_body)
 
     selection.with_provider_info(provider_info)
-    selection.with_ir_request(pipeline.ir_request)
+    selection.with_ir_request(
+        cached.selection_ir if cached is not None else pipeline.ir_request
+    )
     provider_info = _apply_request_stages(selection)
 
     return PreparedRequest(

@@ -309,6 +309,8 @@ class GatewayConfig:
     model_url_templates: Any
     open_on_no_keys: bool
     extension_install: bool
+    prefix_cache_settings: Any
+    prefix_cache: Any
     trusted_proxies: TrustedProxies
     ops_log: dict[str, Any]
     port: int
