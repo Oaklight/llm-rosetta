@@ -10,6 +10,4 @@ build:
     build:
       html:
         - python scripts/publish_markdown.py
-        - DOCS_BASE_PATH="$(python -c 'import os,urllib.parse; print(urllib.parse.urlparse(os.environ.get("READTHEDOCS_CANONICAL_URL","")).path.rstrip("/"))')" npm run build
-        - mkdir -p "$READTHEDOCS_OUTPUT/html"
-        - cp -a out/. "$READTHEDOCS_OUTPUT/html/"
+        - python scripts/build_rtd.py
