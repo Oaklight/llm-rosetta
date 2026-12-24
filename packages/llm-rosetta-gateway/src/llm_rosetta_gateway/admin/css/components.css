@@ -1995,10 +1995,7 @@ input.is-host-mismatch { border-color: var(--neg); }
   grid-auto-flow:column; gap:var(--heatmap-gap); }
 .heatmap-cell { width:100%; height:100%; border-radius:2px;
   background:color-mix(in srgb, var(--text-muted) 14%, var(--surface-2)); }
-.heatmap-cell[data-level="1"] { background:color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
-.heatmap-cell[data-level="2"] { background:color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
-.heatmap-cell[data-level="3"] { background:color-mix(in srgb, var(--accent) 55%, var(--surface-2)); }
-.heatmap-cell[data-level="4"] { background:color-mix(in srgb, var(--accent) 80%, var(--surface-2)); }
+.heatmap-cell[data-active] { background:color-mix(in srgb, var(--accent) var(--activity-tint), var(--surface-2)); }
 .heatmap-cell.is-future { background:transparent; box-shadow:inset 0 0 0 1px var(--hairline); opacity:.45; }
 .heatmap-cell:not(.is-future):hover, .hist-bar:hover { box-shadow:0 0 0 1px var(--text-dim); }
 .heatmap-legend { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--text-dim); }
@@ -2009,7 +2006,7 @@ input.is-host-mismatch { border-color: var(--neg); }
 .token-usage-chart { height: 112px; margin: 0 0 12px; box-sizing: border-box; }
 
 /* Short-window histogram: height carries the value, tint follows the same
-   four heat levels as the daily calendar. */
+   continuous peak-relative scale as the daily calendar. */
 .activity-histogram { padding:2px 0 4px; }
 .rq-wrap { height:100%; display:flex; flex-direction:column; gap:6px; }
 .hist-plot { flex:1; min-height:0; display:flex; align-items:flex-end; gap:2px;
@@ -2020,11 +2017,7 @@ input.is-host-mismatch { border-color: var(--neg); }
   justify-content:flex-end; border-radius:2px 2px 0 0; cursor:default; }
 .hist-stack { width:100%; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }
 .hist-seg-ok, .hist-seg-err { width:100%; min-height:0; }
-.hist-seg-ok { background:color-mix(in srgb, var(--accent) 58%, transparent); }
-.hist-bar[data-level="1"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 32%, transparent); }
-.hist-bar[data-level="2"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 46%, transparent); }
-.hist-bar[data-level="3"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 62%, transparent); }
-.hist-bar[data-level="4"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 80%, transparent); }
+.hist-seg-ok { background:color-mix(in srgb, var(--accent) var(--activity-tint, 58%), transparent); }
 .hist-seg-err { background:var(--tag-neg); }
 .hist-bar.is-error .hist-stack { box-shadow:inset 0 2px 0 var(--tag-neg); }
 .rq-axis { flex:0 0 14px; display:flex; justify-content:space-between; gap:8px;
