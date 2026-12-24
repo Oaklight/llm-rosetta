@@ -1,0 +1,52 @@
+{
+ "cancellation_before_dispatch": {
+  "cancel_after_ms": 1,
+  "cancelled_jobs": 20,
+  "slots_still_held_right_after_cancel": 0,
+  "seconds_until_slots_free": 0.01,
+  "worker_cpu_s_spent_on_cancelled_work": 0.0,
+  "follow_up_job_ms": 29.0,
+  "stats_cancelled": 20
+ },
+ "cancellation_while_running": {
+  "cancel_after_ms": 12,
+  "cancelled_jobs": 20,
+  "slots_still_held_right_after_cancel": 0,
+  "seconds_until_slots_free": 0.01,
+  "worker_cpu_s_spent_on_cancelled_work": 0.0,
+  "follow_up_job_ms": 81.7,
+  "stats_cancelled": 20
+ },
+ "backpressure_inline": {
+  "overflow": "inline",
+  "burst": 16,
+  "queue_per_worker": 2,
+  "offloaded": 2,
+  "sent_inline_by_pool": 14,
+  "waits": 0,
+  "max_pending_on_one_worker": 2,
+  "burst_wall_s": 0.08,
+  "max_job_wait_ms": 81,
+  "loop_lag_p95_ms": 1.12,
+  "loop_lag_p99_ms": 3.87
+ },
+ "backpressure_wait": {
+  "overflow": "wait",
+  "burst": 16,
+  "queue_per_worker": 2,
+  "offloaded": 16,
+  "sent_inline_by_pool": 0,
+  "waits": 14,
+  "max_pending_on_one_worker": 2,
+  "burst_wall_s": 0.42,
+  "max_job_wait_ms": 420,
+  "loop_lag_p95_ms": 3.5,
+  "loop_lag_p99_ms": 5.1
+ },
+ "worker_crash": {
+  "in_flight_result_after_kill": "None (caller goes inline)",
+  "restarts": 1,
+  "first_job_after_restart": "ok",
+  "second_job_after_restart": "ok"
+ }
+}

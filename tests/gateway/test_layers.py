@@ -66,6 +66,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "foundation",
         (
+            "connectivity",
             "error_codes",
             "model_types",
             "observability",
@@ -288,11 +289,13 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     "admin": ("admin_api",),
     "admin_api": (),
     "batch": ("transport",),
+    "connectivity": (),
     "app": (
         "admin",
         "admin_api",
         "batch",
         "config",
+        "connectivity",
         "error_codes",
         "jobs",
         "keystore",
@@ -314,6 +317,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
         "app",
         "cli_complete",
         "config",
+        "connectivity",
         "keystore",
         "observability",
         "ops",
@@ -322,6 +326,7 @@ GATEWAY_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "cli_complete": ("config",),
     "config": (
+        "connectivity",
         "middleware",
         "model_types",
         "observability",

@@ -1,0 +1,365 @@
+# PROTOTYPE, NOT MERGED. Candidate C: WAL checkpoint scheduling policy
+# Verdict: rejected: no end-to-end gain, WAL footprint 4-27x (see ../results/phase2-c-README.md)
+# Inert text kept as evidence only: it is not applied by anything and must not be copied into runtime code.
+# Source range: origin/master...perf/gdb-c-checkpoint (against the master it forked from).
+
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+index 4f32424d..c037bf29 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+@@ -8,6 +8,7 @@ runs), so the runtime class layout is unchanged.
+ 
+ from __future__ import annotations
+ 
++import asyncio
+ from collections.abc import Awaitable, Callable, Mapping, Sequence
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any
+ if TYPE_CHECKING:
+     from ..._vendor import aiosqlite
+     from ._common import _WriteLock
++    from .checkpoint import CheckpointPolicy
+     from ..retention import RetentionPolicy, RetentionTracker
+     from ..visibility import VisibilityFilter
+ 
+@@ -28,9 +30,16 @@ class _StoreState:
+         _retention: RetentionPolicy
+         _tracker: RetentionTracker
+         _wal_max_bytes: int
++        _wal_ckpt_threshold: int | None
++        _ckpt_policy: CheckpointPolicy | None
++        _ckpt_task: asyncio.Task[None] | None
++        _ckpt_conn: aiosqlite.Connection | None
+         _conn: aiosqlite.Connection
+         _read_conn: aiosqlite.Connection | None
+ 
++        @property
++        def _wal_path(self) -> Path: ...
++
+         def _rconn(self) -> aiosqlite.Connection: ...
+ 
+         _visibility: VisibilityFilter
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/backup.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/backup.py
+index 0762fbfa..5fad6e27 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/backup.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/backup.py
+@@ -153,9 +153,35 @@ class _BackupMixin(_StoreState):
+                 self._periodic_wal_checkpoint(),
+                 name="persistence-wal-checkpoint",
+             )
++        if self._ckpt_policy is not None and (
++            self._ckpt_task is None or self._ckpt_task.done()
++        ):
++            self._ckpt_task = asyncio.create_task(
++                self._checkpoint_policy_loop(), name="persistence-wal-policy"
++            )
++
++    async def _checkpoint_policy_loop(self) -> None:
++        """Poll the size-driven checkpoint policy once a second."""
++        policy = self._ckpt_policy
++        assert policy is not None
++        while True:
++            await asyncio.sleep(1.0)
++            try:
++                await policy.step()
++            except asyncio.CancelledError:
++                raise
++            except Exception as exc:  # noqa: BLE001 - next tick retries
++                logger.warning("WAL checkpoint policy error: %s", exc)
+ 
+     async def stop_wal_task(self) -> None:
+         """Cancel the WAL checkpoint background task."""
++        task, self._ckpt_task = self._ckpt_task, None
++        if task is not None and not task.done():
++            task.cancel()
++            try:
++                await task
++            except asyncio.CancelledError:
++                pass
+         if self._wal_task is not None and not self._wal_task.done():
+             self._wal_task.cancel()
+             try:
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/checkpoint.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/checkpoint.py
+new file mode 100644
+index 00000000..0141ca0e
+--- /dev/null
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/checkpoint.py
+@@ -0,0 +1,147 @@
++"""Size-driven WAL checkpoint scheduling, reusable per database file.
++
++SQLite's default ``wal_autocheckpoint`` runs a PASSIVE checkpoint inside the
++commit that crosses 1000 pages, so one large dump-body insert pays for the
++checkpoint on the writer's critical path.  :class:`CheckpointPolicy` turns
++that off and runs the work from a background step on its own connection.
++
++The policy is bound to ``(run, wal_path)`` and knows nothing about the store.
++
++Rules:
++
++* PASSIVE runs whenever the WAL is over ``threshold_bytes``, busy or not.  It
++  never waits on a reader or the writer, so it does not block the request path;
++  it only moves frames to the db file so SQLite can reuse the WAL from its start.
++* TRUNCATE (shrinks the file) is tried only when the writer is idle and PASSIVE
++  just finished every frame, i.e. no reader pins the WAL.  It never waits.
++* A reader that pins an old snapshot keeps frames un-checkpointable: the WAL
++  grows until it ends.  The policy gives no size bound in that case; it backs
++  off after repeated blocked passes and counts when the WAL passes
++  ``hard_cap_bytes`` so the condition is visible.
++"""
++
++from __future__ import annotations
++
++import os
++import time
++from collections.abc import Awaitable, Callable
++from dataclasses import dataclass, field
++from typing import Any
++
++#: One ``PRAGMA wal_checkpoint(<mode>)`` row: ``(busy, log_frames, checkpointed)``.
++Run = Callable[[str], Awaitable[tuple[Any, ...] | None]]
++
++
++@dataclass
++class CheckpointStats:
++    """What the policy did, for diagnostics and benchmarks."""
++
++    passive: int = 0
++    truncate: int = 0
++    blocked: int = 0
++    hard_cap_trips: int = 0
++    max_duration_s: float = 0.0
++    total_duration_s: float = 0.0
++    events: list[tuple[float, str, int, int, float]] = field(default_factory=list)
++
++
++class CheckpointPolicy:
++    """Background PASSIVE-then-TRUNCATE checkpointing driven by WAL size.
++
++    Args:
++        run: Executes ``PRAGMA wal_checkpoint(<mode>)`` and returns its row.
++            The caller serialises it with the writer.
++        wal_path: The ``-wal`` file to size.
++        idle: Returns ``True`` when no write is in flight (gates TRUNCATE only).
++        threshold_bytes: WAL size that starts a PASSIVE pass.
++        hard_cap_bytes: WAL size past which a blocked WAL is counted and logged.
++        max_blocked_retries: After this many consecutive blocked passes the
++            next try waits ``backoff`` steps longer (bounded retries).
++        record_events: Keep a per-event list (benchmarks only).
++    """
++
++    def __init__(
++        self,
++        run: Run,
++        wal_path: os.PathLike[str] | str,
++        *,
++        idle: Callable[[], bool] = lambda: True,
++        threshold_bytes: int = 16 * 1024 * 1024,
++        hard_cap_bytes: int = 64 * 1024 * 1024,
++        max_blocked_retries: int = 3,
++        record_events: bool = False,
++    ) -> None:
++        self._run = run
++        self._wal = os.fspath(wal_path)
++        self._idle = idle
++        self.threshold_bytes = threshold_bytes
++        self.hard_cap_bytes = hard_cap_bytes
++        self._max_blocked = max_blocked_retries
++        self._record = record_events
++        self._blocked_streak = 0
++        self._skip = 0
++        self.stats = CheckpointStats()
++
++    def wal_size(self) -> int:
++        """Current WAL size in bytes, 0 if absent."""
++        try:
++            return os.stat(self._wal).st_size
++        except FileNotFoundError:
++            return 0
++
++    async def step(self) -> str:
++        """Run one scheduling decision; return what it did.
++
++        One of ``"ok"`` (below threshold), ``"waiting"`` (writer busy or
++        backing off), ``"passive"``, ``"truncate"``, ``"blocked"``.
++        """
++        size = self.wal_size()
++        if size < self.threshold_bytes:
++            self._blocked_streak = 0
++            self._skip = 0
++            return "ok"
++        if self._skip > 0:
++            self._skip -= 1
++            return "waiting"
++        row = await self._timed("PASSIVE", size)
++        self.stats.passive += 1
++        _busy, log, done = row if row else (0, 0, 0)
++        if done < log:
++            self.stats.blocked += 1
++            if size >= self.hard_cap_bytes:
++                self.stats.hard_cap_trips += 1
++            self._blocked_streak += 1
++            if self._blocked_streak >= self._max_blocked:
++                # Bounded retries: back off instead of hammering a pinned WAL.
++                self._skip = min(self._blocked_streak, 10)
++            return "blocked"
++        self._blocked_streak = 0
++        if not self._idle():
++            return "passive"
++        await self._timed("TRUNCATE", size)
++        self.stats.truncate += 1
++        return "truncate"
++
++    async def checkpoint_now(self, mode: str = "TRUNCATE") -> dict[str, Any]:
++        """Manual trigger: run *mode* regardless of size or idleness."""
++        before = self.wal_size()
++        row = await self._timed(mode, before)
++        busy, log, done = row if row else (0, 0, 0)
++        return {
++            "ok": not busy and done >= log,
++            "wal_before": before,
++            "wal_after": self.wal_size(),
++            "log_frames": log,
++            "checkpointed": done,
++        }
++
++    async def _timed(self, mode: str, size: int) -> tuple[Any, ...] | None:
++        t = time.perf_counter()
++        row = await self._run(mode)
++        d = time.perf_counter() - t
++        self.stats.total_duration_s += d
++        self.stats.max_duration_s = max(self.stats.max_duration_s, d)
++        if self._record:
++            busy, log, done = row if row else (0, 0, 0)
++            self.stats.events.append((time.time(), mode, size, log - done, d))
++        return row
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/connection.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/connection.py
+index 4ccf5ed8..07eccf09 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/connection.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/connection.py
+@@ -11,6 +11,7 @@ from typing import Any
+ from ..._vendor import aiosqlite
+ from ..visibility import MAX_TS, MIN_TS, VisibilityFilter
+ from ._common import _serialised
++from .checkpoint import CheckpointPolicy
+ from ._state import _StoreState
+ 
+ 
+@@ -141,6 +142,34 @@ class _ConnectionMixin(_StoreState):
+             finally:
+                 await self._conn.execute("PRAGMA busy_timeout=5000")
+ 
++    async def _enable_checkpoint_policy(self) -> None:
++        """Move checkpointing off the commit path when a threshold is set.
++
++        Checkpoints run on their own connection with ``busy_timeout=0``: the
++        writer's worker thread and write lock stay free, and a checkpoint that
++        meets a reader or writer reports busy instead of waiting.
++        """
++        threshold = self._wal_ckpt_threshold
++        if not threshold:
++            return
++        await self._conn.execute("PRAGMA wal_autocheckpoint=0")
++        # Lets SQLite shrink the file itself after a full checkpoint resets it.
++        await self._conn.execute(f"PRAGMA journal_size_limit={int(threshold)}")
++        ckpt = await aiosqlite.connect(str(self.db_path))
++        await ckpt.execute("PRAGMA busy_timeout=0")
++        self._ckpt_conn = ckpt
++
++        async def run(mode: str) -> tuple[Any, ...] | None:
++            return await ckpt.execute_fetchone(f"PRAGMA wal_checkpoint({mode})")
++
++        self._ckpt_policy = CheckpointPolicy(
++            run,
++            self._wal_path,
++            idle=lambda: not self._txn_lock.locked(),
++            threshold_bytes=threshold,
++            hard_cap_bytes=max(self._wal_max_bytes, 4 * threshold),
++        )
++
+     @asynccontextmanager
+     async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
+         """Run several writes as one unit, with no coroutine interleaving.
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+index 1e13f9fa..b498595b 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import asyncio
++import os
+ import warnings
+ from collections.abc import Awaitable, Callable
+ from pathlib import Path
+@@ -21,6 +22,7 @@ from ._common import (
+     _WriteLock,
+ )
+ from .backup import _BackupMixin
++from .checkpoint import CheckpointPolicy
+ from .connection import _ConnectionMixin
+ from .dump_export import _DumpExportMixin
+ from .dumps import _DumpsMixin
+@@ -87,6 +89,7 @@ class PersistenceManager(
+         ops_warn_max: int | None = None,
+         ops_log_max: int | None = None,
+         wal_max_bytes: int | None = None,
++        wal_checkpoint_threshold: int | None = None,
+     ) -> None:
+         if max_entries is not None:
+             warnings.warn(
+@@ -120,6 +123,17 @@ class PersistenceManager(
+             wal_max_bytes if wal_max_bytes is not None else DEFAULT_WAL_MAX_BYTES
+         )
+         self._wal_task: asyncio.Task[None] | None = None
++        #: WAL size that starts a background checkpoint; ``None`` keeps SQLite's
++        #: inline autocheckpoint (see :mod:`.checkpoint`).
++        self._wal_ckpt_threshold = (
++            wal_checkpoint_threshold
++            if wal_checkpoint_threshold is not None
++            else int(os.environ.get("LLM_ROSETTA_WAL_CHECKPOINT_THRESHOLD", "0"))
++            or None
++        )
++        self._ckpt_policy: CheckpointPolicy | None = None
++        self._ckpt_task: asyncio.Task[None] | None = None
++        self._ckpt_conn: aiosqlite.Connection | None = None
+         self.on_prune: Callable[[str, int], Awaitable[None]] | None = None
+         #: The migration registry that ran when this store was opened, and its
+         #: results — ``None`` until then, so a caller can tell "not opened yet"
+@@ -192,6 +206,7 @@ class PersistenceManager(
+             await self._migrate_legacy()
+             await self._load_visibility()
+             await self._open_read_connection()
++            await self._enable_checkpoint_policy()
+             return
+         self._conn = await aiosqlite.connect(
+             f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
+@@ -247,6 +262,7 @@ class PersistenceManager(
+         ops_warn_max: int | None = None,
+         ops_log_max: int | None = None,
+         wal_max_bytes: int | None = None,
++        wal_checkpoint_threshold: int | None = None,
+         backup: bool = True,
+         migrate: bool = True,
+     ) -> PersistenceManager:
+@@ -266,6 +282,7 @@ class PersistenceManager(
+             ops_warn_max=ops_warn_max,
+             ops_log_max=ops_log_max,
+             wal_max_bytes=wal_max_bytes,
++            wal_checkpoint_threshold=wal_checkpoint_threshold,
+         )
+         try:
+             await instance._open(backup=backup, migrate=migrate)
+@@ -313,6 +330,12 @@ class PersistenceManager(
+     async def close(self) -> None:
+         """Commit and close the database connection."""
+         await self.stop_wal_task()
++        if self._ckpt_conn is not None:
++            try:
++                await self._ckpt_conn.close()
++            except Exception:
++                pass
++            self._ckpt_conn = None
+         if self._read_conn is not None:
+             try:
+                 await self._read_conn.close()

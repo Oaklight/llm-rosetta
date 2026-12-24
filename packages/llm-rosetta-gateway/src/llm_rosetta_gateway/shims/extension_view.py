@@ -89,11 +89,36 @@ def _install_view(program: Any) -> dict[str, str] | None:
     }
 
 
+def _install_action(program: Any, state: str, found: str | None) -> str | None:
+    """What the card can offer for one program: ``install``, ``upgrade`` or nothing.
+
+    Whether the program is *compatible* (``state``, from its manifest minimum)
+    and whether a newer one is *available* (the version the manifest pins) are
+    separate questions.  ``install`` is offered when the program is not usable;
+    ``upgrade`` only when it is usable and strictly older than the pinned
+    version.  A newer program is never offered a downgrade, and a version that
+    :func:`version_key` cannot order offers nothing.  Both numbers come from the
+    extension's own manifest, so a new pin needs no change here.
+    """
+    install = program.install
+    if install is None:
+        return None
+    if state != "ok":
+        return "install"
+    if not found:
+        return None
+    try:
+        older = version_key(found) < version_key(install.version)
+    except ValueError:
+        return None
+    return "upgrade" if older else None
+
+
 def _install_command(
-    ext_id: str, program: Any, manifest: Any, state: str
+    ext_id: str, program: Any, manifest: Any, action: str | None
 ) -> str | None:
     """The command that installs the program: only when it can and must run."""
-    if program.install is None or state == "ok":
+    if action is None:
         return None
     command = f"llm-rosetta ext install-cli {ext_id}"
     if len(manifest.external) > 1:
@@ -135,6 +160,7 @@ def _external(
             state, found, detail = "unknown", None, str(exc)
         else:
             state, found, detail = result.state, result.found, result.detail
+        action = _install_action(program, state, found)
         rows.append(
             {
                 "name": program.name,
@@ -145,7 +171,8 @@ def _external(
                 "detail": detail,
                 "install_hint": program.install_hint,
                 "install": _install_view(program),
-                "install_command": _install_command(ext_id, program, manifest, state),
+                "install_action": action,
+                "install_command": _install_command(ext_id, program, manifest, action),
                 "used_by": _used_by(program.name, shim_needs),
             }
         )

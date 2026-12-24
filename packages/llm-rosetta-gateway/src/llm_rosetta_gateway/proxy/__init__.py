@@ -52,7 +52,6 @@ from .engine import (  # noqa: F401
 
 from .streaming import (  # noqa: F401
     _terminal_error_sse,
-    _write_back_stream_usage,
     _flush_and_finalize,
     _stream_event_generator,
     handle_streaming,
@@ -91,7 +90,6 @@ __all__ = [
     "_non_streaming_from_stream",
     "handle_non_streaming",
     "_terminal_error_sse",
-    "_write_back_stream_usage",
     "_flush_and_finalize",
     "_stream_event_generator",
     "handle_streaming",

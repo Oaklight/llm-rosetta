@@ -10,6 +10,7 @@ This module is framework-agnostic and can be used by any consumer
 
 from __future__ import annotations
 
+import json
 import time
 from random import randrange
 from collections.abc import AsyncIterator, Iterable, Mapping
@@ -148,6 +149,42 @@ class _RollingWindow:
         return series
 
 
+def request_accounting(
+    profile: Mapping[str, Any] | None, status_code: int
+) -> tuple[bool, bool, bool]:
+    """Classify one request into request and upstream accounting ledgers.
+
+    Returns ``(count_request, count_error, attribute_upstream)``.  The first
+    two drive the request-level totals.  The last says whether the attempt has
+    enough evidence for provider health/breaker attribution; it is not a
+    failure verdict by itself.
+
+    Missing outcome means ``normal``.  Missing attempt means ``started`` for
+    backwards-compatible request rows; an explicit ``unknown`` conservatively
+    counts the request and possible quota spend, but never proves provider
+    failure or success.
+    """
+    profile = profile or {}
+    outcome = profile.get("request_outcome", "normal")
+    attempt = profile.get("upstream_attempt", "started")
+    if outcome not in ("normal", "local_capacity", "abandoned", "cancelled", "failed"):
+        outcome = "normal"
+    if attempt not in ("not_started", "started", "unknown"):
+        attempt = "unknown"
+
+    if outcome == "failed":
+        # Gateway/local failure is a request-level error even when no upstream
+        # was entered.  Upstream attribution still depends on the attempt fact.
+        return True, True, attempt == "started"
+    if attempt == "not_started":
+        return False, False, False
+    if outcome in ("local_capacity", "abandoned", "cancelled"):
+        # The client outcome is not an upstream error.  A possible earlier
+        # attempt still counts for request/quota conservation.
+        return True, False, False
+    return True, status_code >= 400, attempt == "started"
+
+
 # ---------------------------------------------------------------------------
 # Per-provider stats
 # ---------------------------------------------------------------------------
@@ -255,6 +292,10 @@ class MetricsCollector:
 
     # Client disconnects (mid-response)
     total_client_disconnects: int = 0
+    # Requests refused because a local process lane was full.  Separate from
+    # upstream errors: nothing reached the vendor for these.
+    total_local_capacity_refusals: int = 0
+    by_local_capacity_provider: dict[str, int] = field(default_factory=dict)
 
     # Gauge
     active_streams: int = 0
@@ -445,70 +486,88 @@ class MetricsCollector:
         cache_creation_tokens: int | None = None,
         reasoning_tokens: int | None = None,
         total_tokens: int | None = None,
+        count_request: bool = True,
+        count_error: bool | None = None,
+        attribute_upstream: bool = True,
     ) -> None:
-        """Record a completed proxy request."""
-        self.total_requests += 1
-        self.lifetime_total_requests += 1
-        is_error = status_code >= 400
-        if is_error:
-            self.total_errors += 1
-            self.lifetime_total_errors += 1
-        if is_stream:
-            self.total_streams += 1
+        """Record a completed proxy request.
 
-        self.by_model[model] = self.by_model.get(model, 0) + 1
-        self.by_source_provider[source] = self.by_source_provider.get(source, 0) + 1
-        # Use provider_name (e.g. "Argo Claude") when available,
-        # fall back to API type (e.g. "messages") for backward compat.
-        # A request that ended before a target was chosen (an early refusal or
-        # conversion error) has neither; keep it under one readable bucket
-        # instead of an empty key that would print as a nameless row.
-        target_key = provider_name or target or "unknown"
-        self.by_target_provider[target_key] = (
-            self.by_target_provider.get(target_key, 0) + 1
-        )
-        self.by_status_code[status_code] = self.by_status_code.get(status_code, 0) + 1
+        ``count_request`` and ``count_error`` control the request ledger.
+        ``attribute_upstream`` controls provider health attribution; it does
+        not itself assert failure.  Defaults preserve the historical behavior
+        for callers that do not classify an outcome.
+        """
+        if count_error is None:
+            count_error = status_code >= 400
+        is_error = count_error
+        if not count_request and not attribute_upstream:
+            return
+        if count_request:
+            self.total_requests += 1
+            self.lifetime_total_requests += 1
+            if is_error:
+                self.total_errors += 1
+                self.lifetime_total_errors += 1
+            if is_stream:
+                self.total_streams += 1
 
-        day_key = self._today_utc()
-        self._dirty_daily_days.add(day_key)
-        day_bucket = self._daily_bucket(day_key)
-        daily_model = model or "unknown"
-        self._bump_daily_requests(
-            day_bucket, daily_model, target_key, is_error=is_error
-        )
-        self._add_daily_tokens(
-            day_bucket,
-            daily_model,
-            target_key,
-            {
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "cache_read_tokens": cache_read_tokens,
-                "cache_creation_tokens": cache_creation_tokens,
-                "reasoning_tokens": reasoning_tokens,
-                "total_tokens": total_tokens,
-            },
-        )
+            self.by_model[model] = self.by_model.get(model, 0) + 1
+            self.by_source_provider[source] = self.by_source_provider.get(source, 0) + 1
+            # Use provider_name (e.g. "Argo Claude") when available,
+            # fall back to API type (e.g. "messages") for backward compat.
+            # A request that ended before a target was chosen (an early refusal or
+            # conversion error) has neither; keep it under one readable bucket
+            # instead of an empty key that would print as a nameless row.
+            target_key = provider_name or target or "unknown"
+            self.by_target_provider[target_key] = (
+                self.by_target_provider.get(target_key, 0) + 1
+            )
+            self.by_status_code[status_code] = (
+                self.by_status_code.get(status_code, 0) + 1
+            )
 
-        self._accumulate_tokens(
-            model,
-            provider_name,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cache_read_tokens=cache_read_tokens,
-            cache_creation_tokens=cache_creation_tokens,
-            reasoning_tokens=reasoning_tokens,
-            total_tokens=total_tokens,
-        )
+            day_key = self._today_utc()
+            self._dirty_daily_days.add(day_key)
+            day_bucket = self._daily_bucket(day_key)
+            daily_model = model or "unknown"
+            self._bump_daily_requests(
+                day_bucket, daily_model, target_key, is_error=is_error
+            )
+            self._add_daily_tokens(
+                day_bucket,
+                daily_model,
+                target_key,
+                {
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "cache_read_tokens": cache_read_tokens,
+                    "cache_creation_tokens": cache_creation_tokens,
+                    "reasoning_tokens": reasoning_tokens,
+                    "total_tokens": total_tokens,
+                },
+            )
 
-        self._window.record(duration_ms, is_error=is_error)
-        self._record_monitor_minute(duration_ms, is_error=is_error)
+            self._accumulate_tokens(
+                model,
+                provider_name,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cache_read_tokens=cache_read_tokens,
+                cache_creation_tokens=cache_creation_tokens,
+                reasoning_tokens=reasoning_tokens,
+                total_tokens=total_tokens,
+            )
 
-        # Per-provider stats (use provider_name if available, fall back to target)
-        pname = provider_name or target
-        self._get_provider_stats(pname).record(
-            duration_ms, is_error=is_error, error_detail=error_detail
-        )
+            self._window.record(duration_ms, is_error=is_error)
+            self._record_monitor_minute(duration_ms, is_error=is_error)
+
+        # Provider health is upstream attribution, not request-level failure.
+        # Unknown or unstarted attempts never create a health sample.
+        if attribute_upstream:
+            pname = provider_name or target
+            self._get_provider_stats(pname).record(
+                duration_ms, is_error=is_error, error_detail=error_detail
+            )
 
     def _record_monitor_minute(self, duration_ms: float, *, is_error: bool) -> None:
         """Add one request to the current UTC minute's monitor bucket."""
@@ -598,6 +657,19 @@ class MetricsCollector:
         """Record a client disconnect during response delivery."""
         self.total_client_disconnects += 1
 
+    def record_local_capacity(self, provider: str) -> None:
+        """Record one request refused by a local process lane's capacity.
+
+        This is not an upstream error: the request never left the gateway, so
+        it must not move the upstream error counters or health ladders.  It is
+        a separate count, kept per provider.
+        """
+        self.total_local_capacity_refusals += 1
+        key = str(provider or "local")[:64]
+        self.by_local_capacity_provider[key] = (
+            self.by_local_capacity_provider.get(key, 0) + 1
+        )
+
     def record_usage(
         self,
         *,
@@ -663,6 +735,8 @@ class MetricsCollector:
             "total_errors": self.total_errors,
             "total_streams": self.total_streams,
             "total_client_disconnects": self.total_client_disconnects,
+            "total_local_capacity_refusals": self.total_local_capacity_refusals,
+            "by_local_capacity_provider": dict(self.by_local_capacity_provider),
             "lifetime_total_requests": self.lifetime_total_requests,
             "lifetime_total_errors": self.lifetime_total_errors,
             "by_model": dict(self.by_model),
@@ -687,6 +761,12 @@ class MetricsCollector:
         self.total_errors = data.get("total_errors", 0)
         self.total_streams = data.get("total_streams", 0)
         self.total_client_disconnects = data.get("total_client_disconnects", 0)
+        self.total_local_capacity_refusals = data.get(
+            "total_local_capacity_refusals", 0
+        )
+        self.by_local_capacity_provider = dict(
+            data.get("by_local_capacity_provider", {})
+        )
         self.lifetime_total_requests = data.get(
             "lifetime_total_requests", self.total_requests
         )
@@ -956,6 +1036,8 @@ class MetricsCollector:
         total_tokens = _merge_int("total_tokens")
         by_model_tokens = _merge_token_dict("by_model_tokens")
         by_provider_tokens = _merge_token_dict("by_provider_tokens")
+        local_capacity = _merge_int("total_local_capacity_refusals")
+        by_local_capacity_provider = _merge_dict("by_local_capacity_provider")
 
         # by_status_code uses int keys, same merge pattern
         b_status: dict[int, int] = {
@@ -985,6 +1067,8 @@ class MetricsCollector:
         self.total_tokens = total_tokens
         self.by_model_tokens = by_model_tokens
         self.by_provider_tokens = by_provider_tokens
+        self.total_local_capacity_refusals = local_capacity
+        self.by_local_capacity_provider = by_local_capacity_provider
 
         # Lifetime counters: take the max — they must never decrease
         self.lifetime_total_requests = max(
@@ -1011,6 +1095,8 @@ class MetricsCollector:
             "total_errors": self.total_errors,
             "total_streams": self.total_streams,
             "total_client_disconnects": self.total_client_disconnects,
+            "total_local_capacity_refusals": self.total_local_capacity_refusals,
+            "by_local_capacity_provider": dict(self.by_local_capacity_provider),
             "lifetime_total_requests": self.lifetime_total_requests,
             "lifetime_total_errors": self.lifetime_total_errors,
             "error_rate": error_rate,
@@ -1050,6 +1136,8 @@ class _RebuildAccumulator:
         "by_source",
         "by_target",
         "by_status",
+        "local_capacity",
+        "by_local_capacity_provider",
         "_tmp",
     )
 
@@ -1061,13 +1149,45 @@ class _RebuildAccumulator:
         self.by_source: dict[str, int] = {}
         self.by_target: dict[str, int] = {}
         self.by_status: dict[int, int] = {}
+        self.local_capacity = 0
+        self.by_local_capacity_provider: dict[str, int] = {}
         self._tmp = MetricsCollector()
 
+    @staticmethod
+    def _profile(row: dict) -> Mapping[str, Any]:
+        raw = row.get("profile")
+        if isinstance(raw, Mapping):
+            return raw
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, ValueError):
+                return {}
+            return parsed if isinstance(parsed, Mapping) else {}
+        return {}
+
     def add(self, row: dict) -> None:
-        """Fold one log row into the counters."""
-        self.total_requests += 1
+        """Fold one log row into the request and upstream ledgers."""
+        profile = self._profile(row)
         status = row.get("status_code", 200)
-        if status >= 400:
+        outcome = profile.get("request_outcome", "normal")
+        if outcome == "local_capacity":
+            facts = profile.get("local_capacity")
+            provider = "local"
+            if isinstance(facts, Mapping):
+                provider = str(facts.get("provider") or "local")
+            self.local_capacity += 1
+            self.by_local_capacity_provider[provider] = (
+                self.by_local_capacity_provider.get(provider, 0) + 1
+            )
+
+        count_request, count_error, _attribute_upstream = request_accounting(
+            profile, status
+        )
+        if not count_request:
+            return
+        self.total_requests += 1
+        if count_error:
             self.total_errors += 1
         if row.get("is_stream"):
             self.total_streams += 1
@@ -1101,6 +1221,8 @@ class _RebuildAccumulator:
         target.total_errors = self.total_errors
         target.total_streams = self.total_streams
         target.total_client_disconnects = 0
+        target.total_local_capacity_refusals = self.local_capacity
+        target.by_local_capacity_provider = dict(self.by_local_capacity_provider)
         target.by_model = self.by_model
         target.by_source_provider = self.by_source
         target.by_target_provider = self.by_target

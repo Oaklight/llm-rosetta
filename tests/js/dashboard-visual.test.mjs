@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -54,14 +55,14 @@ test('the activity heatmap renders daily cells with metric and legend controls',
   assert.match(CSS, /grid-template-columns:repeat\(var\(--heatmap-weeks, 52\)/);
   assert.match(JS, /api\.get\('\/admin\/api\/metrics\/activity\?days=' \+ ACTIVITY_DAYS\)/);
   assert.match(JS, /api\.get\('\/admin\/api\/token-usage\?days=' \+ ACTIVITY_DAYS\)/);
-  assert.match(JS, /function _activityLevel\(value, max\)/);
-  assert.match(JS, /Math\.ceil\(4 \* Math\.sqrt\(value \/ max\)\)/);
-  assert.match(JS, /class="heatmap-cell" data-level=/);
+  assert.match(JS, /function _activityTint\(value, max\)/);
+  assert.equal((JS.match(/bar\.style\.setProperty\('--activity-tint'/g) || []).length, 2);
+  assert.match(JS, /data-active style="--activity-tint:/);
   assert.match(JS, /class="heatmap-dows"/);
   assert.match(JS, /chart\.activityTip/);
   assert.match(JS, /chart\.activityTipTokens/);
   assert.match(JS, /function _tipBodyKey\(\)/);
-  assert.match(CSS, /\.heatmap-cell\[data-level="4"\]/);
+  assert.match(CSS, /\.heatmap-cell\[data-active\].*var\(--activity-tint\)/);
   assert.match(CSS, /\.heatmap-cell\.is-future/);
   assert.match(JS, /querySelectorAll\('\[data-activity-view\]'\)/);
 });
@@ -171,4 +172,18 @@ test('monitor ranges keep their own refresh cadence and cache the last series', 
   assert.match(JS, /if \(_monitorFetching\.has\(range\)\) return;/);
   assert.match(JS, /if \(cached\) _drawMonitorRange\(cached\.buckets/);
   assert.doesNotMatch(JS, /_monitorToken/);
+});
+
+test('activity tint is continuous, peak-relative, and distinguishes 3.3B from 6.8B', () => {
+  const source = JS.slice(JS.indexOf('function _activityTint('), JS.indexOf('function _heatmapLegendHtml('));
+  const tint = runInNewContext(source + '; _activityTint');
+  assert.equal(tint(0, 0), 0);
+  assert.equal(tint(0, 6.8e9), 0);
+  assert.equal(tint(NaN, 6.8e9), 0);
+  assert.equal(tint(6.8e9, 6.8e9), 80);
+  assert.ok(Math.abs(tint(3.3e9, 6.8e9) - (18 + 62 * (3.3 / 6.8))) < 1e-9);
+  assert.ok(tint(3.3e9, 6.8e9) < 50);
+  assert.ok(tint(3.4e9, 6.8e9) > tint(3.3e9, 6.8e9));
+  assert.equal(tint(33, 68), tint(3.3e9, 6.8e9));
+  assert.equal(tint(100, 68), 80);
 });

@@ -22,6 +22,7 @@ from llm_rosetta_gateway._vendor.httpserver import (
     JSONResponse,
     Response,
 )
+from .http_app import GatewayApp
 
 from ..middleware.auth import (
     AuthState,
@@ -351,11 +352,16 @@ def _install_lifecycle_hooks(app: App) -> None:
             return
         ttfb_ms = round((time.monotonic() - ctx.request_start) * 1000, 2)
         request.state.ttfb_ms = ttfb_ms
+        ctx.timing.ttfb_ms = ttfb_ms
 
     @app.on_response_completed
     async def _on_response_completed(request: Any, response: Any) -> None:
         ttfb_ms = getattr(request.state, "ttfb_ms", None)
         entry_id = getattr(request.state, "log_entry_id", None)
+        ctx = request_context_var.get()
+        if ctx is not None and ctx.timing.persisted:
+            # The stream's final write already carried it.
+            return
         if ttfb_ms is not None and entry_id is not None:
             request_log = getattr(request.app, "request_log", None)
             if request_log is not None:
@@ -666,11 +672,12 @@ async def create_app(
     )
     transports = _lane_transports(ext, transport, config.upstream_timeout, config)
 
-    app = App(
+    app = GatewayApp(
         max_body_size=ext.max_body_size
         if ext.max_body_size is not None
         else config.max_body_size,
         read_timeout=config.read_timeout,
+        dispatch_disconnect_on_eof=config.disconnect_on_eof,
     )
 
     # Expose the shim-source outcome to the admin API, and record the applied
@@ -681,6 +688,9 @@ async def create_app(
     # The config the app serves has this one home; a reload replaces it through
     # ``AdminContext.publish_config``.
     setattr(app, "gateway_config", config)
+    from ..connectivity import ConnectivityManager
+
+    setattr(app, "connectivity_manager", ConnectivityManager(on_status=logger.info))
     # What the lanes report about their allowance is this app's, and every
     # provider of every config it serves reports to it.
     lane_allowance = LaneAllowanceStore()
@@ -854,6 +864,33 @@ async def _record_startup_entries(app: Any, host: str, port: int) -> None:
     await OpsGatewayStartup(ctx, host, port, config).execute()
 
 
+def _connectivity_refusal(
+    config: Any, app: Any, socket: str | None, port: int
+) -> str | None:
+    """Return why exposure is refused, or ``None`` when it is allowed.
+
+    Args:
+        config: The served gateway config.
+        app: The built app, whose auth state answers whether the API needs keys.
+        socket: Unix socket path, when one is configured.
+        port: TCP port the server will bind.
+
+    Returns:
+        One sentence for the operator, or ``None`` when exposure is allowed.
+    """
+    from ..connectivity import exposure_refusal
+
+    auth_state = getattr(app, "auth_state", None)
+    has_keys = bool(auth_state is not None and auth_state._has_keys())
+    return exposure_refusal(
+        admin_password=getattr(config, "admin_password", None),
+        open_on_no_keys=bool(getattr(config, "open_on_no_keys", False)),
+        has_api_keys=has_keys,
+        socket=socket,
+        port=port,
+    )
+
+
 async def run_gateway(
     app: App,
     host: str,
@@ -877,6 +914,7 @@ async def run_gateway(
     persistence = getattr(app, "persistence", None)
     if persistence is not None:
         persistence.start_wal_task()
+        persistence.start_backup_task()
 
     logger.info(
         "Periodic cleanup armed (interval=%ds, initial_delay=%ds)",
@@ -913,9 +951,25 @@ async def run_gateway(
     if jobs is not None:
         await jobs.start()
 
+    manager = getattr(app, "connectivity_manager", None)
+    if manager is None:
+        from ..connectivity import ConnectivityManager
+
+        manager = ConnectivityManager(on_status=logger.info)
+        setattr(app, "connectivity_manager", manager)
+    scheme = "https" if ssl_context is not None else "http"
+    manager.configure(host=host, port=port, scheme=scheme, socket=socket)
+    connectivity_config = getattr(config, "connectivity", None)
+    if connectivity_config is not None and connectivity_config.enabled:
+        refusal = _connectivity_refusal(config, app, socket, port)
+        if refusal is not None:
+            raise ValueError(refusal)
     try:
+        if connectivity_config is not None and connectivity_config.enabled:
+            manager.start(connectivity_config)
         await app._serve(host, port, socket=socket, ssl_context=ssl_context)
     finally:
+        manager.stop()
         # Stop the worker before anything closes the store: a job in flight
         # releases itself back to the queue, which needs a live connection.
         if jobs is not None:

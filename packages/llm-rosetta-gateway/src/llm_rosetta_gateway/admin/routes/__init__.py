@@ -76,6 +76,7 @@ from .observability import (
     get_error_dump_ids,
     get_error_dumps,
     get_host_ip,
+    get_lane_capacity,
     get_metrics,
     get_metrics_activity,
     get_monitor_series,
@@ -157,6 +158,7 @@ def register_admin_routes(app: Any) -> None:
     register_config_routes(app)
     # Metrics (dashboard tab)
     app.route("/admin/api/metrics", methods=["GET"])(get_metrics)
+    app.route("/admin/api/capacity", methods=["GET"])(get_lane_capacity)
     app.route("/admin/api/metrics/activity", methods=["GET"])(
         _guard("dashboard", get_metrics_activity)
     )

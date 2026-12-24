@@ -105,6 +105,8 @@ function openSettings() {
   renderShimSources();
   // Sync the operator-only MCP settings: the fetch allowlist and exec bounds.
   renderMcpSettings();
+  // Sync the connectivity exposure status and stored section.
+  window.renderConnectivity?.();
 }
 
 /** Rewrite a duration <select>'s option labels in the current language. */

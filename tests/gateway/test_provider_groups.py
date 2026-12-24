@@ -576,16 +576,25 @@ class TestCredentialOwnerSelection:
         from llm_rosetta_gateway.config.core import _share_group_credentials
         from llm_rosetta_gateway.config.groups import GroupCompilation
 
-        def _minting(name: str) -> SimpleNamespace:
+        class _ExchangeA:
+            pass
+
+        class _ExchangeB:
+            pass
+
+        def _minting(name: str, exchange: Any) -> SimpleNamespace:
             return SimpleNamespace(
                 name=name,
                 keyless=False,
                 mints_credential=True,
-                auth_exchange=SimpleNamespace(),
+                auth_exchange=exchange(),
                 token_command=None,
             )
 
-        providers = {"g/a": _minting("g/a"), "g/b": _minting("g/b")}
+        providers = {
+            "g/a": _minting("g/a", _ExchangeA),
+            "g/b": _minting("g/b", _ExchangeB),
+        }
         compilation = GroupCompilation(
             credential_owners={"g": "g/a"},
             members={"g": ("g/a", "g/b")},
@@ -600,6 +609,29 @@ class TestCredentialOwnerSelection:
             )
 
         assert "different mechanisms" in str(caught.value)
+
+    def test_one_vendor_exchange_shared_across_its_leaves_is_one_mechanism(self):
+        """A vendor manifest attaches one exchange to every leaf (Argo/AskSage)."""
+        from types import SimpleNamespace
+        from typing import Any
+
+        from llm_rosetta_gateway.config.core import _credential_mechanism
+
+        class _VendorExchange:
+            pass
+
+        class _OtherExchange:
+            pass
+
+        def _pinfo(exchange: Any) -> Any:
+            return SimpleNamespace(auth_exchange=exchange, token_command=None)
+
+        assert _credential_mechanism(
+            _pinfo(_VendorExchange()), "vendor--chat"
+        ) == _credential_mechanism(_pinfo(_VendorExchange()), "vendor--messages")
+        assert _credential_mechanism(
+            _pinfo(_VendorExchange()), "vendor--chat"
+        ) != _credential_mechanism(_pinfo(_OtherExchange()), "vendor--chat")
 
     def test_mixed_keyless_and_credentialed_channels_are_refused(self, tmp_path: Path):
         document = {

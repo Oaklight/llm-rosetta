@@ -16,11 +16,7 @@ from typing import Any
 
 import pytest
 
-from llm_rosetta_gateway.admin.routes.config.payload import (
-    _provider_groups_payload,
-    _provider_groups_public_payload,
-    provider_groups_enabled,
-)
+from llm_rosetta_gateway.admin.routes.config.payload import _provider_groups_payload
 from llm_rosetta_gateway.admin.routes.config.provider_groups import (
     create_group_alias,
     delete_group_channel,
@@ -393,17 +389,10 @@ async def test_alias_adds_the_missing_lane_and_keeps_the_rest(tmp_path: Path):
     assert [lane.name for lane in route.providers] == ["argo/chat", "argo/resp"]
 
 
-def test_group_payload_is_hidden_unless_the_dev_gate_is_on(monkeypatch):
+def test_group_payload_is_visible_by_default():
+    """Groups are a released feature: no environment gate hides the card."""
     config = GatewayConfig(_group_document())
-    monkeypatch.delenv("LLM_ROSETTA_DEV_PROVIDER_GROUPS", raising=False)
-
-    assert provider_groups_enabled() is False
-    assert _provider_groups_public_payload(config) == {}
     assert "argo" in _provider_groups_payload(config)
-
-    monkeypatch.setenv("LLM_ROSETTA_DEV_PROVIDER_GROUPS", "1")
-    assert provider_groups_enabled() is True
-    assert "argo" in _provider_groups_public_payload(config)
 
 
 def test_group_payload_carries_status_and_no_secret():

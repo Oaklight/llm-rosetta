@@ -227,6 +227,12 @@ NUITKA_NOFOLLOW := \
 
 NUITKA_NOFOLLOW_FLAGS := $(foreach m,$(NUITKA_NOFOLLOW),--nofollow-import-to=$m)
 
+# C accelerators the standard library imports inside ``try/except ImportError``.
+# Nuitka does not follow such an import, so a binary without these flags runs the
+# pure-Python ``json`` (``json.decoder.c_scanstring is None``): measured on the
+# 0.14.3 production binary, JSON parse and dump held ~35% of the GIL time.
+NUITKA_ACCELERATORS := --include-module=_json --include-module=_bisect
+
 NUITKA_FLAGS = \
 	--standalone \
 	--onefile \
@@ -239,6 +245,7 @@ NUITKA_FLAGS = \
 	--no-deployment-flag=self-execution \
 	--include-package=llm_rosetta \
 	--include-package=llm_rosetta_gateway \
+	$(NUITKA_ACCELERATORS) \
 	--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
 	--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css=llm_rosetta_gateway/admin/css \
 	--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js=llm_rosetta_gateway/admin/js \
@@ -295,7 +302,8 @@ build-binary-musl:
 				--python-flag=no_warnings \
 				--no-deployment-flag=self-execution \
 				--include-package=llm_rosetta \
-	--include-package=llm_rosetta_gateway \
+				--include-package=llm_rosetta_gateway \
+				$(NUITKA_ACCELERATORS) \
 				--include-data-files=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/admin.html=llm_rosetta_gateway/admin/admin.html \
 				--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/css=llm_rosetta_gateway/admin/css \
 				--include-data-dir=packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js=llm_rosetta_gateway/admin/js \

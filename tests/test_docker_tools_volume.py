@@ -29,7 +29,11 @@ def _apk_packages(dockerfile: str) -> set[str]:
     packages: set[str] = set()
     for line in dockerfile.replace("\\\n", " ").splitlines():
         if "apk add" in line:
-            packages |= {w for w in line.split("apk add", 1)[1].split() if w[0] != "-"}
+            packages |= {
+                w.rstrip(";")
+                for w in line.split("apk add", 1)[1].split()
+                if w[0] != "-"
+            }
     return packages
 
 
@@ -43,6 +47,12 @@ def test_the_dockerfile_carries_the_library_the_musl_node_needs():
     # Measured: node of unofficial-builds exits 127 on this base without it
     # ("Error loading shared library libstdc++.so.6"); the package brings libgcc.
     assert "libstdc++" in _apk_packages(_read("docker/Dockerfile"))
+
+
+def test_the_binary_dockerfile_carries_that_library_too():
+    # The release image is the Nuitka binary on Alpine; `ext install-cli`
+    # installs the same musl Node.js into its /config/tools volume.
+    assert "libstdc++" in _apk_packages(_read("docker/Dockerfile.binary"))
 
 
 @pytest.mark.parametrize("path", WORKFLOWS)

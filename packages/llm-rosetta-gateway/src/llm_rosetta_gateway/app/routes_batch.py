@@ -48,10 +48,20 @@ from ..proxy.batch_relay import (
     resolve_batch_provider,
 )
 from ..proxy.batch_surfaces import Surface
-from ..proxy.errors import error_response_for_source
-from ..proxy.lifecycle import begin_typed, current_lifecycle, instrumented_handler
+from ..proxy.errors import (
+    error_response_for_source,
+    local_capacity_response,
+    note_local_capacity_refusal,
+)
+from ..proxy.lifecycle import (
+    begin_typed,
+    current_lifecycle,
+    instrumented_handler,
+    note_upstream_started,
+)
 from ..proxy.relay import relay_response
 from ..transport._base import (
+    LaneSaturatedError,
     ReadableBody,
     UpstreamConnectionError,
     UpstreamTimeoutError,
@@ -153,6 +163,10 @@ def _resolution_error(
 
 def _transport_failure(request_id: str, exc: Exception, surface: Surface) -> Response:
     source_format = _error_format(surface)
+    if isinstance(exc, LaneSaturatedError):
+        response = local_capacity_response(source_format, exc)
+        response.headers["x-request-id"] = request_id
+        return response
     if isinstance(exc, UpstreamTimeoutError):
         response = error_response_for_source(
             source_format, 504, f"Upstream timeout: {exc}", error_type="upstream_error"
@@ -185,6 +199,7 @@ async def _relay(
     status_code = 500
     error_detail: str | None = None
     try:
+        note_upstream_started()
         resp = await request.app.transport.send_raw(
             request.state.batch_provider.info,
             method,
@@ -197,6 +212,11 @@ async def _relay(
         if resp.is_error:
             error_detail = resp.error_text
         return relay_response(resp, request_id)
+    except LaneSaturatedError as exc:
+        status_code = 503
+        error_detail = str(exc)
+        note_local_capacity_refusal(ctx, request, exc)
+        return _transport_failure(request_id, exc, surface)
     except UpstreamConnectionError as exc:
         status_code = 504 if isinstance(exc, UpstreamTimeoutError) else 502
         error_detail = str(exc)
@@ -204,7 +224,11 @@ async def _relay(
     finally:
         if ctx is not None:
             ctx.note_result(status_code=status_code, error_detail=error_detail)
-            ctx.profile = {"batch_mode": "relay", "batch_job_id": job_id or ""}
+            ctx.profile = {
+                **(ctx.profile or {}),
+                "batch_mode": "relay",
+                "batch_job_id": job_id or "",
+            }
 
 
 async def _relay_stream(
@@ -223,9 +247,15 @@ async def _relay_stream(
     if ctx is not None:
         ctx.profile = {"batch_mode": "relay", "batch_job_id": job_id or ""}
     try:
+        note_upstream_started()
         stream: HttpRawStream = await request.app.transport.send_raw_streaming(
             request.state.batch_provider.info, method, url, extra_headers=extra_headers
         )
+    except LaneSaturatedError as exc:
+        if ctx is not None:
+            note_local_capacity_refusal(ctx, request, exc)
+            ctx.note_result(status_code=503, error_detail=str(exc))
+        return _transport_failure(request_id, exc, surface)
     except UpstreamConnectionError as exc:
         if ctx is not None:
             ctx.note_result(

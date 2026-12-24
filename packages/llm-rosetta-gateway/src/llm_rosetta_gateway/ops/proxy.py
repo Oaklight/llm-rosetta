@@ -24,6 +24,7 @@ from ..middleware.auth import api_key_context_var
 from ..middleware.request_context import request_context_var
 from ..routing.conversation import current_conversation
 from .base import OpsBase, OpsContext
+from ..observability.metrics import request_accounting
 
 
 class OpsProxyRequest(OpsBase):
@@ -56,6 +57,7 @@ class OpsProxyRequest(OpsBase):
         "upstream_model",
         "peer_ip",
         "forwarded_for",
+        "count_metrics",
         "_entry_id",
     )
 
@@ -80,6 +82,7 @@ class OpsProxyRequest(OpsBase):
         upstream_model: str | None = None,
         peer_ip: str | None = None,
         forwarded_for: str | None = None,
+        count_metrics: bool = True,
     ) -> None:
         super().__init__(ctx)
         self.model = model
@@ -99,6 +102,10 @@ class OpsProxyRequest(OpsBase):
         self.upstream_model = upstream_model
         self.peer_ip = peer_ip
         self.forwarded_for = forwarded_for
+        #: Whether this request belongs in the upstream request/error
+        #: counters.  A locally refused request is logged, but it is not
+        #: evidence about an upstream, so it stays out of those counters.
+        self.count_metrics = count_metrics
         self._entry_id: str | None = None
 
     @property
@@ -112,6 +119,9 @@ class OpsProxyRequest(OpsBase):
     async def _record(self, result: Any, *, error: BaseException | None = None) -> None:
         metrics = self._ctx.metrics
         if self.is_stream and metrics:
+            # The increment in the route is unconditional for a stream, so the
+            # decrement must be too; count_metrics only gates upstream
+            # request/error counters, not this in-flight gauge.
             metrics.active_streams -= 1
 
         # The chat leg fills ``profile["usage"]``; a non-chat handler holds its
@@ -129,17 +139,24 @@ class OpsProxyRequest(OpsBase):
         _output_tokens = _columns.get("output_tokens")
 
         if metrics:
-            metrics.record_request(
-                model=self.model,
-                source=self.source_provider,
-                target=self.target_provider,
-                status_code=self.status_code,
-                duration_ms=self.duration_ms,
-                is_stream=self.is_stream,
-                provider_name=self.provider_name,
-                error_detail=self.error_detail,
-                **_columns,
+            count_request, count_error, attribute_upstream = request_accounting(
+                self.profile, self.status_code
             )
+            if count_request or (self.count_metrics and attribute_upstream):
+                metrics.record_request(
+                    model=self.model,
+                    source=self.source_provider,
+                    target=self.target_provider,
+                    status_code=self.status_code,
+                    duration_ms=self.duration_ms,
+                    is_stream=self.is_stream,
+                    provider_name=self.provider_name,
+                    error_detail=self.error_detail,
+                    count_request=count_request,
+                    count_error=count_error,
+                    attribute_upstream=self.count_metrics and attribute_upstream,
+                    **_columns,
+                )
 
         await self._write_log_row(_columns)
 
@@ -204,6 +221,7 @@ async def record_proxy_request(
     upstream_model: str | None = None,
     peer_ip: str | None = None,
     forwarded_for: str | None = None,
+    count_metrics: bool = True,
 ) -> None:
     """Record one proxy request against the app's ops context.
 
@@ -239,5 +257,6 @@ async def record_proxy_request(
         upstream_model=upstream_model,
         peer_ip=peer_ip,
         forwarded_for=forwarded_for,
+        count_metrics=count_metrics,
     )
     await op.execute()
