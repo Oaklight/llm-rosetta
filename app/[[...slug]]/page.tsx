@@ -15,5 +15,5 @@ export function generateStaticParams(){return source.generateParams();}
 export async function generateMetadata({params}:{params:Promise<{slug?:string[]}>}){
  const page=source.getPage((await params).slug); if(!page) notFound();
  const site='LLM-Rosetta';
- return {title:(page.url==='/'||page.url==='')?site+' — '+(page.data.title||''):page.data.title+' | '+site,description:page.data.description||undefined};
+ return {title:(page.url==='/'||page.url==='')?site:page.data.title+' | '+site,description:page.data.description||undefined};
 }
