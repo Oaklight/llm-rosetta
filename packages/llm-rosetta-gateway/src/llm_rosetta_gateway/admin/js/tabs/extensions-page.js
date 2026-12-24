@@ -240,8 +240,9 @@ function _programHtml(extId, raw) {
   const program = programRow(raw);
   const used = Array.isArray(raw.used_by) ? raw.used_by : [];
   if (!used.length) return '';
+  const label = program.action === 'upgrade' ? t('ext.upgradeBtn') : t('ext.installBtn');
   const install = program.command && program.pinned
-    ? `<button type="button" class="btn btn-sm" onclick="installExtensionProgram(this, ${jsArg(extId)}, ${jsArg(program.name)}, ${jsArg(program.pinned)})">${esc(t('ext.installBtn'))}</button>`
+    ? `<button type="button" class="btn btn-sm" onclick="installExtensionProgram(this, ${jsArg(extId)}, ${jsArg(program.name)}, ${jsArg(program.pinned)})">${esc(label)}</button>`
     : '';
   return `<div class="ext-requires" data-status="${esc(program.status)}">`
     + `<span class="tag is-square ext-status ext-status-${esc(program.status)}">${esc(t('ext.status.' + program.status))}</span>`
