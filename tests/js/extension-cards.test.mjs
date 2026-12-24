@@ -58,6 +58,27 @@ test('a ready program has no command, and a program with no install has none eit
   assert.equal(programRow({ name: 'x', status: 'missing', install: null }).pinned, null);
 });
 
+test('the server names the action, and only install or upgrade count', () => {
+  const up = programRow({ name: 'x', status: 'ready', install_action: 'upgrade', install_command: CMD,
+    install: { version: '2.1.356' } });
+  assert.equal(up.action, 'upgrade');
+  assert.equal(up.status, 'ready'); // compatible: the card is not badged
+  assert.equal(up.command, CMD);
+  assert.equal(programRow({ name: 'x', install_action: 'install' }).action, 'install');
+  for (const bad of [undefined, null, '', 'downgrade', 'rm -rf', 7, {}]) {
+    assert.equal(programRow({ name: 'x', install_action: bad }).action, null);
+  }
+});
+
+test('an upgradeable ready program does not make its card need attention', () => {
+  assert.equal(cardStatus([{ status: 'ready', action: 'upgrade' }]), 'ready');
+});
+
+test('the Upgrade label exists in both languages', () => {
+  const src = readFileSync(I18N, 'utf8');
+  assert.equal((src.match(/'ext\.upgradeBtn'/g) || []).length, 2);
+});
+
 test('a card takes the worst status of its programs', () => {
   const rows = [{ status: 'ready' }, { status: 'too_old' }, { status: 'missing' }];
   assert.equal(cardStatus(rows), 'missing');
