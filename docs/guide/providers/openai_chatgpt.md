@@ -1,10 +1,10 @@
 ---
-title: OpenAI (ChatGPT plan)
+title: ChatGPT (plan)
 ---
 
-# OpenAI (ChatGPT plan)
+# ChatGPT (plan)
 
-The `openai_chatgpt--open_responses` shim serves the ChatGPT **plan** route:
+The `chatgpt--open_responses` shim serves the ChatGPT **plan** route:
 your Go/Plus/Pro allowance, not Platform API billing. It speaks the same
 [Open Responses](../api-standards.md) wire format as `openai--open_responses`, so a
 request converts exactly as any other Responses request does. What differs is
@@ -20,14 +20,16 @@ refuses.
 
 | Shim Name | Base Type | Default Base URL | Credentials |
 |:---|:---|:---|:---|
-| `openai_chatgpt--open_responses` | `open_responses` | `https://api.openai.com/v1` | none — signed in |
+| `chatgpt--open_responses` | `open_responses` | `https://api.openai.com/v1` | none — signed in |
 
-There is deliberately no `api_key_env`: the credential is minted by the vendor's
-own `auth.py` (`src/llm_rosetta_shim_contrib/providers/openai_chatgpt/auth.py`
-in [llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib),
-beside the vendor manifest; the vendor left core in [#1664](https://github.com/Oaklight/llm-rosetta/pull/1664)). An `api_key` beside an exchange that does not consume one is
-rejected at config load, because the two are alternative sources for one
-credential.
+There is deliberately no `api_key_env`: the credential is minted by the
+extension's own `auth.py`
+([`packages/chatgpt/auth.py`](https://github.com/Oaklight/llm-rosetta-ext-contrib/blob/main/packages/chatgpt/auth.py)),
+beside its manifest. The vendor left core in
+[#1664](https://github.com/Oaklight/llm-rosetta/pull/1664) and was renamed from
+`openai_chatgpt` to `chatgpt` in 0.14.2. An `api_key` beside an exchange that
+does not consume one is rejected at config load, because the two are
+alternative sources for one credential.
 
 ## Prerequisites
 
@@ -40,7 +42,7 @@ credential.
 
 ## Setup
 
-1. Add a provider whose type is `openai_chatgpt--open_responses`. No API key.
+1. Install the `chatgpt` extension and add a provider whose type is `chatgpt--open_responses`. No API key.
 2. Sign in (below). The provider reports “needs an interactive sign-in” until
    it has a record, and does not retry on every request while it is missing.
 3. Fetch the model list — the route answers `{models: [{slug, …}]}` rather than
@@ -49,10 +51,12 @@ credential.
 
 ```jsonc
 {
+  "extensions": { "sources": ["contrib"], "install": ["chatgpt"] },
   "providers": {
     "chatgpt": {
-      "type": "openai_chatgpt--open_responses",
-      "base_url": "https://api.openai.com/v1"
+      "type": "chatgpt--open_responses",
+      "base_url": "https://api.openai.com/v1",
+      "quota": { "probe": "chatgpt_twin" }
     }
   }
 }

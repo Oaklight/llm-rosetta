@@ -10,26 +10,25 @@ version number, so "which versions go together" has one answer: the same one.
 
 ## Version policy
 
-- **Lockstep until 1.0.** A release `v0.15.0` publishes `llm-rosetta 0.15.0`
-  and `llm-rosetta-gateway 0.15.0`. The release workflow refuses a tag whose
+- **Lockstep until 1.0.** A release `v0.14.3` publishes `llm-rosetta 0.14.3`
+  and `llm-rosetta-gateway 0.14.3`. The release workflow refuses a tag whose
   two `__version__` values disagree.
 - **Same-minor compatibility.** The gateway declares
-  `llm-rosetta>=0.14.0.dev0,<0.15`: core patch releases are accepted without a
-  new gateway, while a new core minor line requires a matching gateway release.
-  The `.dev0` lower bound exists so a dev pair on TestPyPI resolves; the final
-  `0.14.0` release drops it (`>=0.14.0,<0.15`), so a released gateway cannot
-  pull a development core from PyPI.
-- **Dev builds** (`0.14.0.devN`) go to TestPyPI. Install both packages by exact
-  version, because the `gateway` extra does not pin its pair:
+  `llm-rosetta>=0.14.1.dev0,<0.15`: core patch releases in the 0.14 line are
+  accepted without a new gateway, while a new core minor line requires a
+  matching gateway release. The `.dev0` lower bound lets a dev pair on TestPyPI
+  resolve; a released gateway still refuses a core from another minor line.
+- **Dev builds** go to TestPyPI. Install both packages by exact version,
+  because the `gateway` extra does not pin its pair:
 
   ```bash
   pip install --index-url https://test.pypi.org/simple/ \
     --extra-index-url https://pypi.org/simple/ \
-    llm-rosetta==0.14.0.devN llm-rosetta-gateway==0.14.0.devN
+    llm-rosetta==0.14.3.devN llm-rosetta-gateway==0.14.3.devN
   ```
 
   A Docker image built for one is tagged with that pre-release version
-  (`0.14.0.devN-dev`; `:dev` follows the newest). They are for testing the
+  (`0.14.3.devN-dev`; `:dev` follows the newest). They are for testing the
   release line, not for production.
 
 ## 0.14.0: the ROOT layout
@@ -44,7 +43,7 @@ The image installs both packages at the same version, so upgrading the image
 upgrades the core with it — there is no second step.
 
 ```bash
-docker pull oaklight/llm-rosetta-gateway:0.15.0-python
+docker pull oaklight/llm-rosetta-gateway:0.14.3-python
 docker compose pull && docker compose up -d
 ```
 
@@ -74,12 +73,12 @@ conflict instead of producing a pair that was never tested.
 
 ```bash
 llm-rosetta-gateway --version
-# llm-rosetta-gateway 0.15.0 (llm-rosetta 0.15.0)
+# llm-rosetta-gateway 0.14.3 (llm-rosetta 0.14.3)
 ```
 
 ```bash
 curl -s http://localhost:8765/health | jq .versions
-# {"gateway": "0.15.0", "core": "0.15.0"}
+# {"gateway": "0.14.3", "core": "0.14.3"}
 ```
 
 The startup banner prints the same pair, and **Settings** in the admin panel
@@ -91,7 +90,7 @@ shows the gateway version — with `· core v…` appended when the two differ.
   core with an older gateway:
 
   ```bash
-  pip install "llm-rosetta-gateway==0.14.0" "llm-rosetta==0.14.0"
+  pip install "llm-rosetta-gateway==0.14.2" "llm-rosetta==0.14.2"
   ```
 
 - **Docker:** change the image tag back. The image carries both packages, so

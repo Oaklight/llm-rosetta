@@ -51,7 +51,9 @@ its login.
 ## Prerequisites
 
 - The official `claude` CLI on the gateway host's `PATH`, or an absolute path
-  in `cli_argv`. The lane was measured on 2.1.299.
+  in `cli_argv`. Extension `0.6.3` requires at least `2.1.299` and pins
+  `2.1.356`; the lane was measured on `2.1.299`. When the CLI is compatible but
+  older than the pinned version, the Extensions view offers **Upgrade**.
 - A signed-in CLI:
 
   ```bash

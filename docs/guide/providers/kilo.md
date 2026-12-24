@@ -10,7 +10,7 @@ the free pool sends none and offers only the models the upstream marks free.
 
 | Shim Name | Base Type | Default Base URL | Credentials | Ships in |
 |:---|:---|:---|:---|:---|
-| `kilo--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | `KILO_API_KEY` | core |
+| `kilo--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | `KILO_API_KEY` | `kilo` extension ([llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib)) |
 | `kilo_free--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | none (keyless) | [llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib) |
 
 ## Paid lane
@@ -20,8 +20,11 @@ refused at startup rather than sent upstream unauthenticated, and its model
 list is the whole catalogue the account can reach. Both shims declare
 `group_label: Kilo`, so the picker files them under one vendor.
 
+Declare the extension before using the shim:
+
 ```jsonc
 {
+  "extensions": { "sources": ["contrib"], "install": ["kilo"] },
   "providers": {
     "kilo": {
       "type": "kilo--chat_completions",
@@ -34,8 +37,8 @@ list is the whole catalogue the account can reach. Both shims declare
 ## Free pool
 
 `kilo_free--chat_completions` is keyless, carries `free_source: true`, and is
-published outside core because the pool belongs to the upstream and can change
-or close without notice. Declare the package before using the name:
+a separate extension because the pool belongs to the upstream and can change
+or close without notice. Declare it before using the name:
 
 ```jsonc
 {

@@ -106,18 +106,18 @@ The full system has three distinct component groups:
 
 ```text
 Converter layer (library)
-├── ConversionContext        — per-pipeline state carrier
-│   ├── get_bridge_state()   — export cross-turn data
-│   └── set_bridge_state()   — import previous turn data
-├── ProviderPassthroughEvent — IR opaque streaming event (no IR equivalent)
-└── ProviderPassthroughItem  — IR opaque non-stream item (no IR equivalent)
+  ConversionContext          per-pipeline state carrier
+    get_bridge_state()       export cross-turn data
+    set_bridge_state()       import previous turn data
+  ProviderPassthroughEvent   IR opaque streaming event (no IR equivalent)
+  ProviderPassthroughItem    IR opaque non-stream item (no IR equivalent)
 
 Gateway layer
-└── TurnBridge               — automatic cross-turn cache with TTL
-    ├── cache_from_context()  — extract after response pipeline
-    ├── inject_into_context() — inject before request pipeline
-    ├── cache_from_stream_event() — extract from streaming events
-    └── clear()
+  TurnBridge                 automatic cross-turn cache with TTL
+    cache_from_context()     extract after response pipeline
+    inject_into_context()    inject before request pipeline
+    cache_from_stream_event() extract from streaming events
+    clear()
 ```
 
 These components serve different purposes and do not overlap:

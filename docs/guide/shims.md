@@ -4,22 +4,23 @@ title: Provider Shims
 
 # Provider Shims
 
-LLM-Rosetta uses only four **converters** — one per API standard (OpenAI Chat, OpenAI Responses, Anthropic, Google). But the LLM ecosystem has many more *providers* (DeepSeek, xAI, Qwen, Moonshot, …) that follow one of those standards with minor variations.
+LLM-Rosetta has one **converter** per API standard: `chat_completions`, `open_responses`, `messages`, `google_generate`, `google_interactions` and the upstream-only `acp` lane. But the LLM ecosystem has many more *providers* (DeepSeek, xAI, Qwen, Moonshot, …) that follow one of those standards with minor variations.
 
 The **shim layer** bridges this gap. A shim is a lightweight identity card that declares which converter a provider uses, along with connection defaults and optional **transforms** that adapt request/response fields to match the provider's dialect.
 
 ## Architecture
 
-```text
-ProviderShim ("deepseek--chat_completions")
-├── name: "deepseek--chat_completions"
-├── model_type: "llm"                     → the capability category
-├── format: "chat_completions"            → selects the converter
-├── connection.base_url: "https://api.deepseek.com"
-├── connection.api_key_env: "DEEPSEEK_API_KEY"
-├── logo: "https://cdn.jsdelivr.net/..."
-├── post_ir_transforms: (strip_fields("n", "logit_bias", "seed"),)
-└── pre_ir_transforms: ()
+```yaml
+name: deepseek--chat_completions
+model_type: llm                  # the capability category
+format: chat_completions         # selects the converter
+connection:
+  base_url: https://api.deepseek.com
+  api_key_env: DEEPSEEK_API_KEY
+logo: https://cdn.jsdelivr.net/...
+post_ir_transforms:
+  - strip_fields("n", "logit_bias", "seed")
+pre_ir_transforms: []
 ```
 
 - **ProviderShim** — provider identity: name, model type, wire format, default URL, default API key env var, logo URL, and optional transforms.
@@ -36,13 +37,13 @@ accepts.
 
 ```text
 <vendor>/
-├── provider.yaml            # vendor manifest, never a leaf
-├── auth.py                  # optional: the vendor's credential exchange
-├── quota.py                 # optional: probes shared by every type
-└── [<lane>/]                # optional: named instances of one vendor
-    └── <type>/              # llm | embeddings | rerank | decisions
-        └── [<format>/]      # only when the type holds more than one lane
-            └── provider.yaml
+  provider.yaml            # vendor manifest, never a leaf
+  auth.py                  # optional: the vendor's credential exchange
+  quota.py                 # optional: probes shared by every type
+  <lane>/                  # optional: named instances of one vendor
+    <type>/                # llm | embeddings | rerank | decisions
+      <format>/            # only when the type holds more than one lane
+        provider.yaml
 ```
 
 1. **A lane level exists only for a vendor with several named instances** —
@@ -65,23 +66,22 @@ The built-in tree, in that shape:
 
 ```text
 packages/llm-rosetta/src/llm_rosetta/shims/builtin/
-├── __init__.py
-├── anthropic/
-│   └── llm/provider.yaml        # one lane: the type directory holds the leaf
-├── deepseek/
-│   ├── provider.yaml            # vendor manifest: the shared credential
-│   ├── quota.py                 # vendor-level probe, every type shares it
-│   └── llm/
-│       ├── chat_completions/    # provider.yaml + transforms.py
-│       └── open_responses/      # provider.yaml + transforms.py
-├── openai/
-│   ├── provider.yaml            # vendor manifest: the shared credential
-│   ├── llm/
-│   │   ├── chat_completions/    # provider.yaml + transforms.py
-│   │   └── open_responses/      # provider.yaml + transforms.py
-│   ├── embeddings/provider.yaml
-│   └── decisions/provider.yaml
-└── ...
+  __init__.py
+  anthropic/
+    llm/provider.yaml        # one lane: the type directory holds the leaf
+  deepseek/
+    provider.yaml            # vendor manifest: the shared credential
+    quota.py                 # vendor-level probe, every type shares it
+    llm/
+      chat_completions/      # provider.yaml + transforms.py
+      open_responses/        # provider.yaml + transforms.py
+  openai/
+    provider.yaml            # vendor manifest: the shared credential
+    llm/
+      chat_completions/      # provider.yaml + transforms.py
+      open_responses/        # provider.yaml + transforms.py
+    embeddings/provider.yaml
+    decisions/provider.yaml
 ```
 
 **The file rule.** The gateway reads four names and nothing else:
@@ -291,8 +291,8 @@ exchange needs no scheduling of its own. When `credential()` raises
 instead of failing upstream on every request, and it is not retried on the seed
 pass.
 
-The shipped reference implementation is the OpenAI plan route's
-`openai_chatgpt/auth.py` (issue
+The shipped reference implementation is the ChatGPT plan route's
+`chatgpt/auth.py` (issue
 [#1057](https://github.com/Oaklight/llm-rosetta/issues/1057)): dynamic client
 registration, PKCE, a loopback callback, ID-token verification against the
 discovery JWKS, a `0600` credential record written atomically under an exclusive

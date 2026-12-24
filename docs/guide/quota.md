@@ -63,8 +63,10 @@ never demotes.
 
 | Probe | Endpoint | Credential | Shipped in |
 |:---|:---|:---|:---|
-| `opencode_go` | `{base_url}/usage` on `/zen/go/v1` | the Go key, as `Authorization: Bearer` | `providers/opencode/quota.py` |
-| `openai_codex` | `https://chatgpt.com/backend-api/wham/usage` | the plan's access token, plus `chatgpt-account-id` from its JWT claim | `providers/openai/quota.py` |
+| `opencode_go` | `{base_url}/usage` on `/zen/go/v1` | the Go key, as `Authorization: Bearer` | the `opencode` extension (`quota.py`) |
+| `openai_codex` | `https://chatgpt.com/backend-api/wham/usage` | the plan's access token, plus `chatgpt-account-id` from its JWT claim | the `chatgpt` extension (`quota.py`) |
+| `chatgpt_twin` | `https://chatgpt.com/backend-api/wham/usage` | the Codex app's sign-in to the same account (advisory) | the `chatgpt` extension (`quota.py`) |
+| `deepseek` | `https://api.deepseek.com/user/balance` | the API key | `shims/builtin/deepseek/quota.py` |
 
 The Zen lane (`/zen/v1`) has no keyed usage endpoint; asking for its quota
 reports that instead of probing a URL that 404s. A pay-as-you-go balance is a
@@ -80,7 +82,7 @@ quota:
   interval: 300
 ```
 
-`opencode_go` is implemented in `providers/opencode/quota.py`, which the shim
+`opencode_go` is implemented in the `opencode` extension's `quota.py`, which the shim
 loader executes once for the group and attaches to every OpenCode leaf shim;
 the declaration only names it. A provider that needs its own vendor forces a
 probe by name and URL:

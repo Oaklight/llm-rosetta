@@ -8,16 +8,26 @@ title: Architecture Guide
 
 LLM-Rosetta uses a hub-and-spoke architecture where each converter handles bidirectional conversion between a specific API format and the shared IR (Intermediate Representation).
 
+```mermaid
+flowchart LR
+    A[Chat Completions] <--> IR[Intermediate Representation]
+    B[Open Responses] <--> IR
+    C[Messages] <--> IR
+    D[Google generateContent] <--> IR
+    E[Google Interactions] <--> IR
+    IR <--> F[Embeddings, rerank and decision converters]
+```
+
 Every chat converter lives under `packages/llm-rosetta/src/llm_rosetta/converters/llm/<name>/`; embedding, rerank and decision converters live under `converters/embeddings/`, `converters/rerank/` and `converters/decisions/`. All extend `BaseConverter`. The base class uses a **composition pattern** — subclasses declare ops classes for each concern:
 
-```
+```text
 converters/llm/<name>/
-├── converter.py      # Main converter class (extends BaseConverter)
-├── content_ops.py    # Content part conversion (text, images, refusal, etc.)
-├── message_ops.py    # Message-level conversion (roles, multi-turn)
-├── tool_ops.py       # Tool definitions, tool calls, tool results
-├── config_ops.py     # Request config (temperature, top_p, stream options)
-└── _constants.py     # Format-specific constants
+  converter.py      # Main converter class (extends BaseConverter)
+  content_ops.py    # Content part conversion (text, images, refusal, etc.)
+  message_ops.py    # Message-level conversion (roles, multi-turn)
+  tool_ops.py       # Tool definitions, tool calls, tool results
+  config_ops.py     # Request config (temperature, top_p, stream options)
+  _constants.py     # Format-specific constants
 ```
 
 ### Where to Put New Code
@@ -343,12 +353,12 @@ Run `make test` to execute the full suite (excluding integration tests that requ
 
 ### OpsBase Protocol
 
-```
-Route handler → constructs Ops subclass → calls execute()
-                                            ├── _run()        (business logic)
-                                            └── _record()     (audit recording)
-                                                 ├── _message()  (human summary)
-                                                 └── _details()  (structured metadata)
+```text
+Route handler -> constructs Ops subclass -> calls execute()
+  execute() -> _run()       business logic
+  execute() -> _record()    audit recording
+    _record() -> _message() human summary
+    _record() -> _details() structured metadata
 ```
 
 `execute()` runs the operation via `_run()`, then records the result via
@@ -414,10 +424,10 @@ format.  The credential and the session id are keyed on the *converted*
 request, because their fingerprints are taken from IR messages.  So the layer
 keeps one context per request and runs two chains against it:
 
-```
-request ──→ GatewayConfig.resolve(ctx)     provider chosen (before conversion)
-            pipeline.ir_request            body converted to IR
-        ──→ _apply_request_stages(ctx)     credential and session id (after)
+```text
+request -> GatewayConfig.resolve(ctx)   provider chosen (before conversion)
+        -> pipeline.ir_request          body converted to IR
+        -> _apply_request_stages(ctx)   credential and session id (after)
 ```
 
 `SelectionContext` is created at the edge of the gateway and filled stage by

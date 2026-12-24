@@ -251,7 +251,7 @@ the migration command rewrites them:
 | Vendor | Shim names | Why it left core |
 |--------|------------|------------------|
 | `opencode` | `opencode--chat_completions`, `opencode--messages`, `opencode--open_responses` (quota probe `opencode_go`) | subscription lane |
-| `openai_chatgpt` | `openai_chatgpt--open_responses` (quota probe `openai_codex`) | OAuth (Sign in with ChatGPT) |
+| `chatgpt` (formerly `openai_chatgpt`) | `chatgpt--open_responses` (quota probe `openai_codex`) | OAuth (Sign in with ChatGPT) |
 | `antigravity` | `antigravity--acp` | agent CLI lane |
 | `kilo`, `openrouter`, `groq`, `nvidia`, `siliconflow`, `modelscope` | `kilo--chat_completions`; `openrouter--chat_completions`, `--messages`, `--open_responses`, `--rerank`; `groq--chat_completions`; `nvidia--chat_completions`; `siliconflow--chat_completions`, `--embedding`, `--rerank`; `modelscope--chat_completions` | aggregators and hosted endpoints |
 | `zhipu`, `zai`, `xai`, `qwen`, `moonshot`, `volcengine` | `zhipu--chat_completions`, `zhipu--embedding`, `--rerank`; `zai--chat_completions`, `--messages`, `--embedding`, `--rerank`; `xai--chat_completions`; `qwen--chat_completions`; `moonshot--chat_completions`; `volcengine--chat_completions`, `--open_responses`, `--embedding` | model makers that start in contrib and are eligible for promotion |
@@ -265,7 +265,7 @@ is retired now. Declare `extensions.install: ["<vendor>"]` yourself, or run
 `llm-rosetta ext install <vendor>`. A disabled provider's reference still
 counts for the scan, so a provider you turn back on finds the vendor once you
 have declared it. `quota.probe: openai_codex` on an `openai--*` provider
-resolves against the probe `openai_chatgpt` now ships, once installed. With
+resolves against the probe the `chatgpt` extension ships, once installed. With
 no declared install the gateway logs one WARNING per apply naming every
 referenced vendor that is not registered, where it is published, and the
 install command or `extensions.install` entry that resolves it — and suggests

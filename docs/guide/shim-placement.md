@@ -24,7 +24,7 @@ A shim belongs in core only when both of these hold:
 Everything else lives in a source repository permanently:
 
 - OAuth and subscription lanes (OpenCode, OpenDesign, Codex /
-  `openai_chatgpt`, Gemini and Claude plans);
+  `chatgpt`, Gemini and Claude plans);
 - aggregators and free endpoints (Kilo, OpenRouter, Groq, NVIDIA, SiliconFlow,
   ModelScope, the free tier);
 - Antigravity.
@@ -105,7 +105,7 @@ The placement decided on 2026-11-21:
 |-------|---------|
 | Core | `openai`, `anthropic`, `google`, `deepseek`; the format references `cohere`, `jina`, `voyage` (embeddings and rerank) and `typesafe` (decisions), kept because core's tests and conformance need one real vendor per format |
 | Contrib, `stable`, eligible for promotion | `minimax`, `zhipu` / `zai`, `xai`, `qwen`, `moonshot`, `volcengine` |
-| Contrib, permanently | `opencode`, `openai_chatgpt` (with the `openai_codex` probe), `antigravity`, `kilo`, `openrouter`, `groq`, `nvidia`, `siliconflow`, `modelscope`, the free-tier vendors, `opendesign` |
+| Contrib, permanently | `opencode`, `chatgpt` (with the `openai_codex` probe), `antigravity`, `kilo`, `openrouter`, `groq`, `nvidia`, `siliconflow`, `modelscope`, the free-tier vendors, `opendesign` |
 | Contrib, new, starting at `experimental` | `mistral` |
 | Argonne | `alcf`, `argo`, `asksage` |
 

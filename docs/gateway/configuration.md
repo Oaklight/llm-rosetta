@@ -828,6 +828,38 @@ format native to each API standard:
 
 When no keys are configured, behavior depends on `open_on_no_keys` (default: `false` — all `/v1/*` requests are blocked).
 
+## Outbound Connectivity { #outbound-connectivity }
+
+The gateway can publish its own listener through a tunnel. Exposure is off
+unless the top-level `connectivity` section selects a provider:
+
+```jsonc
+{
+  "connectivity": {
+    "provider": "cloudflare_auth",   // cloudflare_quick | cloudflare_auth | reverse_tunnel
+    "fallback": false,
+    "options": {
+      "token_file": "/run/secrets/cf-tunnel-token",
+      "hostname": "llm.example.com"
+    }
+  }
+}
+```
+
+`cloudflare_quick` needs no account and prints a temporary `trycloudflare.com`
+URL; `cloudflare_auth` uses a named tunnel and a fixed hostname;
+`reverse_tunnel` relays through an ingress reachable from the gateway. Provider
+options live under `options`, so a new provider adds keys without a schema
+change. `serve --connectivity <provider>` overrides the file.
+
+Exposure reaches the admin panel as well as the API, so it is refused unless
+`server.admin_password` is strong (at least 12 characters, with upper case,
+lower case, a digit and a symbol), API authentication is required
+(`open_on_no_keys: false` with at least one key), and the listener is TCP on a
+fixed port. The admin panel starts and stops the exposure and shows its status.
+`llm-rosetta gateway connectivity install-cloudflared` installs the pinned
+`cloudflared` binary ([CLI](cli.md#connectivity-install-cloudflared)).
+
 ## Admin Panel Security
 
 ### `admin_password`

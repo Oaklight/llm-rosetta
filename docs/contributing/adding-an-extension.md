@@ -39,17 +39,17 @@ The sample tree is rendered from the template folders in `llm_rosetta/authoring/
 
 A vendor directory carries a manifest, every leaf sits under a model-type directory, and the format level appears only when a type holds more than one lane. In an extension the folder is the one vendor:
 
-```
-<extension>/                 provider.yaml is the vendor manifest, never a leaf
-├── auth.py                  optional, the credential exchange of every lane
-├── quota.py                 optional
-└── [<lane>/]                optional: named instances of one vendor
-    └── <type>/              llm | embeddings | rerank | decisions
-        └── [<format>/]      only when that type holds more than one lane
-            ├── provider.yaml
-            ├── transforms.py
-            ├── auth.py
-            └── quota.py
+```text
+<extension>/              provider.yaml is the vendor manifest, never a leaf
+  auth.py                 optional, the credential exchange of every lane
+  quota.py                optional
+  <lane>/                 optional: named instances of one vendor
+    <type>/               llm | embeddings | rerank | decisions
+      <format>/           only when that type holds more than one lane
+        provider.yaml
+        transforms.py
+        auth.py
+        quota.py
 ```
 
 The rules, in short: a vendor directory is never a leaf; a type directory is always present, even for one lane; a format directory appears only beside a second lane of that type. The file allow-list and the reasons are in `llm_rosetta/authoring/_shim_template/README_en.md`, which is the single source of truth for a shim's shape. Sidecars import `llm_rosetta` only through `llm_rosetta.contracts` ([What a shim may import](../guide/shims.md#what-a-shim-may-import)).

@@ -10,17 +10,17 @@ Extensions replace the 0.13 plugin mechanisms. The `llm_rosetta.shim_providers` 
 
 ## The folder
 
-```
-acme/                         # the extension id; imported as llm_rosetta_ext.acme
-├── plugin.yaml               # the manifest, read before any code is imported
-├── pyproject.toml            # packaging; the folder is itself the package
-├── README.md
-├── __init__.py
-├── provider.yaml             # vendor manifest        (shims kind)
-├── llm/chat_completions/provider.yaml                  (shims kind)
-├── transport/                # TRANSPORTS mapping      (transports kind)
-├── commands.py               # COMMANDS mapping        (commands kind)
-└── tests/
+```text
+acme/                   # the extension id; imported as llm_rosetta_ext.acme
+  plugin.yaml           # the manifest, read before any code is imported
+  pyproject.toml        # packaging; the folder is itself the package
+  README.md
+  __init__.py
+  provider.yaml         # vendor manifest              (shims kind)
+  llm/chat_completions/provider.yaml                  (shims kind)
+  transport/            # TRANSPORTS mapping          (transports kind)
+  commands.py           # COMMANDS mapping            (commands kind)
+  tests/
 ```
 
 `llm_rosetta_ext` is a PEP 420 namespace: it has no `__init__.py` and no distribution owns it, so any directory on `sys.path` can contribute a folder to it. Discovery reads directories and package metadata and imports no extension code.
@@ -158,7 +158,7 @@ external:
     minimum: "2.1.299"
     install:
       npm: "@anthropic-ai/claude-code"
-      version: "2.1.299"
+      version: "2.1.356"
   - name: agy
     check: ["agy", "--version"]
     install:
@@ -175,7 +175,7 @@ external:
 ```bash
 llm-rosetta ext install-cli claude          # as the user the gateway runs as, not root
 llm-rosetta ext install-cli claude --dry-run
-llm-rosetta ext doctor claude               # external claude: ok 2.1.299
+llm-rosetta ext doctor claude               # external claude: ok 2.1.356
 ```
 
 `install-cli` puts the program under `<tools>/<id>/`, where `<tools>` is `$LLM_ROSETTA_TOOLS_DIR`, else `tools` beside the extensions directory (`/config/tools` in the image):
@@ -188,14 +188,14 @@ llm-rosetta ext doctor claude               # external claude: ok 2.1.299
 | `<tools>/node/<version>/` | The Node.js (with its npm) that npm programs are installed with and run on |
 | `<tools>/<id>/.home/`, `<tools>/<id>/.npm-cache/` | npm's `HOME` and cache; nothing is written to the user's `$HOME` |
 
-A run at the pinned version changes nothing. A new pinned version replaces the old one. A wrong checksum, a failed download or npm run, an archive that holds a path outside its directory, or a program whose check does not pass leaves nothing installed and exits `1`. An npm package is checked by npm against the registry's integrity record; a release archive is checked against the SHA-256 in the manifest before it is unpacked. A program that comes from npm needs Node.js, and `install-cli` installs that too: a pinned Node.js (24.22.3, with the npm it bundles) goes into `<tools>/node/<version>/` first, and npm runs from there, so the image needs neither `node` nor `npm`. glibc and macOS builds come from nodejs.org; musl builds come from `unofficial-builds.nodejs.org`, which publishes a checksum list but no signature, so the SHA-256 of every build is pinned in the source and checked before unpacking. On Alpine, `node` needs the `libstdc++` package, which the image carries. A program that no longer starts after the image changed (for example its `node` cannot load) is `broken` in `ext doctor` and in the panel's Extensions view; running `install-cli` again repairs it. The panel's Extensions view has an **Install** button for the same thing: administrators only, it installs only the version the extension's manifest pins (the request carries just the program's name), one install per extension at a time, and each attempt is an `extension_cli_install` record in the ops log.
+A run at the pinned version changes nothing. A new pinned version replaces the old one. A wrong checksum, a failed download or npm run, an archive that holds a path outside its directory, or a program whose check does not pass leaves nothing installed and exits `1`. An npm package is checked by npm against the registry's integrity record; a release archive is checked against the SHA-256 in the manifest before it is unpacked. A program that comes from npm needs Node.js, and `install-cli` installs that too: a pinned Node.js (24.22.3, with the npm it bundles) goes into `<tools>/node/<version>/` first, and npm runs from there, so the image needs neither `node` nor `npm`. glibc and macOS builds come from nodejs.org; musl builds come from `unofficial-builds.nodejs.org`, which publishes a checksum list but no signature, so the SHA-256 of every build is pinned in the source and checked before unpacking. On Alpine, `node` needs the `libstdc++` package, which the image carries. A program that no longer starts after the image changed (for example its `node` cannot load) is `broken` in `ext doctor` and in the panel's Extensions view; running `install-cli` again repairs it. The panel's Extensions view has an **Install** button for the same thing: administrators only, it installs only the version the extension's manifest pins (the request carries just the program's name), one install per extension at a time, and each attempt is an `extension_cli_install` record in the ops log. When the installed program is compatible (at or above the manifest `minimum`) but older than the pinned version, the button says **Upgrade** instead; a newer program is never offered a downgrade, and the same path updates it.
 
 Pinned versions the shipped extensions declare:
 
 | Extension | Program | Source | Version | Platforms |
 |-----------|---------|--------|---------|-----------|
-| `claude` | `claude` | npm `@anthropic-ai/claude-code` | `2.1.299` | any npm supports (the musl build is chosen on Alpine) |
-| `antigravity` | `agy` | release archive `agy_cli_<platform>.tar.gz` | `1.5.15` | `linux_x64_musl`, `linux_arm64_musl` |
+| `claude` (extension `0.6.3`) | `claude` | npm `@anthropic-ai/claude-code` | `2.1.356` (minimum `2.1.299`) | any npm supports (the musl build is chosen on Alpine) |
+| `antigravity` (extension `0.5.9`) | `agy` | release archive `agy_cli_<platform>.tar.gz` | `1.5.15` | `linux_x64_musl`, `linux_arm64_musl` |
 
 ### Managing extensions from the admin panel { #managing-from-the-panel }
 

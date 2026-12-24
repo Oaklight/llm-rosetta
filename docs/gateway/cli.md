@@ -10,9 +10,9 @@ The `llm-rosetta` command is a dispatcher. Core owns two names, `ext` (manage ex
 
 | Command | Does |
 |---------|------|
-| `llm-rosetta gateway <verb>` | The gateway's verbs: `serve`, `init`, `add`, `configure`, `credential`, `password`, `db`, `usage`, `paths`, `migrate` |
+| `llm-rosetta gateway <verb>` | The gateway's verbs: `serve`, `update`, `init`, `add`, `configure`, `credential`, `password`, `key`, `db`, `usage`, `paths`, `connectivity`, `migrate`, `config` |
 | `llm-rosetta serve` | Shortcut for `llm-rosetta gateway serve` |
-| `llm-rosetta ext <verb>` | Extensions: `list`, `show`, `install`, `remove`, `update`, `doctor`, `new`, `check`, `migrate`; see [Extensions](../guide/extensions.md) |
+| `llm-rosetta ext <verb>` | Extensions: `list`, `show`, `search`, `install`, `remove`, `update`, `install-cli`, `doctor`, `new`, `check`, `migrate`; see [Extensions](../guide/extensions.md) |
 | `llm-rosetta <id> <verb>` | A command an installed extension adds |
 | `llm-rosetta-gateway [COMMAND]` | The gateway's own entry point; same verbs, and no command starts the server |
 
@@ -53,6 +53,7 @@ llm-rosetta-gateway [OPTIONS] [COMMAND]
 | `--socket`, `-S` PATH | Listen on a Unix domain socket instead of TCP |
 | `--tls-cert` PEM, `--tls-key` PEM | Serve TLS; each requires the other |
 | `--data-dir` DIR | Directory for `gateway.db` and other persistent data (overrides config) |
+| `--connectivity` PROVIDER | Expose the listener through `cloudflare_quick`, `cloudflare_auth`, `reverse_tunnel` or `none`; see [Configuration](configuration.md#outbound-connectivity) |
 
 After the banner, `serve` asks the package index once, in the background, and prints one line when a newer release exists: the version, and the upgrade for this installation — a pip command, the release binary's URL, or `docker pull`. It never installs anything. `server.update_check: false` turns the probe off (see [Configuration](configuration.md#update_check-and-self_update)).
 
@@ -183,6 +184,55 @@ llm-rosetta gateway paths --json
 ```
 
 See [Paths and the ROOT](paths.md).
+
+### `key <action>`
+
+Manage gateway API keys offline, against the same SQLite keystore the admin
+panel uses. The raw value is printed once; only its SHA-256 hash is stored.
+Restart a running gateway after a change.
+
+```bash
+llm-rosetta gateway key create --label local --allow-models "gpt-4o,claude-*" --rate-limit 60/m
+llm-rosetta gateway key list
+llm-rosetta gateway key rotate <id>
+llm-rosetta gateway key delete <id>
+```
+
+| Action | Does |
+|--------|------|
+| `create` | Mint a key. `--label`, `--allow-models` (`*` for every model), `--rate-limit` (for example `60/m`), `--manual-key`, `--json`. |
+| `list` | List keys without secrets; `--json` for scripts. |
+| `rotate <id>` | Replace a key's value and print the new one once. |
+| `delete <id>` | Delete a key by id. |
+
+All actions accept `--config` / `--data-dir`, which select the keystore.
+
+### `connectivity install-cloudflared`
+
+Download and verify the pinned `cloudflared` release used by the
+`cloudflare_quick` and `cloudflare_auth` exposure providers.
+
+```bash
+llm-rosetta gateway connectivity install-cloudflared --json
+```
+
+`--force` reinstalls even when the pinned build is already present; `--proxy`
+sets the download proxy. A running gateway is needed for `serve
+--connectivity`.
+
+### `config <action>`
+
+Machine-readable config access for scripts and the admin surface.
+
+```bash
+llm-rosetta gateway config show --json
+llm-rosetta gateway config apply --file patch.json --dry-run
+```
+
+`show` prints the served config and its derived references; `--filter` limits
+the output to entries whose name starts with a prefix. `apply` merges a JSON
+patch from `--file` (or stdin), after validation and a diff; `--dry-run` writes
+nothing, and `--replace` merges the patch onto an empty document.
 
 ### `ext`
 
