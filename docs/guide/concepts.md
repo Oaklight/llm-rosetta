@@ -13,12 +13,12 @@ With N LLM providers, direct conversion between every pair requires N×(N-1) con
 LLM-Rosetta introduces a central **Intermediate Representation (IR)** as the hub. Each provider only needs one converter to/from the IR, reducing the total to 2×N converters (8 for 4 providers).
 
 ```mermaid
-graph LR
+flowchart LR
     A["OpenAI Chat<br/><small>chat_completions</small>"] <--> IR["IR<br/><small>Hub</small>"]
     B["OpenAI Responses<br/><small>open_responses</small>"] <--> IR
-    C["Anthropic<br/><small>messages</small>"] <--> IR
-    D["Google GenAI<br/><small>google_generate</small>"] <--> IR
-    E["Google Interactions<br/><small>google_interactions</small>"] <--> IR
+    IR <--> C["Anthropic<br/><small>messages</small>"]
+    IR <--> D["Google GenAI<br/><small>google_generate</small>"]
+    IR <--> E["Google Interactions<br/><small>google_interactions</small>"]
 
     style IR fill:#f9a825,stroke:#f57f17,color:#000
 ```

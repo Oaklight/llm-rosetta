@@ -13,9 +13,9 @@ flowchart LR
     A[Chat Completions] <--> IR[Intermediate Representation]
     B[Open Responses] <--> IR
     C[Messages] <--> IR
-    D[Google generateContent] <--> IR
-    E[Google Interactions] <--> IR
-    IR <--> F[Embeddings, rerank and decision converters]
+    IR <--> D[Google generateContent]
+    IR <--> E[Google Interactions]
+    IR <--> F[Embeddings, rerank and decisions]
 ```
 
 Every chat converter lives under `packages/llm-rosetta/src/llm_rosetta/converters/llm/<name>/`; embedding, rerank and decision converters live under `converters/embeddings/`, `converters/rerank/` and `converters/decisions/`. All extend `BaseConverter`. The base class uses a **composition pattern** — subclasses declare ops classes for each concern:
