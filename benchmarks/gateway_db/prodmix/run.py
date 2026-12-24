@@ -39,6 +39,26 @@ def _ncpu(spec):
     return n
 
 
+def _nofile(pid):
+    """Soft and hard ``Max open files`` of a process, or ``None``."""
+    try:
+        for ln in open(f"/proc/{pid}/limits"):
+            if ln.startswith("Max open files"):
+                f = ln.split()
+                return [int(f[3]), int(f[4])]
+    except OSError:
+        pass
+    return None
+
+
+def _psi():
+    """First line of ``/proc/pressure/io``, or ``None`` where PSI is absent."""
+    try:
+        return open("/proc/pressure/io").read().split("\n")[0]
+    except OSError:
+        return None
+
+
 def _semantic(a, data, scratch, since):
     """Join persisted rows to the mock spec (``--semantic-check``); ``None`` when off."""
     if not a.semantic_check:
@@ -193,6 +213,7 @@ def main():
             raise SystemExit("gateway did not start; see " + scratch + "/gw.log")
         startup_s = round(time.time() - t_launch, 2)
         time.sleep(1.0)
+        psi0 = _psi()
         t_load = time.time()
         lg = subprocess.Popen(
             ts(a.aux_cpus)
@@ -230,6 +251,7 @@ def main():
             stdout=subprocess.PIPE,
             text=True,
         )
+        nofile = {"gateway": _nofile(gw.pid), "loadgen": _nofile(lg.pid)}
         time.sleep(a.warmup + 0.2)
         os.kill(gw.pid, signal.SIGUSR2)
         cpu0 = _cpu(gw.pid)
@@ -290,6 +312,8 @@ def main():
             db=st,
             accounting=acct,
             semantic=semantic,
+            nofile=nofile,
+            io_psi=[psi0, _psi()],
             startup_s=startup_s,
             shutdown_s=shutdown_s,
             per_request={
