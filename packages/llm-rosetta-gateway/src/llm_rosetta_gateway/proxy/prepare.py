@@ -349,6 +349,9 @@ async def prepare_request(
         ) from exc
 
     profile.update(pipeline.profile)
+    if cached is not None:
+        # The pipeline saw the tail only; the request paid for every segment.
+        profile["request_conversion_ms"] = cached.conversion_ms
     # Fields the target required and the request did not name.  The converter
     # records them on its context; the request log carries them on the row, so
     # "the gateway added this" is visible after the fact (#1328).

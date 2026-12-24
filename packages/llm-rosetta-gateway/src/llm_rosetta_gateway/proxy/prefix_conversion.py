@@ -34,6 +34,7 @@ What the gateway adds on top of the core:
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
@@ -65,6 +66,8 @@ class PrefixConverted:
     selection_ir: dict[str, Any]
     #: The IR the "original request" log summarises (whole-history count).
     log_ir: dict[str, Any]
+    #: Wall time of the whole cached conversion (every segment), for the profile.
+    conversion_ms: float = 0.0
 
 
 def _session_name(
@@ -187,6 +190,7 @@ def convert_with_prefix_cache(
         return tuple(pipeline.warnings), head
 
     info: dict[str, Any] = {}
+    started = time.perf_counter()
     try:
         target_body = _convert(
             cache,
@@ -232,4 +236,7 @@ def convert_with_prefix_cache(
             }
         total = covered + len(tail_ir.get("messages") or [])
         log_ir = {**tail_ir, "messages": [None] * total}
-    return PrefixConverted(pipeline, target_body, selection_ir, log_ir)
+    elapsed = (time.perf_counter() - started) * 1000
+    return PrefixConverted(
+        pipeline, target_body, selection_ir, log_ir, round(elapsed, 2)
+    )
