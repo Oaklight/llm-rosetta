@@ -90,7 +90,59 @@ def target_format(tgt: str | None) -> str | None:
     return "messages" if fmt == "anthropic" else fmt
 
 
-def load(path: str, replayable: bool = False) -> list[dict[str, Any]]:
+def valid_ends(msgs: list[Any]) -> list[int]:
+    """Lengths ``m`` at which ``msgs[:m]`` is a request a client could send.
+
+    The last message is a user message and every tool call so far has its
+    result.
+    """
+    pending: set[str] = set()
+    ends: list[int] = []
+    for i, m in enumerate(msgs):
+        if not isinstance(m, dict):
+            return []
+        content = m.get("content")
+        for blk in content if isinstance(content, list) else ():
+            if not isinstance(blk, dict):
+                continue
+            if blk.get("type") == "tool_use" and isinstance(blk.get("id"), str):
+                pending.add(blk["id"])
+            elif blk.get("type") == "tool_result":
+                pending.discard(blk.get("tool_use_id"))
+        if m.get("role") == "user" and not pending:
+            ends.append(i + 1)
+    return ends
+
+
+def expand_turns(recs: list[dict[str, Any]], turns: int) -> list[dict[str, Any]]:
+    """Consecutive turns of the recorded long conversations (DERIVED data).
+
+    The sample holds one failed turn per session, so reuse between recorded
+    bodies is rare.  For every messages -> chat_completions body of 128 or more
+    messages this returns its last ``turns + 1`` valid prefixes in ascending
+    order: the shape a live session sends (the same history, a little longer
+    each time).  Messages are the recorded ones, never edited.
+    """
+    out: list[dict[str, Any]] = []
+    for r in recs:
+        if r["src"] != "messages" or r["fmt"] != "chat_completions" or not r["sess"]:
+            continue
+        body = json.loads(r["raw"])
+        msgs = body.get("messages")
+        if not isinstance(msgs, list) or len(msgs) < 128 + 2 * turns:
+            continue
+        ends = valid_ends(msgs)[-(turns + 1) :]
+        for j, m in enumerate(ends):
+            sub = dict(r)
+            sub["raw"] = json.dumps({**body, "messages": msgs[:m]}).encode()
+            sub["idx"] = r["idx"] * 1000 + j
+            sub["ts"] = f"{r['ts']}#{j:03d}"
+            out.append(sub)
+    out.sort(key=lambda x: (x["sess"], x["ts"]))
+    return out
+
+
+def load(path: str, replayable: bool = False, expand: int = 0) -> list[dict[str, Any]]:
     """Records sorted by ``ts`` with the decoded raw body bytes in ``raw``.
 
     With *replayable*, drop what the gateway would not convert: an unknown
@@ -108,7 +160,7 @@ def load(path: str, replayable: bool = False) -> list[dict[str, Any]]:
                 continue
             recs.append(r)
     recs.sort(key=lambda r: (r["ts"], r["idx"]))
-    return recs
+    return expand_turns(recs, expand) if expand else recs
 
 
 def pair_of(r: dict[str, Any]) -> str:
@@ -288,6 +340,8 @@ def driver(args: argparse.Namespace) -> None:
                 v,
                 "--out",
                 out,
+                "--expand",
+                str(args.expand),
             ]
             if args.core is not None:
                 cmd = ["taskset", "-c", str(args.core)] + cmd
@@ -452,6 +506,13 @@ def main() -> None:
     ap.add_argument("--variants", nargs="+", default=list(VARIANTS))
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--core", type=int, default=None)
+    ap.add_argument(
+        "--expand",
+        type=int,
+        default=0,
+        help="replay the last N+1 valid prefixes of each long messages -> chat body "
+        "as consecutive turns (derived data; see expand_turns)",
+    )
     ap.add_argument("--out", default=None)
     ap.add_argument(
         "--outdir",
@@ -466,7 +527,11 @@ def main() -> None:
         driver(args)
         return
     if args.run:
-        run_variant(load(args.path, replayable=True), args.variant, args.out)
+        run_variant(
+            load(args.path, replayable=True, expand=args.expand),
+            args.variant,
+            args.out,
+        )
     elif args.profile:
         recs = load(args.path)
         n_skip = len(recs) - len(load(args.path, replayable=True))
