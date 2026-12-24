@@ -8,6 +8,7 @@ share of the end-to-end latency can be subtracted.
 
 import argparse
 import asyncio
+import hashlib
 import json
 import time
 
@@ -17,8 +18,10 @@ ap.add_argument("--ttft", type=float, default=0.30)
 ap.add_argument("--chunks", type=int, default=40)
 ap.add_argument("--gap", type=float, default=0.02)
 ap.add_argument("--log", default="/dev/null")
+ap.add_argument("--digests", default="/dev/null", help="sha1 of each request body")
 args = ap.parse_args()
 logf = open(args.log, "a", buffering=1)
+digf = open(args.digests, "a", buffering=1)
 
 
 def chunk(i, last=False):
@@ -56,15 +59,20 @@ async def handle(reader, writer):
                 if ":" in row
             }
             n = int(hdr.get("content-length", 0))
+            raw = b""
             if hdr.get("transfer-encoding", "").lower() == "chunked":
+                parts = []
                 while True:
                     size = int((await reader.readline()).strip() or b"0", 16)
                     if size == 0:
                         await reader.readline()
                         break
-                    await reader.readexactly(size + 2)
+                    parts.append((await reader.readexactly(size + 2))[:-2])
+                raw = b"".join(parts)
             elif n:
-                await reader.readexactly(n)
+                raw = await reader.readexactly(n)
+            if raw:
+                digf.write(hashlib.sha1(raw).hexdigest() + "\n")
             if lines[0].split()[1].endswith("/models"):
                 body = b'{"object":"list","data":[]}'
                 writer.write(
