@@ -611,6 +611,28 @@ class AdminSupport(Protocol):
         """Compile and build every group channel, returning the first refusal."""
         ...
 
+    def provider_id_problem(self, name: object) -> str | None:
+        """Why *name* cannot be a flat provider id, or ``None`` when it can."""
+        ...
+
+    def vendor_group_entry(self, preset: Any, **kwargs: Any) -> dict[str, Any]:
+        """The grouped document entry a vendor preset declares."""
+        ...
+
+    def vendor_group_single_entry(self, preset: Any, **kwargs: Any) -> dict[str, Any]:
+        """One flat provider entry for a preset channel."""
+        ...
+
+    def vendor_group_plan(self, preset: Any, **kwargs: Any) -> Any:
+        """The whole write a group registration performs."""
+        ...
+
+    def vendor_group_bind(
+        self, preset: Any, discovered: dict[str, dict[str, Any]], **kwargs: Any
+    ) -> tuple[dict[str, tuple[str, str | None]], tuple[str, ...]]:
+        """Bind discovered models to their measured channel."""
+        ...
+
     def http_client(self, **options: Any) -> Any:
         """An async HTTP client; use it as ``async with``."""
         ...

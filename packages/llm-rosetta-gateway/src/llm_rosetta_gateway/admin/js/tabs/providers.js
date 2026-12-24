@@ -9,7 +9,7 @@
 import { S, _CAP_ICONS, populateCapIcons } from '../core/state.js';
 import { optimisticToggle } from '../core/optimistic-toggle.js';
 import { t, capLabel, typeLabel, typeLabelAlt } from '../core/i18n.js';
-import { api, showToast, showToastHtml, closeModal, esc, copyText, confirmDialog, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, syncEnabledLabel, flashTarget } from '../core/utils.js';
+import { api, showToast, showToastHtml, closeModal, openModal, esc, copyText, confirmDialog, isFreeEntry, freeEntryLabel, providerTypeName, withBusyButton, syncEnabledLabel, flashTarget } from '../core/utils.js';
 import {
   safeLinkUrl, parseRecord, credentialSource, credentialNeedsKey,
   formatCredentialExpiry, formatCountdown, shortAccount,
@@ -44,6 +44,14 @@ import {
   faceRow,
   faceCandidateHosts,
 } from '../core/face-host.js';
+import {
+  MODES,
+  registrationMode,
+  vendorOptions,
+  selectedPreset,
+  registrationPayload,
+  registrationSummary,
+} from '../core/vendor-registration.js';
 import {
   splitChannelId,
   groupStatus,
@@ -4542,6 +4550,198 @@ async function loadConfig(prefetchedData) {
   }
 }
 
+
+// ── Vendor registration (single provider or provider group) ──────────
+
+/** Presets loaded for the open dialog; `[]` until the first open. */
+let _vendorPresets = [];
+/** The dialog's current mode: `group` (default) or `single`. */
+let _vendorMode = 'group';
+
+function _vg(id) { return document.getElementById(id); }
+
+/** Fill the vendor select from the loaded presets. */
+function _renderVendorSelect() {
+  const select = _vg('vgVendor');
+  if (!select) return;
+  const options = vendorOptions(_vendorPresets);
+  select.innerHTML = '';
+  if (!options.length) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = t('vendorGroup.noPresets');
+    select.appendChild(opt);
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  for (const row of options) {
+    const opt = document.createElement('option');
+    opt.value = row.vendor;
+    opt.textContent = row.label;
+    opt.disabled = row.disabled;
+    select.appendChild(opt);
+  }
+  const first = options.find((row) => !row.disabled) || options[0];
+  select.value = first ? first.vendor : '';
+}
+
+/** Fill the channel select for the chosen preset (single mode only). */
+function _renderVendorChannelSelect(preset) {
+  const select = _vg('vgChannel');
+  if (!select) return;
+  select.innerHTML = '';
+  for (const channel of (preset && preset.channels) || []) {
+    const opt = document.createElement('option');
+    opt.value = channel.id;
+    opt.textContent = `${channel.id} — ${channel.shim}`;
+    opt.disabled = channel.available === false;
+    select.appendChild(opt);
+  }
+  if (preset) select.value = preset.default_channel || '';
+}
+
+/** Render the credentials inputs the vendor's manifest declares. */
+function _renderVendorAuthFields(preset) {
+  const host = _vg('vgAuthFields');
+  if (!host) return;
+  host.innerHTML = '';
+  for (const field of (preset && preset.auth_fields) || []) {
+    const key = String(field.key || '');
+    if (!key) continue;
+    const group = document.createElement('div');
+    group.className = 'form-group';
+    const label = document.createElement('label');
+    const inputId = `vgField_${key}`;
+    label.setAttribute('for', inputId);
+    label.textContent = field.label || key;
+    const input = document.createElement('input');
+    input.id = inputId;
+    input.dataset.vgField = key;
+    input.autocomplete = 'off';
+    if (field.placeholder) input.placeholder = field.placeholder;
+    if (field.required) input.required = true;
+    group.append(label, input);
+    if (field.help) {
+      const help = document.createElement('p');
+      help.className = 'field-hint';
+      help.textContent = field.help;
+      group.appendChild(help);
+    }
+    host.appendChild(group);
+  }
+}
+
+/** Refresh the dialog after the vendor or mode changes. */
+function onVendorPresetChange() {
+  const preset = selectedPreset(_vendorPresets, _vg('vgVendor')?.value);
+  _renderVendorChannelSelect(preset);
+  _renderVendorAuthFields(preset);
+  const label = _vg('vgLabel');
+  if (label) label.value = (preset && preset.label) || '';
+  const name = _vg('vgName');
+  if (name) {
+    const channel = _vg('vgChannel')?.value || (preset && preset.default_channel) || '';
+    name.value = preset ? `${preset.vendor}-${channel}` : '';
+  }
+  const hint = _vg('vgVendorHint');
+  if (hint) {
+    const row = vendorOptions(_vendorPresets).find((r) => preset && r.vendor === preset.vendor);
+    if (row && row.disabled) {
+      hint.textContent = t('vendorGroup.missing', { shims: row.missing.join(', ') });
+    } else if (preset && preset.registered) {
+      hint.textContent = t('vendorGroup.registeredGroup', { vendor: preset.vendor });
+    } else {
+      hint.textContent = '';
+    }
+  }
+  _syncVendorMode();
+}
+
+/** Show the fields the current mode uses; disable Register when unusable. */
+function _syncVendorMode() {
+  const preset = selectedPreset(_vendorPresets, _vg('vgVendor')?.value);
+  const group = _vendorMode !== 'single';
+  if (_vg('vgChannelRow')) _vg('vgChannelRow').hidden = group;
+  if (_vg('vgNameRow')) _vg('vgNameRow').hidden = group;
+  if (_vg('vgLabelRow')) _vg('vgLabelRow').hidden = !group;
+  const hint = _vg('vgModeHint');
+  if (hint) {
+    hint.textContent = t(group ? 'vendorGroup.modeGroupHint' : 'vendorGroup.modeSingleHint');
+  }
+  const row = vendorOptions(_vendorPresets).find((r) => preset && r.vendor === preset.vendor);
+  if (_vg('vgSubmit')) _vg('vgSubmit').disabled = !preset || (row ? row.disabled : true);
+}
+
+/** Switch the dialog's mode: the two are peers, group is the default. */
+function setVendorMode(mode) {
+  _vendorMode = registrationMode(mode);
+  document.querySelectorAll('#vgMode [data-mode]').forEach((el) => {
+    const active = el.dataset.mode === _vendorMode;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+  _syncVendorMode();
+}
+
+/** Open the vendor registration dialog and load the installed presets. */
+async function openVendorRegistration() {
+  _vendorMode = 'group';
+  _vendorPresets = [];
+  if (_vg('vgResult')) _vg('vgResult').textContent = '';
+  if (_vg('vgApiKey')) _vg('vgApiKey').value = '';
+  setVendorMode('group');
+  _renderVendorSelect();
+  openModal('vendorGroupModal');
+  try {
+    const data = await api.get('/admin/api/config/provider-groups/presets');
+    _vendorPresets = data.presets || [];
+    _renderVendorSelect();
+    onVendorPresetChange();
+    const errors = data.errors || [];
+    if (errors.length && _vg('vgVendorHint')) {
+      _vg('vgVendorHint').textContent = errors.map((e) => e.error).join(' ');
+    }
+  } catch (e) {
+    if (_vg('vgResult')) _vg('vgResult').textContent = String(e.message || e);
+  }
+}
+
+/** Submit the registration and show what it wrote and bound. */
+async function saveVendorRegistration() {
+  const preset = selectedPreset(_vendorPresets, _vg('vgVendor')?.value);
+  if (!preset) return;
+  const authFields = {};
+  document.querySelectorAll('#vgAuthFields input[data-vg-field]').forEach((input) => {
+    authFields[input.dataset.vgField] = input.value;
+  });
+  const body = registrationPayload({
+    mode: _vendorMode,
+    channel: _vg('vgChannel')?.value,
+    name: _vg('vgName')?.value,
+    label: _vg('vgLabel')?.value,
+    apiKey: _vg('vgApiKey')?.value,
+    authFields,
+  });
+  try {
+    const payload = await withBusyButton(
+      _vg('vgSubmit'),
+      () => api.post(
+        `/admin/api/config/provider-groups/presets/${encodeURIComponent(preset.vendor)}/register`,
+        body,
+      ),
+    );
+    if (_vg('vgResult')) {
+      _vg('vgResult').textContent = registrationSummary(payload).join('\n');
+    }
+    showToast(t('vendorGroup.done'));
+    await loadConfig();
+  } catch (e) {
+    if (_vg('vgResult')) _vg('vgResult').textContent = String(e.message || e);
+    showToast(t('vendorGroup.failed'), true);
+  }
+}
+
 // ── Window bindings ─────────────────────────────────────────────────
 
 Object.assign(window, {
@@ -4568,6 +4768,8 @@ Object.assign(window, {
   removeGroupChannel, onGroupDeleteCascadeChange, confirmRemoveGroupChannel,
   removeProviderGroup,
   openGroupAliasModal, createGroupAlias,
+  openVendorRegistration, onVendorPresetChange, setVendorMode,
+  saveVendorRegistration,
 });
 
 // ── Provider health indicators ───────────────────────────────────────

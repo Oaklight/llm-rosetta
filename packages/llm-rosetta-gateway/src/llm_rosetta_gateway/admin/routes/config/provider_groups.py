@@ -20,6 +20,12 @@ from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 from llm_rosetta_gateway.admin_api import catalogue
+from llm_rosetta.api import (
+    PROVIDER_GROUP_FILE,
+    describe_vendor_manifest,
+    get_shim,
+    list_extensions,
+)
 
 from ..connectivity import test_provider_connectivity
 
@@ -33,13 +39,20 @@ from .._shared import (
 )
 
 from .payload import _get_gateway_config
-from .upstream import fetch_upstream_models
+from .upstream import discover_upstream_models, fetch_upstream_models
+from .shim_files import _shim_roots
 
 #: The group credential keys a channel may not carry.  They are refused with a
 #: clear message rather than dropped, so a caller that posts one learns the
 #: account rule instead of silently losing the value.
 _CREDENTIAL_KEYS = frozenset(
-    {"api_key", "token_command", "token_command_env", "token_refresh_interval"}
+    {
+        "api_key",
+        "auth_fields",
+        "token_command",
+        "token_command_env",
+        "token_refresh_interval",
+    }
 )
 
 
@@ -617,3 +630,336 @@ async def create_group_alias(request: Any, **kwargs: Any) -> Response:
             "models": list(ctx.new_config.models),
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Vendor presets: one registration from a vendor's declared channels
+# ---------------------------------------------------------------------------
+
+#: Credential keys a preset registration never moves to a channel.
+_PRESET_CREDENTIAL_KEYS = frozenset(
+    {
+        "api_key",
+        "auth_fields",
+        "token_command",
+        "token_command_env",
+        "token_refresh_interval",
+    }
+)
+
+
+def _iter_vendor_presets(request: Any):
+    """Yield ``(origin, preset)`` for every vendor group preset on disk.
+
+    A vendor root is any ``provider.yaml`` that declares ``provider_group``;
+    the loader validates the block, so this walk only decides what to show.  A
+    malformed block is yielded as ``(origin, ValueError)`` rather than hidden:
+    a vendor that ships a broken preset should fail visibly in the panel.
+    """
+    roots = [(origin, root) for origin, _location, root in _shim_roots(request)]
+    # Installed extensions carry their own vendor tree, which the shim-source
+    # report does not list; their presets must still reach the panel.
+    for status in list_extensions():
+        if getattr(status, "state", None) == "loaded" and status.path:
+            roots.append(("extension", status.path))
+    for origin, root in roots:
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob(PROVIDER_GROUP_FILE)):
+            if any(
+                part.startswith(("_", ".")) for part in path.relative_to(root).parts
+            ):
+                continue
+            try:
+                described = describe_vendor_manifest(path.parent)
+            except (OSError, ValueError) as exc:
+                yield origin, exc
+                continue
+            if described.provider_group is not None:
+                yield origin, (described.provider_group, described.fields)
+
+
+def _preset_payload(
+    request: Any, origin: str, preset: Any, fields: tuple[dict[str, Any], ...] = ()
+) -> dict[str, Any]:
+    """One preset as the admin card reads it."""
+    config = _get_gateway_config(request)
+    groups = getattr(config, "provider_groups", {}) if config else {}
+    channels = [
+        {
+            "id": channel.id,
+            "shim": channel.shim,
+            "available": get_shim(channel.shim) is not None,
+        }
+        for channel in preset.channels
+    ]
+    faces = [
+        {
+            "model_type": model_type,
+            "shim": shim,
+            "available": get_shim(shim) is not None,
+        }
+        for model_type, shim in preset.typed_faces
+    ]
+    return {
+        "vendor": preset.vendor,
+        "origin": origin,
+        "label": preset.label,
+        "channels": channels,
+        "default_channel": preset.default_channel,
+        "typed_faces": faces,
+        "model_routes": [
+            {"model": model, "channel": channel}
+            for model, channel in preset.model_routes
+        ],
+        "registered": isinstance(groups, dict) and preset.vendor in groups,
+        "available": all(row["available"] for row in channels),
+        "auth_fields": list(fields),
+    }
+
+
+async def list_vendor_group_presets(request: Any, **kwargs: Any) -> Response:
+    """Every vendor group preset the installed shim trees declare."""
+    presets: dict[str, dict[str, Any]] = {}
+    errors: list[dict[str, str]] = []
+    for origin, item in _iter_vendor_presets(request):
+        if isinstance(item, Exception):
+            errors.append({"origin": origin, "error": str(item)})
+            continue
+        preset, fields = item
+        if preset.vendor in presets:
+            continue
+        presets[preset.vendor] = _preset_payload(request, origin, preset, fields)
+    return JSONResponse(
+        {
+            "presets": sorted(presets.values(), key=lambda row: row["vendor"]),
+            "errors": errors,
+        }
+    )
+
+
+def _preset_for(request: Any, vendor: str) -> tuple[Any | None, Response | None]:
+    """Look up one vendor's preset, or the refusal to return."""
+    for _origin, item in _iter_vendor_presets(request):
+        if isinstance(item, Exception):
+            continue
+        preset, _fields = item
+        if preset.vendor == vendor:
+            return preset, None
+    return None, JSONResponse(
+        {"error": f"No vendor group preset named '{vendor}' is installed"},
+        status_code=404,
+    )
+
+
+def _preset_auth(body: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    """Read the one credential a registration collects."""
+    api_key = body.get("api_key")
+    if api_key is not None and not isinstance(api_key, str):
+        raise ValueError("api_key must be a string")
+    auth_fields = body.get("auth_fields")
+    if auth_fields is not None and not isinstance(auth_fields, dict):
+        raise ValueError("auth_fields must be an object")
+    return (api_key or None), auth_fields
+
+
+def _preset_name_ok(name: Any) -> str:
+    """A flat provider id a single registration writes."""
+    problem = catalogue().provider_id_problem(name)
+    if problem is not None:
+        raise ValueError(problem)
+    return name
+
+
+async def _register_single(
+    request: Any,
+    preset: Any,
+    body: dict[str, Any],
+) -> Response:
+    """Register one channel as a flat provider, never a group."""
+    name = _preset_name_ok(body.get("name") or preset.vendor)
+    api_key, auth_fields = _preset_auth(body)
+    overrides = body.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        return JSONResponse({"error": "overrides must be an object"}, status_code=400)
+    try:
+        entry = catalogue().vendor_group_single_entry(
+            preset,
+            channel=body.get("channel"),
+            api_key=api_key,
+            auth_fields=auth_fields,
+            overrides=overrides,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    current = _get_gateway_config(request)
+    data_dir = getattr(current, "data_dir", None)
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return ctx.error
+        document = ctx.document
+        assert document is not None
+        if document.provider_entry(name) is not None and not body.get("replace"):
+            return JSONResponse(
+                {
+                    "error": f"Provider '{name}' already exists",
+                    "kind": "provider_exists",
+                },
+                status_code=409,
+            )
+        document.set_provider(name, entry)
+        refusal = _preflight(ctx, data_dir)
+        if refusal is not None:
+            return refusal
+        ctx.commit()
+    if ctx.error:
+        return ctx.error
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "mode": "single",
+        "provider": name,
+        "shim": entry.get("shim"),
+    }
+    if body.get("discover", True):
+        payload, status = await discover_upstream_models(request, name)
+        if status == 200 and "models" in payload:
+            bound = {
+                model: (name, (payload.get("upstream_map") or {}).get(model))
+                for model in payload["models"]
+            }
+            result["created_models"] = await _write_bound_models(request, bound)
+        else:
+            result["discovery_error"] = payload.get("error")
+    return JSONResponse(result)
+
+
+async def _write_bound_models(
+    request: Any, bound: dict[str, tuple[str, str | None]]
+) -> list[str]:
+    """Write model entries a registration discovered; existing ones stay."""
+    if not bound:
+        return []
+    current = _get_gateway_config(request)
+    data_dir = getattr(current, "data_dir", None)
+    created: list[str] = []
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return created
+        document = ctx.document
+        assert document is not None
+        existing = set(document.model_names())
+        for model, (provider, upstream) in bound.items():
+            if model in existing:
+                continue
+            document.set_model(model, provider, upstream_model=upstream)
+            created.append(model)
+        refusal = _preflight(ctx, data_dir)
+        if refusal is not None:
+            return created
+        ctx.commit()
+    return created
+
+
+async def register_vendor_group(request: Any, **kwargs: Any) -> Response:
+    """Register a vendor from its preset: single provider or provider group.
+
+    Group mode writes one credential scope with every declared channel, then
+    discovers each channel's models and binds each model to exactly one
+    channel.  Single mode writes one flat provider.  Either mode keeps an
+    existing model entry untouched, so an operator's explicit lane choice
+    survives a re-registration.
+    """
+    vendor = request.path_params["vendor"]
+    body, err = parse_json_body(request)
+    if err:
+        return err
+    mode = body.get("mode") or "group"
+    if mode not in ("group", "single"):
+        return JSONResponse(
+            {"error": "mode must be 'group' or 'single'"}, status_code=400
+        )
+    preset, refusal = _preset_for(request, vendor)
+    if refusal is not None:
+        return refusal
+    assert preset is not None
+    if mode == "single":
+        return await _register_single(request, preset, body)
+
+    try:
+        api_key, auth_fields = _preset_auth(body)
+        plan = catalogue().vendor_group_plan(
+            preset,
+            api_key=api_key,
+            auth_fields=auth_fields,
+            label=body.get("label") or None,
+            enabled_channels=(
+                set(body["channels"])
+                if isinstance(body.get("channels"), list)
+                else None
+            ),
+            channel_overrides=body.get("channel_overrides") or None,
+            enabled_faces=(
+                set(body["typed_faces"])
+                if isinstance(body.get("typed_faces"), list)
+                else None
+            ),
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    current = _get_gateway_config(request)
+    data_dir = getattr(current, "data_dir", None)
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return ctx.error
+        document = ctx.document
+        assert document is not None
+        exists = document.group_entry(plan.group_id) is not None
+        if exists and not body.get("replace"):
+            return JSONResponse(
+                {
+                    "error": f"Provider group '{plan.group_id}' already exists",
+                    "kind": "group_exists",
+                },
+                status_code=409,
+            )
+        document.set_group(plan.group_id, plan.group)
+        refusal = _preflight(ctx, data_dir)
+        if refusal is not None:
+            return refusal
+        ctx.commit()
+    if ctx.error:
+        return ctx.error
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "mode": "group",
+        "group": plan.group_id,
+        "channels": list(plan.group["channels"]),
+        "created_models": [],
+        "unbound": [],
+        "discovery_errors": {},
+    }
+    if not body.get("discover", True):
+        return JSONResponse(result)
+    discovered: dict[str, dict[str, Any]] = {}
+    for channel in plan.group["channels"]:
+        payload, status = await discover_upstream_models(
+            request, f"{plan.group_id}/{channel}"
+        )
+        if status == 200 and "models" in payload:
+            discovered[channel] = payload
+        else:
+            result["discovery_errors"][channel] = payload.get("error") or (
+                f"HTTP {status}"
+            )
+    if discovered:
+        current = _get_gateway_config(request)
+        existing = set(getattr(current, "models", {}) or {})
+        bound, unbound = catalogue().vendor_group_bind(
+            preset, discovered, existing=existing
+        )
+        result["created_models"] = await _write_bound_models(request, bound)
+        result["unbound"] = list(unbound)
+    return JSONResponse(result)

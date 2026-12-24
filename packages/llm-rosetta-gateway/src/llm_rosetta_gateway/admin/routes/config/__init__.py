@@ -50,8 +50,10 @@ from .provider_groups import (
     delete_provider_group,
     fetch_group_channel_models,
     get_group_channel_impact,
+    list_vendor_group_presets,
     put_group_channel,
     put_provider_group,
+    register_vendor_group,
     test_group_channel,
     toggle_group_channel,
 )
@@ -131,6 +133,7 @@ __all__ = [
     "fetch_group_channel_models",
     "fetch_upstream_models",
     "get_group_channel_impact",
+    "list_vendor_group_presets",
     "get_config",
     "get_extension_config",
     "get_extension_removal_plan",
@@ -158,6 +161,7 @@ __all__ = [
     "register_config_routes",
     "reload_config",
     "remove_model_provider",
+    "register_vendor_group",
     "reorder_model_providers",
     "test_group_channel",
     "toggle_group_channel",
@@ -224,6 +228,16 @@ def register_config_routes(app: Any) -> None:
         app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
             _guard("providers", create_group_alias)
         )
+        # Vendor presets: the installed shim trees declare one group preset per
+        # vendor; registering it writes the group (or one flat provider) and
+        # binds discovered models to their measured channel.
+        app.route("/admin/api/config/provider-groups/presets", methods=["GET"])(
+            list_vendor_group_presets
+        )
+        app.route(
+            "/admin/api/config/provider-groups/presets/<vendor>/register",
+            methods=["POST"],
+        )(_guard("providers", register_vendor_group))
     app.route("/admin/api/config/models/<path:name>", methods=["PUT"])(
         _guard("models", put_model)
     )
