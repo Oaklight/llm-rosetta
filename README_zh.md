@@ -125,7 +125,7 @@ curl http://localhost:8765/v1/chat/completions \
 `http://localhost:8765/admin/` 的控制台可以管理提供方、模型、密钥、路由和
 可观测性数据：
 
-![管理面板](https://llm-rosetta.readthedocs.io/zh-cn/latest/gateway/images/admin-dashboard.png)
+![管理面板](https://raw.githubusercontent.com/Oaklight/llm-rosetta/docs_zh/public/assets/zh-cn/gateway/images/admin-dashboard.png)
 
 ## 你得到什么
 

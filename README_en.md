@@ -135,7 +135,7 @@ accepted on every route.
 The console at `http://localhost:8765/admin/` manages providers, models, keys,
 routing and observability:
 
-![Admin console](https://llm-rosetta.readthedocs.io/en/latest/gateway/images/admin-dashboard.png)
+![Admin console](https://raw.githubusercontent.com/Oaklight/llm-rosetta/docs_en/public/assets/en/gateway/images/admin-dashboard.png)
 
 ## What You Get
 
