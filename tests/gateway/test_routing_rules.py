@@ -20,6 +20,7 @@ from llm_rosetta_gateway.routing import (
     Rule,
     RuleFacts,
     facts_from_ir,
+    reads_tokens,
     matches,
     parse_rules,
 )
@@ -381,3 +382,67 @@ class TestTheStage:
         # No facts recorded at all: the stage must not need them.
         config.resolve(selection)
         assert selection.chosen is not None
+
+
+class TestTheTokenEstimateIsOptional:
+    """The estimate serializes the history; only a ``tokens_gte`` rule reads it."""
+
+    IR = {
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": "x" * 4000}]},
+            {
+                "role": "tool",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_call_id": "c1",
+                        "result": [{"type": "image", "url": "data:,"}],
+                    }
+                ],
+            },
+        ],
+        "tools": [{"name": "t", "description": "d"}],
+        "reasoning": {"mode": "enabled", "budget_tokens": 100},
+    }
+
+    def test_skipping_it_changes_no_other_fact(self):
+        full = facts_from_ir(self.IR)
+        lean = facts_from_ir(self.IR, need_tokens=False)
+
+        assert full.tokens >= 1000
+        assert lean.tokens == 0
+        assert (lean.images, lean.tools, lean.effort, lean.thinking) == (
+            full.images,
+            full.tools,
+            full.effort,
+            full.thinking,
+        )
+        assert lean.images is True
+
+    def test_skipping_it_serializes_nothing(self, monkeypatch):
+        import llm_rosetta_gateway.routing.rules as rules_module
+
+        def boom(*args, **kwargs):
+            raise AssertionError("the request was serialized")
+
+        monkeypatch.setattr(rules_module.json, "dumps", boom)
+
+        assert facts_from_ir(self.IR, need_tokens=False).tools is True
+
+    def test_only_a_tokens_rule_reads_it(self):
+        assert reads_tokens(()) is False
+        assert (
+            reads_tokens(
+                parse_rules([{"when": {"images": True}, "use": "a"}], label="r")
+            )
+            is False
+        )
+        assert reads_tokens(
+            parse_rules(
+                [
+                    {"when": {"images": True}, "use": "a"},
+                    {"when": {"tokens_gte": 10}, "use": "b"},
+                ],
+                label="r",
+            )
+        )

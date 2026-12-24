@@ -289,13 +289,18 @@ def _time_matches(window: dict[str, Any], facts: RuleFacts) -> bool:
     return local >= start or local <= end
 
 
-def _countable_request(ir_request: dict[str, Any]) -> tuple[dict[str, Any], int]:
+def _countable_request(
+    ir_request: dict[str, Any], *, build: bool = True
+) -> tuple[dict[str, Any], int]:
     """The parts of *ir_request* an estimate counts, and its image count.
 
     Image payloads are replaced by a one-token marker: a data URI is not a
     token count, and counting its bytes would make every vision request look
     enormous.  The system prompt and the tool schemas are input the upstream
     bills for, so they count too.
+
+    With ``build=False`` only the image count is real and the first element is
+    empty: a caller that needs no size must not pay for copying the history.
     """
     from llm_rosetta.api import is_image_part, is_tool_result_part
 
@@ -321,8 +326,11 @@ def _countable_request(ir_request: dict[str, Any]) -> tuple[dict[str, Any], int]
                     kept.append(part)
             else:
                 kept.append(part)
-        images_stripped.append({"role": message.get("role"), "content": kept})
+        if build:
+            images_stripped.append({"role": message.get("role"), "content": kept})
 
+    if not build:
+        return {}, images
     counted: dict[str, Any] = {"messages": images_stripped}
     if ir_request.get("system_instruction"):
         counted["system_instruction"] = ir_request["system_instruction"]
@@ -345,11 +353,22 @@ def estimate_input_tokens(ir_request: dict[str, Any] | None) -> int:
     return size // 4
 
 
+def reads_tokens(rules: Any) -> bool:
+    """Whether any of *rules* has a ``tokens_gte`` condition.
+
+    The token estimate serializes the whole request, so a model whose rules
+    never read it should not pay for it (see ``need_tokens`` of
+    :func:`facts_from_ir`).
+    """
+    return any("tokens_gte" in getattr(rule, "when", ()) for rule in rules or ())
+
+
 def facts_from_ir(
     ir_request: dict[str, Any] | None,
     *,
     agents: tuple[str, ...] = (),
     now: datetime | None = None,
+    need_tokens: bool = True,
 ) -> RuleFacts:
     """Derive a rule's facts from a converted request.
 
@@ -357,6 +376,10 @@ def facts_from_ir(
         ir_request: The source-format request in IR form, or ``None``.
         agents: Tags the client named itself with (headers).
         now: The moment to judge ``time`` conditions against.
+        need_tokens: Whether a rule will read ``tokens``.  The estimate
+            serializes the whole request, as large as the history; with
+            ``False`` it is skipped and ``tokens`` is ``0``.  Every other fact
+            is unaffected.
 
     Returns:
         The facts.  An absent or empty request is small, image-free and
@@ -365,8 +388,12 @@ def facts_from_ir(
     if not ir_request:
         return RuleFacts(agents=agents, now=now)
 
-    counted, images = _countable_request(ir_request)
-    size = len(json.dumps(counted, ensure_ascii=False, separators=(",", ":")))
+    counted, images = _countable_request(ir_request, build=need_tokens)
+    size = (
+        len(json.dumps(counted, ensure_ascii=False, separators=(",", ":")))
+        if need_tokens
+        else 0
+    )
     reasoning = ir_request.get("reasoning") or {}
     effort = reasoning.get("effort") if isinstance(reasoning, dict) else None
     mode = reasoning.get("mode") if isinstance(reasoning, dict) else None
