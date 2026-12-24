@@ -43,10 +43,10 @@ title: "Admin API 参考"
 
 ## 本节内容
 
-- [认证与 Key](/zh-cn/api/admin-auth/)
-- [配置 API](/zh-cn/api/admin-config/)
-- [可观测性与错误](/zh-cn/api/admin-observability/)
-- [维护与性能分析](/zh-cn/api/admin-maintenance/)
-- [模型测试](/zh-cn/api/admin-testing/)
+- [认证与 Key](/api/admin-auth/)
+- [配置 API](/api/admin-config/)
+- [可观测性与错误](/api/admin-observability/)
+- [维护与性能分析](/api/admin-maintenance/)
+- [模型测试](/api/admin-testing/)
 
 <!-- section-nav:end -->

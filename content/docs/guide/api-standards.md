@@ -78,13 +78,13 @@ For programmatic use, see [API Layers](api-layers/) for the import guide.
 
 ## In this section
 
-- [OpenAI Chat Completions](/docs/guide/formats/chat-completions/)
-- [OpenAI Responses](/docs/guide/formats/openai-responses/)
-- [Open Responses](/docs/guide/formats/open-responses/)
-- [Anthropic Messages](/docs/guide/formats/messages/)
-- [Google Generate Content](/docs/guide/formats/google-generate/)
-- [Google Interactions](/docs/guide/formats/google-interactions/)
-- [Agent Client Protocol (ACP)](/docs/guide/formats/acp/)
-- [Field and value mapping](/docs/guide/formats/mapping/)
+- [OpenAI Chat Completions](/guide/formats/chat-completions/)
+- [OpenAI Responses](/guide/formats/openai-responses/)
+- [Open Responses](/guide/formats/open-responses/)
+- [Anthropic Messages](/guide/formats/messages/)
+- [Google Generate Content](/guide/formats/google-generate/)
+- [Google Interactions](/guide/formats/google-interactions/)
+- [Agent Client Protocol (ACP)](/guide/formats/acp/)
+- [Field and value mapping](/guide/formats/mapping/)
 
 <!-- section-nav:end -->

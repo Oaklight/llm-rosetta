@@ -45,15 +45,15 @@ The **shim layer** bridges this gap. A shim is a lightweight identity card that 
 ## In this section
 
 - **Architecture and lifecycle**
-  - [Shims Architecture](/docs/guide/shims-architecture/)
-  - [Shim architecture](/docs/guide/shims-architecture-structure/)
-  - [Shim lifecycle](/docs/guide/shims-architecture-lifecycle/)
+  - [Shims Architecture](/guide/shims-architecture/)
+  - [Shim architecture](/guide/shims-architecture-structure/)
+  - [Shim lifecycle](/guide/shims-architecture-lifecycle/)
 - **Shim catalogue**
-  - [Shims Catalogue](/docs/guide/shims-catalogue/)
-  - [Extension and built-in shims](/docs/guide/shims-catalogue-sources/)
-- [Configuration and capabilities](/docs/guide/shims-configuration/)
-- [Transforms](/docs/guide/shims-transforms/)
-- [Using shims](/docs/guide/shims-usage/)
-- [Developing shims](/docs/guide/shims-development/)
+  - [Shims Catalogue](/guide/shims-catalogue/)
+  - [Extension and built-in shims](/guide/shims-catalogue-sources/)
+- [Configuration and capabilities](/guide/shims-configuration/)
+- [Transforms](/guide/shims-transforms/)
+- [Using shims](/guide/shims-usage/)
+- [Developing shims](/guide/shims-development/)
 
 <!-- section-nav:end -->

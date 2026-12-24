@@ -14,6 +14,6 @@ LLM-Rosetta 项目的长篇工程笔记：我们测了什么、改了什么、�
 
 ## 本节内容
 
-- [网关数据库性能](/zh-cn/blog/gateway-db-scale/)
+- [网关数据库性能](/blog/gateway-db-scale/)
 
 <!-- section-nav:end -->

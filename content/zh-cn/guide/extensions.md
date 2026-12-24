@@ -32,8 +32,8 @@ title: "扩展"
 
 ## 本节内容
 
-- [扩展结构](/zh-cn/guide/extensions-structure/)
-- [安装与管理](/zh-cn/guide/extensions-install/)
-- [网关集成](/zh-cn/guide/extensions-gateway/)
+- [扩展结构](/guide/extensions-structure/)
+- [安装与管理](/guide/extensions-install/)
+- [网关集成](/guide/extensions-gateway/)
 
 <!-- section-nav:end -->

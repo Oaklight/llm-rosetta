@@ -16,7 +16,7 @@ title: "模型与路由"
 
 ## 本节内容
 
-- [管理模型](/zh-cn/gateway/admin-panel-models-manage/)
-- [管理路由](/zh-cn/gateway/admin-panel-models-routing/)
+- [管理模型](/gateway/admin-panel-models-manage/)
+- [管理路由](/gateway/admin-panel-models-routing/)
 
 <!-- section-nav:end -->
