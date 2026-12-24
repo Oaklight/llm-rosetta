@@ -12,7 +12,7 @@ import sys
 
 by = collections.defaultdict(list)
 for f in glob.glob(sys.argv[1]):
-    m = re.search(r"e2e_(\w+?)_r(\d+)_(\d+)", f)
+    m = re.search(r"(?:e2e|real)_(\w+?)_r(\d+)_(\d+)", f)
     if not m:
         continue
     by[(int(m[2]), m[1])].append(json.load(open(f))["summary"])
