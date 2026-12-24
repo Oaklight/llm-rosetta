@@ -288,31 +288,36 @@ def _face_extract_type(
     return desc.default_format or requested_type
 
 
-async def fetch_upstream_models(
-    request: Any, name: str | None = None, **kwargs: Any
-) -> Response:
-    """Fetch the model list from an upstream provider's /v1/models endpoint.
+async def discover_upstream_models(
+    request: Any,
+    provider_name: str,
+    requested_type: str | None = None,
+) -> tuple[dict[str, Any], int]:
+    """Fetch one provider's model list as ``(payload, status_code)``.
+
+    Shared by the model-fetch route and vendor registration, which both read a
+    provider's catalogue through the same transport, shim transform and error
+    wording.  A failure is a payload with an ``error`` key and its status, not
+    an HTTP exception, so a caller can report it beside what it wrote.
 
     Args:
-        request: The admin request.
-        name: The runtime provider id.  A group channel's id carries a slash,
-            so its route passes the compiled id explicitly rather than through
-            ``<name>``, which cannot match one.
-    """
+        request: The admin request (its app supplies the services).
+        provider_name: The runtime provider id.
+        requested_type: The model type whose face dials, or ``None`` for the
+            provider's identity lane.
 
-    provider_name = name or request.path_params["name"]
+    Returns:
+        The response payload and its HTTP status code.
+    """
     config = _get_gateway_config(request)
     if config is None:
-        return JSONResponse({"error": "Gateway config not loaded"}, status_code=500)
+        return {"error": "Gateway config not loaded"}, 500
 
     if provider_name not in config.providers:
-        return JSONResponse(
-            {"error": f"Provider '{provider_name}' not found"}, status_code=404
-        )
+        return {"error": f"Provider '{provider_name}' not found"}, 404
 
     pinfo = config.providers[provider_name]
     ptype = config.provider_types.get(provider_name, "unknown")
-    requested_type = _qp(request, "model_type")
     # A typed face can sit on another host and credential scope than the
     # provider's identity lane; its resolved ProviderInfo is what the listing
     # must dial (its base_url, headers and path resolver already fold in the
@@ -330,13 +335,14 @@ async def fetch_upstream_models(
     # report the real state instead.  Asked of ``credentials_pending`` rather
     # than ``ready``: a provider that is merely cooling down can still list.
     if face_info.credentials_pending:
-        return JSONResponse(
+        return (
             {
                 "error": (
                     "Provider is still starting up — its API key has not been "
                     "fetched yet. Retry in a moment."
                 )
-            }
+            },
+            200,
         )
 
     # Model listing is a transport capability, not an HTTP-only admin
@@ -346,24 +352,26 @@ async def fetch_upstream_models(
     context = admin_context(request)
     transport = context.transport_for(provider_name, requested_type or None)
     if transport is None:
-        return JSONResponse(
+        return (
             {
                 "error": context.missing_lane_message(
                     provider_name, requested_type or None
                 )
-            }
+            },
+            200,
         )
     list_models = getattr(transport, "list_models", None)
     if not callable(list_models):
         lane = context.provider_transport_name(face_info)
-        return JSONResponse(
+        return (
             {
                 "error": (
                     f"Provider '{provider_name}' is served over {lane!r}, "
                     "which has no model list. Ask the local agent for its "
                     "models and add them to the gateway config by hand."
                 )
-            }
+            },
+            200,
         )
 
     # Explicit ``models_path`` in the provider config takes precedence
@@ -374,7 +382,7 @@ async def fetch_upstream_models(
         config, provider_name, raw_cfg, requested_type
     )
     if type_error is not None:
-        return JSONResponse({"error": type_error}, status_code=400)
+        return {"error": type_error}, 400
     explicit_path = _resolve_models_path(
         raw_cfg, config, provider_name, shim_name or "" if requested_type else None
     )
@@ -392,19 +400,20 @@ async def fetch_upstream_models(
     except Exception as exc:
         logger.warning("Failed to fetch models from %s: %s", provider_name, exc)
         msg = _format_connection_error(exc, models_url)
-        return JSONResponse({"error": msg})  # 200 so reverse proxies don't intercept
+        return {"error": msg}, 200
 
     if resp.status_code >= 400:
         logger.warning(
             "Upstream %s returned %d for model listing", provider_name, resp.status_code
         )
-        return JSONResponse(
+        return (
             {
                 "error": (
                     f"Upstream returned HTTP {resp.status_code}. "
                     "This provider may not support model listing."
                 ),
             },
+            200,
         )
 
     try:
@@ -412,9 +421,7 @@ async def fetch_upstream_models(
             resp.body if resp.body is not None else json.loads(resp.raw_content or b"")
         )
     except Exception:
-        return JSONResponse(
-            {"error": "Upstream returned non-JSON response"},
-        )
+        return {"error": "Upstream returned non-JSON response"}, 200
 
     # Resolve model_id_field from shim (e.g. "internal_id" instead of "model")
     id_field = (
@@ -434,7 +441,25 @@ async def fetch_upstream_models(
     }
     if upstream_map:
         result["upstream_map"] = upstream_map
-    return JSONResponse(result)
+    return result, 200
+
+
+async def fetch_upstream_models(
+    request: Any, name: str | None = None, **kwargs: Any
+) -> Response:
+    """Fetch the model list from an upstream provider's /v1/models endpoint.
+
+    Args:
+        request: The admin request.
+        name: The runtime provider id.  A group channel's id carries a slash,
+            so its route passes the compiled id explicitly rather than through
+            ``<name>``, which cannot match one.
+    """
+    provider_name = name or request.path_params["name"]
+    payload, status = await discover_upstream_models(
+        request, provider_name, _qp(request, "model_type")
+    )
+    return JSONResponse(payload, status_code=status)
 
 
 async def check_routing_loops(request: Any) -> Response:

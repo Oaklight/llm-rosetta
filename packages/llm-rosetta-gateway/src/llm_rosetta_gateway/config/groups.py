@@ -71,6 +71,7 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 #: channel's host.
 _GROUP_SHARED_KEYS: tuple[str, ...] = (
     "api_key",
+    "auth_fields",
     "token_command",
     "token_command_env",
     "token_refresh_interval",
@@ -128,7 +129,13 @@ _CHANNEL_KEYS: tuple[str, ...] = (
 #: Keys that belong to the group credential.  Naming one on a channel is
 #: reported with this reason rather than as a generic unknown key.
 _CREDENTIAL_KEYS = frozenset(
-    {"api_key", "token_command", "token_command_env", "token_refresh_interval"}
+    {
+        "api_key",
+        "auth_fields",
+        "token_command",
+        "token_command_env",
+        "token_refresh_interval",
+    }
 )
 
 

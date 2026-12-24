@@ -244,6 +244,42 @@ class GatewayCatalogue:
         """
         return ("label", "logo", "logo_dark", "models_path", "proxy")
 
+    def provider_id_problem(self, name: object) -> str | None:
+        """Why *name* cannot be a flat provider id, or ``None`` when it can."""
+        from ..config.groups import _ID_RE, RESERVED_IDS
+
+        if not isinstance(name, str) or not _ID_RE.match(name):
+            return f"{name!r} is not a valid provider id"
+        if name in RESERVED_IDS:
+            return f"{name!r} is a reserved config section name"
+        return None
+
+    def vendor_group_entry(self, preset: Any, **kwargs: Any) -> dict[str, Any]:
+        """The grouped document entry a vendor preset declares."""
+        from ..config.vendor_groups import group_entry_from_preset
+
+        return group_entry_from_preset(preset, **kwargs)
+
+    def vendor_group_single_entry(self, preset: Any, **kwargs: Any) -> dict[str, Any]:
+        """One flat provider entry for a preset channel."""
+        from ..config.vendor_groups import single_entry_from_preset
+
+        return single_entry_from_preset(preset, **kwargs)
+
+    def vendor_group_plan(self, preset: Any, **kwargs: Any) -> Any:
+        """The whole write a group registration performs."""
+        from ..config.vendor_groups import plan_registration
+
+        return plan_registration(preset, **kwargs)
+
+    def vendor_group_bind(
+        self, preset: Any, discovered: dict[str, dict[str, Any]], **kwargs: Any
+    ) -> tuple[dict[str, tuple[str, str | None]], tuple[str, ...]]:
+        """Bind discovered models to their measured channel."""
+        from ..config.vendor_groups import bind_discovered_models
+
+        return bind_discovered_models(preset, discovered, **kwargs)
+
     def provider_groups_preflight_error(
         self, data: dict[str, Any], data_dir: str | None = None
     ) -> str | None:
