@@ -5,3 +5,7 @@ build/
 dist/
 src/
 *.egg-info/
+.next/
+node_modules/
+out/
+next-env.d.ts

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 180" role="img">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#8190a2"/></marker></defs>
+<g font-family="Inter, system-ui, sans-serif">
+<path d="M265 78 L324 78" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M572 78 L631 78" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M634 105 L575 105" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M327 105 L268 105" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<rect x="20" y="55" width="245" height="70" rx="10" fill="#202f42" stroke="#7897b8"/>
+<text x="142.5" y="84.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">Source converter</text>
+<text x="142.5" y="106.0" text-anchor="middle" font-size="13" fill="#b7c5d2">Decode request</text>
+<rect x="327" y="55" width="245" height="70" rx="10" fill="#19372c" stroke="#6b9e88"/>
+<text x="449.5" y="84.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">IR</text>
+<text x="449.5" y="106.0" text-anchor="middle" font-size="13" fill="#b7c5d2">Shared data model</text>
+<rect x="634" y="55" width="245" height="70" rx="10" fill="#202f42" stroke="#7897b8"/>
+<text x="756.5" y="84.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">Target converter</text>
+<text x="756.5" y="106.0" text-anchor="middle" font-size="13" fill="#b7c5d2">Encode request</text>
+<text x="450" y="35" text-anchor="middle" font-size="14" fill="#aab9c8">Request →</text>
+<text x="450" y="151" text-anchor="middle" font-size="14" fill="#aab9c8">← Response</text>
+</g></svg>

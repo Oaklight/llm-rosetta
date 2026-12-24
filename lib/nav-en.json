@@ -1,0 +1,870 @@
+{
+  "name": "LLM-Rosetta",
+  "children": [
+    {
+      "type": "page",
+      "name": "Home",
+      "url": "/docs/"
+    },
+    {
+      "type": "folder",
+      "name": "Getting Started",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Installation",
+          "url": "/docs/getting-started/installation/"
+        },
+        {
+          "type": "page",
+          "name": "Downloads and releases",
+          "url": "/docs/getting-started/downloads/"
+        },
+        {
+          "type": "page",
+          "name": "Core Concepts",
+          "url": "/docs/guide/concepts/"
+        },
+        {
+          "type": "page",
+          "name": "Library Quick Start",
+          "url": "/docs/getting-started/library-quickstart/"
+        },
+        {
+          "type": "page",
+          "name": "Gateway Quick Start",
+          "url": "/docs/getting-started/gateway-quickstart/"
+        },
+        {
+          "type": "page",
+          "name": "Migrating to 0.14",
+          "url": "/docs/guide/migrating-to-0.14/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Library",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Convert requests and responses",
+          "url": "/docs/guide/converters/"
+        },
+        {
+          "type": "page",
+          "name": "Stream responses",
+          "url": "/docs/guide/streaming/"
+        },
+        {
+          "type": "page",
+          "name": "Work with the IR",
+          "url": "/docs/guide/ir-types/"
+        },
+        {
+          "type": "page",
+          "name": "Carry conversation state",
+          "url": "/docs/guide/turn-bridge/"
+        },
+        {
+          "type": "page",
+          "name": "Convert reasoning",
+          "url": "/docs/guide/reasoning/"
+        },
+        {
+          "type": "page",
+          "name": "Submit batches",
+          "url": "/docs/guide/batch/"
+        },
+        {
+          "type": "folder",
+          "name": "API formats",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "Text generation",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Overview",
+                  "url": "/docs/guide/api-standards/"
+                },
+                {
+                  "type": "page",
+                  "name": "OpenAI Chat Completions",
+                  "url": "/docs/guide/formats/chat-completions/"
+                },
+                {
+                  "type": "page",
+                  "name": "OpenAI Responses",
+                  "url": "/docs/guide/formats/openai-responses/"
+                },
+                {
+                  "type": "page",
+                  "name": "Open Responses",
+                  "url": "/docs/guide/formats/open-responses/"
+                },
+                {
+                  "type": "page",
+                  "name": "Anthropic Messages",
+                  "url": "/docs/guide/formats/messages/"
+                },
+                {
+                  "type": "page",
+                  "name": "Google Generate Content",
+                  "url": "/docs/guide/formats/google-generate/"
+                },
+                {
+                  "type": "page",
+                  "name": "Google Interactions",
+                  "url": "/docs/guide/formats/google-interactions/"
+                },
+                {
+                  "type": "page",
+                  "name": "Agent Client Protocol (ACP)",
+                  "url": "/docs/guide/formats/acp/"
+                },
+                {
+                  "type": "page",
+                  "name": "Field and value mapping",
+                  "url": "/docs/guide/formats/mapping/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "Embeddings",
+              "url": "/docs/guide/embedding-formats/"
+            },
+            {
+              "type": "page",
+              "name": "Rerank",
+              "url": "/docs/guide/rerank-formats/"
+            },
+            {
+              "type": "page",
+              "name": "Decisions",
+              "url": "/docs/guide/decision-formats/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Examples",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Cross-provider conversation",
+              "url": "/docs/examples/cross-provider/"
+            },
+            {
+              "type": "page",
+              "name": "Tool calling",
+              "url": "/docs/examples/tool-calling/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Gateway",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Overview",
+          "url": "/docs/gateway/"
+        },
+        {
+          "type": "folder",
+          "name": "Deployment",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Files and directories",
+              "url": "/docs/gateway/paths/"
+            },
+            {
+              "type": "page",
+              "name": "Upgrades and rollback",
+              "url": "/docs/gateway/upgrading/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Configuration",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Overview",
+              "url": "/docs/gateway/configuration/"
+            },
+            {
+              "type": "folder",
+              "name": "Providers",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Configuration Providers",
+                  "url": "/docs/gateway/configuration-providers/"
+                },
+                {
+                  "type": "page",
+                  "name": "LLM providers",
+                  "url": "/docs/gateway/configuration-providers-llm/"
+                },
+                {
+                  "type": "page",
+                  "name": "Extension installation",
+                  "url": "/docs/gateway/configuration-providers-extensions/"
+                },
+                {
+                  "type": "page",
+                  "name": "Embedding, rerank and decision",
+                  "url": "/docs/gateway/configuration-providers-other/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "Routing",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Configuration Routing",
+                  "url": "/docs/gateway/configuration-routing/"
+                },
+                {
+                  "type": "page",
+                  "name": "Model routing",
+                  "url": "/docs/gateway/configuration-routing-models/"
+                },
+                {
+                  "type": "page",
+                  "name": "Failover and verification",
+                  "url": "/docs/gateway/configuration-routing-resilience/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "Authentication",
+              "url": "/docs/gateway/configuration-authentication/"
+            },
+            {
+              "type": "page",
+              "name": "Connectivity",
+              "url": "/docs/gateway/configuration-connectivity/"
+            },
+            {
+              "type": "page",
+              "name": "Runtime",
+              "url": "/docs/gateway/configuration-runtime/"
+            },
+            {
+              "type": "page",
+              "name": "Configuration example",
+              "url": "/docs/gateway/configuration-example/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "Client integration",
+          "url": "/docs/gateway/cli-integrations/"
+        },
+        {
+          "type": "folder",
+          "name": "Administration",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "Admin panel",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Overview",
+                  "url": "/docs/gateway/admin-panel/"
+                },
+                {
+                  "type": "page",
+                  "name": "Console",
+                  "url": "/docs/gateway/admin-panel-console/"
+                },
+                {
+                  "type": "folder",
+                  "name": "Providers and shims",
+                  "root": false,
+                  "children": [
+                    {
+                      "type": "page",
+                      "name": "Admin Panel Providers",
+                      "url": "/docs/gateway/admin-panel-providers/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "Manage providers",
+                      "url": "/docs/gateway/admin-panel-providers-manage/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "Manage shims",
+                      "url": "/docs/gateway/admin-panel-providers-shims/"
+                    }
+                  ]
+                },
+                {
+                  "type": "folder",
+                  "name": "Models and routing",
+                  "root": false,
+                  "children": [
+                    {
+                      "type": "page",
+                      "name": "Admin Panel Models",
+                      "url": "/docs/gateway/admin-panel-models/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "Manage models",
+                      "url": "/docs/gateway/admin-panel-models-manage/"
+                    },
+                    {
+                      "type": "page",
+                      "name": "Manage routing",
+                      "url": "/docs/gateway/admin-panel-models-routing/"
+                    }
+                  ]
+                },
+                {
+                  "type": "page",
+                  "name": "API keys and authentication",
+                  "url": "/docs/gateway/admin-panel-keys/"
+                },
+                {
+                  "type": "page",
+                  "name": "Dashboard and observability",
+                  "url": "/docs/gateway/admin-panel-monitoring/"
+                },
+                {
+                  "type": "page",
+                  "name": "Settings and maintenance",
+                  "url": "/docs/gateway/admin-panel-settings/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "Tool search",
+              "url": "/docs/guide/tool-search/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Operations",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Overview",
+              "url": "/docs/gateway/operations/"
+            },
+            {
+              "type": "page",
+              "name": "Health and monitoring",
+              "url": "/docs/gateway/operations-health/"
+            },
+            {
+              "type": "page",
+              "name": "Logs and request tracing",
+              "url": "/docs/gateway/operations-logging/"
+            },
+            {
+              "type": "page",
+              "name": "Usage and quotas",
+              "url": "/docs/gateway/operations-usage/"
+            },
+            {
+              "type": "page",
+              "name": "Troubleshooting",
+              "url": "/docs/gateway/operations-troubleshooting/"
+            },
+            {
+              "type": "page",
+              "name": "Performance",
+              "url": "/docs/gateway/operations-performance/"
+            },
+            {
+              "type": "page",
+              "name": "Backup and recovery",
+              "url": "/docs/gateway/operations-backup/"
+            },
+            {
+              "type": "page",
+              "name": "Production deployment",
+              "url": "/docs/gateway/operations-production/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "CLI reference",
+          "url": "/docs/gateway/cli/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Providers & Extensions",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Provider Compatibility",
+          "url": "/docs/guide/compatibility/"
+        },
+        {
+          "type": "folder",
+          "name": "Extensions",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Overview",
+              "url": "/docs/guide/extensions/"
+            },
+            {
+              "type": "page",
+              "name": "Extension structure",
+              "url": "/docs/guide/extensions-structure/"
+            },
+            {
+              "type": "page",
+              "name": "Installing and managing",
+              "url": "/docs/guide/extensions-install/"
+            },
+            {
+              "type": "page",
+              "name": "Gateway integration",
+              "url": "/docs/guide/extensions-gateway/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Provider Shims",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Overview",
+              "url": "/docs/guide/shims/"
+            },
+            {
+              "type": "folder",
+              "name": "Architecture and lifecycle",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Shims Architecture",
+                  "url": "/docs/guide/shims-architecture/"
+                },
+                {
+                  "type": "page",
+                  "name": "Shim architecture",
+                  "url": "/docs/guide/shims-architecture-structure/"
+                },
+                {
+                  "type": "page",
+                  "name": "Shim lifecycle",
+                  "url": "/docs/guide/shims-architecture-lifecycle/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "Shim catalogue",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Shims Catalogue",
+                  "url": "/docs/guide/shims-catalogue/"
+                },
+                {
+                  "type": "page",
+                  "name": "Extension and built-in shims",
+                  "url": "/docs/guide/shims-catalogue-sources/"
+                }
+              ]
+            },
+            {
+              "type": "page",
+              "name": "Configuration and capabilities",
+              "url": "/docs/guide/shims-configuration/"
+            },
+            {
+              "type": "page",
+              "name": "Transforms",
+              "url": "/docs/guide/shims-transforms/"
+            },
+            {
+              "type": "page",
+              "name": "Using shims",
+              "url": "/docs/guide/shims-usage/"
+            },
+            {
+              "type": "page",
+              "name": "Developing shims",
+              "url": "/docs/guide/shims-development/"
+            }
+          ]
+        },
+        {
+          "type": "page",
+          "name": "Shim Placement and Maturity",
+          "url": "/docs/guide/shim-placement/"
+        },
+        {
+          "type": "page",
+          "name": "Provider Quota",
+          "url": "/docs/guide/quota/"
+        },
+        {
+          "type": "page",
+          "name": "Provider Reference",
+          "url": "/docs/guide/providers/"
+        },
+        {
+          "type": "page",
+          "name": "Provider Reasoning Behavior",
+          "url": "/docs/guide/provider-reasoning/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Architecture",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "System overview",
+          "url": "/docs/architecture/"
+        },
+        {
+          "type": "page",
+          "name": "Intermediate representation",
+          "url": "/docs/architecture/ir/"
+        },
+        {
+          "type": "page",
+          "name": "Conversion pipeline",
+          "url": "/docs/architecture/pipeline/"
+        },
+        {
+          "type": "page",
+          "name": "Provider adaptation",
+          "url": "/docs/architecture/provider-adaptation/"
+        },
+        {
+          "type": "page",
+          "name": "Transport architecture",
+          "url": "/docs/architecture/transport/"
+        },
+        {
+          "type": "page",
+          "name": "Gateway architecture",
+          "url": "/docs/architecture/gateway/"
+        },
+        {
+          "type": "page",
+          "name": "Extension system",
+          "url": "/docs/architecture/extensions/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Reference",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "API Overview",
+          "url": "/docs/api/"
+        },
+        {
+          "type": "folder",
+          "name": "Gateway API",
+          "root": false,
+          "children": [
+            {
+              "type": "folder",
+              "name": "Admin API",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Overview",
+                  "url": "/docs/api/admin/"
+                },
+                {
+                  "type": "page",
+                  "name": "Authentication and keys",
+                  "url": "/docs/api/admin-auth/"
+                },
+                {
+                  "type": "page",
+                  "name": "Configuration API",
+                  "url": "/docs/api/admin-config/"
+                },
+                {
+                  "type": "page",
+                  "name": "Observability and errors",
+                  "url": "/docs/api/admin-observability/"
+                },
+                {
+                  "type": "page",
+                  "name": "Maintenance and profiling",
+                  "url": "/docs/api/admin-maintenance/"
+                },
+                {
+                  "type": "page",
+                  "name": "Model testing",
+                  "url": "/docs/api/admin-testing/"
+                }
+              ]
+            },
+            {
+              "type": "folder",
+              "name": "Observability API",
+              "root": false,
+              "children": [
+                {
+                  "type": "page",
+                  "name": "Overview",
+                  "url": "/docs/api/observability/"
+                },
+                {
+                  "type": "page",
+                  "name": "Metrics and profiling",
+                  "url": "/docs/api/observability-metrics/"
+                },
+                {
+                  "type": "page",
+                  "name": "Request records",
+                  "url": "/docs/api/observability-requests/"
+                },
+                {
+                  "type": "page",
+                  "name": "Persistence and retention",
+                  "url": "/docs/api/observability-persistence/"
+                },
+                {
+                  "type": "page",
+                  "name": "Operations log",
+                  "url": "/docs/api/observability-operations/"
+                },
+                {
+                  "type": "page",
+                  "name": "Error dumps",
+                  "url": "/docs/api/observability-errors/"
+                },
+                {
+                  "type": "page",
+                  "name": "Usage ledger",
+                  "url": "/docs/api/observability-usage/"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Library API",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Public API",
+              "url": "/docs/api/public-api/"
+            },
+            {
+              "type": "page",
+              "name": "IR Types",
+              "url": "/docs/api/types/"
+            },
+            {
+              "type": "page",
+              "name": "Typed conversion pipelines",
+              "url": "/docs/api/typed-pipelines/"
+            },
+            {
+              "type": "page",
+              "name": "Reasoning Capability",
+              "url": "/docs/api/reasoning/"
+            },
+            {
+              "type": "page",
+              "name": "Converters",
+              "url": "/docs/api/converters/"
+            },
+            {
+              "type": "page",
+              "name": "Batch",
+              "url": "/docs/api/batch/"
+            },
+            {
+              "type": "page",
+              "name": "Tool Ops",
+              "url": "/docs/api/tool-ops/"
+            },
+            {
+              "type": "page",
+              "name": "Shims",
+              "url": "/docs/api/shims/"
+            },
+            {
+              "type": "page",
+              "name": "Utilities",
+              "url": "/docs/api/utils/"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "Extension contracts",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Transport contracts",
+              "url": "/docs/api/transport-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "Extension contracts",
+              "url": "/docs/api/extension-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "Quota and usage contracts",
+              "url": "/docs/api/quota-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "Routing and capabilities",
+              "url": "/docs/api/routing-contracts/"
+            },
+            {
+              "type": "page",
+              "name": "Authentication contracts",
+              "url": "/docs/api/auth-contracts/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Development",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Contributing",
+          "url": "/docs/contributing/guide/"
+        },
+        {
+          "type": "page",
+          "name": "Code style",
+          "url": "/docs/contributing/style-guide/"
+        },
+        {
+          "type": "page",
+          "name": "Naming conventions",
+          "url": "/docs/contributing/naming-conventions/"
+        },
+        {
+          "type": "page",
+          "name": "Adding a converter",
+          "url": "/docs/contributing/adding-a-converter/"
+        },
+        {
+          "type": "page",
+          "name": "Adding an extension",
+          "url": "/docs/contributing/adding-an-extension/"
+        },
+        {
+          "type": "page",
+          "name": "Custom transports",
+          "url": "/docs/gateway/custom-transports/"
+        },
+        {
+          "type": "page",
+          "name": "Embedded gateway",
+          "url": "/docs/gateway/integration/"
+        },
+        {
+          "type": "page",
+          "name": "Admin themes",
+          "url": "/docs/contributing/admin-themes/"
+        },
+        {
+          "type": "page",
+          "name": "Testing and verification",
+          "url": "/docs/contributing/testing/"
+        },
+        {
+          "type": "page",
+          "name": "Compliance tests",
+          "url": "/docs/gateway/validation-comply/"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Research & Releases",
+      "root": true,
+      "children": [
+        {
+          "type": "page",
+          "name": "Changelog",
+          "url": "/docs/changelog/"
+        },
+        {
+          "type": "folder",
+          "name": "Blog",
+          "root": false,
+          "children": [
+            {
+              "type": "page",
+              "name": "Index",
+              "url": "/docs/blog/"
+            },
+            {
+              "type": "page",
+              "name": "Gateway database performance",
+              "url": "/docs/blog/gateway-db-scale/"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
