@@ -17,12 +17,12 @@ Monitor, diagnose and maintain a running gateway.
 
 ## In this section
 
-- [Health and monitoring](/docs/gateway/operations-health/)
-- [Logs and request tracing](/docs/gateway/operations-logging/)
-- [Usage and quotas](/docs/gateway/operations-usage/)
-- [Troubleshooting](/docs/gateway/operations-troubleshooting/)
-- [Performance](/docs/gateway/operations-performance/)
-- [Backup and recovery](/docs/gateway/operations-backup/)
-- [Production deployment](/docs/gateway/operations-production/)
+- [Health and monitoring](/gateway/operations-health/)
+- [Logs and request tracing](/gateway/operations-logging/)
+- [Usage and quotas](/gateway/operations-usage/)
+- [Troubleshooting](/gateway/operations-troubleshooting/)
+- [Performance](/gateway/operations-performance/)
+- [Backup and recovery](/gateway/operations-backup/)
+- [Production deployment](/gateway/operations-production/)
 
 <!-- section-nav:end -->

@@ -65,11 +65,11 @@ from llm_rosetta_gateway.observability import (
 
 ## 本节内容
 
-- [指标与性能分析](/zh-cn/api/observability-metrics/)
-- [请求记录](/zh-cn/api/observability-requests/)
-- [持久化与保留](/zh-cn/api/observability-persistence/)
-- [操作日志](/zh-cn/api/observability-operations/)
-- [错误转储](/zh-cn/api/observability-errors/)
-- [用量账本](/zh-cn/api/observability-usage/)
+- [指标与性能分析](/api/observability-metrics/)
+- [请求记录](/api/observability-requests/)
+- [持久化与保留](/api/observability-persistence/)
+- [操作日志](/api/observability-operations/)
+- [错误转储](/api/observability-errors/)
+- [用量账本](/api/observability-usage/)
 
 <!-- section-nav:end -->

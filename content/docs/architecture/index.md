@@ -24,11 +24,11 @@ This separation supports standalone conversion and independently evolving provid
 
 ## In this section
 
-- [Intermediate representation](/docs/architecture/ir/)
-- [Conversion pipeline](/docs/architecture/pipeline/)
-- [Provider adaptation](/docs/architecture/provider-adaptation/)
-- [Transport architecture](/docs/architecture/transport/)
-- [Gateway architecture](/docs/architecture/gateway/)
-- [Extension system](/docs/architecture/extensions/)
+- [Intermediate representation](/architecture/ir/)
+- [Conversion pipeline](/architecture/pipeline/)
+- [Provider adaptation](/architecture/provider-adaptation/)
+- [Transport architecture](/architecture/transport/)
+- [Gateway architecture](/architecture/gateway/)
+- [Extension system](/architecture/extensions/)
 
 <!-- section-nav:end -->

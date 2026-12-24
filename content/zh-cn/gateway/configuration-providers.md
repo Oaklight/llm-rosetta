@@ -22,8 +22,8 @@ title: "提供方"
 
 ## 本节内容
 
-- [LLM 提供方](/zh-cn/gateway/configuration-providers-llm/)
-- [扩展安装](/zh-cn/gateway/configuration-providers-extensions/)
-- [Embedding、Rerank 与 Decision](/zh-cn/gateway/configuration-providers-other/)
+- [LLM 提供方](/gateway/configuration-providers-llm/)
+- [扩展安装](/gateway/configuration-providers-extensions/)
+- [Embedding、Rerank 与 Decision](/gateway/configuration-providers-other/)
 
 <!-- section-nav:end -->

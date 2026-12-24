@@ -23,8 +23,8 @@ title: "Providers"
 
 ## In this section
 
-- [LLM providers](/docs/gateway/configuration-providers-llm/)
-- [Extension installation](/docs/gateway/configuration-providers-extensions/)
-- [Embedding, rerank and decision](/docs/gateway/configuration-providers-other/)
+- [LLM providers](/gateway/configuration-providers-llm/)
+- [Extension installation](/gateway/configuration-providers-extensions/)
+- [Embedding, rerank and decision](/gateway/configuration-providers-other/)
 
 <!-- section-nav:end -->

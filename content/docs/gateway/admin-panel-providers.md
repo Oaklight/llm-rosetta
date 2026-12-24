@@ -16,7 +16,7 @@ title: "Providers and shims"
 
 ## In this section
 
-- [Manage providers](/docs/gateway/admin-panel-providers-manage/)
-- [Manage shims](/docs/gateway/admin-panel-providers-shims/)
+- [Manage providers](/gateway/admin-panel-providers-manage/)
+- [Manage shims](/gateway/admin-panel-providers-shims/)
 
 <!-- section-nav:end -->

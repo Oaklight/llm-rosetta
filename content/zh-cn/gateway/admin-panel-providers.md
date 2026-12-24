@@ -16,7 +16,7 @@ title: "提供方与 Shim"
 
 ## 本节内容
 
-- [管理提供方](/zh-cn/gateway/admin-panel-providers-manage/)
-- [管理 Shim](/zh-cn/gateway/admin-panel-providers-shims/)
+- [管理提供方](/gateway/admin-panel-providers-manage/)
+- [管理 Shim](/gateway/admin-panel-providers-shims/)
 
 <!-- section-nav:end -->

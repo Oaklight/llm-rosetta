@@ -21,7 +21,7 @@ title: "路由"
 
 ## 本节内容
 
-- [模型路由](/zh-cn/gateway/configuration-routing-models/)
-- [故障转移与验证](/zh-cn/gateway/configuration-routing-resilience/)
+- [模型路由](/gateway/configuration-routing-models/)
+- [故障转移与验证](/gateway/configuration-routing-resilience/)
 
 <!-- section-nav:end -->

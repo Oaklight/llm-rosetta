@@ -44,10 +44,10 @@ external tooling.  All endpoints return JSON unless otherwise noted.
 
 ## In this section
 
-- [Authentication and keys](/docs/api/admin-auth/)
-- [Configuration API](/docs/api/admin-config/)
-- [Observability and errors](/docs/api/admin-observability/)
-- [Maintenance and profiling](/docs/api/admin-maintenance/)
-- [Model testing](/docs/api/admin-testing/)
+- [Authentication and keys](/api/admin-auth/)
+- [Configuration API](/api/admin-config/)
+- [Observability and errors](/api/admin-observability/)
+- [Maintenance and profiling](/api/admin-maintenance/)
+- [Model testing](/api/admin-testing/)
 
 <!-- section-nav:end -->

@@ -74,17 +74,17 @@ title: "配置"
 ## 本节内容
 
 - **服务方**
-  - [Configuration Providers](/zh-cn/gateway/configuration-providers/)
-  - [LLM 提供方](/zh-cn/gateway/configuration-providers-llm/)
-  - [扩展安装](/zh-cn/gateway/configuration-providers-extensions/)
-  - [Embedding、Rerank 与 Decision](/zh-cn/gateway/configuration-providers-other/)
+  - [Configuration Providers](/gateway/configuration-providers/)
+  - [LLM 提供方](/gateway/configuration-providers-llm/)
+  - [扩展安装](/gateway/configuration-providers-extensions/)
+  - [Embedding、Rerank 与 Decision](/gateway/configuration-providers-other/)
 - **路由**
-  - [Configuration Routing](/zh-cn/gateway/configuration-routing/)
-  - [模型路由](/zh-cn/gateway/configuration-routing-models/)
-  - [故障转移与验证](/zh-cn/gateway/configuration-routing-resilience/)
-- [认证与访问控制](/zh-cn/gateway/configuration-authentication/)
-- [连接配置](/zh-cn/gateway/configuration-connectivity/)
-- [运行时](/zh-cn/gateway/configuration-runtime/)
-- [配置示例](/zh-cn/gateway/configuration-example/)
+  - [Configuration Routing](/gateway/configuration-routing/)
+  - [模型路由](/gateway/configuration-routing-models/)
+  - [故障转移与验证](/gateway/configuration-routing-resilience/)
+- [认证与访问控制](/gateway/configuration-authentication/)
+- [连接配置](/gateway/configuration-connectivity/)
+- [运行时](/gateway/configuration-runtime/)
+- [配置示例](/gateway/configuration-example/)
 
 <!-- section-nav:end -->

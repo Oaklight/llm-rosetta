@@ -74,17 +74,17 @@ This page covers the gateway's configuration file format in detail.
 ## In this section
 
 - **Providers**
-  - [Configuration Providers](/docs/gateway/configuration-providers/)
-  - [LLM providers](/docs/gateway/configuration-providers-llm/)
-  - [Extension installation](/docs/gateway/configuration-providers-extensions/)
-  - [Embedding, rerank and decision](/docs/gateway/configuration-providers-other/)
+  - [Configuration Providers](/gateway/configuration-providers/)
+  - [LLM providers](/gateway/configuration-providers-llm/)
+  - [Extension installation](/gateway/configuration-providers-extensions/)
+  - [Embedding, rerank and decision](/gateway/configuration-providers-other/)
 - **Routing**
-  - [Configuration Routing](/docs/gateway/configuration-routing/)
-  - [Model routing](/docs/gateway/configuration-routing-models/)
-  - [Failover and verification](/docs/gateway/configuration-routing-resilience/)
-- [Authentication](/docs/gateway/configuration-authentication/)
-- [Connectivity](/docs/gateway/configuration-connectivity/)
-- [Runtime](/docs/gateway/configuration-runtime/)
-- [Configuration example](/docs/gateway/configuration-example/)
+  - [Configuration Routing](/gateway/configuration-routing/)
+  - [Model routing](/gateway/configuration-routing-models/)
+  - [Failover and verification](/gateway/configuration-routing-resilience/)
+- [Authentication](/gateway/configuration-authentication/)
+- [Connectivity](/gateway/configuration-connectivity/)
+- [Runtime](/gateway/configuration-runtime/)
+- [Configuration example](/gateway/configuration-example/)
 
 <!-- section-nav:end -->

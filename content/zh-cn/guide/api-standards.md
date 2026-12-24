@@ -78,13 +78,13 @@ LLM-Rosetta 支持 4 家 LLM 提供方的 6 种 API 标准，各自有不同的�
 
 ## 本节内容
 
-- [OpenAI Chat Completions](/zh-cn/guide/formats/chat-completions/)
-- [OpenAI Responses](/zh-cn/guide/formats/openai-responses/)
-- [Open Responses](/zh-cn/guide/formats/open-responses/)
-- [Anthropic Messages](/zh-cn/guide/formats/messages/)
-- [Google Generate Content](/zh-cn/guide/formats/google-generate/)
-- [Google Interactions](/zh-cn/guide/formats/google-interactions/)
-- [Agent Client Protocol (ACP)](/zh-cn/guide/formats/acp/)
-- [字段与值映射](/zh-cn/guide/formats/mapping/)
+- [OpenAI Chat Completions](/guide/formats/chat-completions/)
+- [OpenAI Responses](/guide/formats/openai-responses/)
+- [Open Responses](/guide/formats/open-responses/)
+- [Anthropic Messages](/guide/formats/messages/)
+- [Google Generate Content](/guide/formats/google-generate/)
+- [Google Interactions](/guide/formats/google-interactions/)
+- [Agent Client Protocol (ACP)](/guide/formats/acp/)
+- [字段与值映射](/guide/formats/mapping/)
 
 <!-- section-nav:end -->

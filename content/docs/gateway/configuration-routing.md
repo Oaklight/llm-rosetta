@@ -22,7 +22,7 @@ title: "Routing"
 
 ## In this section
 
-- [Model routing](/docs/gateway/configuration-routing-models/)
-- [Failover and verification](/docs/gateway/configuration-routing-resilience/)
+- [Model routing](/gateway/configuration-routing-models/)
+- [Failover and verification](/gateway/configuration-routing-resilience/)
 
 <!-- section-nav:end -->

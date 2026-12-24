@@ -16,7 +16,7 @@ title: "Models and routing"
 
 ## In this section
 
-- [Manage models](/docs/gateway/admin-panel-models-manage/)
-- [Manage routing](/docs/gateway/admin-panel-models-routing/)
+- [Manage models](/gateway/admin-panel-models-manage/)
+- [Manage routing](/gateway/admin-panel-models-routing/)
 
 <!-- section-nav:end -->

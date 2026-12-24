@@ -9,5 +9,4 @@ build:
       - npm ci
     build:
       html:
-        - python scripts/publish_markdown.py
         - python scripts/build_rtd.py

@@ -69,11 +69,11 @@ from llm_rosetta_gateway.observability import (
 
 ## In this section
 
-- [Metrics and profiling](/docs/api/observability-metrics/)
-- [Request records](/docs/api/observability-requests/)
-- [Persistence and retention](/docs/api/observability-persistence/)
-- [Operations log](/docs/api/observability-operations/)
-- [Error dumps](/docs/api/observability-errors/)
-- [Usage ledger](/docs/api/observability-usage/)
+- [Metrics and profiling](/api/observability-metrics/)
+- [Request records](/api/observability-requests/)
+- [Persistence and retention](/api/observability-persistence/)
+- [Operations log](/api/observability-operations/)
+- [Error dumps](/api/observability-errors/)
+- [Usage ledger](/api/observability-usage/)
 
 <!-- section-nav:end -->
