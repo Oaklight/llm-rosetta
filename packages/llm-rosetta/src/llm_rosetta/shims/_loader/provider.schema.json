@@ -84,6 +84,11 @@
           "description": "Mark this provider as a source with a free model pool. The admin UI groups its keyless entry under a 'Free Resource' section.",
           "default": false
         },
+        "accepts_chat_response": {
+          "type": "boolean",
+          "description": "This Messages endpoint may reply with a Chat Completions envelope or stream instead. Requests remain Messages.",
+          "default": false
+        },
         "response_id_prefix": {
           "type": "string",
           "description": "Provider-specific prefix for response IDs (e.g. 'chatcmpl-', 'msg_', 'resp_'). Empty string means passthrough.",

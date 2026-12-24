@@ -140,16 +140,20 @@ _COUNT_BODY: dict[str, Any] = {
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path", ["/v1/messages/count_tokens", "/messages/count_tokens"]
+)
 async def test_body_is_forwarded_unchanged_and_answer_relayed(
-    served: Served, upstream: tuple[_Recorder, str]
+    served: Served, upstream: tuple[_Recorder, str], path: str
 ) -> None:
     recorder, _ = upstream
 
-    status, headers, body = await served.post("/v1/messages/count_tokens", _COUNT_BODY)
+    status, headers, body = await served.post(path, _COUNT_BODY)
 
     assert status == 200
     assert body == {"input_tokens": 7}
     assert headers["x-rosetta-conversion"] == "passthrough"
+    assert "x-rosetta-token-count" not in headers
 
     assert len(recorder.requests) == 1
     forwarded = recorder.requests[0]
@@ -237,12 +241,18 @@ async def test_missing_model_is_a_400(served: Served) -> None:
 
 
 @pytest.mark.asyncio
-async def test_non_messages_target_is_a_501(upstream: tuple[_Recorder, str]) -> None:
+@pytest.mark.parametrize(
+    "path", ["/v1/messages/count_tokens", "/messages/count_tokens"]
+)
+@pytest.mark.parametrize("target", ["open_responses", "chat_completions"])
+async def test_non_messages_target_is_a_501(
+    upstream: tuple[_Recorder, str], path: str, target: str
+) -> None:
     recorder, url = upstream
-    raw = _config(url, provider_type="open_responses")
+    raw = _config(url, provider_type=target)
 
     async with _serve(raw) as app:
-        status, _, body = await app.post("/v1/messages/count_tokens", _COUNT_BODY)
+        status, _, body = await app.post(path, _COUNT_BODY)
 
     assert status == 501
     assert body["type"] == "error"
@@ -371,7 +381,10 @@ def _acp_config() -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_an_acp_lane_answers_a_local_estimate() -> None:
+@pytest.mark.parametrize(
+    "path", ["/v1/messages/count_tokens", "/messages/count_tokens"]
+)
+async def test_an_acp_lane_answers_a_local_estimate(path: str) -> None:
     """ACP has no counting endpoint; the conversation is still countable.
 
     The answer must be a normal Messages count body, and the header must say
@@ -381,7 +394,7 @@ async def test_an_acp_lane_answers_a_local_estimate() -> None:
     body = dict(_COUNT_BODY, model="gemini-alias")
 
     async with _serve(_acp_config()) as app:
-        status, headers, answer = await app.post("/v1/messages/count_tokens", body)
+        status, headers, answer = await app.post(path, body)
 
     assert status == 200
     assert set(answer) == {"input_tokens"}

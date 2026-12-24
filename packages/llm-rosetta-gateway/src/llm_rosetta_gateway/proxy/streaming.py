@@ -469,6 +469,10 @@ async def _stream_event_generator(
 
         # Flush any deferred terminal events and append the SSE [DONE]
         # sentinel for OpenAI-family formats.
+        # A Messages error is itself terminal. Flushing a partial reply
+        # after forwarding that error could emit another error or a stop.
+        if progress.stream_error is not None and source_provider == "messages":
+            return
         for sse_text in _flush_and_finalize(
             processor, format_sse, source_provider, format_sse_done
         ):

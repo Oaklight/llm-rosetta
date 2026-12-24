@@ -54,7 +54,7 @@ def google_route_paths(path: str) -> tuple[str, ...]:
     Returns:
         The declared path first, then its alias.
     """
-    return client_route_paths(path)
+    return client_route_paths(path) if path.startswith("/v1beta/") else (path,)
 
 
 __all__ = ["GOOGLE_API_VERSIONS", "LISTING_PATH", "google_route_paths"]

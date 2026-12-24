@@ -936,6 +936,8 @@ class ProviderShim:
     post_ir_transforms: tuple[Transform, ...] = ()
     ir_transforms: tuple[IRTransform, ...] = ()
     response_body_transforms: tuple[Transform, ...] = ()
+    accepts_chat_response: bool = False
+    """A Messages endpoint may reply in Chat Completions format (JSON or SSE)."""
     reasoning: ReasoningCapability | None = None
     model_reasoning: dict[str, ReasoningCapability] | None = None
     model_limits: dict[str, ModelLimits] | None = None
@@ -996,6 +998,7 @@ class ProviderShim:
             "post_ir_transforms": (),
             "ir_transforms": (),
             "response_body_transforms": (),
+            "accepts_chat_response": False,
             "reasoning": None,
             "model_reasoning": None,
             "model_limits": None,

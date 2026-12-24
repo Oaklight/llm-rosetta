@@ -54,11 +54,17 @@ def test_registration_walks_the_descriptor() -> None:
 
     app_module._register_llm_routes(cast(App, app))
 
-    # A Gemini route is registered under both API-version prefixes (#1936);
-    # every other path appears once, exactly as the descriptor declares it.
+    # Gemini has two API versions; Messages adds the legacy unversioned path.
     expected = [
-        path for spec in descriptor.routes for path in google_route_paths(spec.path)
+        path
+        for spec in descriptor.routes
+        for path in (
+            ("/v1/messages", "/messages")
+            if spec.path == "/v1/messages"
+            else google_route_paths(spec.path)
+        )
     ]
+    assert app.handlers["/messages"] is app.handlers["/v1/messages"]
     assert app.paths == expected
     assert len(app.paths) > len(descriptor.routes), "the Gemini twin is missing"
 
