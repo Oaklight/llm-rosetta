@@ -36,17 +36,64 @@ args = ap.parse_args()
 HZ = os.sysconf("SC_CLK_TCK")
 
 
-def cpu_s(pid):
-    with open(f"/proc/{pid}/stat") as fh:
-        t = fh.read()
+def tree(pid):
+    """``pid`` and every descendant (the pool's workers are children)."""
+    kids = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                t = open(f"/proc/{name}/stat").read()
+                kids.setdefault(int(t[t.rfind(")") + 2 :].split()[1]), []).append(
+                    int(name)
+                )
+            except OSError:
+                pass
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo.extend(kids.get(p, []))
+    return out
+
+
+def _cpu_one(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            t = fh.read()
+    except OSError:
+        return 0.0
     f = t[t.rfind(")") + 2 :].split()
     return (int(f[11]) + int(f[12])) / HZ
 
 
+def thread_cpu(pid):
+    """Per-thread utime+stime of one process, by tid."""
+    out = {}
+    try:
+        for tid in os.listdir(f"/proc/{pid}/task"):
+            t = open(f"/proc/{pid}/task/{tid}/stat").read()
+            f = t[t.rfind(")") + 2 :].split()
+            out[int(tid)] = (int(f[11]) + int(f[12])) / HZ
+    except OSError:
+        pass
+    return out
+
+
+def cpu_s(pid):
+    """CPU of the gateway plus its live workers (own utime+stime only)."""
+    return sum(_cpu_one(p) for p in tree(pid))
+
+
 def rss(pid):
-    for row in open(f"/proc/{pid}/status"):
-        if row.startswith("VmRSS"):
-            return int(row.split()[1]) / 1024
+    total = 0.0
+    for p in tree(pid):
+        try:
+            for row in open(f"/proc/{p}/status"):
+                if row.startswith("VmRSS"):
+                    total += int(row.split()[1]) / 1024
+        except OSError:
+            pass
+    return total
 
 
 def pct(xs, p):
@@ -150,12 +197,16 @@ async def main():
             c0,
             w0,
         ) = cpu_s(args.pid), time.perf_counter()
+        m0 = _cpu_one(args.pid)
+        th0 = thread_cpu(args.pid)
         tasks = []
         for s, k in jobs:
             tasks.append(asyncio.create_task(one(s, k)))
             await asyncio.sleep(rng.expovariate(args.rate))
         await asyncio.gather(*tasks)
         c1, w1 = cpu_s(args.pid), time.perf_counter()
+        m1 = _cpu_one(args.pid)
+        th1 = thread_cpu(args.pid)
         stop.set()
         await pt
     ok = [r for r in res if r["status"] == 200]
@@ -171,6 +222,19 @@ async def main():
         "wall_s": round(w1 - w0, 1),
         "throughput_rps": round(len(ok) / (w1 - w0), 2),
         "gateway_cpu_s": round(c1 - c0, 2),
+        "main_threads_ms_per_req": dict(
+            sorted(
+                (
+                    (
+                        ("main" if t == args.pid else str(t)),
+                        round((c - th0.get(t, 0)) / max(1, len(res)) * 1e3, 1),
+                    )
+                    for t, c in th1.items()
+                ),
+                key=lambda kv: -kv[1],
+            )[:4]
+        ),
+        "main_process_cpu_ms_per_req": round((m1 - m0) / max(1, len(res)) * 1e3, 1),
         "gateway_cpu_ms_per_req": round((c1 - c0) / max(1, len(res)) * 1e3, 1),
         "gateway_cpu_cores": round((c1 - c0) / (w1 - w0), 3),
         "gateway_rss_mb": round(rss(args.pid)),
