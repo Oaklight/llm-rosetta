@@ -137,7 +137,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "resolve_model_type",
             "resolve_shim",
             # Shim registry, write side and loaders
+            "PROVIDER_GROUP_FILE",
             "builtin_providers_dir",
+            "describe_vendor_manifest",
             "leaf_connection",
             "load_providers",
             "load_providers_from_dir",
@@ -244,7 +246,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 129,
+        "max_count": 131,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count

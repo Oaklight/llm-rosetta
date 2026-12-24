@@ -346,6 +346,59 @@ class ConnectionConfig:
 
 
 @dataclass(frozen=True)
+class GroupChannelPreset:
+    """One channel a vendor group preset declares.
+
+    Attributes:
+        id: The channel id inside the group (``chat``, ``messages``, ...).
+        shim: The registered shim name the channel runs.
+    """
+
+    id: str
+    shim: str
+
+
+@dataclass(frozen=True)
+class ProviderGroupPreset:
+    """A vendor's declarative preset for one credential scope with channels.
+
+    The preset is a vendor fact, not operator configuration: it names the
+    channels an account exposes, the default channel, each typed face sharing
+    the account credential, and the exact model-to-channel routes the vendor
+    has measured.  It creates no runtime state itself; the gateway materializes
+    it into a ``provider_groups`` entry when the operator registers the vendor
+    in group mode.
+
+    Attributes:
+        vendor: The vendor id: the manifest directory name and the group id a
+            registration writes.
+        label: The group title.
+        channels: Channel declarations in the order the vendor serves them.
+        default_channel: The channel a discovered model binds to when no
+            route names it and more than one channel reports it.
+        typed_faces: ``(model_type, shim)`` pairs for non-LLM endpoints that
+            share the same account credential.
+        model_routes: Exact upstream model id to channel id.  Matching is by
+            exact id only: a new deployment id is never assumed to follow an
+            older one.
+    """
+
+    vendor: str
+    label: str
+    channels: tuple[GroupChannelPreset, ...]
+    default_channel: str
+    typed_faces: tuple[tuple[str, str], ...] = ()
+    model_routes: tuple[tuple[str, str], ...] = ()
+
+    def channel_for(self, model: str) -> str | None:
+        """Return the channel an exact model route names, or ``None``."""
+        for name, channel in self.model_routes:
+            if name == model:
+                return channel
+        return None
+
+
+@dataclass(frozen=True)
 class VendorManifest:
     """Vendor-level defaults shared by every shim in one directory.
 
@@ -397,6 +450,9 @@ class VendorManifest:
             every leaf; a leaf that names the same model merges over it field
             by field.  A limit is a fact about the vendor's model, not about a
             wire format, so it belongs here rather than once per lane.
+        provider_group: Optional group preset the vendor declares for
+            one-shot registration, read from ``provider_group.yaml`` beside
+            the manifest.  See :class:`ProviderGroupPreset`.
     """
 
     vendor: str
@@ -410,6 +466,7 @@ class VendorManifest:
     fields: tuple[dict[str, Any], ...] = ()
     quota: dict[str, Any] = field(default_factory=dict)
     model_limits: dict[str, ModelLimits] | None = None
+    provider_group: ProviderGroupPreset | None = None
 
 
 @dataclass(frozen=True)
@@ -1035,6 +1092,8 @@ __all__ = [
     "BatchDeclaration",
     "ConnectionConfig",
     "ErrorClassRule",
+    "GroupChannelPreset",
+    "ProviderGroupPreset",
     "ProviderShim",
     "QuotaDeclaration",
     "ReasoningCapability",
