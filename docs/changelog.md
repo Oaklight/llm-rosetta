@@ -8,6 +8,23 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [Unreleased]
 
+## v0.14.3 — 2026-12-24
+
+### Added
+- **Upgrade for an external CLI** ([#2182](https://github.com/Oaklight/llm-rosetta/pull/2182)): an extension card offers Upgrade when a program is compatible (at or above the manifest `minimum`) but older than the version the manifest pins. The server derives compatibility and availability separately, a newer program is never offered a downgrade, and the install API is unchanged. A new pin in an extension manifest needs no gateway change.
+
+### Changed
+- **Request-log writes group their commits** ([#2176](https://github.com/Oaklight/llm-rosetta/pull/2176)): concurrent request-log writes share one `COMMIT`. A write is acknowledged only after the commit that covers it, a failed write unit rolls back alone through a savepoint, and a lone write under low load commits at once with no timer. In the matched production-shaped benchmark, commits per request at 5x load fell from 2.1 to 0.3 and the worst commit stall from 2989 ms to 411 ms; request latency and throughput did not change. The write semantics, the row ids and the error-dump foreign key are unchanged.
+- **Backups no longer delay startup** ([#2175](https://github.com/Oaklight/llm-rosetta/pull/2175)): a store that needs no migration opens with no copy and no scan. A required, atomic `premigrate-v<N>-<ts>.db` copy is made only before a migration. The scheduled daily backup runs in its own task from a read-only connection, checks the copy rather than the live file, and rotates only after it succeeds. No configuration keys were added.
+
+### Fixed
+- **Preflight abandonment** ([#2177](https://github.com/Oaklight/llm-rosetta/pull/2177)): a client that disconnects while its preflight waits in a local lane queue no longer continues into the real turn.
+- **Attempt facts across a local refusal** ([#2178](https://github.com/Oaklight/llm-rosetta/pull/2178)): a local lane's refusal no longer erases an earlier `started` attempt fact or promotes a tentative entry to `started`; a proven `not_started` is kept.
+- **TypeSafe model list** ([#2179](https://github.com/Oaklight/llm-rosetta/pull/2179)): the `typesafe--systemone` shim declares `models_path: /v1/models`, so fetching its models no longer requests `/models` and gets 404.
+
+### Infrastructure
+- **Gateway performance evidence** ([#2180](https://github.com/Oaklight/llm-rosetta/pull/2180)): the production-shaped load harness, the benchmark tools and sanitized results of the rejected candidates, and the matched durable-group-commit results are archived under `benchmarks/gateway_db/` with an index (`EVIDENCE.md`). No runtime code.
+
 ## v0.14.2 — 2026-12-23
 
 ### Added
