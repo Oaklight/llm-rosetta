@@ -9,20 +9,36 @@
 <h1 align="center">LLM-Rosetta</h1>
 
 <p align="center">
-  <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?label=core&color=green" alt="PyPI (core)"></a>
-  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?label=gateway&color=green" alt="PyPI (gateway)"></a>
-  <a href="https://llm-rosetta.readthedocs.io/en/latest/"><img src="https://img.shields.io/badge/docs-English-2f6fdd" alt="Docs (English)"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
+  <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?label=core&color=087D59&style=flat&labelColor=374151" alt="PyPI core"></a>
+  <a href="https://pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/pypi/v/llm-rosetta-gateway?label=gateway&color=087D59&style=flat&labelColor=374151" alt="PyPI gateway"></a>
+  <a href="https://hub.docker.com/r/oaklight/llm-rosetta-gateway"><img src="https://img.shields.io/badge/Docker-latest-087D59?style=flat&labelColor=374151" alt="Docker stable image"></a>
+  <a href="https://github.com/Oaklight/llm-rosetta/releases/latest"><img src="https://img.shields.io/github/v/release/Oaklight/llm-rosetta?label=binaries&color=087D59&style=flat&labelColor=374151" alt="Stable release"></a>
+</p>
+
+<p align="center">
+  <a href="https://test.pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta%2Fjson&query=%24.info.version&label=preview%20core&color=64748B&style=flat&labelColor=374151" alt="TestPyPI core preview"></a>
+  <a href="https://test.pypi.org/project/llm-rosetta-gateway/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta-gateway%2Fjson&query=%24.info.version&label=preview%20gateway&color=64748B&style=flat&labelColor=374151" alt="TestPyPI gateway preview"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml"><img src="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-374151?style=flat&labelColor=374151" alt="MIT license"></a>
+  <a href="https://arxiv.org/abs/2604.09360"><img src="https://img.shields.io/badge/arXiv-2604.09360-374151?style=flat&labelColor=374151" alt="arXiv"></a>
 </p>
 
 <p align="center">
   <a href="README_en.md">English</a> | 中文
 </p>
 
-**面向 LLM API 的格式中立转换层。** LLM-Rosetta 接受任意受支持 API 格式的请求，
-通过中心化中间表示（IR）转换后，以任意其他受支持格式发出。你可以把它作为 Python
-库使用，也可以运行自托管的网关，作为编码代理和 OpenAI 兼容客户端的后端。上游凭据、
-路由和配置都留在你自己的部署里。
+**让 AI API 实现互操作。** LLM-Rosetta 是开源的 Python 库和自托管网关，用于跨格式
+转换、提供方接入和模型访问。任意受支持 API 格式的请求，经中心化中间表示（IR）
+转换后，可以以任意其他受支持格式发出。
+
+- **Python 库** —— 无需网络请求即可转换载荷，继续使用你现有的 HTTP 客户端或 SDK。
+- **自托管网关** —— 让编码代理、SDK 和其他 HTTP 客户端连接到你配置的上游提供方。
+  凭据、路由和配置都留在你自己的部署里。
+
+两者运行同一套转换器。
 
 请求、响应、流式 chunk、工具调用和推理块都走同一条路径。每种 API 格式只需一个
 双向转换器；每个提供方是一份很小的声明式 shim，而不是另一套转换器。
@@ -160,6 +176,23 @@ pip install llm-rosetta-gateway    # 网关（会安装兼容的核心包）
 
 需要 **Python ≥ 3.10**。`pip install "llm-rosetta[gateway]"` 仍是同时安装两个
 发行包的过渡别名。
+
+### 稳定版与预览版
+
+稳定版发布到 [PyPI](https://pypi.org/project/llm-rosetta/)、
+[Docker Hub](https://hub.docker.com/r/oaklight/llm-rosetta-gateway/tags) 和
+[GitHub 最新发行版](https://github.com/Oaklight/llm-rosetta/releases/latest)，
+后者还附带独立二进制文件。预览版发布到 TestPyPI，不是稳定版；GitHub 会把它们
+标记为预发布（pre-release）。
+
+```bash
+pip install --pre \
+  --index-url https://test.pypi.org/simple/ \
+  --extra-index-url https://pypi.org/simple/ \
+  llm-rosetta-gateway
+```
+
+各发行渠道见[下载页](https://llm-rosetta.readthedocs.io/zh-cn/latest/getting-started/downloads/)。
 
 Docker：
 

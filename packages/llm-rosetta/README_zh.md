@@ -5,14 +5,13 @@
 <h1 align="center">llm-rosetta</h1>
 
 <p align="center">
-  <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?color=green" alt="PyPI"></a>
-  <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/pyversions/llm-rosetta" alt="Python"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT"></a>
+  <a href="https://pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/pypi/v/llm-rosetta?label=stable&color=087D59&style=flat&labelColor=374151" alt="PyPI stable"></a>
+  <a href="https://test.pypi.org/project/llm-rosetta/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftest.pypi.org%2Fpypi%2Fllm-rosetta%2Fjson&query=%24.info.version&label=preview&color=64748B&style=flat&labelColor=374151" alt="TestPyPI preview"></a>
 </p>
 
 <p align="center">
-  <a href="https://llm-rosetta.readthedocs.io/en/latest/getting-started/library-quickstart/"><img src="https://img.shields.io/badge/docs-English-2f6fdd" alt="Docs (English)"></a>
-  <a href="https://llm-rosetta.readthedocs.io/zh-cn/latest/getting-started/library-quickstart/"><img src="https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-2f6fdd" alt="Docs (中文)"></a>
+  <a href="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml"><img src="https://github.com/Oaklight/llm-rosetta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-374151?style=flat&labelColor=374151" alt="MIT license"></a>
 </p>
 
 <p align="center">
