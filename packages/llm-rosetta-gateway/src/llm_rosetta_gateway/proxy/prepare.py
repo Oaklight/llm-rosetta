@@ -10,7 +10,9 @@ does that once and hands either handler a :class:`PreparedRequest`, or raises
 
 from __future__ import annotations
 
+import os
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -212,6 +214,10 @@ class RequestRefused(Exception):
         self.profile = profile
 
 
+#: EXPERIMENT switch for the #1274 S3 prototype (off by default, not a config key).
+_S3_PREFIX = os.environ.get("LLM_ROSETTA_S3_PREFIX") == "1"
+
+
 async def prepare_request(
     route: ResolvedRoute,
     provider_info: ProviderInfo,
@@ -293,20 +299,84 @@ async def prepare_request(
 
     # Phase 1+2: Source → IR → Target
     try:
-        ir_request = pipeline.read_request(
-            body,
-            on_ir_ready=lambda ir: metadata_store.inject_into_request(
-                ir, route_scope(route, model)
-            ),
-        )
-        if tool_search_bridge is not None:
-            tool_search_bridge.apply_request(ir_request)
-        listings = await _resolve_mcp(ir_request, route, config)
-        target_body = pipeline.write_request(ir_request, mcp_listings=listings)
-        if tool_search_bridge is not None:
-            # The corpus is the post-plan tool list: the client's tools plus
-            # the members plan_mcp_groups expanded (plus intrinsic kinds).
-            tool_search_bridge.augment_after_write(pipeline)
+        if (
+            _S3_PREFIX
+            and session_key
+            and route.source_provider == "messages"
+            and route.target_provider == "chat_completions"
+            and tool_search_bridge is None
+            and not body.get("mcp_servers")
+        ):
+            # EXPERIMENT (#1274 S3): convert only what the session has not.
+            from llm_rosetta.pipeline import prefix_cache as _pc
+
+            def _run(part: dict[str, Any]) -> dict[str, Any]:
+                nonlocal pipeline
+                pipeline = ConversionPipeline(
+                    route.source_provider,
+                    route.target_provider,
+                    target_shim=route.shim_name,
+                    upstream_model=model,
+                    model_capabilities=route.model_capabilities,
+                    reasoning_config_override=route.reasoning_override,
+                    supports_custom_tools=route.supports_custom_tools,
+                    allow_permission_widening=route.allow_permission_widening,
+                    mcp_executor=serves_mcp(route.source_provider, body),
+                    log_warnings=not quiet,
+                    max_tool_description_length=route.max_tool_description_length,
+                    hoist_system_messages=route.hoist_system_messages,
+                    image_fetcher=fetch_image,
+                    session_key=session_key,
+                )
+                ir = pipeline.read_request(
+                    part,
+                    on_ir_ready=lambda i: metadata_store.inject_into_request(
+                        i, route_scope(route, model)
+                    ),
+                )
+                return pipeline.write_request(ir, mcp_listings=None)
+
+            # A tool call's provider metadata is injected into the IR and the
+            # Chat writer emits it (``extra_content``), so the cursor records
+            # each call's entry (its creation time identifies it; an expired
+            # entry reads as absent, as ``inject_into_request`` would evict it).
+            scope = route_scope(route, model)
+
+            def _resolver(ids: list[str]) -> list[Any]:
+                entries = metadata_store._store  # EXPERIMENT: private access
+                ttl = metadata_store._ttl
+                now = time.monotonic()
+                out: list[Any] = []
+                for call_id in ids:
+                    e = entries.get((scope, call_id))
+                    out.append(
+                        None if e is None or now - e.created > ttl else e.created
+                    )
+                return out
+
+            target_body = _pc.convert_messages_request(
+                body,
+                session_key,
+                _run,
+                extra=repr((route.shim_name, route.model_capabilities, model)).encode(),
+                resolver=_resolver,
+            )
+            ir_request = pipeline.ir_request
+        else:
+            ir_request = pipeline.read_request(
+                body,
+                on_ir_ready=lambda ir: metadata_store.inject_into_request(
+                    ir, route_scope(route, model)
+                ),
+            )
+            if tool_search_bridge is not None:
+                tool_search_bridge.apply_request(ir_request)
+            listings = await _resolve_mcp(ir_request, route, config)
+            target_body = pipeline.write_request(ir_request, mcp_listings=listings)
+            if tool_search_bridge is not None:
+                # The corpus is the post-plan tool list: the client's tools plus
+                # the members plan_mcp_groups expanded (plus intrinsic kinds).
+                tool_search_bridge.augment_after_write(pipeline)
     except ConversionError as exc:
         await dump_error(
             persistence,
