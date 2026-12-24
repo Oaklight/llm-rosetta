@@ -49,6 +49,10 @@ def _config(tmp_path: Any) -> GatewayConfig:
             "providers": providers,
             "models": {
                 "caps_only": {"providers": ["a", "b"], "capabilities": caps},
+                "renamed": {
+                    "providers": [{"name": "a", "upstream_model": "up-x"}],
+                    "capabilities": caps,
+                },
                 "tokens_rule": {
                     "providers": ["a", "b"],
                     "capabilities": caps,
@@ -90,9 +94,9 @@ async def test_the_estimate_is_requested_only_for_a_tokens_rule(
     original = routes_llm._rule_facts
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        facts = original(*args, **kwargs)
+        facts, pre = original(*args, **kwargs)
         seen.append({**kwargs, "tokens": facts.tokens})
-        return facts
+        return facts, pre
 
     monkeypatch.setattr(routes_llm, "_rule_facts", spy)
     app = await create_app(_config(tmp_path))
@@ -111,3 +115,47 @@ async def test_the_estimate_is_requested_only_for_a_tokens_rule(
     assert len(seen) == 1
     assert seen[0]["need_tokens"] is need_tokens
     assert (seen[0]["tokens"] > 0) is need_tokens
+
+
+async def _adoptions(
+    tmp_path: Any, monkeypatch: Any, config: GatewayConfig, model: str
+):
+    """Post one request and say whether the pipeline adopted the rules' IR."""
+    from llm_rosetta.api import ConversionPipeline
+
+    adopted: list[bool] = []
+    original = ConversionPipeline.read_request
+
+    def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+        result = original(self, *args, **kwargs)
+        adopted.append(self.preread_adopted)
+        return result
+
+    monkeypatch.setattr(ConversionPipeline, "read_request", spy)
+    app = await create_app(config)
+    wired: Any = app
+    wired.transport = _Http()
+    listener = await asyncio.start_server(app._handle_connection, "127.0.0.1", 0)
+    try:
+        status = await _post(
+            listener.sockets[0].getsockname()[1], {"model": model, **_CHAT}
+        )
+    finally:
+        listener.close()
+        await listener.wait_closed()
+    assert status == 200
+    return adopted
+
+
+async def test_the_rules_read_is_the_conversions_read(tmp_path, monkeypatch):
+    adopted = await _adoptions(tmp_path, monkeypatch, _config(tmp_path), "caps_only")
+
+    assert adopted == [True]
+
+
+async def test_a_renamed_upstream_model_is_read_again(tmp_path, monkeypatch):
+    # The body's model is rewritten to the upstream name after routing, so the
+    # first read no longer describes the body the conversion sees.
+    adopted = await _adoptions(tmp_path, monkeypatch, _config(tmp_path), "renamed")
+
+    assert adopted == [False]

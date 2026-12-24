@@ -96,6 +96,7 @@ class SelectionContext:
         "upstream_session_id",
         "headers",
         "source_body",
+        "preread",
     )
 
     def __init__(self, model: str, source_format: str) -> None:
@@ -179,6 +180,8 @@ class SelectionContext:
         # headers any casing, and the body before any converter touched it.
         self.headers: Mapping[str, str] = {}
         self.source_body: Mapping[str, Any] | None = None
+        #: The request already read into IR for the rules, offered to the pipeline.
+        self.preread: Any = None
 
     # -- the config's view -------------------------------------------------
 
@@ -260,6 +263,15 @@ class SelectionContext:
     def with_provider_info(self, provider_info: ProviderInfo) -> None:
         """Record the transport configuration the request will be sent with."""
         self.provider_info = provider_info
+
+    def with_preread(self, preread: Any) -> None:
+        """Offer the IR the rules read to the pipeline that converts the request.
+
+        The pipeline adopts it only when it provably equals its own read
+        (``PreReadRequest.fits``); a model rewrite or any other change makes
+        it read again.
+        """
+        self.preread = preread
 
     def with_rule_facts(self, facts: Any) -> None:
         """Record what the model's rules see of this request.

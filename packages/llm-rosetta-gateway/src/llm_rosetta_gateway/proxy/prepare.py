@@ -298,6 +298,7 @@ async def prepare_request(
             on_ir_ready=lambda ir: metadata_store.inject_into_request(
                 ir, route_scope(route, model)
             ),
+            preread=selection.preread,
         )
         if tool_search_bridge is not None:
             tool_search_bridge.apply_request(ir_request)
