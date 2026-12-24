@@ -8,7 +8,7 @@ OUT=$ROOT/out; mkdir -p $OUT; export LLM_ROSETTA_HOME=$ROOT/e2e/home-$LABEL; rm 
 # ptrace_scope=1 forbids attaching to a non-child, so with SPY=1 py-spy starts the gateway itself.
 SPYCMD=""
 if [ -n "${SPY:-}" ]; then SPYCMD="$ROOT/vbr/bin/py-spy record -d 200 -r 100 --nonblocking --gil -f raw -o $ROOT/out/$LABEL.spy.raw --"; fi
-taskset -c 7 $ROOT/vbr/bin/python $WT/benchmarks/conversion_cpu/fake_upstream.py --log $OUT/$LABEL.upstream.log >/dev/null 2>&1 & UP=$!
+taskset -c 7 $ROOT/vbr/bin/python $WT/benchmarks/conversion_cpu/fake_upstream.py --log $OUT/$LABEL.upstream.log --digests $OUT/$LABEL.sha.log >/dev/null 2>&1 & UP=$!
 if [ "$JSONMODE" = py ]; then
   taskset -c 4-6 $SPYCMD $VENV/bin/python -c "import sys; sys.modules['_json']=None; from llm_rosetta_gateway import main; sys.argv=['g','--config','${CFG:-$ROOT/e2e/config.jsonc}','--host','127.0.0.1','--port','18080','--no-banner','--data-dir','$LLM_ROSETTA_HOME']; raise SystemExit(main())" >$OUT/$LABEL.gw.log 2>&1 & GW=$!
 else
