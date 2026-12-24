@@ -13,8 +13,8 @@ flowchart LR
     A[Chat Completions] <--> IR[中间表示]
     B[Open Responses] <--> IR
     C[Messages] <--> IR
-    D[Google generateContent] <--> IR
-    E[Google Interactions] <--> IR
+    IR <--> D[Google generateContent]
+    IR <--> E[Google Interactions]
     IR <--> F[Embedding、rerank 与 decision 转换器]
 ```
 

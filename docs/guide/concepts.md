@@ -13,12 +13,12 @@ title: 核心概念
 LLM-Rosetta 在中间放一套**中间表示（IR）**。每家提供方只需要一个到 IR 的转换器，总数从 N² 降到 2×N（4 家只要 8 个）。
 
 ```mermaid
-graph LR
+flowchart LR
     A["OpenAI Chat<br/><small>chat_completions</small>"] <--> IR["IR<br/><small>Hub</small>"]
     B["OpenAI Responses<br/><small>open_responses</small>"] <--> IR
-    C["Anthropic<br/><small>messages</small>"] <--> IR
-    D["Google GenAI<br/><small>google_generate</small>"] <--> IR
-    E["Google Interactions<br/><small>google_interactions</small>"] <--> IR
+    IR <--> C["Anthropic<br/><small>messages</small>"]
+    IR <--> D["Google GenAI<br/><small>google_generate</small>"]
+    IR <--> E["Google Interactions<br/><small>google_interactions</small>"]
 
     style IR fill:#f9a825,stroke:#f57f17,color:#000
 ```
