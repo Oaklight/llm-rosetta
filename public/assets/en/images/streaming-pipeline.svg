@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 180" role="img">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#8190a2"/></marker></defs>
+<g font-family="Inter, system-ui, sans-serif">
+<path d="M162 52 L190 52" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M343 52 L371 52" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M524 52 L552 52" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M705 52 L733 52" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M268 84 L268 112" stroke="#8190a2" stroke-width="1.7" fill="none" stroke-dasharray="5 4"/>
+<path d="M630 84 L630 112" stroke="#8190a2" stroke-width="1.7" fill="none" stroke-dasharray="5 4"/>
+<rect x="12" y="20" width="150" height="64" rx="10" fill="#f0f3f6" stroke="#8996a5"/>
+<text x="87.0" y="57.0" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Upstream chunks</text>
+<rect x="193" y="20" width="150" height="64" rx="10" fill="#e8eff7" stroke="#7897b8"/>
+<text x="268.0" y="57.0" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Decode</text>
+<rect x="374" y="20" width="150" height="64" rx="10" fill="#e3f1eb" stroke="#6b9e88"/>
+<text x="449.0" y="57.0" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">IR events</text>
+<rect x="555" y="20" width="150" height="64" rx="10" fill="#e8eff7" stroke="#7897b8"/>
+<text x="630.0" y="57.0" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Encode</text>
+<rect x="736" y="20" width="150" height="64" rx="10" fill="#f0f3f6" stroke="#8996a5"/>
+<text x="811.0" y="57.0" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Client chunks</text>
+<rect x="193" y="112" width="150" height="45" rx="10" fill="#f0f3f6" stroke="#8996a5"/>
+<text x="268.0" y="139.5" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Source context</text>
+<rect x="555" y="112" width="150" height="45" rx="10" fill="#f0f3f6" stroke="#8996a5"/>
+<text x="630.0" y="139.5" text-anchor="middle" font-size="17" font-weight="650" fill="#283341">Target context</text>
+</g></svg>
