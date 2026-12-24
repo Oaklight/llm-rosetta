@@ -120,6 +120,8 @@ def parse_proc_stat(text: str) -> dict[str, Any]:
         "state": fields[0],
         "utime": int(fields[11]),
         "stime": int(fields[12]),
+        "cutime": int(fields[13]),
+        "cstime": int(fields[14]),
         "num_threads": int(fields[17]),
         "starttime": int(fields[19]),
     }
@@ -193,8 +195,94 @@ def count_fds(pid: int) -> int | None:
         return None
 
 
+def _read_argv(pid: int, proc_root: str = "/proc") -> list[str]:
+    """Return the argv of *pid*, or an empty list when it is gone."""
+    try:
+        with open(f"{proc_root}/{pid}/cmdline", "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return []
+    return [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+
+
+def _parent_map(proc_root: str = "/proc") -> dict[int, list[int]]:
+    """Map each PID to its children by reading every ``<pid>/stat``."""
+    children: dict[int, list[int]] = collections.defaultdict(list)
+    try:
+        names = os.listdir(proc_root)
+    except OSError:
+        return children
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            text = read_text(f"{proc_root}/{name}/stat")
+            ppid = int(text[text.rfind(")") + 2 :].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children[ppid].append(int(name))
+    return children
+
+
+def descendants(root: int, proc_root: str = "/proc") -> list[int]:
+    """Return every descendant of *root*, breadth first (root excluded)."""
+    children = _parent_map(proc_root)
+    found: list[int] = []
+    pending: collections.deque[int] = collections.deque([root])
+    seen = {root}
+    while pending:
+        for child in sorted(children.get(pending.popleft(), ())):
+            if child not in seen:
+                seen.add(child)
+                found.append(child)
+                pending.append(child)
+    return found
+
+
+def is_gateway_argv(argv: list[str]) -> bool:
+    """Tell whether *argv* starts the gateway.
+
+    Only the program (or the script / ``-m`` module an interpreter runs) is
+    read.  Matching anywhere in the line would also select a ``claude`` child
+    whose ``--settings`` path contains ``llm-rosetta-claude-cli``.
+    """
+    if not argv:
+        return False
+    head = os.path.basename(argv[0])
+    if head.startswith("llm-rosetta"):
+        return True
+    if not head.startswith("python"):
+        return False
+    for index, arg in enumerate(argv[1:], start=1):
+        if arg == "-m" and index + 1 < len(argv):
+            return argv[index + 1].split(".")[0] in {
+                "llm_rosetta",
+                "llm_rosetta_gateway",
+            }
+        if not arg.startswith("-"):
+            return os.path.basename(arg).startswith("llm-rosetta")
+    return False
+
+
+def select_gateway_pid(init_pid: int, proc_root: str = "/proc") -> int:
+    """Return the gateway process inside the container whose init is *init_pid*.
+
+    ``docker inspect`` reports the container's PID 1.  That is a wrapper
+    (``tini``, a shell, an entrypoint script) when the gateway runs as its
+    child, and sampling it reads one idle thread.  Pick the innermost process
+    in the tree whose program is the gateway; fall back to *init_pid* when
+    none matches.
+    """
+    matches = [
+        pid
+        for pid in [init_pid, *descendants(init_pid, proc_root)]
+        if is_gateway_argv(_read_argv(pid, proc_root))
+    ]
+    return matches[-1] if matches else init_pid
+
+
 def discover_pid(container: str) -> int:
-    """Return the host PID of the container's main process."""
+    """Return the host PID of the gateway process in *container*."""
     try:
         proc = subprocess.run(
             ["docker", "inspect", "--format", "{{.State.Pid}}", container],
@@ -210,11 +298,11 @@ def discover_pid(container: str) -> int:
     pid = int(proc.stdout.strip())
     if pid <= 0:
         raise RuntimeError(f"container {container} is not running")
-    return pid
+    return select_gateway_pid(pid)
 
 
 class PidTracker:
-    """Resolve the container PID, and re-resolve it after a restart."""
+    """Resolve the gateway PID, and re-resolve it after a restart."""
 
     def __init__(self, container: str, pid: int | None = None) -> None:
         self._container = container
@@ -690,12 +778,26 @@ class Sampler(threading.Thread):
             return None
 
         total_jiffies = proc_stat["utime"] + proc_stat["stime"]
+        child_jiffies = proc_stat["cutime"] + proc_stat["cstime"]
+        child_comms: dict[str, int] = {}
+        for child in descendants(pid):
+            try:
+                child_stat = parse_proc_stat(read_text(f"/proc/{child}/stat"))
+            except (OSError, ValueError, IndexError):
+                continue
+            child_jiffies += child_stat["utime"] + child_stat["stime"]
+            comm = child_stat["comm"]
+            child_comms[comm] = child_comms.get(comm, 0) + 1
         elapsed = mono - self._prev["mono"] if self._prev else 0.0
         cores = 0.0
+        children_cores = 0.0
         main_cpu: float | None = None
         thread_cpu: dict[str, float] = {}
         if self._prev is not None and elapsed > 0:
             cores = (total_jiffies - self._prev["jiffies"]) / CLK_TCK / elapsed
+            children_cores = (
+                max(0, child_jiffies - self._prev["child_jiffies"]) / CLK_TCK / elapsed
+            )
             previous_threads = self._prev["threads"]
             for tid, thread in threads.items():
                 previous = previous_threads.get(tid)
@@ -731,6 +833,8 @@ class Sampler(threading.Thread):
             "pid": pid,
             "cpu_pct": round(cores * 100.0, 1),
             "cpu_cores": round(cores, 3),
+            "children_cpu_pct": round(children_cores * 100.0, 1),
+            "children": child_comms,
             "main_cpu_pct": main_cpu,
             "rss_mb": _kb_to_mb(status.get("VmRSS")),
             "hwm_mb": _kb_to_mb(status.get("VmHWM")),
@@ -749,6 +853,7 @@ class Sampler(threading.Thread):
         self._prev = {
             "mono": mono,
             "jiffies": total_jiffies,
+            "child_jiffies": child_jiffies,
             "threads": threads,
         }
         return sample

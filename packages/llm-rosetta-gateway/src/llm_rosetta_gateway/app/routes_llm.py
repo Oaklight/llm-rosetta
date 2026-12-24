@@ -315,8 +315,19 @@ def _entry_capabilities(config: Any, model: str) -> bool:
     return isinstance(declared, (set, frozenset)) and model in declared
 
 
-def _rule_facts(source_provider: str, body: dict[str, Any], request: Any):
+def _rule_facts(
+    source_provider: str,
+    body: dict[str, Any],
+    request: Any,
+    *,
+    need_tokens: bool = True,
+):
     """What the model's rules may read, from the source request in IR form.
+
+    ``need_tokens`` says whether a rule reads the token estimate.  The estimate
+    serializes the whole history, so the request path passes ``False`` for a
+    model whose rules never read it (capability routing alone needs only the
+    image, tool and reasoning facts).
 
     Rules read the IR, never the source body, so one rule means the same
     thing whichever dialect the client spoke.  The conversion here is the
@@ -342,7 +353,7 @@ def _rule_facts(source_provider: str, body: dict[str, Any], request: Any):
         ir = converter.request_from_provider(body)
     except Exception:  # noqa: BLE001 - the engine reports a bad body later
         ir = None
-    return facts_from_ir(ir, agents=tuple(agents))
+    return facts_from_ir(ir, agents=tuple(agents), need_tokens=need_tokens)
 
 
 def model_allowed(kctx: Any, model: str) -> bool:
@@ -544,8 +555,14 @@ async def _handle_llm(
         _model_rules(config, model) or _entry_capabilities(config, model)
     ):
         from ..routing import required_capabilities
+        from ..routing.rules import reads_tokens
 
-        facts = _rule_facts(source_provider, body, request)
+        facts = _rule_facts(
+            source_provider,
+            body,
+            request,
+            need_tokens=reads_tokens(_model_rules(config, model)),
+        )
         selection.with_rule_facts(facts)
         selection.with_required_capabilities(required_capabilities(facts))
 

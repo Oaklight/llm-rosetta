@@ -81,6 +81,7 @@ from ..proxy.batch_emulate import (
 )
 from ..proxy.batch_surfaces import ERROR_FORMAT, Surface, is_file_surface_format
 from ..proxy.prepare import extract_model
+from ..proxy.lifecycle import note_upstream_started
 
 logger = logging.getLogger(__name__)
 
@@ -392,6 +393,7 @@ async def _submit(
     if not created:
         return row, _row_job(row)
     try:
+        note_upstream_started()
         submitted = await submit(request.app.transport, target, container, model=model)
     except BatchUpstreamError as exc:
         await store.finish(row.client_batch_id, error=str(exc))
@@ -513,6 +515,7 @@ async def get_job(request: Any, client_batch_id: str) -> dict[str, Any] | None:
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
+    note_upstream_started()
     raw = await read_job(request.app.transport, target, row.upstream_id or "")
     job = job_from_provider(target.format, raw, dialect=target.dialect)
     results: list[BatchResultItem] | None = None
@@ -554,6 +557,7 @@ async def cancel_job(request: Any, client_batch_id: str) -> dict[str, Any] | Non
     if row.state == STATE_SUBMITTING or not row.upstream_id:
         return _render(row, _row_job(row))
     target = _target_for(row, request.app.gateway_config)
+    note_upstream_started()
     raw = await cancel(request.app.transport, target, row.upstream_id)
     return _render(row, job_from_provider(target.format, raw, dialect=target.dialect))
 
@@ -595,6 +599,7 @@ async def results_body(
                 "the batch has no upstream job: its submission outcome is unknown",
             )
         target = _target_for(row, request.app.gateway_config)
+        note_upstream_started()
         raw = await read_job(request.app.transport, target, row.upstream_id or "")
         job = job_from_provider(target.format, raw, dialect=target.dialect)
         if job["state"] not in BATCH_TERMINAL_STATES:
@@ -750,6 +755,7 @@ async def _materialize_results(
     cached = _read_cached(request.app, row)
     if cached is not None:
         return cached
+    note_upstream_started()
     entries = await read_results(request.app.transport, target, raw)
     entries = rekey_results(
         entries, target_dialect=target.dialect, item_order=row.item_order

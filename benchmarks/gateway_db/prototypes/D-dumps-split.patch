@@ -1,0 +1,271 @@
+# PROTOTYPE, NOT MERGED. Candidate D: dump_bodies split into a sibling dumps.db
+# Verdict: rejected: no difference between variants (see ../dumpsplit/README.md)
+# Inert text kept as evidence only: it is not applied by anything and must not be copied into runtime code.
+# Source range: origin/master...bfbaac5c (against the master it forked from).
+
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+index 4f32424d..4279caa9 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+@@ -8,6 +8,7 @@ runs), so the runtime class layout is unchanged.
+ 
+ from __future__ import annotations
+ 
++import asyncio
+ from collections.abc import Awaitable, Callable, Mapping, Sequence
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+@@ -30,6 +31,13 @@ class _StoreState:
+         _wal_max_bytes: int
+         _conn: aiosqlite.Connection
+         _read_conn: aiosqlite.Connection | None
++        _dumps_conn: aiosqlite.Connection | None
++        _dumps_read_conn: aiosqlite.Connection | None
++        _dumps_lock: asyncio.Lock
++
++        def _bconn(self) -> aiosqlite.Connection: ...
++
++        async def _delete_orphan_bodies(self) -> int: ...
+ 
+         def _rconn(self) -> aiosqlite.Connection: ...
+ 
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dump_export.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dump_export.py
+index 1a6f5fba..115fb293 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dump_export.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dump_export.py
+@@ -101,7 +101,7 @@ class _DumpExportMixin(_StoreState):
+                     yield chunk
+ 
+             for body_hash in sorted(hashes):
+-                row = await self._conn.execute_fetchone(
++                row = await self._bconn().execute_fetchone(
+                     "SELECT data FROM dump_bodies WHERE hash = ?", (body_hash,)
+                 )
+                 if not row or not row[0]:
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
+index 3984efab..f65aeb7d 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
+@@ -29,15 +29,35 @@ class _DumpsMixin(_StoreState):
+     # Default retention cap for error_dumps rows.
+     DEFAULT_DUMP_MAX = _RP_DEFAULTS.dump_max
+ 
+-    @_serialised
+     async def insert_dump_body(
+         self, body_hash: str, data: bytes, orig_bytes: int
+     ) -> None:
+         """Insert a compressed body blob, deduplicating by hash.
+ 
+-        If the hash already exists the row is silently skipped.
++        If the hash already exists the row is silently skipped.  With the
++        body split on, the blob commits on ``dumps.db``'s own connection and
++        never takes the main write lock.
+         """
+-
++        if self._dumps_conn is not None:
++            async with self._dumps_lock:
++                await self._dumps_conn.execute(
++                    "INSERT OR IGNORE INTO dump_bodies "
++                    "(hash, data, orig_bytes, created) VALUES (?, ?, ?, ?)",
++                    (
++                        body_hash,
++                        data,
++                        orig_bytes,
++                        datetime.now(timezone.utc).isoformat(),
++                    ),
++                )
++                await self._dumps_conn.commit()
++            return
++        async with self._txn_lock:
++            await self._insert_dump_body_main(body_hash, data, orig_bytes)
++
++    async def _insert_dump_body_main(
++        self, body_hash: str, data: bytes, orig_bytes: int
++    ) -> None:
+         await self._conn.execute(
+             "INSERT OR IGNORE INTO dump_bodies (hash, data, orig_bytes, created) "
+             "VALUES (?, ?, ?, ?)",
+@@ -345,7 +365,7 @@ class _DumpsMixin(_StoreState):
+ 
+     async def get_dump_body(self, body_hash: str) -> bytes | None:
+         """Return the compressed body blob for a hash, or ``None``."""
+-        row = await self._rconn().execute_fetchone(
++        row = await self._bconn().execute_fetchone(
+             "SELECT data FROM dump_bodies WHERE hash = ?", (body_hash,)
+         )
+         return row[0] if row else None
+@@ -394,10 +414,5 @@ class _DumpsMixin(_StoreState):
+     async def clear_error_dumps(self) -> None:
+         """Delete all error dumps and orphaned bodies."""
+         await self._conn.execute("DELETE FROM error_dumps")
+-        await self._conn.execute(
+-            "DELETE FROM dump_bodies WHERE hash NOT IN "
+-            "(SELECT body_hash FROM error_dumps WHERE body_hash IS NOT NULL "
+-            " UNION SELECT converted_body_hash FROM error_dumps "
+-            " WHERE converted_body_hash IS NOT NULL)"
+-        )
++        await self._delete_orphan_bodies()
+         await self._conn.commit()
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+index 1e13f9fa..0e9981ab 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+@@ -87,6 +87,7 @@ class PersistenceManager(
+         ops_warn_max: int | None = None,
+         ops_log_max: int | None = None,
+         wal_max_bytes: int | None = None,
++        split_dumps: bool = False,
+     ) -> None:
+         if max_entries is not None:
+             warnings.warn(
+@@ -120,6 +121,11 @@ class PersistenceManager(
+             wal_max_bytes if wal_max_bytes is not None else DEFAULT_WAL_MAX_BYTES
+         )
+         self._wal_task: asyncio.Task[None] | None = None
++        #: Prototype: keep ``dump_bodies`` in ``dumps.db`` on its own connection.
++        self._split_dumps = split_dumps
++        self._dumps_conn: aiosqlite.Connection | None = None
++        self._dumps_read_conn: aiosqlite.Connection | None = None
++        self._dumps_lock = asyncio.Lock()
+         self.on_prune: Callable[[str, int], Awaitable[None]] | None = None
+         #: The migration registry that ran when this store was opened, and its
+         #: results — ``None`` until then, so a caller can tell "not opened yet"
+@@ -192,6 +198,7 @@ class PersistenceManager(
+             await self._migrate_legacy()
+             await self._load_visibility()
+             await self._open_read_connection()
++            await self._open_dumps()
+             return
+         self._conn = await aiosqlite.connect(
+             f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
+@@ -216,6 +223,33 @@ class PersistenceManager(
+             return
+         self._read_conn = conn
+ 
++    @property
++    def dumps_db_path(self) -> Path:
++        return self._data_dir / "dumps.db"
++
++    async def _open_dumps(self) -> None:
++        """Open ``dumps.db`` (writer + read-only) when the body split is on."""
++        if not self._split_dumps:
++            return
++        conn = await aiosqlite.connect(str(self.dumps_db_path))
++        await conn.execute("PRAGMA journal_mode=WAL")
++        await conn.execute("PRAGMA synchronous=NORMAL")
++        await conn.execute("PRAGMA busy_timeout=5000")
++        await conn.execute(
++            "CREATE TABLE IF NOT EXISTS dump_bodies ("
++            "hash TEXT PRIMARY KEY, data BLOB NOT NULL, "
++            "orig_bytes INTEGER NOT NULL, created TEXT NOT NULL)"
++        )
++        await conn.commit()
++        self._dumps_conn = conn
++        self._dumps_read_conn = await aiosqlite.connect(
++            f"{self.dumps_db_path.resolve().as_uri()}?mode=ro", uri=True
++        )
++
++    def _bconn(self) -> aiosqlite.Connection:
++        """The connection a body read uses."""
++        return self._dumps_read_conn or self._dumps_conn or self._rconn()
++
+     def _rconn(self) -> aiosqlite.Connection:
+         """The connection a read should use.
+ 
+@@ -249,6 +283,7 @@ class PersistenceManager(
+         wal_max_bytes: int | None = None,
+         backup: bool = True,
+         migrate: bool = True,
++        split_dumps: bool = False,
+     ) -> PersistenceManager:
+         """Async factory: create a PersistenceManager with an open connection.
+ 
+@@ -266,6 +301,7 @@ class PersistenceManager(
+             ops_warn_max=ops_warn_max,
+             ops_log_max=ops_log_max,
+             wal_max_bytes=wal_max_bytes,
++            split_dumps=split_dumps,
+         )
+         try:
+             await instance._open(backup=backup, migrate=migrate)
+@@ -313,6 +349,14 @@ class PersistenceManager(
+     async def close(self) -> None:
+         """Commit and close the database connection."""
+         await self.stop_wal_task()
++        for name in ("_dumps_read_conn", "_dumps_conn"):
++            conn = getattr(self, name)
++            if conn is not None:
++                try:
++                    await conn.close()
++                except Exception:
++                    pass
++                setattr(self, name, None)
+         if self._read_conn is not None:
+             try:
+                 await self._read_conn.close()
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
+index a9b8af4f..cd4cbfd8 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
+@@ -21,6 +21,8 @@ class _RetentionMixin(_StoreState):
+ 
+     async def _delete_orphan_bodies(self) -> int:
+         """Delete dump_bodies not referenced by any error_dumps."""
++        if self._dumps_conn is not None:
++            return await self._delete_orphan_bodies_split()
+         cur = await self._conn.execute(
+             "DELETE FROM dump_bodies WHERE hash NOT IN ("
+             "    SELECT body_hash FROM error_dumps "
+@@ -32,6 +34,35 @@ class _RetentionMixin(_StoreState):
+         )
+         return cur.rowcount
+ 
++    async def _delete_orphan_bodies_split(self) -> int:
++        """Cross-file orphan sweep: referenced set from gateway.db, delete in dumps.db.
++
++        Not atomic with the caller's transaction: the dump rows are already
++        deleted when this runs, so a crash in between leaves orphan bodies,
++        which the next sweep removes.
++        """
++        assert self._dumps_conn is not None
++        rows = await self._conn.execute_fetchall(
++            "SELECT body_hash FROM error_dumps WHERE body_hash IS NOT NULL "
++            "UNION SELECT converted_body_hash FROM error_dumps "
++            "WHERE converted_body_hash IS NOT NULL"
++        )
++        keep = {r[0] for r in rows}
++        async with self._dumps_lock:
++            have = await self._dumps_conn.execute_fetchall(
++                "SELECT hash FROM dump_bodies"
++            )
++            orphans = [r[0] for r in have if r[0] not in keep]
++            for i in range(0, len(orphans), 500):
++                chunk = orphans[i : i + 500]
++                await self._dumps_conn.execute(
++                    "DELETE FROM dump_bodies WHERE hash IN "  # noqa: S608
++                    f"({','.join('?' * len(chunk))})",
++                    chunk,
++                )
++            await self._dumps_conn.commit()
++        return len(orphans)
++
+     async def _vacuum(self) -> bool:
+         """Run VACUUM; return True on success, False if locked."""
+         try:
+@@ -353,15 +384,7 @@ class _RetentionMixin(_StoreState):
+             (excess,),
+         )
+         # Clean up orphaned bodies
+-        await self._conn.execute(
+-            "DELETE FROM dump_bodies WHERE hash NOT IN ("
+-            "    SELECT body_hash FROM error_dumps "
+-            "    WHERE body_hash IS NOT NULL"
+-            "    UNION "
+-            "    SELECT converted_body_hash FROM error_dumps "
+-            "    WHERE converted_body_hash IS NOT NULL"
+-            ")"
+-        )
++        await self._delete_orphan_bodies()
+         await self._conn.commit()
+ 
+         if excess > 0 and self.on_prune is not None:

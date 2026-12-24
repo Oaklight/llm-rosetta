@@ -1,0 +1,12 @@
+{"flush_ms": 5.0, "rps": 44.0, "acked": 171, "in_db": 171, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 64, "rep": 1, "host": "lambda10"}
+{"flush_ms": 5.0, "rps": 44.0, "acked": 172, "in_db": 172, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 64, "rep": 2, "host": "lambda10"}
+{"flush_ms": 5.0, "rps": 44.0, "acked": 172, "in_db": 172, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 64, "rep": 3, "host": "lambda10"}
+{"flush_ms": 5.0, "rps": 440.0, "acked": 1179, "in_db": 1179, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 70, "rep": 1, "host": "lambda10"}
+{"flush_ms": 5.0, "rps": 440.0, "acked": 1173, "in_db": 1172, "acked_lost": 1, "unacked_in_db": 0, "bound_rows": 70, "rep": 2, "host": "lambda10"}
+{"flush_ms": 5.0, "rps": 440.0, "acked": 1174, "in_db": 1172, "acked_lost": 2, "unacked_in_db": 0, "bound_rows": 70, "rep": 3, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 44.0, "acked": 171, "in_db": 171, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 66, "rep": 1, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 44.0, "acked": 171, "in_db": 171, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 66, "rep": 2, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 44.0, "acked": 172, "in_db": 171, "acked_lost": 1, "unacked_in_db": 0, "bound_rows": 66, "rep": 3, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 440.0, "acked": 1176, "in_db": 1170, "acked_lost": 6, "unacked_in_db": 0, "bound_rows": 90, "rep": 1, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 440.0, "acked": 1163, "in_db": 1163, "acked_lost": 0, "unacked_in_db": 0, "bound_rows": 90, "rep": 2, "host": "lambda10"}
+{"flush_ms": 20.0, "rps": 440.0, "acked": 1159, "in_db": 1154, "acked_lost": 5, "unacked_in_db": 0, "bound_rows": 90, "rep": 3, "host": "lambda10"}

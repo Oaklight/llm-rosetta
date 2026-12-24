@@ -260,6 +260,7 @@ class OpsCleanupData(_DataMutationMixin, OpsBase):
         "_end",
         "_cutoff",
         "_job",
+        "_allow_vacuum",
     )
 
     def __init__(
@@ -274,8 +275,10 @@ class OpsCleanupData(_DataMutationMixin, OpsBase):
         end: str | None = None,
         cutoff: str | None = None,
         job: Any = None,
+        allow_vacuum: bool = True,  # False: unattended, checkpoint only
     ) -> None:
         super().__init__(ctx)
+        self._allow_vacuum = allow_vacuum
         self._mode = mode
         self._tables = tables
         self._max_age_days = max_age_days
@@ -340,7 +343,12 @@ class OpsCleanupData(_DataMutationMixin, OpsBase):
         if "error_dumps" in self._tables:
             result["dump_bodies_deleted"] = await p.sweep_orphan_bodies()
         result["deleted"] = total
-        result["vacuum"] = await p.settle_deletions(total)
+        result["vacuum"] = await p.settle_deletions(
+            total, allow_vacuum=self._allow_vacuum
+        )
+        if not self._allow_vacuum:
+            # Say so: False alone also means "too few rows to earn one".
+            result["vacuum_skipped"] = "unattended"
         return result
 
     async def _record(self, result: Any, *, error: BaseException | None = None) -> None:

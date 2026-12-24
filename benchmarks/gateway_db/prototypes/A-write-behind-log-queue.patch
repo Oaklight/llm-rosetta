@@ -1,0 +1,714 @@
+# PROTOTYPE, NOT MERGED. Candidate A: write-behind request-log queue (not durable; ack before commit)
+# Verdict: rejected: not durable; its x5 gain was an FD-exhaustion artifact (see ../group_commit/RESULTS.md). Superseded by the durable group commit that merged as #2176.
+# Inert text kept as evidence only: it is not applied by anything and must not be copied into runtime code.
+# Source range: origin/master...perf/gdb-a-group-commit (against the master it forked from).
+
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py
+index 1c443c7f..037406c9 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py
+@@ -33,6 +33,33 @@ from .admin_maintenance import run_step
+ logger = logging.getLogger("llm-rosetta-gateway")
+ 
+ 
++def _resolve_log_batching(config: GatewayConfig) -> tuple[float, int]:
++    """Resolve ``(flush_ms, batch_rows)`` of the request-log group commit.
++
++    Precedence: env ``REQUEST_LOG_FLUSH_MS`` / ``REQUEST_LOG_BATCH_ROWS`` >
++    ``server.request_log.flush_ms`` / ``batch_rows`` > ``(0, 64)``.  A flush
++    window of 0 (the default) keeps every request-log write synchronous.
++    """
++    rl_cfg: dict[str, Any] = getattr(config, "request_log", {}) or {}
++
++    def _num(env: str, key: str, default: float) -> float:
++        raw: Any = os.environ.get(env)
++        if raw in (None, ""):
++            raw = rl_cfg.get(key)
++        if raw is None:
++            return default
++        try:
++            return float(raw)
++        except (TypeError, ValueError):
++            logger.warning("Ignoring non-numeric request_log %s=%r", key, raw)
++            return default
++
++    return (
++        _num("REQUEST_LOG_FLUSH_MS", "flush_ms", 0.0),
++        int(_num("REQUEST_LOG_BATCH_ROWS", "batch_rows", 64)),
++    )
++
++
+ def _resolve_log_caps(config: GatewayConfig) -> tuple[int, int | None]:
+     """Resolve (success_max, dump_max) from env vars and config.
+ 
+@@ -130,12 +157,15 @@ async def _init_persistence(
+         ops_info_max = int(ops_info_max)
+     if ops_warn_max is not None:
+         ops_warn_max = int(ops_warn_max)
++    log_flush_ms, log_batch_rows = _resolve_log_batching(config)
+     persistence = await PersistenceManager.create(
+         resolved_data_dir,
+         success_max=success_max,
+         dump_max=dump_max,
+         ops_info_max=ops_info_max,
+         ops_warn_max=ops_warn_max,
++        log_flush_ms=log_flush_ms,
++        log_batch_rows=log_batch_rows,
+     )
+ 
+     saved_metrics = await persistence.load_metrics()
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+index 4f32424d..77c5c129 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+@@ -78,6 +78,11 @@ class _StoreState:
+         async def count_log_entries(self, *, include_hidden: bool = False) -> int: ...
+         async def rows_beyond_rowid(self, table: str, rowid: int) -> bool: ...
+         async def insert_log_entries(self, entries: list[dict[str, Any]]) -> None: ...
++        async def _insert_rows(self, entries: list[dict[str, Any]]) -> int | None: ...
++        async def _after_insert(
++            self, entries: list[dict[str, Any]], inserted: int | None
++        ) -> None: ...
++        async def flush_log_queue(self) -> None: ...
+         async def count_error_dumps(self, *, include_hidden: bool = False) -> int: ...
+         async def count_success_entries(
+             self, *, include_hidden: bool = False
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
+index 3984efab..c1ff2528 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/dumps.py
+@@ -17,6 +17,7 @@ from ._common import (
+     _where,
+ )
+ from ._state import _StoreState
++from .log_queue import _flushes_log
+ 
+ 
+ class _DumpsMixin(_StoreState):
+@@ -45,6 +46,9 @@ class _DumpsMixin(_StoreState):
+         )
+         await self._conn.commit()
+ 
++    # The dump's ``request_log_id`` is a foreign key: its row must be written
++    # before the dump, or the insert fails and the dump is lost.
++    @_flushes_log
+     @_serialised
+     async def insert_error_dump(
+         self,
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
+new file mode 100644
+index 00000000..4eefd299
+--- /dev/null
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
+@@ -0,0 +1,314 @@
++"""Write-behind queue for request-log rows (group commit).
++
++The request path used to pay one commit for the insert and, on a stream, up to
++three more for the write-backs (profile, TTFT, usage).  Each commit is a thread
++hop to the connection's worker plus a hold of the store's write lock, which a
++large dump write can keep for a long time.  This queue turns them into one
++transaction per flush.
++
++Semantics (the contract the tests pin):
++
++* **Ack** — ``enqueue_*`` returns once the row is in memory.  A row is durable
++  after the flush that carries it commits, at most ``window`` seconds later
++  (or sooner when ``max_rows`` is reached).  A SIGKILL loses at most the rows
++  queued in that window; a clean ``close()`` drains them.
++* **Coalescing** — a write-back for a row that is still queued is merged into
++  the queued insert, so a stream's four writes become one ``INSERT``.  A
++  write-back for a row already flushed is queued as an update and runs in the
++  next flush, after every insert that precedes it.
++* **Backpressure** — the queue is bounded by ``max_pending`` rows.  A producer
++  that finds it full flushes inline and waits (block, not drop): a dropped row
++  would be a silent hole in the audit trail and in the success-count cache,
++  while blocking only falls back to the unbatched latency.
++* **Failure** — a flush is one transaction.  When it fails it is rolled back
++  and re-tried row by row, so one bad row costs that row only; a row that still
++  fails is counted in ``log_queue_stats()["dropped"]`` and logged.  A flush
++  that is cancelled leaves the batch queued for the next one.
++* **Read-your-writes** — readers that must see queued rows (``get_log_entry``,
++  ``query_log_entries``, counts, the dump link backfill, every delete or hide)
++  call :meth:`flush_log_queue` first.  Other reads are stale by at most the
++  window.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import functools
++import json
++from typing import Any
++
++from ._common import logger
++from ._state import _StoreState
++
++#: ``{column: value}`` of the write-back columns carried by ``update_usage``.
++_USAGE_KEYS = (
++    "input_tokens",
++    "output_tokens",
++    "total_tokens",
++    "cache_read_tokens",
++    "cache_creation_tokens",
++    "reasoning_tokens",
++)
++
++
++def _flushes_log(fn):  # type: ignore[no-untyped-def]
++    """Flush queued request-log rows before running *fn* (read-your-writes)."""
++
++    @functools.wraps(fn)
++    async def wrapper(self, *args, **kwargs):  # type: ignore[no-untyped-def]
++        await self.flush_log_queue()
++        return await fn(self, *args, **kwargs)
++
++    return wrapper
++
++
++class _LogQueueMixin(_StoreState):
++    """Bounded write-behind queue in front of the request-log writes."""
++
++    def _init_log_queue(
++        self, window_ms: float, max_rows: int, max_pending: int
++    ) -> None:
++        self._lq_window = max(0.0, float(window_ms)) / 1000.0
++        self._lq_max_rows = max(1, int(max_rows))
++        self._lq_max_pending = max(self._lq_max_rows, int(max_pending))
++        #: id -> entry dict not yet written (insertion ordered).
++        self._lq_inserts: dict[str, dict[str, Any]] = {}
++        #: Write-backs for rows that are no longer in ``_lq_inserts``.
++        self._lq_updates: list[tuple[str, str, Any]] = []
++        #: ids of the batch a flush is writing right now.
++        self._lq_inflight: set[str] = set()
++        self._lq_task: asyncio.Task[None] | None = None
++        self._lq_wake: asyncio.Event | None = None
++        self._lq_closed = False
++        self._lq_stats = {"flushes": 0, "rows": 0, "updates": 0, "dropped": 0}
++
++    @property
++    def log_batching(self) -> bool:
++        """True when request-log writes go through the queue."""
++        return self._lq_window > 0.0
++
++    def log_queue_stats(self) -> dict[str, int]:
++        """Counters plus the current depth, for tests and diagnostics."""
++        return {
++            **self._lq_stats,
++            "pending": len(self._lq_inserts) + len(self._lq_updates),
++        }
++
++    # ------------------------------------------------------------------
++    # Producers
++    # ------------------------------------------------------------------
++
++    async def enqueue_log_entry(self, entry: dict[str, Any]) -> None:
++        """Queue one row; the first row to arrive for an id wins (``OR IGNORE``)."""
++        eid = entry["id"]
++        if eid not in self._lq_inserts and eid not in self._lq_inflight:
++            self._lq_inserts[eid] = dict(entry)
++        await self._after_enqueue()
++
++    async def enqueue_log_ttft(self, entry_id: str, ttft_ms: float) -> None:
++        pending = self._lq_inserts.get(entry_id)
++        if pending is not None:
++            pending["ttft_ms"] = float(ttft_ms)
++        else:
++            self._lq_updates.append(("ttft", entry_id, float(ttft_ms)))
++        await self._after_enqueue()
++
++    async def enqueue_log_profile(
++        self, entry_id: str, profile_update: dict[str, Any]
++    ) -> None:
++        if not profile_update:
++            return
++        pending = self._lq_inserts.get(entry_id)
++        if pending is not None:
++            base = pending.get("profile")
++            merged = dict(base) if isinstance(base, dict) else {}
++            merged.update(profile_update)
++            pending["profile"] = merged
++        else:
++            self._lq_updates.append(("profile", entry_id, dict(profile_update)))
++        await self._after_enqueue()
++
++    async def enqueue_log_usage(self, entry_id: str, **columns: Any) -> None:
++        values = {k: columns.get(k) for k in _USAGE_KEYS}
++        pending = self._lq_inserts.get(entry_id)
++        if pending is not None:
++            pending.update(values)
++        else:
++            self._lq_updates.append(("usage", entry_id, values))
++        await self._after_enqueue()
++
++    async def _after_enqueue(self) -> None:
++        depth = len(self._lq_inserts) + len(self._lq_updates)
++        if self._lq_closed:
++            await self.flush_log_queue()
++            return
++        if depth >= self._lq_max_pending:
++            # Backpressure: block this producer on a flush (see module doc).
++            await self.flush_log_queue()
++            return
++        if depth >= self._lq_max_rows:
++            self._wake()
++            return
++        if self._lq_task is None or self._lq_task.done():
++            self._lq_wake = asyncio.Event()
++            self._lq_task = asyncio.get_running_loop().create_task(self._lq_run())
++
++    def _wake(self) -> None:
++        if self._lq_wake is not None:
++            self._lq_wake.set()
++
++    async def _lq_run(self) -> None:
++        """Flusher: wait for work, let the window fill, flush; exit when idle."""
++        wake = self._lq_wake
++        assert wake is not None
++        try:
++            while self._lq_inserts or self._lq_updates:
++                wake.clear()
++                depth = len(self._lq_inserts) + len(self._lq_updates)
++                if depth < self._lq_max_rows:
++                    try:
++                        await asyncio.wait_for(wake.wait(), self._lq_window)
++                    except asyncio.TimeoutError:
++                        pass
++                await self.flush_log_queue()
++        except asyncio.CancelledError:
++            raise
++        except Exception:  # noqa: BLE001 - a producer restarts the flusher
++            logger.warning("request-log flusher stopped", exc_info=True)
++
++    async def _drain_log_queue(self) -> None:
++        """Stop the flusher and write what is queued (``close()``)."""
++        self._lq_closed = True
++        task = self._lq_task
++        if task is not None and not task.done():
++            task.cancel()
++            try:
++                await task
++            except asyncio.CancelledError:
++                pass
++            except Exception:  # noqa: BLE001
++                pass
++        try:
++            await self.flush_log_queue()
++        except Exception:  # noqa: BLE001
++            logger.warning("request-log drain failed", exc_info=True)
++
++    # ------------------------------------------------------------------
++    # Flush
++    # ------------------------------------------------------------------
++
++    async def flush_log_queue(self) -> None:
++        """Write everything queued so far, in one transaction when possible."""
++        if not self._lq_inserts and not self._lq_updates:
++            return
++        async with self._txn_lock:
++            # Take the batch after the lock is ours: producers keep coalescing
++            # into the queue while we wait, and one flush carries all of it.
++            batch = self._lq_inserts
++            updates = self._lq_updates
++            if not batch and not updates:
++                return
++            self._lq_inserts = {}
++            self._lq_updates = []
++            self._lq_inflight = set(batch)
++            try:
++                try:
++                    await self._write_batch(list(batch.values()), updates)
++                except asyncio.CancelledError:
++                    self._requeue(batch, updates)
++                    raise
++                except Exception:  # noqa: BLE001
++                    logger.warning(
++                        "request-log batch failed; retrying row by row",
++                        exc_info=True,
++                    )
++                    await self._conn.rollback()
++                    await self._write_isolated(batch, updates)
++            finally:
++                self._lq_inflight = set()
++
++    def _requeue(
++        self, batch: dict[str, dict[str, Any]], updates: list[tuple[str, str, Any]]
++    ) -> None:
++        # Older work goes first; an id that was queued again meanwhile is the
++        # same row and is kept as the older copy (first insert wins).
++        for eid, e in self._lq_inserts.items():
++            batch.setdefault(eid, e)
++        self._lq_inserts = batch
++        self._lq_updates = updates + self._lq_updates
++
++    async def _write_batch(
++        self, rows: list[dict[str, Any]], updates: list[tuple[str, str, Any]]
++    ) -> None:
++        inserted = await self._insert_rows(rows) if rows else 0  # no commit
++        for kind, eid, value in updates:
++            await self._apply_update(kind, eid, value)  # no commit
++        await self._conn.commit()
++        self._lq_stats["flushes"] += 1
++        self._lq_stats["rows"] += len(rows)
++        self._lq_stats["updates"] += len(updates)
++        if rows:
++            await self._after_insert(rows, inserted)
++
++    async def _write_isolated(
++        self, batch: dict[str, dict[str, Any]], updates: list[tuple[str, str, Any]]
++    ) -> None:
++        ok: list[dict[str, Any]] = []
++        inserted_total = 0
++        for e in batch.values():
++            try:
++                n = await self._insert_rows([e])
++                await self._conn.commit()
++                ok.append(e)
++                inserted_total += n or 0
++            except Exception:  # noqa: BLE001
++                await self._conn.rollback()
++                self._lq_stats["dropped"] += 1
++                logger.error("request-log row %s dropped", e.get("id"), exc_info=True)
++        for upd in updates:
++            try:
++                await self._apply_update(*upd)
++                await self._conn.commit()
++            except Exception:  # noqa: BLE001
++                await self._conn.rollback()
++                self._lq_stats["dropped"] += 1
++                logger.error("request-log update %s dropped", upd[:2], exc_info=True)
++        if ok:
++            await self._after_insert(ok, inserted_total)
++
++    async def _apply_update(self, kind: str, entry_id: str, value: Any) -> None:
++        if kind == "ttft":
++            await self._conn.execute(
++                "UPDATE request_log SET ttft_ms = ? WHERE id = ?", (value, entry_id)
++            )
++        elif kind == "usage":
++            await self._conn.execute(
++                "UPDATE request_log SET input_tokens = ?, output_tokens = ?, "
++                "total_tokens = ?, cache_read_tokens = ?, "
++                "cache_creation_tokens = ?, reasoning_tokens = ? WHERE id = ?",
++                (*(value[k] for k in _USAGE_KEYS), entry_id),
++            )
++        else:
++            await self._update_profile_nocommit(entry_id, value)
++
++    async def _update_profile_nocommit(
++        self, entry_id: str, profile_update: dict[str, Any]
++    ) -> None:
++        row = await self._conn.execute_fetchone(
++            "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
++        )
++        if row is None:
++            return
++        existing: dict[str, Any] = {}
++        if row[0]:
++            try:
++                loaded = json.loads(row[0])
++                if isinstance(loaded, dict):
++                    existing = loaded
++            except (json.JSONDecodeError, TypeError):
++                pass
++        existing.update(profile_update)
++        await self._conn.execute(
++            "UPDATE request_log SET profile = ? WHERE id = ?",
++            (json.dumps(existing, ensure_ascii=False), entry_id),
++        )
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+index 1e13f9fa..d25403f6 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+@@ -25,6 +25,7 @@ from .connection import _ConnectionMixin
+ from .dump_export import _DumpExportMixin
+ from .dumps import _DumpsMixin
+ from .legacy import _LegacyMixin
++from .log_queue import _LogQueueMixin
+ from .metrics import _MetricsMixin
+ from .ops_log import _OpsLogMixin
+ from .request_log import _RequestLogMixin
+@@ -40,6 +41,7 @@ class PersistenceManager(
+     _MetricsMixin,
+     _WatermarkMixin,
+     _RequestLogMixin,
++    _LogQueueMixin,
+     _OpsLogMixin,
+     _DumpsMixin,
+     _DumpExportMixin,
+@@ -87,6 +89,9 @@ class PersistenceManager(
+         ops_warn_max: int | None = None,
+         ops_log_max: int | None = None,
+         wal_max_bytes: int | None = None,
++        log_flush_ms: float = 0.0,
++        log_batch_rows: int = 64,
++        log_queue_max: int = 2048,
+     ) -> None:
+         if max_entries is not None:
+             warnings.warn(
+@@ -116,6 +121,7 @@ class PersistenceManager(
+             ),
+         )
+         self._tracker = RetentionTracker()
++        self._init_log_queue(log_flush_ms, log_batch_rows, log_queue_max)
+         self._wal_max_bytes = (
+             wal_max_bytes if wal_max_bytes is not None else DEFAULT_WAL_MAX_BYTES
+         )
+@@ -247,6 +253,9 @@ class PersistenceManager(
+         ops_warn_max: int | None = None,
+         ops_log_max: int | None = None,
+         wal_max_bytes: int | None = None,
++        log_flush_ms: float = 0.0,
++        log_batch_rows: int = 64,
++        log_queue_max: int = 2048,
+         backup: bool = True,
+         migrate: bool = True,
+     ) -> PersistenceManager:
+@@ -266,6 +275,9 @@ class PersistenceManager(
+             ops_warn_max=ops_warn_max,
+             ops_log_max=ops_log_max,
+             wal_max_bytes=wal_max_bytes,
++            log_flush_ms=log_flush_ms,
++            log_batch_rows=log_batch_rows,
++            log_queue_max=log_queue_max,
+         )
+         try:
+             await instance._open(backup=backup, migrate=migrate)
+@@ -313,6 +325,7 @@ class PersistenceManager(
+     async def close(self) -> None:
+         """Commit and close the database connection."""
+         await self.stop_wal_task()
++        await self._drain_log_queue()
+         if self._read_conn is not None:
+             try:
+                 await self._read_conn.close()
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/request_log.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/request_log.py
+index d810ad8e..6f8fc02e 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/request_log.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/request_log.py
+@@ -17,6 +17,7 @@ from ._common import (
+     logger,
+ )
+ from ._state import _StoreState
++from .log_queue import _flushes_log
+ 
+ 
+ _LINK_BATCH = 1000
+@@ -70,6 +71,12 @@ class _RequestLogMixin(_StoreState):
+         """Insert request log entries, pruning oldest if over capacity."""
+         if not entries:
+             return
++        inserted = await self._insert_rows(entries)
++        await self._conn.commit()
++        await self._after_insert(entries, inserted)
++
++    async def _insert_rows(self, entries: list[dict[str, Any]]) -> int | None:
++        """Run the ``INSERT OR IGNORE`` for *entries*; the caller commits."""
+         cursor = await self._conn.executemany(
+             "INSERT OR IGNORE INTO request_log "
+             "(id, timestamp, model, source_provider, target_provider, "
+@@ -120,8 +127,12 @@ class _RequestLogMixin(_StoreState):
+                 for e in entries
+             ],
+         )
+-        inserted = cursor.rowcount
+-        await self._conn.commit()
++        return cursor.rowcount
++
++    async def _after_insert(
++        self, entries: list[dict[str, Any]], inserted: int | None
++    ) -> None:
++        """Advance the success cache and prune, once the rows are committed."""
+         self._note_success_rows(entries, inserted)
+         if self._tracker.note_insert("request_log", len(entries)):
+             await self._prune()
+@@ -166,6 +177,7 @@ class _RequestLogMixin(_StoreState):
+         """Drop the cached success count; call after rows were deleted."""
+         self._success_count = None
+ 
++    @_flushes_log
+     async def query_log_entries(
+         self,
+         *,
+@@ -260,6 +272,7 @@ class _RequestLogMixin(_StoreState):
+         entries = [self._row_to_dict(row) for row in rows]
+         return entries, total
+ 
++    @_flushes_log
+     async def get_log_entry(self, entry_id: str) -> dict[str, Any] | None:
+         """Return a single log entry by id, or ``None``.
+ 
+@@ -285,6 +298,7 @@ class _RequestLogMixin(_StoreState):
+         d["_offset"] = offset_row[0] if offset_row else 0
+         return d
+ 
++    @_flushes_log
+     async def backfill_error_dump_log_ids(
+         self,
+         window_seconds: float = 0.1,
+@@ -407,6 +421,7 @@ class _RequestLogMixin(_StoreState):
+         in batches of *batch_size* to bound memory usage regardless of
+         table size.
+         """
++        await self.flush_log_queue()
+         vis_sql, vis_params = self._visible("request_log")
+         cursor = await self._conn.execute(
+             "SELECT model, source_provider, target_provider, "
+@@ -436,6 +451,7 @@ class _RequestLogMixin(_StoreState):
+                     "reasoning_tokens": r[11],
+                 }
+ 
++    @_flushes_log
+     async def count_log_entries(self, *, include_hidden: bool = False) -> int:
+         """Return the number of log entries.
+ 
+@@ -452,6 +468,7 @@ class _RequestLogMixin(_StoreState):
+         )
+         return row[0] if row else 0
+ 
++    @_flushes_log
+     async def count_success_entries(self, *, include_hidden: bool = False) -> int:
+         """Return the number of successful log entries (status_code < 400)."""
+         vis_sql, vis_params = (
+@@ -463,6 +480,7 @@ class _RequestLogMixin(_StoreState):
+         )
+         return row[0] if row else 0
+ 
++    @_flushes_log
+     async def count_error_entries(self, *, include_hidden: bool = False) -> int:
+         """Return the number of error log entries (status_code >= 400)."""
+         vis_sql, vis_params = (
+@@ -474,6 +492,7 @@ class _RequestLogMixin(_StoreState):
+         )
+         return row[0] if row else 0
+ 
++    @_flushes_log
+     async def log_activity_by_model(self, since: str) -> dict[str, dict[str, Any]]:
+         """Count logged requests per model since *since*, and when it last ran.
+ 
+@@ -520,6 +539,7 @@ class _RequestLogMixin(_StoreState):
+                 sizes[key] = 0
+         return sizes
+ 
++    @_flushes_log
+     @_serialised
+     async def clear_log(self) -> None:
+         """Delete all request log entries."""
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
+index a9b8af4f..0fdec125 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/retention.py
+@@ -14,6 +14,7 @@ from ._common import (
+     logger,
+ )
+ from ._state import _StoreState
++from .log_queue import _flushes_log
+ 
+ 
+ class _RetentionMixin(_StoreState):
+@@ -52,6 +53,7 @@ class _RetentionMixin(_StoreState):
+                 logger.warning("WAL checkpoint after deletion failed: %s", exc)
+         return False
+ 
++    @_flushes_log
+     @_serialised
+     async def delete_batch(
+         self,
+@@ -117,6 +119,7 @@ class _RetentionMixin(_StoreState):
+             "vacuumed": ok,
+         }
+ 
++    @_flushes_log
+     async def cleanup_logs_by_age(self, max_age_days: int) -> dict[str, Any]:
+         """Delete request_log rows older than *max_age_days*."""
+         from datetime import datetime, timedelta, timezone
+@@ -161,6 +164,7 @@ class _RetentionMixin(_StoreState):
+             "vacuum": vacuum_ok,
+         }
+ 
++    @_flushes_log
+     async def cleanup_by_age(self, max_age_days: int = 90) -> dict[str, Any]:
+         """Delete all records older than *max_age_days*.
+ 
+@@ -198,6 +202,7 @@ class _RetentionMixin(_StoreState):
+     # Targeted cleanup: by date / date range / trim to cap
+     # ------------------------------------------------------------------
+ 
++    @_flushes_log
+     async def cleanup_before(
+         self,
+         before_iso: str,
+@@ -224,6 +229,7 @@ class _RetentionMixin(_StoreState):
+         )
+         return result
+ 
++    @_flushes_log
+     async def cleanup_range(
+         self,
+         start_iso: str,
+@@ -253,6 +259,7 @@ class _RetentionMixin(_StoreState):
+         )
+         return result
+ 
++    @_flushes_log
+     async def trim_to_cap(self) -> dict[str, Any]:
+         """Trim all tables to their configured retention caps."""
+         size_before = self.db_path.stat().st_size
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/request_log.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/request_log.py
+index 4269bd39..a941ca4f 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/request_log.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/request_log.py
+@@ -220,7 +220,10 @@ class RequestLog:
+     async def add(self, entry: RequestLogEntry) -> None:
+         """Record a proxy request."""
+         if self._persistence is not None:
+-            await self._persistence.insert_log_entries([entry.to_dict()])
++            if self._persistence.log_batching:
++                await self._persistence.enqueue_log_entry(entry.to_dict())
++            else:
++                await self._persistence.insert_log_entries([entry.to_dict()])
+         else:
+             self._entries.append(entry)
+             self._pending.append(entry)
+@@ -365,7 +368,10 @@ class RequestLog:
+                 ``{"stream_ttfb_ms": 120.5, "stream_complete": True}``).
+         """
+         if self._persistence is not None:
+-            await self._persistence.update_entry_profile(entry_id, profile_update)
++            if self._persistence.log_batching:
++                await self._persistence.enqueue_log_profile(entry_id, profile_update)
++            else:
++                await self._persistence.update_entry_profile(entry_id, profile_update)
+         else:
+             # In-memory: find and rebuild the frozen entry
+             for i, entry in enumerate(self._entries):
+@@ -389,7 +395,10 @@ class RequestLog:
+             return
+         value = round(float(ttft_ms), 2)
+         if self._persistence is not None:
+-            await self._persistence.update_entry_ttft(entry_id, value)
++            if self._persistence.log_batching:
++                await self._persistence.enqueue_log_ttft(entry_id, value)
++            else:
++                await self._persistence.update_entry_ttft(entry_id, value)
+         else:
+             for i, entry in enumerate(self._entries):
+                 if entry.id == entry_id:
+@@ -411,7 +420,17 @@ class RequestLog:
+         Used by the streaming path to record usage extracted from the
+         final stream chunk.
+         """
+-        if self._persistence is not None:
++        if self._persistence is not None and self._persistence.log_batching:
++            await self._persistence.enqueue_log_usage(
++                entry_id,
++                input_tokens=input_tokens,
++                output_tokens=output_tokens,
++                total_tokens=total_tokens,
++                cache_read_tokens=cache_read_tokens,
++                cache_creation_tokens=cache_creation_tokens,
++                reasoning_tokens=reasoning_tokens,
++            )
++        elif self._persistence is not None:
+             await self._persistence.update_entry_usage(
+                 entry_id,
+                 input_tokens,

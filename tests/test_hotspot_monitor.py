@@ -423,3 +423,90 @@ def test_watch_snapshot_seeds_the_summary_from_the_window(watch, capsys):
     )
 
     assert "rps 2.0" in capsys.readouterr().out
+
+
+def _fake_proc(root: Path, pid: int, ppid: int, comm: str, argv: list[str]) -> None:
+    entry = root / str(pid)
+    entry.mkdir()
+    # Fields 3.. of proc(5): state, ppid, then enough zeros to reach starttime.
+    rest = ["S", str(ppid)] + ["0"] * 20
+    (entry / "stat").write_text(f"{pid} ({comm}) " + " ".join(rest))
+    (entry / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+
+
+def _production_tree(root: Path) -> None:
+    """Container init wrapper -> gateway -> claude CLI, as seen on cloud.usa2."""
+    _fake_proc(root, 100, 1, "entrypoint.sh", ["/bin/sh", "/entrypoint.sh"])
+    _fake_proc(
+        root,
+        110,
+        100,
+        "llm-rosetta-gat",
+        ["/usr/local/bin/llm-rosetta-gateway", "--config", "/config/config.jsonc"],
+    )
+    _fake_proc(
+        root,
+        120,
+        110,
+        "claude",
+        [
+            "claude",
+            "-p",
+            "--settings",
+            "/tmp/llm-rosetta-claude-cli-abc/settings.json",
+        ],
+    )
+
+
+def test_select_gateway_pid_skips_the_container_init(monitor, tmp_path):
+    _production_tree(tmp_path)
+
+    assert monitor.select_gateway_pid(100, str(tmp_path)) == 110
+
+
+def test_select_gateway_pid_picks_the_innermost_match(monitor, tmp_path):
+    # The binary re-executes itself (onefile): the child is the worker.
+    _production_tree(tmp_path)
+    _fake_proc(
+        tmp_path,
+        111,
+        110,
+        "llm-rosetta-gat",
+        ["/tmp/onefile/llm-rosetta-gateway", "--config", "/config/config.jsonc"],
+    )
+
+    assert monitor.select_gateway_pid(100, str(tmp_path)) == 111
+
+
+def test_select_gateway_pid_keeps_a_directly_run_gateway(monitor, tmp_path):
+    _fake_proc(tmp_path, 100, 1, "python3", ["python3", "-m", "llm_rosetta", "serve"])
+
+    assert monitor.select_gateway_pid(100, str(tmp_path)) == 100
+
+
+def test_select_gateway_pid_falls_back_to_init_without_a_match(monitor, tmp_path):
+    _fake_proc(tmp_path, 100, 1, "sleep", ["sleep", "60"])
+
+    assert monitor.select_gateway_pid(100, str(tmp_path)) == 100
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["/usr/local/bin/llm-rosetta-gateway", "--config", "x"], True),
+        (["python3", "-m", "llm_rosetta_gateway", "--config", "x"], True),
+        (["python3", "/usr/bin/llm-rosetta-gateway"], True),
+        (["python3", "-m", "pytest", "llm-rosetta-tests"], False),
+        (["claude", "--settings", "/tmp/llm-rosetta-claude-cli-a/s.json"], False),
+        ([], False),
+    ],
+)
+def test_is_gateway_argv(monitor, argv, expected):
+    assert monitor.is_gateway_argv(argv) is expected
+
+
+def test_descendants_walks_the_whole_tree(monitor, tmp_path):
+    _production_tree(tmp_path)
+
+    assert monitor.descendants(100, str(tmp_path)) == [110, 120]
+    assert monitor.descendants(120, str(tmp_path)) == []

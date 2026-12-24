@@ -56,7 +56,7 @@ from .stream_reads import (
     FirstEventExpired,
     missed_first_event,
 )
-from .lifecycle import finish_attempt, start_attempt
+from .lifecycle import finish_attempt, note_upstream_started, start_attempt
 from .attempt import attempt_upstream
 from .failover import (
     FailoverBudget,
@@ -471,6 +471,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
         rejection = start_attempt(route.provider_name)
         if rejection is not None:
             return rejection, profile
+        note_upstream_started()
         try:
             stream, first_chunk, chunk_iterator, error_text = await open_stream(
                 transport.send_streaming(
@@ -1102,6 +1103,7 @@ async def _non_streaming_step(  # noqa: C901
         if rejection is not None:
             return rejection, profile
         t_upstream = time.perf_counter()
+        note_upstream_started()
         try:
             resp = await transport.send(
                 provider_info,

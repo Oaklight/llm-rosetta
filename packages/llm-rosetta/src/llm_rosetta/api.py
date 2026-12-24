@@ -154,7 +154,9 @@ from llm_rosetta.shims.provider_shim import staging_registry
 from llm_rosetta.contracts.capabilities import resolve_capabilities
 from llm_rosetta.contracts.resolver import match_model_reasoning
 from llm_rosetta.shims._loader import (
+    PROVIDER_GROUP_FILE,
     builtin_providers_dir,
+    describe_vendor_manifest,
     get_model_list_transform,
     leaf_connection,
     load_providers,
@@ -262,7 +264,9 @@ __all__ = [
     "resolve_model_type",
     "resolve_shim",
     # Shim registry, write side and loaders
+    "PROVIDER_GROUP_FILE",
     "builtin_providers_dir",
+    "describe_vendor_manifest",
     "leaf_connection",
     "load_providers",
     "load_providers_from_dir",

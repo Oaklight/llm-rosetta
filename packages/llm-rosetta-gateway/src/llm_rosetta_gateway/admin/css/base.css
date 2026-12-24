@@ -428,6 +428,14 @@ a { color: var(--accent); text-decoration: none; }
 .settings-group-actions {
   display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
 }
+.cloudflared-head { align-items: flex-start; }
+.cloudflared-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scope-badge.connectivity-cloudflared.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--hairline)); }
+.connectivity-status-row { display: flex; align-items: center; gap: 8px; }
+.scope-badge.connectivity-state[data-state="active"] { color: var(--tag-pos); border-color: color-mix(in srgb, var(--tag-pos) 40%, var(--hairline)); }
+.scope-badge.connectivity-state[data-state="starting"] { color: var(--tag-warn); border-color: color-mix(in srgb, var(--yellow, #b7791f) 40%, var(--hairline)); }
+.scope-badge.connectivity-state[data-state="failed"] { color: var(--tag-neg); border-color: color-mix(in srgb, var(--tag-neg) 40%, var(--hairline)); }
+.scope-badge.connectivity-cloudflared.warn { color: var(--tag-warn); border-color: color-mix(in srgb, var(--yellow, #b7791f) 40%, var(--hairline)); }
 /* Anything still built as a section inside this tab keeps the flat look. */
 #tab-settings .settings-section {
   background: transparent; border: 0; border-radius: 0;

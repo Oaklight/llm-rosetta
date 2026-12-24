@@ -774,7 +774,7 @@ class TestStreamUsageModelName:
         }
         log = MagicMock()
         log.update_profile = AsyncMock()
-        log.update_usage = AsyncMock()
+        log.finalize_stream = AsyncMock()
 
         async def run():
             generator = _stream_event_generator(
@@ -812,7 +812,7 @@ class TestStreamUsageModelName:
         }
         log = MagicMock()
         log.update_profile = AsyncMock()
-        log.update_usage = AsyncMock()
+        log.finalize_stream = AsyncMock()
 
         async def run():
             generator = _stream_event_generator(

@@ -9,12 +9,16 @@ runs), so the runtime class layout is unchanged.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..._vendor import aiosqlite
+    from ._common import _WriteLock
+    from .group_commit import GroupCommit
     from ..retention import RetentionPolicy, RetentionTracker
     from ..visibility import VisibilityFilter
 
@@ -28,9 +32,19 @@ class _StoreState:
         _retention: RetentionPolicy
         _tracker: RetentionTracker
         _wal_max_bytes: int
+        _backup_interval: float
+        _backup_task: asyncio.Task[None] | None
+        _snapshot_conn: sqlite3.Connection | None
+        _snapshot_stop: threading.Event
         _conn: aiosqlite.Connection
+        _read_conn: aiosqlite.Connection | None
+
+        def _rconn(self) -> aiosqlite.Connection: ...
+
         _visibility: VisibilityFilter
-        _txn_lock: asyncio.Lock
+        _txn_lock: _WriteLock
+        _group: GroupCommit
+        _success_count: int | None
         on_prune: Callable[[str, int], Awaitable[None]] | None
 
         @property
@@ -77,10 +91,14 @@ class _StoreState:
         async def count_success_entries(
             self, *, include_hidden: bool = False
         ) -> int: ...
+        def _forget_success_count(self) -> None: ...
+        async def _checkpoint_truncate(self) -> tuple[Any, ...] | None: ...
         async def _delete_orphan_bodies(self) -> int: ...
         async def _prune_error_dumps(self) -> None: ...
         async def _prune(self) -> None: ...
-        async def _conditional_vacuum(self, total_deleted: int) -> bool: ...
+        async def _conditional_vacuum(
+            self, total_deleted: int, *, allow_vacuum: bool = True
+        ) -> bool: ...
         async def _batched_delete(
             self, table: str, where: str, params: tuple[Any, ...]
         ) -> int: ...

@@ -42,7 +42,6 @@ from .payload import (
     _base_formats_payload,
     _get_model_type_metadata,
     get_config,
-    provider_groups_enabled,
 )
 from .provider_groups import (
     create_group_alias,
@@ -50,8 +49,10 @@ from .provider_groups import (
     delete_provider_group,
     fetch_group_channel_models,
     get_group_channel_impact,
+    list_vendor_group_presets,
     put_group_channel,
     put_provider_group,
+    register_vendor_group,
     test_group_channel,
     toggle_group_channel,
 )
@@ -62,6 +63,13 @@ from .providers import (
 )
 from .settings import put_server_settings
 from .mcp import put_mcp_settings
+from .connectivity import (
+    get_connectivity,
+    post_connectivity_install_cloudflared,
+    post_connectivity_start,
+    post_connectivity_stop,
+    put_connectivity,
+)
 from .shim_files import (
     get_loaded_shim,
     get_loaded_shims,
@@ -124,6 +132,7 @@ __all__ = [
     "fetch_group_channel_models",
     "fetch_upstream_models",
     "get_group_channel_impact",
+    "list_vendor_group_presets",
     "get_config",
     "get_extension_config",
     "get_extension_removal_plan",
@@ -151,6 +160,7 @@ __all__ = [
     "register_config_routes",
     "reload_config",
     "remove_model_provider",
+    "register_vendor_group",
     "reorder_model_providers",
     "test_group_channel",
     "toggle_group_channel",
@@ -181,42 +191,49 @@ def register_config_routes(app: Any) -> None:
     # Provider groups: one card per account, one route pair per channel.  The
     # compiled id carries ``/``, so the group and channel are separate path
     # parameters and the handlers join them; a ``<name>`` segment cannot.
-    # The feature is still in development: the public registration is gated
-    # with the config payload (see payload.provider_groups_enabled).
-    if provider_groups_enabled():
-        app.route("/admin/api/config/provider-groups/<group>", methods=["PUT"])(
-            _guard("providers", put_provider_group)
-        )
-        app.route("/admin/api/config/provider-groups/<group>", methods=["DELETE"])(
-            _guard("providers", delete_provider_group)
-        )
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>",
-            methods=["PUT"],
-        )(_guard("providers", put_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>",
-            methods=["DELETE"],
-        )(_guard("providers", delete_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/toggle",
-            methods=["POST"],
-        )(_guard("providers", toggle_group_channel))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/impact",
-            methods=["GET"],
-        )(_guard("providers", get_group_channel_impact))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/models",
-            methods=["GET"],
-        )(_guard("providers", fetch_group_channel_models))
-        app.route(
-            "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
-            methods=["POST"],
-        )(_guard("providers", test_group_channel))
-        app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
-            _guard("providers", create_group_alias)
-        )
+    app.route("/admin/api/config/provider-groups/<group>", methods=["PUT"])(
+        _guard("providers", put_provider_group)
+    )
+    app.route("/admin/api/config/provider-groups/<group>", methods=["DELETE"])(
+        _guard("providers", delete_provider_group)
+    )
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["PUT"],
+    )(_guard("providers", put_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>",
+        methods=["DELETE"],
+    )(_guard("providers", delete_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/toggle",
+        methods=["POST"],
+    )(_guard("providers", toggle_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/impact",
+        methods=["GET"],
+    )(_guard("providers", get_group_channel_impact))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/models",
+        methods=["GET"],
+    )(_guard("providers", fetch_group_channel_models))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
+        methods=["POST"],
+    )(_guard("providers", test_group_channel))
+    app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
+        _guard("providers", create_group_alias)
+    )
+    # Vendor presets: the installed shim trees declare one group preset per
+    # vendor; registering it writes the group (or one flat provider) and
+    # binds discovered models to their measured channel.
+    app.route("/admin/api/config/provider-groups/presets", methods=["GET"])(
+        list_vendor_group_presets
+    )
+    app.route(
+        "/admin/api/config/provider-groups/presets/<vendor>/register",
+        methods=["POST"],
+    )(_guard("providers", register_vendor_group))
     app.route("/admin/api/config/models/<path:name>", methods=["PUT"])(
         _guard("models", put_model)
     )
@@ -250,6 +267,16 @@ def register_config_routes(app: Any) -> None:
     app.route("/admin/api/config/server", methods=["PUT"])(put_server_settings)
     # The top-level MCP section: the fetch allowlist and the exec bounds.
     app.route("/admin/api/config/mcp", methods=["PUT"])(put_mcp_settings)
+    # Outbound connectivity exposure: status, config, start and stop.
+    app.route("/admin/api/connectivity", methods=["GET"])(get_connectivity)
+    app.route("/admin/api/config/connectivity", methods=["PUT"])(put_connectivity)
+    app.route("/admin/api/connectivity/start", methods=["POST"])(
+        post_connectivity_start
+    )
+    app.route("/admin/api/connectivity/stop", methods=["POST"])(post_connectivity_stop)
+    app.route("/admin/api/connectivity/install-cloudflared", methods=["POST"])(
+        post_connectivity_install_cloudflared
+    )
     # Loaded shims: what is registered, where each is defined, the enable switch.
     app.route("/admin/api/config/shims", methods=["GET"])(
         _guard("providers", get_loaded_shims)

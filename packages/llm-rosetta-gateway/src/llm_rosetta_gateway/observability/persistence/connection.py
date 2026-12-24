@@ -6,9 +6,11 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Any
 
 from ..._vendor import aiosqlite
 from ..visibility import MAX_TS, MIN_TS, VisibilityFilter
+from ._common import _serialised
 from ._state import _StoreState
 
 
@@ -64,6 +66,7 @@ class _ConnectionMixin(_StoreState):
             rows = []
         self._visibility.load(rows)
 
+    @_serialised
     async def add_hidden_range(
         self, table: str, start: str, end: str, job_id: str = ""
     ) -> str:
@@ -93,6 +96,7 @@ class _ConnectionMixin(_StoreState):
         self._visibility.add(table, start, end)
         return range_id
 
+    @_serialised
     async def remove_hidden_ranges_for_job(self, job_id: str) -> int:
         """Forget every range *job_id* owns, because its rows are gone."""
         rows = await self._conn.execute_fetchall(
@@ -118,6 +122,25 @@ class _ConnectionMixin(_StoreState):
         )
         return row[0] if row else 0
 
+    async def _checkpoint_truncate(self) -> tuple[Any, ...] | None:
+        """``PRAGMA wal_checkpoint(TRUNCATE)`` that never waits on a reader.
+
+        TRUNCATE invokes the busy handler while another connection is reading,
+        and the reader connection serves dashboard queries that can run long.
+        Waiting the full ``busy_timeout`` would hold the writer's only worker
+        thread, so the request path's inserts with it; with no timeout the
+        checkpoint just reports busy and the next one retries.  The timeout is
+        changed under the write lock so no other writer runs with it unset.
+        """
+        async with self._txn_lock:
+            await self._conn.execute("PRAGMA busy_timeout=0")
+            try:
+                return await self._conn.execute_fetchone(
+                    "PRAGMA wal_checkpoint(TRUNCATE)"
+                )
+            finally:
+                await self._conn.execute("PRAGMA busy_timeout=5000")
+
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
         """Run several writes as one unit, with no coroutine interleaving.
@@ -125,7 +148,9 @@ class _ConnectionMixin(_StoreState):
         The lock is what makes the unit: sqlite3 already keeps consecutive DML
         in one implicit transaction until ``commit``, so holding it for the
         block stops another handler's statement landing in the middle.  A
-        caller inside the block must not call a method that commits on its own.
+        caller inside the block must not call a method that commits on its own: the
+        write lock is reentrant for the owning task, so such a call does not
+        deadlock, it commits the unit early.
         """
         async with self._txn_lock:
             try:

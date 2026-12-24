@@ -63,6 +63,9 @@ def data_handlers(
             end=payload.get("end"),
             cutoff=payload.get("cutoff"),
             job=ctx,
+            # The weekly sweep runs unattended; a VACUUM would hold the
+            # request-log writer for its whole run.
+            allow_vacuum=payload.get("source") != "periodic",
         ).execute()
 
     async def trim(ctx: Any) -> dict[str, Any]:

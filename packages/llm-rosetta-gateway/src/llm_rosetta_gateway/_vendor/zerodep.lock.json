@@ -1,5 +1,5 @@
 {
-  "generated_by": "zerodep 2026.11.30",
+  "generated_by": "zerodep 2026.12.13",
   "lock_version": 1,
   "modules": {
     "acp": {
@@ -20,27 +20,27 @@
     },
     "httpclient": {
       "files": {
-        "httpclient.py": "54e87af2946fe7ffd41c0ec94b69acf6b62e9c569187bebe662979da5706f615"
+        "httpclient.py": "cf32ef215821dd58fa881d806debe0a3a21db64230ece060bf180b2dc0b37145"
       },
       "requested": true,
-      "upstream_hash": "a2c34895b77fe4c4e157d76b86193e819a8300f6158357e275fa3c7b4eacd9d8",
-      "version": "0.8.0"
+      "upstream_hash": "d4717a888cfc2ffd9f047308888146e7fd5f49bb5505bfc42ca28baf5431d538",
+      "version": "0.8.3"
     },
     "httpserver": {
       "files": {
-        "httpserver.py": "9564fe44ccdc78071acb90517ae401836e60c13a56c52b2c39335c7183c61bb2"
+        "httpserver.py": "9ec6617539e4acb19d30e272c25e49a902f3242896590473210c2f6f1cac02f3"
       },
       "requested": true,
-      "upstream_hash": "451322d0d99049354bfa958d2cbbbb568624af8698ef8bbc461fe2589e90c4db",
-      "version": "0.9.1"
+      "upstream_hash": "652e4f91cb61589bfe0bacd639ab08fff9309d1883dc03463e3be8f538ad7096",
+      "version": "0.10.2"
     },
     "jsonrpc": {
       "files": {
-        "jsonrpc.py": "2af5643fca54cfe33f9fa43e3865e5fc1e5351cf7da4270402a1651a83de739e"
+        "jsonrpc.py": "5d4844e81d2a046c13693c980bc393230b81a5b754ff4f8fbda5b96449d4eb16"
       },
       "requested": true,
-      "upstream_hash": "4111e685a0428acfe644215b7b4b7fd55730e6714bac43a40953ee771a5be1c5",
-      "version": "0.4.1"
+      "upstream_hash": "e4160619249af81dc2df1aee43ac97c571d21fb2ff973daaec27edb1f31a3056",
+      "version": "0.5.1"
     },
     "jsonx": {
       "files": {
@@ -76,15 +76,15 @@
     },
     "yaml": {
       "files": {
-        "yaml.py": "5433d7b3580b112ade9e1777d18e40d2a27fa4258818c10cd64fb7803934d0e9"
+        "yaml.py": "7f093ec0e6c7f6bd2c88b5029cb02f9f585459d10eee025aa05bda496d129b49"
       },
       "requested": true,
-      "upstream_hash": "0b5ac3e3980f027dbf90f8516a4c465f5b49d9250a0164f4b0696b586d9e7b78",
-      "version": "0.4.0"
+      "upstream_hash": "fbeea9731fe207bbcbe622334d1ba43562ec22e3cceb701ffca5cf233eb23a12",
+      "version": "0.4.6"
     }
   },
   "source": {
-    "ref": "v2026.12.3",
+    "ref": "v2026.12.24",
     "repo": "Oaklight/zerodep"
   }
 }
