@@ -3,7 +3,10 @@ model_type: llm
 format: chat_completions
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
 
-# Domestic (China mainland): api.minimaxi.com; international: api.minimax.io
+# Domestic (China mainland): api.minimaxi.com; international: api.minimax.io;
+# US hosting of M4 / M4-Highspeed (same paths, pay-as-you-go key only):
+# api-us.minimax.io.  Set it as `base_url` on a provider entry; it is a host,
+# not a separate wire format, so the shim declares no second lane for it.
 connection:
   base_url: https://api.minimaxi.com/v1
 reasoning:
@@ -20,3 +23,31 @@ reasoning:
   # `max`/`xhigh` are supported per the current docs, so the narrower range was
   # the wrong shape rather than the field being wrong.
   effort_range: [low, max]
+
+  # Per-model policy from Compare Models / the OpenAI SDK page (docs checked
+  # 2026-12-24).  Provider-level values above stay the policy for the legacy
+  # M2.x models, which the new matrix does not cover.
+  #   M4 / M4-Highspeed / M3.1-Flash: thinking always on (omitted = adaptive);
+  #     `thinking: disabled` and `reasoning_effort: none` answer
+  #     `400 ... requires adaptive thinking (2013)`, so no `disabled` spelling
+  #     is declared and a disabled request is dropped with a recorded loss.
+  #   M3: toggleable, no depth tuning (ignores reasoning_effort); omitted = on
+  #     in Chat Completions.
+  #   DeepSeek-Flash (third-party): enabled/adaptive/disabled, effort
+  #     low..max, `none` disables thinking.
+  model_overrides:
+    MiniMax-M4:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_range: [low, max]
+    MiniMax-M4-Highspeed:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_range: [low, max]
+    MiniMax-M3.1-Flash:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_range: [low, max]
+    MiniMax-M3:
+      thinking_modes: {auto: adaptive, enabled: adaptive, disabled: disabled}
+      effort_field: none
+    DeepSeek-Flash:
+      thinking_modes: {auto: adaptive, enabled: enabled, disabled: disabled}
+      effort_range: [low, max]

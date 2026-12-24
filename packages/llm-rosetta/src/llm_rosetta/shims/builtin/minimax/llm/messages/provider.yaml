@@ -3,7 +3,10 @@ model_type: llm
 format: messages
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
 
-# Domestic (China mainland): api.minimaxi.com; international: api.minimax.io
+# Domestic (China mainland): api.minimaxi.com; international: api.minimax.io;
+# US hosting of M4 / M4-Highspeed (same paths, pay-as-you-go key only):
+# api-us.minimax.io.  Set it as `base_url` on a provider entry; it is a host,
+# not a separate wire format, so the shim declares no second lane for it.
 connection:
   base_url: https://api.minimaxi.com/anthropic
 
@@ -43,3 +46,30 @@ reasoning:
   # MiniMax's Anthropic lane accepts an unsigned thinking block in history
   # (HTTP 200), so there is nothing to withhold; the default `as_is` keeps the
   # block on the wire for round-trip fidelity.  See #954.
+
+  # Per-model policy from Compare Models / the Anthropic SDK page (docs checked
+  # 2026-12-24); the lane-level `effort_field: none` above remains the policy
+  # for the legacy M2.x models.  M4 / M4-Highspeed / M3.1-Flash take
+  # `output_config.effort` (low..max) and cannot disable thinking; M3 has no
+  # depth tuning and is off when `thinking` is omitted; DeepSeek-Flash takes
+  # effort and toggles thinking.
+  model_overrides:
+    MiniMax-M4:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_field: output_config.effort
+      effort_range: [low, max]
+    MiniMax-M4-Highspeed:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_field: output_config.effort
+      effort_range: [low, max]
+    MiniMax-M3.1-Flash:
+      thinking_modes: {auto: adaptive, enabled: adaptive}
+      effort_field: output_config.effort
+      effort_range: [low, max]
+    MiniMax-M3:
+      thinking_modes: {auto: adaptive, enabled: adaptive, disabled: disabled}
+      effort_field: none
+    DeepSeek-Flash:
+      thinking_modes: {auto: adaptive, enabled: enabled, disabled: disabled}
+      effort_field: output_config.effort
+      effort_range: [low, max]

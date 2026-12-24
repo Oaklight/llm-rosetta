@@ -1315,6 +1315,10 @@ class TestToolGroupsShimDeclarations:
     FLATTEN = (
         "open_responses",
         "opencode--open_responses",
+        # MiniMax's Responses endpoint documents function tools only
+        # (https://platform.minimax.io/docs/api-reference/responses-create.md);
+        # no key was available to probe a namespace container, so it flattens.
+        "minimax--open_responses",
         "chat_completions",
         "messages",
         "google_generate",

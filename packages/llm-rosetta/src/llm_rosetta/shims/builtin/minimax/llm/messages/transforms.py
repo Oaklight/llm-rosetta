@@ -1,5 +1,9 @@
 """MiniMax Anthropic schema transforms.
 
-No shim-level IR transforms — hoist and cache breakpoint injection
-are now intrinsic to MessagesConverter.
+Hoist and cache breakpoint injection are intrinsic to MessagesConverter; the
+shim adds only the per-model sampling-field policy.
 """
+
+from llm_rosetta.shims.builtin.minimax._sampling import sampling_transforms
+
+post_ir_transforms = sampling_transforms
