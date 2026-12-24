@@ -1,0 +1,11 @@
+rev=0f7437b11bba33301f33908009474cb0b87cc6d4
+ M packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+ M packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/backup.py
+ M packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/connection.py
+ M packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+?? .perf-phase2-c-progress.md
+?? benchmarks/gateway_db/checkpoint/
+?? benchmarks/gateway_db/results/phase2-c-micro-build01.jsonl
+?? benchmarks/gateway_db/results/phase2-c-micro-lambda10.jsonl
+?? packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/checkpoint.py
+?? tests/gateway/test_wal_checkpoint_policy.py

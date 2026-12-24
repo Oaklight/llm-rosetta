@@ -18,9 +18,9 @@ report cites them).
 | `results/phase2-*` | Sanitized raw results of phase 2, per candidate |
 | `results/phase3-durable-gc-build02-matrix1-VALID.jsonl` | Raw cells of the final durable group commit matrix |
 
-Sanitizing: user names, home paths and fully qualified host names were replaced (`/tmp/gwbench-phase2`, `USER`, `build02`).
+Sanitizing: user names, home paths and fully qualified host names were replaced (`/tmp/gwbench-phase2`, `USER`, `build02`). The short names of the benchmark hosts (`lambda10`, `anl-build01`, `anl-build02`) and the lock names are kept on purpose, because the reports compare cells by host.
 Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payloads or credentials. The binary cProfile
-`.pstats` of candidate E is not archived (the text profile is in the matching `.jsonl`). Result files already on master
+`.pstats` of candidate E is not archived (the text profile is in the matching `.jsonl`). `multiproc/run.py` expects the prodmix `loadgen.py` beside it and `multiproc/` is archived as evidence, not as a runnable suite. Result files already on master
 (`baseline-x1.jsonl`, `c4-*`, ...) are untouched.
 
 ## Candidates and verdicts (all except the final one rejected)

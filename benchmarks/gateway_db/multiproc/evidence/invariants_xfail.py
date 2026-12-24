@@ -1,8 +1,8 @@
-# EVIDENCE ONLY: not collected by pytest (name), needs the prototype patch applied (cd packages: git apply ../benchmarks/gateway_db/multiproc/prototype-workers.patch) for the --workers path;
+# EVIDENCE ONLY: not collected by pytest (name), needs the prototype patch applied (cd packages: git apply ../benchmarks/gateway_db/prototypes/E-multiprocess-workers.patch) for the --workers path;
 # the invariants themselves exercise stock classes. Copy into tests/gateway/ as test_*.py to run (remote pytest only).
 """What breaks when N gateway processes serve one data directory (candidate E).
 
-``serve --workers N`` (multiproc/prototype-workers.patch) is a measured prototype.  Each test
+``serve --workers N`` (prototypes/E-multiprocess-workers.patch) is a measured prototype.  Each test
 below states an invariant that a multi-process deployment needs.  Two worker
 processes are modelled by two instances of the class that holds the state: the
 state lives in the instance (a dict, a cache, a counter), so two instances over
@@ -26,9 +26,7 @@ import pytest
 from llm_rosetta_gateway.observability.metrics import MetricsCollector
 from llm_rosetta_gateway.observability.persistence import PersistenceManager
 
-BROKEN = (
-    "multi-process invariant not implemented (see multiproc/prototype-workers.patch)"
-)
+BROKEN = "multi-process invariant not implemented (see prototypes/E-multiprocess-workers.patch)"
 
 
 def _broken(why: str):
