@@ -1,0 +1,57 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme {
+  --color-fd-primary: #087d59;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #242729;
+  --color-fd-muted: #f5f7f6;
+  --color-fd-muted-foreground: #626a66;
+  --color-fd-border: #e5e8e6;
+  --color-fd-accent: #edf5f0;
+  --color-fd-accent-foreground: #075c42;
+}
+.dark {
+  --color-fd-background: #101211;
+  --color-fd-foreground: #e5e7e6;
+  --color-fd-muted: #191d1b;
+  --color-fd-muted-foreground: #a3ada7;
+  --color-fd-border: #2c312e;
+  --color-fd-primary: #58d6a5;
+  --color-fd-primary-foreground: #102019;
+  --color-fd-accent: #1c2b23;
+  --color-fd-accent-foreground: #85dfb9;
+}
+body { font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+.prose { line-height: 1.75; }
+.prose img { max-width: 100%; height: auto; }
+.prose h2 { letter-spacing: -.025em; }
+#nd-sidebar { background: var(--color-fd-background); }
+
+/* Home actions occupy the trailing edge of the native header. */
+.rosetta-home-actions { order: 99; margin-inline-start: 12px; flex-shrink: 0; }
+@media (max-width: 639px) {
+  .rosetta-home-actions { margin-inline-start: 4px; }
+}
+.rosetta-global-actions { position: fixed; top: 10px; right: 16px; z-index: 60; background: var(--color-fd-background); border: 1px solid var(--color-fd-border); border-radius: 8px; padding: 2px; }
+#nd-subnav { padding-inline-end: 190px; }
+@media (max-width: 767px) { .rosetta-global-actions { right: 8px; } }
+.rosetta-diagram { display:block; padding: 16px; border:1px solid var(--color-fd-border); border-radius:12px; background:var(--color-fd-background); }
+.rosetta-diagram img { width:100%; height:auto; margin:0; }
+
+/* Align the brand with the documentation sidebar origin. */
+#nd-nav > div { max-width: none; }
+#nd-nav [data-rosetta-brand], #nd-sidebar [data-rosetta-brand], #nd-subnav [data-rosetta-brand] { min-height: 28px; }
+body:has(.rosetta-landing) #nd-nav { display:none; }
+/* Release badges retain their native aspect ratio and align with text. */
+.prose img[src*="img.shields.io"], .rosetta-landing img[src*="img.shields.io"] {
+  display: inline-block;
+  width: auto;
+  height: 20px;
+  max-width: 100%;
+  margin: 0;
+  vertical-align: middle;
+}
+.prose td:has(img[src*="img.shields.io"]) { white-space: nowrap; }

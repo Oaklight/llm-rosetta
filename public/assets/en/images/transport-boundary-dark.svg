@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 180" role="img">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#8190a2"/></marker></defs>
+<g font-family="Inter, system-ui, sans-serif">
+<path d="M265 85 L337 45" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M265 105 L337 125" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M585 45 L657 85" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<path d="M585 125 L657 105" stroke="#8190a2" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>
+<rect x="20" y="60" width="245" height="70" rx="10" fill="#252c32" stroke="#8996a5"/>
+<text x="142.5" y="89.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">Gateway</text>
+<text x="142.5" y="111.0" text-anchor="middle" font-size="13" fill="#b7c5d2">UpstreamTransport contract</text>
+<rect x="340" y="15" width="245" height="60" rx="10" fill="#30283f" stroke="#9886b2"/>
+<text x="462.5" y="39.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">HTTP</text>
+<text x="462.5" y="61.0" text-anchor="middle" font-size="13" fill="#b7c5d2">Native client</text>
+<rect x="340" y="95" width="245" height="60" rx="10" fill="#30283f" stroke="#9886b2"/>
+<text x="462.5" y="119.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">CLI / ACP</text>
+<text x="462.5" y="141.0" text-anchor="middle" font-size="13" fill="#b7c5d2">Extension transport</text>
+<rect x="660" y="60" width="220" height="70" rx="10" fill="#252c32" stroke="#8996a5"/>
+<text x="770.0" y="89.0" text-anchor="middle" font-size="17" font-weight="650" fill="#e1e8ef">Upstream</text>
+<text x="770.0" y="111.0" text-anchor="middle" font-size="13" fill="#b7c5d2">API or process</text>
+</g></svg>
