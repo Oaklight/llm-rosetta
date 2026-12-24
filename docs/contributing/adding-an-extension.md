@@ -39,17 +39,17 @@ llm-rosetta ext new acme --format messages --name "Acme AI" --dest ./packages
 
 服务方目录放清单而不是叶子，每个叶子都在模型类型目录之下，只有当某个类型有多于一条通道时才出现格式层。在扩展中，文件夹就是那一个服务方：
 
-```
-<extension>/                 provider.yaml 是服务方清单，永远不是叶子
-├── auth.py                  可选，所有通道共用的凭据交换
-├── quota.py                 可选
-└── [<lane>/]                可选：同一服务方的命名实例
-    └── <type>/              llm | embeddings | rerank | decisions
-        └── [<format>/]      仅当该类型有多于一条通道时才有
-            ├── provider.yaml
-            ├── transforms.py
-            ├── auth.py
-            └── quota.py
+```text
+<extension>/              provider.yaml 是服务方清单，永远不是叶子
+  auth.py                 可选，所有通道共用的凭据交换
+  quota.py                可选
+  <lane>/                 可选：同一服务方的命名实例
+    <type>/               llm | embeddings | rerank | decisions
+      <format>/           仅当该类型有多于一条通道时才有
+        provider.yaml
+        transforms.py
+        auth.py
+        quota.py
 ```
 
 规则简述：服务方目录永远不是叶子；类型目录必须存在，即使只有一条通道；格式目录只出现在该类型的第二条通道旁边。文件白名单及其理由见 `llm_rosetta/authoring/_shim_template/README_en.md`，它是 shim 形状的唯一事实来源。附属文件只能通过 `llm_rosetta.contracts` 导入 `llm_rosetta`（见 [shim 可以导入什么](../guide/shims.md#what-a-shim-may-import)）。

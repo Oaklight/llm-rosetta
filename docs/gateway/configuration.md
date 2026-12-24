@@ -653,6 +653,35 @@ keystore（`keys.db`）中。
 
 未配置任何 Key 时，行为取决于 `open_on_no_keys`（默认：`false`——所有 `/v1/*` 请求被阻止）。
 
+## 出站连接 { #outbound-connectivity }
+
+网关可以通过隧道发布自己的监听地址。默认关闭；只有顶层 `connectivity` 段选中
+提供方时才启用：
+
+```jsonc
+{
+  "connectivity": {
+    "provider": "cloudflare_auth",   // cloudflare_quick | cloudflare_auth | reverse_tunnel
+    "fallback": false,
+    "options": {
+      "token_file": "/run/secrets/cf-tunnel-token",
+      "hostname": "llm.example.com"
+    }
+  }
+}
+```
+
+`cloudflare_quick` 不需要账号，会打印一个临时的 `trycloudflare.com` URL；
+`cloudflare_auth` 使用命名隧道和固定主机名；`reverse_tunnel` 通过网关可访问的入站
+地址转发。提供方自己的选项放在 `options` 下，新提供方增加键时无需改 schema。
+`serve --connectivity <provider>` 可覆盖文件中的设置。
+
+暴露的监听同时到达管理面板和 API，因此只有满足以下条件才允许：`server.admin_password`
+足够强（至少 12 个字符，含大写、小写、数字和符号）、API 要求认证（`open_on_no_keys:
+false` 且至少有一个密钥）、监听是 TCP 且端口固定。管理面板可以启动和停止暴露并显示
+状态。`llm-rosetta gateway connectivity install-cloudflared` 安装固定版本的
+`cloudflared`（[CLI](cli.md#connectivity-install-cloudflared)）。
+
 ## 管理面板安全 { #admin-panel-security }
 
 ### `admin_password`

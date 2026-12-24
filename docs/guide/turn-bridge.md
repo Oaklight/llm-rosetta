@@ -106,18 +106,18 @@ flowchart LR
 
 ```text
 Converter 层（库）
-├── ConversionContext        — 单次 pipeline 状态载体
-│   ├── get_bridge_state()   — 导出跨轮次数据
-│   └── set_bridge_state()   — 导入上一轮数据
-├── ProviderPassthroughEvent — IR 不透明流式事件（无 IR 等价物）
-└── ProviderPassthroughItem  — IR 不透明非流式项（无 IR 等价物）
+  ConversionContext          单次 pipeline 状态载体
+    get_bridge_state()       导出跨轮次数据
+    set_bridge_state()       导入上一轮数据
+  ProviderPassthroughEvent   IR 不透明流式事件（无 IR 等价物）
+  ProviderPassthroughItem    IR 不透明非流式项（无 IR 等价物）
 
 Gateway 层
-└── TurnBridge               — 自动跨轮次缓存（带 TTL）
-    ├── cache_from_context()  — 响应 pipeline 后提取
-    ├── inject_into_context() — 请求 pipeline 前注入
-    ├── cache_from_stream_event() — 从流式事件中提取
-    └── clear()
+  TurnBridge                 自动跨轮次缓存（带 TTL）
+    cache_from_context()     响应 pipeline 后提取
+    inject_into_context()    请求 pipeline 前注入
+    cache_from_stream_event() 从流式事件中提取
+    clear()
 ```
 
 这些组件职责不重叠：

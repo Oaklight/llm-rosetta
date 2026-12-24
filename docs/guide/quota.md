@@ -55,8 +55,10 @@ Shim **自带 probe**：`quota.py` 放在 vendor 目录下（与 `llm/`、`embed
 
 | Probe | 端点 | 凭据 | 所在模块 |
 |:---|:---|:---|:---|
-| `opencode_go` | `/zen/go/v1` 上的 `{base_url}/usage` | Go key，作为 `Authorization: Bearer` | `providers/opencode/quota.py` |
-| `openai_codex` | `https://chatgpt.com/backend-api/wham/usage` | 计划 access token，外加从 JWT claim 取出的 `chatgpt-account-id` | `providers/openai/quota.py` |
+| `opencode_go` | `/zen/go/v1` 上的 `{base_url}/usage` | Go key，作为 `Authorization: Bearer` | `opencode` 扩展（`quota.py`） |
+| `openai_codex` | `https://chatgpt.com/backend-api/wham/usage` | 计划 access token，外加从 JWT claim 取出的 `chatgpt-account-id` | `chatgpt` 扩展（`quota.py`） |
+| `chatgpt_twin` | `https://chatgpt.com/backend-api/wham/usage` | 同一账号的 Codex 应用登录（咨询性） | `chatgpt` 扩展（`quota.py`） |
+| `deepseek` | `https://api.deepseek.com/user/balance` | API key | `shims/builtin/deepseek/quota.py` |
 
 Zen 通道（`/zen/v1`）没有按 key 的用量端点；查询它的额度会直接报告这一点，
 而不是去探测一个必然 404 的 URL。按量付费余额属于 console session 读取，不在范围内。
@@ -71,7 +73,7 @@ quota:
   interval: 300
 ```
 
-`opencode_go` 实现在 `providers/opencode/quota.py`；shim loader 对 vendor 目录执行一次，
+`opencode_go` 实现在 `opencode` 扩展的 `quota.py`；shim loader 对 vendor 目录执行一次，
 并把它附加到该组的每个 OpenCode 叶 shim 上——声明只负责按名称选中。
 需要指定 vendor 的 provider 可以显式给出 probe 名和 URL：
 
@@ -88,7 +90,7 @@ quota:
 
 | 字段 | 含义 |
 |:---|:---|
-| `probe` | `opencode_go` 或 `openai_codex` |
+| `probe` | 探测名，例如 `opencode_go`、`openai_codex`、`chatgpt_twin` 或 `deepseek` |
 | `url` | 显式用量 URL，用于无法从 `base_url` 推导的情况 |
 | `interval` | 后台刷新秒数；`0` 表示只在需要时读取 |
 | `demote_at` | 已用比例达到多少即视为耗尽；`100` 沿用 vendor 自己的规则 |

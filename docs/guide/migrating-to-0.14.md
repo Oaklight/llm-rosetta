@@ -250,7 +250,7 @@ grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observabi
 | 提供方 | Shim 名称 | 离开 core 的原因 |
 |--------|-----------|------------------|
 | `opencode` | `opencode--chat_completions`、`opencode--messages`、`opencode--open_responses`（额度探测 `opencode_go`） | 订阅通道 |
-| `openai_chatgpt` | `openai_chatgpt--open_responses`（额度探测 `openai_codex`） | OAuth（Sign in with ChatGPT） |
+| `chatgpt`（原 `openai_chatgpt`） | `chatgpt--open_responses`（额度探测 `openai_codex`） | OAuth（Sign in with ChatGPT） |
 | `antigravity` | `antigravity--acp` | agent CLI 通道 |
 | `kilo`、`openrouter`、`groq`、`nvidia`、`siliconflow`、`modelscope` | `kilo--chat_completions`；`openrouter--chat_completions`、`--messages`、`--open_responses`、`--rerank`；`groq--chat_completions`；`nvidia--chat_completions`；`siliconflow--chat_completions`、`--embedding`、`--rerank`；`modelscope--chat_completions` | 聚合商与托管端点 |
 | `zhipu`、`zai`、`xai`、`qwen`、`moonshot`、`volcengine` | `zhipu--chat_completions`、`zhipu--embedding`、`--rerank`；`zai--chat_completions`、`--messages`、`--embedding`、`--rerank`；`xai--chat_completions`；`qwen--chat_completions`；`moonshot--chat_completions`；`volcengine--chat_completions`、`--open_responses`、`--embedding` | 先在 contrib 起步、具备晋升资格的模型服务方 |
@@ -261,7 +261,7 @@ grep -rnE "llm_rosetta\.(transforms|shims\.(auth_exchange|quota_probe)|observabi
 加的一个出于善意的向后兼容垫片，现已撤销。请自行声明 `extensions.install: ["<vendor>"]`，
 或运行 `llm-rosetta ext install <vendor>`。已禁用提供方的引用同样计入扫描，因此重新启用
 该提供方时，只要你已经声明了安装，就能找到对应服务方。`openai--*` 提供方上的
-`quota.probe: openai_codex` 会解析到 `openai_chatgpt` 现在携带的探测——前提是已安装。
+`quota.probe: openai_codex` 会解析到 `chatgpt` 扩展携带的探测——前提是已安装。
 没有声明安装时，网关每次 apply 都会记录一条 WARNING，列出每个被引用但未注册的服务方、
 它发布在哪个源，以及能解决它的安装命令或 `extensions.install` 条目——并建议如果该配置条目
 已不再需要，不如直接删除。这条文案，经由

@@ -8,16 +8,26 @@ title: 架构指南
 
 LLM-Rosetta 使用轴辐式（hub-and-spoke）架构，每个转换器负责特定 API 格式与共享 IR（Intermediate Representation）之间的双向转换。
 
+```mermaid
+flowchart LR
+    A[Chat Completions] <--> IR[中间表示]
+    B[Open Responses] <--> IR
+    C[Messages] <--> IR
+    D[Google generateContent] <--> IR
+    E[Google Interactions] <--> IR
+    IR <--> F[Embedding、rerank 与 decision 转换器]
+```
+
 每个 chat 转换器位于 `packages/llm-rosetta/src/llm_rosetta/converters/llm/<name>/` 下；embedding、rerank 与 decision 转换器分别位于 `converters/embeddings/`、`converters/rerank/` 与 `converters/decisions/`。所有转换器都继承 `BaseConverter`。基类使用**组合模式**——子类通过类属性声明各关注点的 ops 类：
 
-```
+```text
 converters/llm/<name>/
-├── converter.py      # 主转换器类（继承 BaseConverter）
-├── content_ops.py    # 内容块转换（文本、图片、refusal 等）
-├── message_ops.py    # 消息级转换（角色、多轮对话）
-├── tool_ops.py       # 工具定义、工具调用、工具结果
-├── config_ops.py     # 请求配置（temperature、top_p、流式选项）
-└── _constants.py     # 格式特定的常量
+  converter.py      # 主转换器类（继承 BaseConverter）
+  content_ops.py    # 内容块转换（文本、图片、refusal 等）
+  message_ops.py    # 消息级转换（角色、多轮对话）
+  tool_ops.py       # 工具定义、工具调用、工具结果
+  config_ops.py     # 请求配置（temperature、top_p、流式选项）
+  _constants.py     # 格式特定的常量
 ```
 
 ### 新代码放哪里
@@ -302,12 +312,12 @@ chunk（`proxy/stream_merge.py`）；与折叠实测比较，差异只有 writer
 
 ### OpsBase 协议
 
-```
-路由处理器 → 构造 Ops 子类 → 调用 execute()
-                                ├── _run()        （业务逻辑）
-                                └── _record()     （审计记录）
-                                     ├── _message()  （人类可读摘要）
-                                     └── _details()  （结构化元数据）
+```text
+路由处理器 -> 构造 Ops 子类 -> 调用 execute()
+  execute() -> _run()       业务逻辑
+  execute() -> _record()    审计记录
+    _record() -> _message() 人类可读摘要
+    _record() -> _details() 结构化元数据
 ```
 
 `execute()` 通过 `_run()` 执行操作，然后通过 `_record()` 记录结果。
@@ -367,10 +377,10 @@ result = await OpsClearData(request.app.ops_ctx, table="request_log").execute()
 因为转换依赖目标格式；凭据与 session id 的指纹取自 IR 消息，只能在
 **转换之后**决定。所以这一层每个请求保有一个 context，分两条链跑：
 
-```
-request ──→ GatewayConfig.resolve(ctx)     provider 选定（转换之前）
-            pipeline.ir_request            请求体转换为 IR
-        ──→ _apply_request_stages(ctx)     凭据与 session id（转换之后）
+```text
+request -> GatewayConfig.resolve(ctx)   provider 选定（转换之前）
+        -> pipeline.ir_request          请求体转换为 IR
+        -> _apply_request_stages(ctx)   凭据与 session id（转换之后）
 ```
 
 `SelectionContext` 在网关入口处创建，由各阶段逐步填充。路由表与 provider

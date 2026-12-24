@@ -10,16 +10,17 @@ LLM-Rosetta 只有四个**转换器**——每种 API 标准一个（OpenAI Chat
 
 ## 架构
 
-```text
-ProviderShim ("deepseek--chat_completions")
-├── name: "deepseek--chat_completions"
-├── model_type: "llm"                     → 能力类别
-├── format: "chat_completions"            → 选择转换器
-├── connection.base_url: "https://api.deepseek.com"
-├── connection.api_key_env: "DEEPSEEK_API_KEY"
-├── logo: "https://cdn.jsdelivr.net/..."
-├── post_ir_transforms: (strip_fields("n", "logit_bias", "seed"),)
-└── pre_ir_transforms: ()
+```yaml
+name: deepseek--chat_completions
+model_type: llm                  # 能力类别
+format: chat_completions         # 选择转换器
+connection:
+  base_url: https://api.deepseek.com
+  api_key_env: DEEPSEEK_API_KEY
+logo: https://cdn.jsdelivr.net/...
+post_ir_transforms:
+  - strip_fields("n", "logit_bias", "seed")
+pre_ir_transforms: []
 ```
 
 - **ProviderShim** — 提供方身份信息：名称、模型类型、wire format、默认 URL、API 密钥环境变量、Logo，以及转换规则。
@@ -35,13 +36,13 @@ ProviderShim ("deepseek--chat_completions")
 
 ```text
 <vendor>/
-├── provider.yaml            # 服务方清单，永远不是叶子
-├── auth.py                  # 可选：服务方的凭据交换
-├── quota.py                 # 可选：该服务方各类共用的探针
-└── [<lane>/]                # 可选：同一服务方的多个具名实例
-    └── <type>/              # llm | embeddings | rerank | decisions
-        └── [<format>/]      # 仅当该类型下有多条 lane
-            └── provider.yaml
+  provider.yaml            # 服务方清单，永远不是叶子
+  auth.py                  # 可选：服务方的凭据交换
+  quota.py                 # 可选：该服务方各类共用的探针
+  <lane>/                  # 可选：同一服务方的多个具名实例
+    <type>/                # llm | embeddings | rerank | decisions
+      <format>/            # 仅当该类型下有多条 lane
+        provider.yaml
 ```
 
 1. **只有存在多个具名实例的服务方才有 lane 层** —— ALCF 的集群（`alcf/metis/`、
@@ -60,23 +61,22 @@ ProviderShim ("deepseek--chat_completions")
 
 ```text
 packages/llm-rosetta/src/llm_rosetta/shims/builtin/
-├── __init__.py
-├── anthropic/
-│   └── llm/provider.yaml        # 单条 lane：类型目录直接放叶子
-├── deepseek/
-│   ├── provider.yaml            # 服务方清单：共用的凭据
-│   ├── quota.py                 # 服务方级探针，该服务方各类共用
-│   └── llm/
-│       ├── chat_completions/    # provider.yaml + transforms.py
-│       └── open_responses/      # provider.yaml + transforms.py
-├── openai/
-│   ├── provider.yaml            # 服务方清单：共用的凭据
-│   ├── llm/
-│   │   ├── chat_completions/    # provider.yaml + transforms.py
-│   │   └── open_responses/      # provider.yaml + transforms.py
-│   ├── embeddings/provider.yaml
-│   └── decisions/provider.yaml
-└── ...
+  __init__.py
+  anthropic/
+    llm/provider.yaml        # 单条 lane：类型目录直接放叶子
+  deepseek/
+    provider.yaml            # 服务方清单：共用的凭据
+    quota.py                 # 服务方级探针，该服务方各类共用
+    llm/
+      chat_completions/      # provider.yaml + transforms.py
+      open_responses/        # provider.yaml + transforms.py
+  openai/
+    provider.yaml            # 服务方清单：共用的凭据
+    llm/
+      chat_completions/      # provider.yaml + transforms.py
+      open_responses/        # provider.yaml + transforms.py
+    embeddings/provider.yaml
+    decisions/provider.yaml
 ```
 
 **文件规则。** gateway 只读四个名字，别的一概不读：shim 目录内的 `provider.yaml`、
@@ -254,8 +254,8 @@ shim 下的两个提供方是两个账号，因此自行决定 `state_dir` 默�
 `InteractiveSetupRequired` 时，提供方会被标记为“需要交互式登录”，不参与启动重试，也不会
 让每个请求都在上游失败。
 
-已随包发布的参考实现是 OpenAI 套餐通道的
-`openai_chatgpt/auth.py`（issue
+已随包发布的参考实现是 ChatGPT 套餐通道的
+`chatgpt/auth.py`（issue
 [#1057](https://github.com/Oaklight/llm-rosetta/issues/1057)）：动态客户端注册、PKCE、
 loopback 回调、基于 discovery JWKS 的 ID token 验签、在排他锁下原子写入的 `0600`
 凭据记录、轮换的 refresh token，以及跨重新登录保留的 host id。它只用标准库 —— RS256

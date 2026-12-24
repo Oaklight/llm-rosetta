@@ -15,7 +15,7 @@ provider shim 放在两处之一：**核心**（随 `llm-rosetta` 发行包一�
 
 其余的 shim 永久放在源仓库：
 
-- OAuth 和订阅通道（OpenCode、OpenDesign、Codex / `openai_chatgpt`、Gemini 与 Claude 订阅）；
+- OAuth 和订阅通道（OpenCode、OpenDesign、Codex / `chatgpt`、Gemini 与 Claude 订阅）；
 - 聚合商和免费端点（Kilo、OpenRouter、Groq、NVIDIA、SiliconFlow、ModelScope、免费档）；
 - Antigravity。
 
@@ -77,7 +77,7 @@ shim 名称（provider 条目里的 `type: <vendor>--<format>`）在核心和源
 |------|------|
 | 核心 | `openai`、`anthropic`、`google`、`deepseek`；格式参考 `cohere`、`jina`、`voyage`（embeddings 与 rerank）和 `typesafe`（decisions），保留它们是因为核心的测试与一致性测试每种格式需要一个真实服务方 |
 | contrib，`stable`，可升入核心 | `minimax`、`zhipu` / `zai`、`xai`、`qwen`、`moonshot`、`volcengine` |
-| contrib，永久 | `opencode`、`openai_chatgpt`（含 `openai_codex` 探测）、`antigravity`、`kilo`、`openrouter`、`groq`、`nvidia`、`siliconflow`、`modelscope`、免费档服务方、`opendesign` |
+| contrib，永久 | `opencode`、`chatgpt`（含 `openai_codex` 探测）、`antigravity`、`kilo`、`openrouter`、`groq`、`nvidia`、`siliconflow`、`modelscope`、免费档服务方、`opendesign` |
 | contrib，新加入，从 `experimental` 开始 | `mistral` |
 | Argonne | `alcf`、`argo`、`asksage` |
 

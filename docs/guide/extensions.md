@@ -10,17 +10,17 @@ title: 扩展
 
 ## 文件夹 { #the-folder }
 
-```
-acme/                         # 扩展 id；以 llm_rosetta_ext.acme 导入
-├── plugin.yaml               # 清单，先于任何代码被读取
-├── pyproject.toml            # 打包；文件夹本身就是包
-├── README.md
-├── __init__.py
-├── provider.yaml             # 服务方清单            （shims 类别）
-├── llm/chat_completions/provider.yaml                （shims 类别）
-├── transport/                # TRANSPORTS 映射       （transports 类别）
-├── commands.py               # COMMANDS 映射         （commands 类别）
-└── tests/
+```text
+acme/                   # 扩展 id；以 llm_rosetta_ext.acme 导入
+  plugin.yaml           # 清单，先于任何代码被读取
+  pyproject.toml        # 打包；文件夹本身就是包
+  README.md
+  __init__.py
+  provider.yaml         # 服务方清单              （shims 类别）
+  llm/chat_completions/provider.yaml                （shims 类别）
+  transport/            # TRANSPORTS 映射         （transports 类别）
+  commands.py           # COMMANDS 映射           （commands 类别）
+  tests/
 ```
 
 `llm_rosetta_ext` 是 PEP 420 命名空间：没有 `__init__.py`，也没有哪个发行版拥有它，因此 `sys.path` 上的任何目录都可以向它贡献一个文件夹。发现过程只读取目录和包元数据，不导入任何扩展代码。
@@ -160,7 +160,7 @@ external:
     minimum: "2.1.299"
     install:
       npm: "@anthropic-ai/claude-code"
-      version: "2.1.299"
+      version: "2.1.356"
   - name: agy
     check: ["agy", "--version"]
     install:
@@ -177,7 +177,7 @@ external:
 ```bash
 llm-rosetta ext install-cli claude          # 以运行网关的用户身份，不要用 root
 llm-rosetta ext install-cli claude --dry-run
-llm-rosetta ext doctor claude               # external claude: ok 2.1.299
+llm-rosetta ext doctor claude               # external claude: ok 2.1.356
 ```
 
 `install-cli` 把程序装到 `<tools>/<id>/` 下，`<tools>` 是 `$LLM_ROSETTA_TOOLS_DIR`，否则是扩展目录旁的 `tools`（镜像里是 `/config/tools`）：
@@ -190,14 +190,14 @@ llm-rosetta ext doctor claude               # external claude: ok 2.1.299
 | `<tools>/node/<version>/` | npm 类程序安装与运行所用的 Node.js（含其自带 npm） |
 | `<tools>/<id>/.home/`、`<tools>/<id>/.npm-cache/` | npm 的 `HOME` 与缓存；不会向用户的 `$HOME` 写任何东西 |
 
-已是固定版本时重复运行不会改动任何东西。固定版本变了就替换旧版本。校验和不符、下载或 npm 失败、归档含有越出其目录的路径、或程序的检查没通过，都不会留下任何安装，并以 `1` 退出。npm 包由 npm 按注册表的完整性记录校验；release 归档在解包前按清单里的 SHA-256 校验。来自 npm 的程序需要 Node.js，`install-cli` 也会装它：先把固定版本的 Node.js（24.22.3，含其自带的 npm）装进 `<tools>/node/<version>/`，再从那里运行 npm，因此镜像既不需要 `node` 也不需要 `npm`。glibc 与 macOS 的构建来自 nodejs.org；musl 构建来自 `unofficial-builds.nodejs.org`，该站只发布校验和清单、没有签名，所以每个构建的 SHA-256 都固定在源码里，并在解包前校验。在 Alpine 上 `node` 需要 `libstdc++` 包，镜像已带上。换镜像后无法启动的程序（例如它的 `node` 加载失败）在 `ext doctor` 和面板的“扩展”视图里显示为 `broken`；再运行一次 `install-cli` 即可修复。面板的“扩展”视图有一个**安装**按钮可做同一件事：只有管理员能用，只安装扩展清单里固定的版本（请求只带程序名），同一扩展同一时刻只允许一个安装，每次尝试都在运维日志里留下一条 `extension_cli_install` 记录。
+已是固定版本时重复运行不会改动任何东西。固定版本变了就替换旧版本。校验和不符、下载或 npm 失败、归档含有越出其目录的路径、或程序的检查没通过，都不会留下任何安装，并以 `1` 退出。npm 包由 npm 按注册表的完整性记录校验；release 归档在解包前按清单里的 SHA-256 校验。来自 npm 的程序需要 Node.js，`install-cli` 也会装它：先把固定版本的 Node.js（24.22.3，含其自带的 npm）装进 `<tools>/node/<version>/`，再从那里运行 npm，因此镜像既不需要 `node` 也不需要 `npm`。glibc 与 macOS 的构建来自 nodejs.org；musl 构建来自 `unofficial-builds.nodejs.org`，该站只发布校验和清单、没有签名，所以每个构建的 SHA-256 都固定在源码里，并在解包前校验。在 Alpine 上 `node` 需要 `libstdc++` 包，镜像已带上。换镜像后无法启动的程序（例如它的 `node` 加载失败）在 `ext doctor` 和面板的“扩展”视图里显示为 `broken`；再运行一次 `install-cli` 即可修复。面板的“扩展”视图有一个**安装**按钮可做同一件事：只有管理员能用，只安装扩展清单里固定的版本（请求只带程序名），同一扩展同一时刻只允许一个安装，每次尝试都在运维日志里留下一条 `extension_cli_install` 记录。当已安装的程序兼容（不低于清单的 `minimum`）但旧于固定版本时，按钮显示**升级**；较新的程序永远不会被提示降级，走的是同一条升级路径。
 
 随附扩展声明的固定版本：
 
 | 扩展 | 程序 | 来源 | 版本 | 平台 |
 |------|------|------|------|------|
-| `claude` | `claude` | npm `@anthropic-ai/claude-code` | `2.1.299` | npm 支持的平台（Alpine 上选 musl 构建） |
-| `antigravity` | `agy` | release 归档 `agy_cli_<platform>.tar.gz` | `1.5.15` | `linux_x64_musl`、`linux_arm64_musl` |
+| `claude`（扩展 `0.6.3`） | `claude` | npm `@anthropic-ai/claude-code` | `2.1.356`（最低 `2.1.299`） | npm 支持的平台（Alpine 上选 musl 构建） |
+| `antigravity`（扩展 `0.5.9`） | `agy` | release 归档 `agy_cli_<platform>.tar.gz` | `1.5.15` | `linux_x64_musl`、`linux_arm64_musl` |
 
 ### 在管理页管理扩展 { #managing-from-the-panel }
 

@@ -1,10 +1,10 @@
 ---
-title: OpenAI（ChatGPT 套餐）
+title: ChatGPT（套餐）
 ---
 
-# OpenAI（ChatGPT 套餐）
+# ChatGPT（套餐）
 
-`openai_chatgpt--open_responses` shim 对接的是 ChatGPT 的**套餐**通道：消耗
+`chatgpt--open_responses` shim 对接的是 ChatGPT 的**套餐**通道：消耗
 Go/Plus/Pro 套餐额度，而不是 Platform API 计费。它使用与 `openai--open_responses`
 相同的 [Open Responses](../api-standards.md) 传输格式，因此请求的转换与其他 Responses
 请求完全一致；不同的只是凭据从哪来、能看到哪些模型，以及这条通道拒绝什么。
@@ -17,12 +17,14 @@ Go/Plus/Pro 套餐额度，而不是 Platform API 计费。它使用与 `openai-
 
 | Shim 名称 | 基础类型 | 默认 Base URL | 凭据 |
 |:---|:---|:---|:---|
-| `openai_chatgpt--open_responses` | `open_responses` | `https://api.openai.com/v1` | 无 —— 通过登录取得 |
+| `chatgpt--open_responses` | `open_responses` | `https://api.openai.com/v1` | 无 —— 通过登录取得 |
 
-这里刻意没有 `api_key_env`：凭据由服务方自带的 `auth.py`（[llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib)
-中的 `src/llm_rosetta_shim_contrib/providers/openai_chatgpt/auth.py`，与服务方清单放在一起；
-该服务方已在 [#1664](https://github.com/Oaklight/llm-rosetta/pull/1664) 中移出 core）生成。若在声明了交换却 `consumes_key=false` 的提供方旁配置 `api_key`，
-加载配置时会被拒绝 —— 两者是同一个凭据的两种来源。
+这里刻意没有 `api_key_env`：凭据由扩展自带的 `auth.py`
+（[`packages/chatgpt/auth.py`](https://github.com/Oaklight/llm-rosetta-ext-contrib/blob/main/packages/chatgpt/auth.py)）
+生成，与服务方清单放在一起。该服务方已在
+[#1664](https://github.com/Oaklight/llm-rosetta/pull/1664) 中移出 core，并在 0.14.2
+从 `openai_chatgpt` 更名为 `chatgpt`。若在声明了交换却 `consumes_key=false` 的
+提供方旁配置 `api_key`，加载配置时会被拒绝 —— 两者是同一个凭据的两种来源。
 
 ## 前置条件
 
@@ -33,7 +35,7 @@ Go/Plus/Pro 套餐额度，而不是 Platform API 计费。它使用与 `openai-
 
 ## 配置
 
-1. 添加一个类型为 `openai_chatgpt--open_responses` 的提供方，不需要 API Key。
+1. 安装 `chatgpt` 扩展，并添加一个类型为 `chatgpt--open_responses` 的提供方，不需要 API Key。
 2. 完成登录（见下）。在拿到记录之前，该提供方会显示“需要交互式登录”，并且不会在每次
    请求时重试。
 3. 拉取模型列表 —— 通道返回的是 `{models: [{slug, …}]}` 而不是 `{data: [...]}`，shim 会
@@ -42,10 +44,12 @@ Go/Plus/Pro 套餐额度，而不是 Platform API 计费。它使用与 `openai-
 
 ```jsonc
 {
+  "extensions": { "sources": ["contrib"], "install": ["chatgpt"] },
   "providers": {
     "chatgpt": {
-      "type": "openai_chatgpt--open_responses",
-      "base_url": "https://api.openai.com/v1"
+      "type": "chatgpt--open_responses",
+      "base_url": "https://api.openai.com/v1",
+      "quota": { "probe": "chatgpt_twin" }
     }
   }
 }

@@ -9,7 +9,7 @@ Kilo Code 运营一个公共模型网关。我们用两个 shim 分别对接，�
 
 | Shim 名称 | 基础类型 | 默认 Base URL | 凭据 | 所在位置 |
 |:---|:---|:---|:---|:---|
-| `kilo--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | `KILO_API_KEY` | 核心包 |
+| `kilo--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | `KILO_API_KEY` | `kilo` 扩展（[llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib)） |
 | `kilo_free--chat_completions` | `chat_completions` | `https://api.kilo.ai/api/gateway` | 无（keyless） | [llm-rosetta-ext-contrib](https://github.com/Oaklight/llm-rosetta-ext-contrib) |
 
 ## 付费线路
@@ -18,8 +18,11 @@ Kilo Code 运营一个公共模型网关。我们用两个 shim 分别对接，�
 而不是无凭据发往上游；它的模型列表是账号可访问的完整目录。两个 shim 都声明
 `group_label: Kilo`，因此在选择器中归到同一个服务方下。
 
+使用前先声明扩展：
+
 ```jsonc
 {
+  "extensions": { "sources": ["contrib"], "install": ["kilo"] },
   "providers": {
     "kilo": {
       "type": "kilo--chat_completions",

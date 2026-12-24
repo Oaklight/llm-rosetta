@@ -28,10 +28,10 @@ title: 提供方参考
 | [Argo](argo.md) | `argo--*` | 多种 | 独立包；阿贡内部网关 |
 | [AskSage](asksage.md) | `asksage--*` | 多种 | 独立包；多格式聚合器 |
 | [ALCF](alcf.md) | `alcf_<cluster>--chat_completions` | `chat_completions` | 独立包；Globus OAuth, token_command |
-| [Kilo](kilo.md) | `kilo--chat_completions` | `chat_completions` | 付费线路在核心包；免费池在 `free` 包 |
+| [Kilo](kilo.md) | `kilo--chat_completions` | `chat_completions` | 付费线路在 `kilo` 扩展；免费池在 `kilo_free` |
 | [OpenCode](opencode.md) | `opencode--*` | 多种 | Go 订阅 / Zen 余额 |
 | [Open Design](opendesign.md) | `opendesign--*` | 多种 | 独立包；模型网关 |
-| [Plan (ChatGPT)](openai_chatgpt.md) | `openai_chatgpt--open_responses` | `open_responses` | ChatGPT 套餐通道；登录而非 API key |
+| [ChatGPT](openai_chatgpt.md) | `chatgpt--open_responses` | `open_responses` | ChatGPT 套餐通道；登录而非 API key |
 | [Antigravity](antigravity.md) | `antigravity--acp` | `acp` | Google Antigravity 套餐，经本机 `agy` CLI 驱动 |
 | [Claude（官方 CLI）](claude-cli.md) | `claude--messages` | `messages` | Claude 订阅，经本机 `claude` CLI 驱动 |
 | [免费端点](free.md) | `kilo_free--*`、`llm7--*`、`opencode_zen_free--*`、`ovhcloud--*` | `chat_completions` | 独立包；无需账号 |

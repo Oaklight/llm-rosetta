@@ -10,9 +10,9 @@ title: CLI 参考
 
 | 命令 | 作用 |
 |---------|------|
-| `llm-rosetta gateway <verb>` | 网关的动词：`serve`、`init`、`add`、`configure`、`credential`、`password`、`db`、`usage`、`paths`、`migrate` |
+| `llm-rosetta gateway <verb>` | 网关的动词：`serve`、`update`、`init`、`add`、`configure`、`credential`、`password`、`key`、`db`、`usage`、`paths`、`connectivity`、`migrate`、`config` |
 | `llm-rosetta serve` | `llm-rosetta gateway serve` 的快捷方式 |
-| `llm-rosetta ext <verb>` | 扩展：`list`、`show`、`install`、`remove`、`update`、`doctor`、`new`、`check`、`migrate`；见[扩展](../guide/extensions.md) |
+| `llm-rosetta ext <verb>` | 扩展：`list`、`show`、`search`、`install`、`remove`、`update`、`install-cli`、`doctor`、`new`、`check`、`migrate`；见[扩展](../guide/extensions.md) |
 | `llm-rosetta <id> <verb>` | 已安装扩展新增的命令 |
 | `llm-rosetta-gateway [COMMAND]` | 网关自己的入口；动词相同，不带命令时启动服务器 |
 
@@ -53,6 +53,7 @@ llm-rosetta-gateway [选项] [命令]
 | `--socket`, `-S` PATH | 监听 Unix 域套接字而不是 TCP |
 | `--tls-cert` PEM、`--tls-key` PEM | 提供 TLS；二者需同时给出 |
 | `--data-dir` DIR | 存放 `gateway.db` 等持久化数据的目录（覆盖配置） |
+| `--connectivity` PROVIDER | 通过 `cloudflare_quick`、`cloudflare_auth`、`reverse_tunnel` 或 `none` 对外暴露监听；见[配置](configuration.md#outbound-connectivity) |
 
 启动横幅之后，`serve` 会在后台向包索引查询一次；有新版本时打印一行：版本，以及本安装形态的升级方式 —— pip 命令、发布二进制的 URL 或 `docker pull`。它不会执行任何安装。`server.update_check: false` 关闭该探测（见[配置](configuration.md#update_check-and-self_update)）。
 
@@ -172,6 +173,52 @@ llm-rosetta gateway paths --json
 ```
 
 见[路径与 ROOT](paths.md)。
+
+### `key <action>`
+
+离线管理网关 API 密钥，操作的是管理面板所用的同一个 SQLite keystore。
+原始密钥只打印一次，磁盘上只保存它的 SHA-256 哈希。修改后请重启运行中的网关。
+
+```bash
+llm-rosetta gateway key create --label local --allow-models "gpt-4o,claude-*" --rate-limit 60/m
+llm-rosetta gateway key list
+llm-rosetta gateway key rotate <id>
+llm-rosetta gateway key delete <id>
+```
+
+| 动作 | 说明 |
+|------|------|
+| `create` | 生成密钥。`--label`、`--allow-models`（`*` 表示全部模型）、`--rate-limit`（例如 `60/m`）、`--manual-key`、`--json`。 |
+| `list` | 列出密钥，不显示秘密；`--json` 供脚本使用。 |
+| `rotate <id>` | 替换密钥值，并只打印一次新值。 |
+| `delete <id>` | 按 id 删除密钥。 |
+
+所有动作都接受 `--config` / `--data-dir`，用于定位 keystore。
+
+### `connectivity install-cloudflared`
+
+下载并校验 `cloudflare_quick` 与 `cloudflare_auth` 暴露方式所用的固定版本
+`cloudflared`。
+
+```bash
+llm-rosetta gateway connectivity install-cloudflared --json
+```
+
+`--force` 在已安装固定版本时也重新安装；`--proxy` 设置下载代理。`serve
+--connectivity` 需要网关正在运行。
+
+### `config <action>`
+
+供脚本和管理界面使用的机器可读配置访问。
+
+```bash
+llm-rosetta gateway config show --json
+llm-rosetta gateway config apply --file patch.json --dry-run
+```
+
+`show` 打印网关提供的配置及其派生引用；`--filter` 只输出名称以指定前缀开头的条目。
+`apply` 先校验并显示差异，再合并来自 `--file`（或 stdin）的 JSON patch；
+`--dry-run` 不写入，`--replace` 把 patch 合并到空文档上。
 
 ### `ext`
 

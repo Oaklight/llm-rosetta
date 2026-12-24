@@ -8,17 +8,17 @@ title: 升级
 
 ## 版本策略
 
-- **1.0 之前保持同步版本号。** 发布 `v0.15.0` 即同时发布 `llm-rosetta 0.15.0` 与 `llm-rosetta-gateway 0.15.0`；发布流程会拒绝两个 `__version__` 与 tag 不一致的情况。
-- **同 minor 兼容。** 网关声明 `llm-rosetta>=0.14.0.dev0,<0.15`：核心的 patch 版本无需新网关即可被接受；核心升 minor 则需要配套的网关发布。下界的 `.dev0` 是为了让 TestPyPI 上的 dev 配对能够解析；正式的 `0.14.0` 发布时会去掉它（`>=0.14.0,<0.15`），以免已发布的网关从 PyPI 拉到开发版核心。
-- **dev 构建**（`0.14.0.devN`）发布到 TestPyPI。请按精确版本同时安装两个包，因为 `gateway` extra 不锁定配对版本：
+- **1.0 之前保持同步版本号。** 发布 `v0.14.3` 即同时发布 `llm-rosetta 0.14.3` 与 `llm-rosetta-gateway 0.14.3`；发布流程会拒绝两个 `__version__` 与 tag 不一致的情况。
+- **同 minor 兼容。** 网关声明 `llm-rosetta>=0.14.1.dev0,<0.15`：0.14 线上的核心 patch 版本无需新网关即可被接受；核心升 minor 则需要配套的网关发布。下界的 `.dev0` 让 TestPyPI 上的 dev 配对能够解析；已发布的网关仍不接受其他 minor 线的核心。
+- **dev 构建**发布到 TestPyPI。请按精确版本同时安装两个包，因为 `gateway` extra 不锁定配对版本：
 
   ```bash
   pip install --index-url https://test.pypi.org/simple/ \
     --extra-index-url https://pypi.org/simple/ \
-    llm-rosetta==0.14.0.devN llm-rosetta-gateway==0.14.0.devN
+    llm-rosetta==0.14.3.devN llm-rosetta-gateway==0.14.3.devN
   ```
 
-  为 dev 构建的 Docker 镜像使用该预发布版本号作为标签（`0.14.0.devN-dev`；`:dev` 跟随最新）。它们用于验证发布线，不用于生产。
+  为 dev 构建的 Docker 镜像使用该预发布版本号作为标签（`0.14.3.devN-dev`；`:dev` 跟随最新）。它们用于验证发布线，不用于生产。
 
 ## 0.14.0：ROOT 布局
 
@@ -31,7 +31,7 @@ title: 升级
 镜像内两个包版本相同，因此升级镜像就是升级整套——不需要第二步。
 
 ```bash
-docker pull oaklight/llm-rosetta-gateway:0.15.0-python
+docker pull oaklight/llm-rosetta-gateway:0.14.3-python
 docker compose pull && docker compose up -d
 ```
 
@@ -54,12 +54,12 @@ pip install -U llm-rosetta               # 只升核心（库用户）
 
 ```bash
 llm-rosetta-gateway --version
-# llm-rosetta-gateway 0.15.0 (llm-rosetta 0.15.0)
+# llm-rosetta-gateway 0.14.3 (llm-rosetta 0.14.3)
 ```
 
 ```bash
 curl -s http://localhost:8765/health | jq .versions
-# {"gateway": "0.15.0", "core": "0.15.0"}
+# {"gateway": "0.14.3", "core": "0.14.3"}
 ```
 
 启动 banner 会打印同一对版本号；管理面板的 **设置** 中显示网关版本，两者不一致时会追加 `· core v…`。
@@ -69,7 +69,7 @@ curl -s http://localhost:8765/health | jq .versions
 - **pip：** 显式安装一对版本，避免解析器留下"新核心 + 旧网关"：
 
   ```bash
-  pip install "llm-rosetta-gateway==0.14.0" "llm-rosetta==0.14.0"
+  pip install "llm-rosetta-gateway==0.14.2" "llm-rosetta==0.14.2"
   ```
 
 - **Docker：** 把镜像 tag 改回去即可；镜像同时携带两个包，回滚是原子的。
