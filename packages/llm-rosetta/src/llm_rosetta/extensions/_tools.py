@@ -91,14 +91,37 @@ def _has_musl_loader() -> bool:
     return any(Path(d).glob("ld-musl-*") for d in ("/lib", "/usr/lib"))
 
 
-def _is_musl() -> bool:
-    """True when this Python runs on musl.
+def _libc_name() -> str:
+    """The libc name of the running program, or ``""`` when it cannot be read.
 
-    A glibc interpreter is never musl, even on a host that also installs musl's
-    loader (a distribution may ship it for static tools): the loader's presence
-    alone chose a build that could not run there.
+    ``platform.libc_ver()`` reads ``sys.executable``.  A compiled onefile build
+    (Nuitka) points that at a temporary path the process no longer has, so the
+    call raises ``OSError``; the real binary is then asked instead, through
+    ``sys.argv[0]``.  Either way an unreadable executable is unknown, never an
+    error: the caller still has the loader check.
     """
-    if platform.libc_ver()[0] == "glibc":
+    try:
+        return platform.libc_ver()[0]
+    except OSError:
+        pass
+    binary = shutil.which(sys.argv[0]) if sys.argv and sys.argv[0] else None
+    if binary:
+        try:
+            return platform.libc_ver(binary)[0]
+        except OSError:
+            pass
+    return ""
+
+
+def _is_musl() -> bool:
+    """True when this program runs on musl.
+
+    A glibc program is never musl, even on a host that also installs musl's
+    loader (a distribution may ship it for static tools): the loader's presence
+    alone chose a build that could not run there.  A compiled build whose libc
+    cannot be read falls back to that loader check.
+    """
+    if _libc_name() == "glibc":
         return False
     return _has_musl_loader()
 
