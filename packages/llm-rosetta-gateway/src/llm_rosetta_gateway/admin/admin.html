@@ -165,7 +165,7 @@
             <button class="btn btn-sm" id="viewListBtn" onclick="setProviderView('list')" data-i18n-title="label.listView" title="List view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
           </div>
           <button class="btn btn-primary btn-sm" onclick="openShimsForAdd()" data-i18n="btn.addProvider">+ Add Provider</button>
-          <button class="btn btn-sm" onclick="openVendorRegistration()" data-i18n="vendorGroup.register">Register vendor</button>
+          <button class="btn btn-sm" id="providerRegisterBtn" onclick="openVendorRegistration()" data-i18n="vendorGroup.register">Register vendor</button>
           <button class="btn btn-sm" onclick="startBlankProvider()" data-i18n="btn.blankProvider">Start from scratch</button>
           <span id="freeProviderHost" style="display:contents">
             <button class="btn btn-sm" id="freeProviderBtn" aria-haspopup="true" aria-expanded="false" onclick="toggleMoreMenu(this)">+ <span data-i18n="free.add">Free resource</span> &#9662;</button>

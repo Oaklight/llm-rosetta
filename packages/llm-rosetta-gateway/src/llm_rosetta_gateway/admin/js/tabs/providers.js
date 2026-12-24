@@ -3662,6 +3662,10 @@ async function createGroupAlias(index) {
 function renderProviders() {
   // Also reached from applyI18n(), so the collapsed summary is re-translated
   // on a language switch.
+  const registerBtn = document.getElementById('providerRegisterBtn');
+  if (registerBtn) {
+    registerBtn.style.display = S.configData.provider_groups_enabled ? '' : 'none';
+  }
   const grid = document.getElementById('providerGrid');
   const providers = S.configData.providers || {};
   const allEntries = Object.entries(providers);

@@ -728,6 +728,9 @@ async def get_config(request: Any) -> Response:
             # Groups are read from the live compiled view, never flattened
             # into ``providers``: the panel edits the grouped document.
             "provider_groups": _provider_groups_public_payload(config),
+            # Whether the in-development group UI/API is exposed, so the
+            # panel can hide its entry point instead of showing a dead button.
+            "provider_groups_enabled": provider_groups_enabled(),
             "models": models_normalized,
             "server": server,
             "mcp": mcp,
