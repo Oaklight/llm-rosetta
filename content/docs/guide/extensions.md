@@ -32,8 +32,8 @@ Extensions replace the 0.13 plugin mechanisms. The `llm_rosetta.shim_providers` 
 
 ## In this section
 
-- [Extension structure](/docs/guide/extensions-structure/)
-- [Installing and managing](/docs/guide/extensions-install/)
-- [Gateway integration](/docs/guide/extensions-gateway/)
+- [Extension structure](/guide/extensions-structure/)
+- [Installing and managing](/guide/extensions-install/)
+- [Gateway integration](/guide/extensions-gateway/)
 
 <!-- section-nav:end -->

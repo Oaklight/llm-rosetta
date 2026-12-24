@@ -45,15 +45,15 @@ LLM-Rosetta 只有四个**转换器**——每种 API 标准一个（OpenAI Chat
 ## 本节内容
 
 - **架构与生命周期**
-  - [Shims Architecture](/zh-cn/guide/shims-architecture/)
-  - [Shim 架构](/zh-cn/guide/shims-architecture-structure/)
-  - [Shim 生命周期](/zh-cn/guide/shims-architecture-lifecycle/)
+  - [Shims Architecture](/guide/shims-architecture/)
+  - [Shim 架构](/guide/shims-architecture-structure/)
+  - [Shim 生命周期](/guide/shims-architecture-lifecycle/)
 - **Shim 目录**
-  - [Shims Catalogue](/zh-cn/guide/shims-catalogue/)
-  - [扩展与内置 Shim](/zh-cn/guide/shims-catalogue-sources/)
-- [配置与能力](/zh-cn/guide/shims-configuration/)
-- [转换规则](/zh-cn/guide/shims-transforms/)
-- [使用 Shim](/zh-cn/guide/shims-usage/)
-- [开发 Shim](/zh-cn/guide/shims-development/)
+  - [Shims Catalogue](/guide/shims-catalogue/)
+  - [扩展与内置 Shim](/guide/shims-catalogue-sources/)
+- [配置与能力](/guide/shims-configuration/)
+- [转换规则](/guide/shims-transforms/)
+- [使用 Shim](/guide/shims-usage/)
+- [开发 Shim](/guide/shims-development/)
 
 <!-- section-nav:end -->

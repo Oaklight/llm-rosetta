@@ -17,12 +17,12 @@ title: "运维"
 
 ## 本节内容
 
-- [健康检查与监控](/zh-cn/gateway/operations-health/)
-- [日志与请求追踪](/zh-cn/gateway/operations-logging/)
-- [用量与额度](/zh-cn/gateway/operations-usage/)
-- [故障排查](/zh-cn/gateway/operations-troubleshooting/)
-- [性能调优](/zh-cn/gateway/operations-performance/)
-- [备份与恢复](/zh-cn/gateway/operations-backup/)
-- [生产部署](/zh-cn/gateway/operations-production/)
+- [健康检查与监控](/gateway/operations-health/)
+- [日志与请求追踪](/gateway/operations-logging/)
+- [用量与额度](/gateway/operations-usage/)
+- [故障排查](/gateway/operations-troubleshooting/)
+- [性能调优](/gateway/operations-performance/)
+- [备份与恢复](/gateway/operations-backup/)
+- [生产部署](/gateway/operations-production/)
 
 <!-- section-nav:end -->

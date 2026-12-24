@@ -16,7 +16,7 @@ title: "Architecture and lifecycle"
 
 ## In this section
 
-- [Shim architecture](/docs/guide/shims-architecture-structure/)
-- [Shim lifecycle](/docs/guide/shims-architecture-lifecycle/)
+- [Shim architecture](/guide/shims-architecture-structure/)
+- [Shim lifecycle](/guide/shims-architecture-lifecycle/)
 
 <!-- section-nav:end -->

@@ -18,6 +18,6 @@ title: "Available shims"
 
 ## In this section
 
-- [Extension and built-in shims](/docs/guide/shims-catalogue-sources/)
+- [Extension and built-in shims](/guide/shims-catalogue-sources/)
 
 <!-- section-nav:end -->

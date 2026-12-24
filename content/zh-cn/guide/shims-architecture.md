@@ -15,7 +15,7 @@ title: "架构与生命周期"
 
 ## 本节内容
 
-- [Shim 架构](/zh-cn/guide/shims-architecture-structure/)
-- [Shim 生命周期](/zh-cn/guide/shims-architecture-lifecycle/)
+- [Shim 架构](/guide/shims-architecture-structure/)
+- [Shim 生命周期](/guide/shims-architecture-lifecycle/)
 
 <!-- section-nav:end -->
