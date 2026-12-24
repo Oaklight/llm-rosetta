@@ -211,7 +211,9 @@ tr:hover td { background: var(--surface-2); }
 .transform-row > select, .transform-row > input { flex:0 0 170px;min-width:0; }
 .lane-upstream-row { display:flex;align-items:center;gap:6px; }
 .lane-upstream-row > input { flex:1;min-width:0; }
-.lane-model-menu { max-height:260px;overflow-y:auto; }
+/* Two classes: `.more-menu` (later in this file) sets `overflow:hidden`, and it
+   would otherwise drop this menu's cap and scroll. */
+.menu.lane-model-menu { max-height:260px;overflow-y:auto; }
 .cap-probe { border:1px solid transparent;border-radius:var(--radius-control);color:var(--text-dim); }
 .cap-probe:not(:disabled):hover { border-color:var(--accent);color:var(--accent);background:transparent; }
 
