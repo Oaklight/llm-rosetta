@@ -1,0 +1,619 @@
+# PROTOTYPE, NOT MERGED. Candidate B: hourly usage rollup (adds a table; schema change)
+# Verdict: rejected: negative result (see ../results/phase2-b-*)
+# Inert text kept as evidence only: it is not applied by anything and must not be copied into runtime code.
+# Source range: origin/master...perf/gdb-b-preagg (against the master it forked from).
+
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/tasks.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/tasks.py
+index 04068ccf..25800fa6 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/tasks.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/tasks.py
+@@ -282,6 +282,9 @@ async def _periodic_flush(app: App) -> None:
+                             persistence.iter_log_rows_for_rebuild()
+                         )
+                         await persistence.clear_rebuild_flag(token)
++                # Closed hours move into the usage rollup here: a no-op pass is
++                # two small reads, and a backfill runs in short chunks.
++                await persistence.refresh_usage_rollup()
+                 jobs = getattr(app, "jobs", None)
+                 if jobs is not None:
+                     await jobs.maybe_prune()
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+index 4f32424d..4140c4f7 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/_state.py
+@@ -9,6 +9,7 @@ runs), so the runtime class layout is unchanged.
+ from __future__ import annotations
+ 
+ from collections.abc import Awaitable, Callable, Mapping, Sequence
++from datetime import datetime
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+ 
+@@ -51,6 +52,20 @@ class _StoreState:
+             until: str | None = None,
+         ) -> tuple[str, list[str]]: ...
+ 
++        async def _rollup_window_rows(
++            self, leading: Sequence[str]
++        ) -> list[tuple[Any, ...]] | None: ...
++
++        async def _rollup_day_rows(
++            self,
++            cutoff: datetime,
++            *,
++            api_key_label: str | None,
++            model_type: str | None,
++        ) -> list[tuple[Any, ...]] | None: ...
++
++        usage_rollup_enabled: bool
++
+         def _dump_filter_sql(
+             self,
+             *,
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+index 1e13f9fa..789f83a8 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/manager.py
+@@ -29,6 +29,7 @@ from .metrics import _MetricsMixin
+ from .ops_log import _OpsLogMixin
+ from .request_log import _RequestLogMixin
+ from .retention import _RetentionMixin
++from .rollup import _RollupMixin
+ from .schema import _SchemaMixin
+ from .usage import _UsageMixin
+ from .watermarks import _WatermarkMixin
+@@ -46,6 +47,7 @@ class PersistenceManager(
+     _RetentionMixin,
+     _BackupMixin,
+     _UsageMixin,
++    _RollupMixin,
+     _LegacyMixin,
+ ):
+     """SQLite-backed persistence for request logs and metrics.
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/rollup.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/rollup.py
+new file mode 100644
+index 00000000..afa10892
+--- /dev/null
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/rollup.py
+@@ -0,0 +1,375 @@
++"""Lazy hourly usage rollup: materialise closed hours, read the rest raw.
++
++``usage_rollup`` holds one row per ``(hour, bucket, label, model, model_type)``
++for *successful* requests, for every hour below ``watermark_hour``.  The
++refresh job writes it in bounded chunks; the request path writes nothing extra
++(the triggers of migration 21 fire only for a row in an already materialised
++hour, which is a prune, a backfill or a very late write-back).
++
++Invariant: for a clean hour ``h`` (``start_hour <= h < watermark_hour`` and not
++in ``usage_rollup_dirty``) the rollup rows of ``h`` equal the ``GROUP BY`` of the
++raw log over ``[h, h + 1)``.  A reader takes clean hours from the rollup and
++every other part of its window (the partial hour at the cut, dirty hours, the
++open tail above the watermark) from ``request_log``, so the answer equals the
++raw scan.  A hidden range overlapping the window, an in-flight refresh seen
++across the read, or too many dirty hours make the reader fall back to the raw
++scan.
++"""
++
++from __future__ import annotations
++
++from collections.abc import Sequence
++from datetime import datetime, timedelta, timezone
++from typing import Any
++
++from llm_rosetta.contracts.usage import LEDGER_COLUMNS, USAGE_WINDOWS
++
++from ._common import _serialised, logger
++from ._state import _StoreState
++
++_HOUR = 3600
++#: More dirty hours inside one window than this: raw scan is the cheaper plan.
++_MAX_DIRTY_IN_WINDOW = 48
++_DIMS = ("api_key_bucket", "api_key_label", "model", "model_type")
++
++
++def _iso(hour: int) -> str:
++    """The timestamp string a row of *hour* sorts at or above (UTC, ISO)."""
++    return datetime.fromtimestamp(hour * _HOUR, tz=timezone.utc).isoformat()
++
++
++class _RollupMixin(_StoreState):
++    """Refresh, rebuild, check and rollup-backed reads of the usage tables."""
++
++    #: Operators and the A/B bench switch the rollup read path off here.
++    usage_rollup_enabled: bool = True
++
++    # ------------------------------------------------------------------
++    # Write side
++    # ------------------------------------------------------------------
++
++    async def refresh_usage_rollup(
++        self,
++        *,
++        lag_hours: int = 1,
++        chunk_hours: int = 24,
++        max_chunks: int | None = None,
++    ) -> int:
++        """Materialise closed hours and re-derive dirty ones.
++
++        Resumable and idempotent: every chunk is its own transaction that moves
++        the watermark, so a crash leaves a valid, shorter rollup.
++
++        Args:
++            lag_hours: Hours kept raw behind *now* so write-backs settle first.
++            chunk_hours: Hours per transaction (bounds the write-lock hold).
++            max_chunks: Stop after this many chunks (tests, bounded passes).
++
++        Returns:
++            The number of hours materialised or re-derived.
++        """
++        target = int(datetime.now(timezone.utc).timestamp() // _HOUR) - max(
++            0, int(lag_hours)
++        )
++        done = 0
++        chunks = 0
++        while max_chunks is None or chunks < max_chunks:
++            n = await self._refresh_chunk(target, max(1, int(chunk_hours)))
++            if n < 0:
++                break
++            done += n
++            chunks += 1
++        return done
++
++    @_serialised
++    async def _refresh_chunk(self, target: int, chunk: int) -> int:
++        """One transaction; -1 when there is nothing left to do."""
++        conn = self._conn
++        state = await conn.execute_fetchone(
++            "SELECT start_hour, watermark_hour, version FROM usage_rollup_state "
++            "WHERE id = 1"
++        )
++        if state is None:
++            return -1
++        start, wm, version = state
++        if wm is None:
++            first = await conn.execute_fetchone(
++                "SELECT MIN(timestamp) FROM request_log WHERE status_code < 400"
++            )
++            if not first or first[0] is None:
++                return -1
++            try:
++                dt = datetime.fromisoformat(first[0])
++            except ValueError:
++                return -1
++            start = wm = int(dt.timestamp() // _HOUR)
++            await conn.execute(
++                "UPDATE usage_rollup_state SET start_hour = ?, watermark_hour = ?, "
++                "version = version + 1 WHERE id = 1",
++                (start, wm),
++            )
++            await conn.commit()
++            version += 1
++        dirty = [
++            r[0]
++            for r in await conn.execute_fetchall(
++                "SELECT hour FROM usage_rollup_dirty ORDER BY hour LIMIT ?", (chunk,)
++            )
++        ]
++        new_wm = min(target, wm + chunk) if target > wm else wm
++        hours = sorted(set(dirty) | set(range(wm, new_wm)))
++        if not hours:
++            return -1
++        sums = ", ".join(f"COALESCE(SUM({c}), 0)" for c in LEDGER_COLUMNS)
++        for h in hours:
++            await conn.execute("DELETE FROM usage_rollup WHERE hour = ?", (h,))
++            await conn.execute(
++                "INSERT INTO usage_rollup (hour, api_key_bucket, api_key_label, "
++                f"model, model_type, n, {', '.join(LEDGER_COLUMNS)}) "
++                f"SELECT ?, {', '.join(_DIMS)}, COUNT(*), {sums} FROM request_log "
++                "WHERE timestamp >= ? AND timestamp < ? AND status_code < 400 "
++                f"GROUP BY {', '.join(_DIMS)}",
++                (h, _iso(h), _iso(h + 1)),
++            )
++            await conn.execute("DELETE FROM usage_rollup_dirty WHERE hour = ?", (h,))
++        await conn.execute(
++            "UPDATE usage_rollup_state SET watermark_hour = ?, version = version + 1 "
++            "WHERE id = 1",
++            (max(new_wm, wm),),
++        )
++        await conn.commit()
++        return len(hours)
++
++    @_serialised
++    async def rebuild_usage_rollup(self, *, lag_hours: int = 1) -> int:
++        """Drop the rollup and materialise it again from the raw log."""
++        conn = self._conn
++        await conn.execute("DELETE FROM usage_rollup")
++        await conn.execute("DELETE FROM usage_rollup_dirty")
++        await conn.execute(
++            "UPDATE usage_rollup_state SET start_hour = NULL, watermark_hour = NULL, "
++            "version = version + 1 WHERE id = 1"
++        )
++        await conn.commit()
++        return await self.refresh_usage_rollup(lag_hours=lag_hours)
++
++    async def check_usage_rollup(self) -> list[dict[str, Any]]:
++        """Compare every clean rollup hour with the raw log; return mismatches.
++
++        The correctness oracle: an empty list means each clean hour's rollup
++        rows equal the ``GROUP BY`` of the raw rows, grouped here by the epoch
++        hour of ``strftime`` rather than the string range the writer used, so
++        a timestamp the two would place differently shows up.
++        """
++        conn = self._conn
++        async with self._txn_lock:
++            state = await conn.execute_fetchone(
++                "SELECT start_hour, watermark_hour FROM usage_rollup_state WHERE id=1"
++            )
++            if not state or state[1] is None:
++                return []
++            start, wm = state
++            dirty = {
++                r[0]
++                for r in await conn.execute_fetchall(
++                    "SELECT hour FROM usage_rollup_dirty"
++                )
++            }
++            sums = ", ".join(f"COALESCE(SUM({c}), 0)" for c in LEDGER_COLUMNS)
++            raw = await conn.execute_fetchall(
++                "SELECT CAST(strftime('%s', timestamp) AS INTEGER) / 3600 AS h, "
++                f"{', '.join(_DIMS)}, COUNT(*), {sums} FROM request_log "
++                "WHERE status_code < 400 AND timestamp >= ? AND timestamp < ? "
++                f"GROUP BY h, {', '.join(_DIMS)}",
++                (_iso(start), _iso(wm)),
++            )
++            mat = await conn.execute_fetchall(
++                f"SELECT hour, {', '.join(_DIMS)}, n, {', '.join(LEDGER_COLUMNS)} "
++                "FROM usage_rollup WHERE hour >= ? AND hour < ?",
++                (start, wm),
++            )
++        want = {(r[0], *r[1 : 1 + len(_DIMS)]): tuple(r[1 + len(_DIMS) :]) for r in raw}
++        have = {(r[0], *r[1 : 1 + len(_DIMS)]): tuple(r[1 + len(_DIMS) :]) for r in mat}
++        bad: list[dict[str, Any]] = []
++        for key in want.keys() | have.keys():
++            if key[0] in dirty:
++                continue
++            if want.get(key) != have.get(key):
++                bad.append({"key": key, "raw": want.get(key), "rollup": have.get(key)})
++        return bad
++
++    # ------------------------------------------------------------------
++    # Read side
++    # ------------------------------------------------------------------
++
++    async def _rollup_snapshot(
++        self, since: datetime | None = None
++    ) -> tuple[int, int, int, set[int]] | None:
++        """``(start, watermark, version, dirty)`` or ``None`` when unusable.
++
++        Unusable also means a hidden range overlaps the window from *since*:
++        the rollup cannot honour an arbitrary range, so the raw scan answers.
++        The check runs before any SQL, so a fall-back read issues only its own
++        visibility-filtered statements.
++        """
++        if not self.usage_rollup_enabled:
++            return None
++        if since is not None:
++            vis_sql, _ = self._visible("request_log", since=since.isoformat())
++            if vis_sql:
++                return None
++        rc = self._rconn()
++        try:
++            state = await rc.execute_fetchone(
++                "SELECT start_hour, watermark_hour, version FROM usage_rollup_state "
++                "WHERE id = 1"
++            )
++            if not state or state[1] is None:
++                return None
++            dirty = {
++                r[0]
++                for r in await rc.execute_fetchall(
++                    "SELECT hour FROM usage_rollup_dirty"
++                )
++            }
++        except Exception:  # a read-only open of a store without migration 21
++            return None
++        return state[0], state[1], state[2], dirty
++
++    async def _rollup_version(self) -> int | None:
++        row = await self._rconn().execute_fetchone(
++            "SELECT version FROM usage_rollup_state WHERE id = 1"
++        )
++        return row[0] if row else None
++
++    async def _rollup_aggregate(
++        self,
++        snap: tuple[int, int, int, set[int]],
++        cutoff: datetime,
++        *,
++        raw_dims: Sequence[str],
++        rollup_dims: Sequence[str],
++        where: str = "",
++        params: Sequence[Any] = (),
++    ) -> list[tuple[Any, ...]] | None:
++        """Aggregate successful rows at or after *cutoff*; ``None`` to fall back.
++
++        Returns rows of ``(*dims, count, *LEDGER_COLUMNS)``.  *where* is an
++        extra predicate over columns both tables share.
++        """
++        start, wm, _version, dirty = snap
++        lo = max(-int(-cutoff.timestamp() // _HOUR), start)  # ceil(cutoff), clamped
++        lo = min(lo, wm)
++        segments: list[tuple[int, int]] = []
++        raw: list[tuple[str, str | None]] = []
++        cut_iso = cutoff.isoformat()
++        if _iso(lo) > cut_iso:
++            raw.append((cut_iso, _iso(lo)))
++        in_win = sorted(d for d in dirty if lo <= d < wm)
++        if len(in_win) > _MAX_DIRTY_IN_WINDOW:
++            return None
++        cur = lo
++        for d in in_win:
++            if d > cur:
++                segments.append((cur, d))
++            raw.append((_iso(d), _iso(d + 1)))
++            cur = d + 1
++        if wm > cur:
++            segments.append((cur, wm))
++        # The open tail starts at the watermark, or at the cut when the whole
++        # window lies above it (a partly backfilled rollup).
++        tail = max(cutoff, datetime.fromtimestamp(max(wm, lo) * _HOUR, tz=timezone.utc))
++        raw.append((tail.isoformat(), None))
++
++        extra = f" AND {where}" if where else ""
++        dims_out = ", ".join(f"d{i}" for i in range(len(raw_dims)))
++        sel_raw = ", ".join(f"{e} AS d{i}" for i, e in enumerate(raw_dims))
++        sel_roll = ", ".join(f"{e} AS d{i}" for i, e in enumerate(rollup_dims))
++        cols = ", ".join(LEDGER_COLUMNS)
++        parts: list[str] = []
++        args: list[Any] = []
++        for a, b in segments:
++            parts.append(
++                f"SELECT {sel_roll}, n, {cols} FROM usage_rollup "
++                f"WHERE hour >= ? AND hour < ?{extra}"
++            )
++            args += [a, b, *params]
++        for a_iso, b_iso in raw:
++            rng = "timestamp >= ?" + (" AND timestamp < ?" if b_iso else "")
++            parts.append(
++                f"SELECT {sel_raw}, 1 AS n, {cols} FROM request_log "
++                f"WHERE status_code < 400 AND {rng}{extra}"
++            )
++            args += [a_iso] + ([b_iso] if b_iso else []) + list(params)
++        sums = ", ".join(f"COALESCE(SUM({c}), 0)" for c in LEDGER_COLUMNS)
++        sql = (
++            f"SELECT {dims_out}, SUM(n), {sums} FROM ({' UNION ALL '.join(parts)}) "
++            f"GROUP BY {dims_out}"
++        )
++        rows = await self._rconn().execute_fetchall(sql, args)
++        if await self._rollup_version() != snap[2]:
++            logger.debug("usage rollup refreshed mid-read; falling back to raw scan")
++            return None
++        return [tuple(r) for r in rows]
++
++    async def _rollup_window_rows(
++        self, leading: Sequence[str]
++    ) -> list[tuple[Any, ...]] | None:
++        """Rows shaped like the raw conditional-aggregation select, or ``None``.
++
++        One aggregate per window (each its own clean/raw split), folded into
++        ``(*leading, count, *tokens)`` per window; groups are those present in
++        the widest window, as the raw read reports them.
++        """
++        now = datetime.now(timezone.utc)
++        snap = await self._rollup_snapshot(now - timedelta(hours=USAGE_WINDOWS[-1][1]))
++        if snap is None:
++            return None
++        per_window: list[dict[tuple[Any, ...], tuple[Any, ...]]] = []
++        for _name, hours in USAGE_WINDOWS:
++            agg = await self._rollup_aggregate(
++                snap,
++                now - timedelta(hours=hours),
++                raw_dims=leading,
++                rollup_dims=leading,
++            )
++            if agg is None:
++                return None
++            k = len(leading)
++            per_window.append({tuple(r[:k]): tuple(r[k:]) for r in agg})
++        zero = (0,) * (1 + len(LEDGER_COLUMNS))
++        out: list[tuple[Any, ...]] = []
++        for key in per_window[-1]:
++            row: list[Any] = list(key)
++            for w in per_window:
++                row.extend(w.get(key, zero))
++            out.append(tuple(row))
++        return out
++
++    async def _rollup_day_rows(
++        self,
++        cutoff: datetime,
++        *,
++        api_key_label: str | None,
++        model_type: str | None,
++    ) -> list[tuple[Any, ...]] | None:
++        """``(day, model_type, count, *tokens)`` rows for the by-day read."""
++        snap = await self._rollup_snapshot(cutoff)
++        if snap is None:
++            return None
++        where: list[str] = []
++        params: list[Any] = []
++        if api_key_label:
++            where.append("api_key_label = ?")
++            params.append(api_key_label)
++        if model_type:
++            where.append("model_type = ?")
++            params.append(model_type)
++        return await self._rollup_aggregate(
++            snap,
++            cutoff,
++            raw_dims=("date(timestamp)", "model_type"),
++            rollup_dims=("date(hour * 3600, 'unixepoch')", "model_type"),
++            where=" AND ".join(where),
++            params=params,
++        )
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/schema.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/schema.py
+index 3ae52aa1..a39502fd 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/schema.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/schema.py
+@@ -16,6 +16,40 @@ from .ops_log import _OPS_LOG_SCHEMA
+ from ._state import _StoreState
+ 
+ 
++_HOUR_OF = "CAST(strftime('%s', {row}.timestamp) AS INTEGER) / 3600"
++_BELOW_WATERMARK = (
++    "{hour} < (SELECT watermark_hour FROM usage_rollup_state WHERE id = 1)"
++)
++
++
++def _mark(row: str) -> str:
++    """SQL that marks *row*'s hour dirty when it lies in a materialised hour."""
++    hour = _HOUR_OF.format(row=row)
++    return (
++        f"INSERT OR IGNORE INTO usage_rollup_dirty (hour) SELECT {hour} "
++        f"WHERE {row}.status_code < 400 AND {_BELOW_WATERMARK.format(hour=hour)};"
++    )
++
++
++_ROLLUP_TRIGGER_INSERT = (
++    "CREATE TRIGGER IF NOT EXISTS trg_usage_rollup_ins AFTER INSERT ON request_log "
++    f"BEGIN {_mark('NEW')} END"
++)
++_ROLLUP_TRIGGER_DELETE = (
++    "CREATE TRIGGER IF NOT EXISTS trg_usage_rollup_del AFTER DELETE ON request_log "
++    f"BEGIN {_mark('OLD')} END"
++)
++#: Only the columns a rollup row is built from; ``ttft_ms``, ``profile`` and the
++#: like do not fire it.
++_ROLLUP_TRIGGER_UPDATE = (
++    "CREATE TRIGGER IF NOT EXISTS trg_usage_rollup_upd AFTER UPDATE OF "
++    "timestamp, status_code, model, model_type, api_key_bucket, api_key_label, "
++    "input_tokens, output_tokens, total_tokens, cache_read_tokens, "
++    "cache_creation_tokens, reasoning_tokens ON request_log "
++    f"BEGIN {_mark('OLD')} {_mark('NEW')} END"
++)
++
++
+ class _SchemaMixin(_StoreState):
+     """Schema creation, versioned migrations and schema-version reads."""
+ 
+@@ -403,6 +437,47 @@ class _SchemaMixin(_StoreState):
+                 ")",
+             ],
+         ),
++        (
++            # Lazy usage rollup (#perf-B).  Hours below ``watermark_hour`` are
++            # materialised per (hour, bucket, label, model, model_type) for
++            # successful rows only; the triggers record any later change to a
++            # row that lives in such an hour, so a reader can tell which hours
++            # to take from the raw log instead.  Nothing is backfilled here:
++            # ``refresh_usage_rollup`` materialises in bounded chunks.
++            21,
++            "add the lazy usage rollup, its state and the dirty-hour triggers",
++            [
++                "CREATE TABLE IF NOT EXISTS usage_rollup ("
++                "    hour INTEGER NOT NULL,"
++                "    api_key_bucket TEXT,"
++                "    api_key_label TEXT,"
++                "    model TEXT,"
++                "    model_type TEXT,"
++                "    n INTEGER NOT NULL,"
++                "    input_tokens INTEGER NOT NULL,"
++                "    output_tokens INTEGER NOT NULL,"
++                "    cache_read_tokens INTEGER NOT NULL,"
++                "    cache_creation_tokens INTEGER NOT NULL,"
++                "    reasoning_tokens INTEGER NOT NULL,"
++                "    total_tokens INTEGER NOT NULL"
++                ")",
++                "CREATE INDEX IF NOT EXISTS idx_usage_rollup_hour "
++                "ON usage_rollup(hour)",
++                "CREATE TABLE IF NOT EXISTS usage_rollup_state ("
++                "    id INTEGER PRIMARY KEY CHECK (id = 1),"
++                "    start_hour INTEGER,"
++                "    watermark_hour INTEGER,"
++                "    version INTEGER NOT NULL DEFAULT 0"
++                ")",
++                "INSERT OR IGNORE INTO usage_rollup_state (id, version) VALUES (1, 0)",
++                "CREATE TABLE IF NOT EXISTS usage_rollup_dirty ("
++                "    hour INTEGER PRIMARY KEY"
++                ") WITHOUT ROWID",
++                _ROLLUP_TRIGGER_INSERT,
++                _ROLLUP_TRIGGER_DELETE,
++                _ROLLUP_TRIGGER_UPDATE,
++            ],
++        ),
+     ]
+ 
+     async def _run_migrations(self) -> None:
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/usage.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/usage.py
+index 4f88a04f..bfb8c1ff 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/usage.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/usage.py
+@@ -317,7 +317,15 @@ class _UsageMixin(_StoreState):
+             params.extend(vis_params)
+         sql += " GROUP BY date(timestamp), model_type ORDER BY day DESC"
+ 
+-        rows = await self._rconn().execute_fetchall(sql, params)
++        rows = await self._rollup_day_rows(
++            datetime.fromisoformat(cutoff),
++            api_key_label=api_key_label,
++            model_type=model_type,
++        )
++        if rows is None:
++            rows = await self._rconn().execute_fetchall(sql, params)
++        else:
++            rows = sorted(rows, key=lambda r: r[0], reverse=True)
+         # ``request_count`` first, then the token columns in the order the
+         # select list was built from, which is the order they are read in.
+         counters = ("request_count", *LEDGER_COLUMNS)
+@@ -673,12 +681,16 @@ class _UsageMixin(_StoreState):
+             ("api_key_bucket", "api_key_label", "model_type")
+         )
+         vis_sql, vis_params = self._visible("request_log", since=since)
+-        rows = await self._rconn().execute_fetchall(
+-            f"SELECT {select} FROM request_log "
+-            f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
+-            "GROUP BY api_key_bucket, api_key_label, model_type",
+-            [*params, since, *vis_params],
++        rows = await self._rollup_window_rows(
++            ("api_key_bucket", "api_key_label", "model_type")
+         )
++        if rows is None:
++            rows = await self._rconn().execute_fetchall(
++                f"SELECT {select} FROM request_log "
++                f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
++                "GROUP BY api_key_bucket, api_key_label, model_type",
++                [*params, since, *vis_params],
++            )
+ 
+         # One COUNT plus the token columns per window; the three leading columns
+         # are the bucket, the label and the model type.
+@@ -771,12 +783,23 @@ class _UsageMixin(_StoreState):
+         # The rows are already bounded to the widest window, so the ordering
+         # sum is that window's total for the model.
+         vis_sql, vis_params = self._visible("request_log", since=since)
+-        rows = await self._rconn().execute_fetchall(
+-            f"SELECT {select} FROM request_log "
+-            f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
+-            "GROUP BY model, model_type ORDER BY SUM(total_tokens) DESC, model",
+-            [*params, since, *vis_params],
+-        )
++        rows = await self._rollup_window_rows(("model", "model_type"))
++        if rows is None:
++            rows = await self._rconn().execute_fetchall(
++                f"SELECT {select} FROM request_log "
++                f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
++                "GROUP BY model, model_type ORDER BY SUM(total_tokens) DESC, model",
++                [*params, since, *vis_params],
++            )
++        else:
++            stride = 1 + len(LEDGER_COLUMNS)
++            widest_total = (
++                2
++                + stride * (len(USAGE_WINDOWS) - 1)
++                + 1
++                + list(LEDGER_COLUMNS).index("total_tokens")
++            )
++            rows = sorted(rows, key=lambda r: (-r[widest_total], r[0]))
+         groups = self._fold_window_rows(rows, ("model", "model_type"))
+         for group in groups:
+             group["model_type"] = group["model_type"] or DEFAULT_MODEL_TYPE
