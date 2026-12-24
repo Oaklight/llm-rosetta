@@ -461,3 +461,34 @@ async def test_routing_reads_the_head_of_the_conversation_not_the_tail(
     off, on = seen[0::2], seen[1::2]
     assert len(off) == len(on) >= 4
     assert on == off
+
+
+async def test_the_profile_reports_the_whole_conversion_not_the_tail(pair):
+    from llm_rosetta.api import ConversionPipeline, PrefixCache
+    from llm_rosetta.contracts.routing import ResolvedRoute
+    from llm_rosetta_gateway.proxy.metadata import ProviderMetadataStore
+
+    cache = PrefixCache()
+    route = ResolvedRoute(
+        source_provider="messages",
+        target_provider="chat_completions",
+        provider_name="p",
+    )
+    done = None
+    for pairs in (70, 71, 72):
+        done = convert_with_prefix_cache(
+            cache=cache,
+            route=route,
+            body=_request(_history(pairs)),
+            model="m",
+            session_key=_SESSION,
+            client=None,
+            tool_search_bridge=None,
+            metadata_store=ProviderMetadataStore(),
+            new_pipeline=lambda log=None: ConversionPipeline(
+                "messages", "chat_completions", upstream_model="m", log_warnings=False
+            ),
+            quiet=True,
+        )
+    assert done is not None
+    assert done.conversion_ms >= done.pipeline.profile["request_conversion_ms"] > 0
