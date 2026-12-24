@@ -28,6 +28,9 @@ export function programRow(program) {
     // The pinned version `ext install-cli` installs, when the extension says.
     pinned: p.install && p.install.version ? String(p.install.version) : null,
     // The command is the server's: it is only there when running it helps.
+    // What the command does: `install` (not usable) or `upgrade` (usable, older than
+    // the pinned version).  Anything else is no action; the label never comes from data.
+    action: p.install_action === 'install' || p.install_action === 'upgrade' ? p.install_action : null,
     command: typeof p.install_command === 'string' && p.install_command ? p.install_command : null,
     hint: p.install_hint || null,
     detail: p.detail || null,
