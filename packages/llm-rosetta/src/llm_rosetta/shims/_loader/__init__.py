@@ -38,6 +38,9 @@ matching ``model_type``; a mismatch is refused at load time.
 
 **Vendor manifests** are optional: a ``provider.yaml`` at a vendor root that
 declares no ``name`` / ``format`` is a defaults file for every leaf below it.
+A vendor that declares a one-shot registration preset ships it beside that
+file as ``provider_group.yaml`` (see :data:`PROVIDER_GROUP_FILE`); a core that
+predates the preset ignores the file and keeps loading the leaves.
 It may carry any subset of the ``connection:`` block — in practice the
 credential declaration, which is a provider fact rather than a per-dialect
 one — and each leaf overrides any field it names, so a vendor whose lanes
@@ -95,6 +98,7 @@ from llm_rosetta.contracts.shim import (  # noqa: F401
 )
 from llm_rosetta.ir.primitives.body import Transform  # noqa: F401
 from ._constants import (  # noqa: F401
+    PROVIDER_GROUP_FILE,
     _CONNECTION_KEYS,
     _REMOVED_LEAF_KEYS,
     _IDENTITY_KEYS,

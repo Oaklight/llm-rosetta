@@ -34,29 +34,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("llm-rosetta-gateway")
 
-#: Provider groups are still an internal development feature: the panel and
-#: its config payload stay hidden for ordinary deployments until the feature is
-#: ready.  Set this variable to run the feature locally (e.g. during
-#: development); the config loader itself keeps reading ``provider_groups``.
-_PROVIDER_GROUPS_DEV_ENV = "LLM_ROSETTA_DEV_PROVIDER_GROUPS"
-
-
-def provider_groups_enabled() -> bool:
-    """Whether the in-development provider-group UI/API is exposed."""
-    return os.environ.get(_PROVIDER_GROUPS_DEV_ENV, "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-
-
-def _provider_groups_public_payload(gateway_config: Any) -> dict[str, Any]:
-    """The provider-group payload only when the development gate is on."""
-    if not provider_groups_enabled():
-        return {}
-    return _provider_groups_payload(gateway_config)
-
 
 def _base_formats_payload() -> list[dict[str, Any]]:
     """Payload for the base-format options in the provider-type picker.
@@ -711,6 +688,7 @@ async def get_config(request: Any) -> Response:
 
     config = cast("GatewayConfig", admin_context(request).served_config())
     server = _effective_server_section(raw.get("server", {}), config)
+    connectivity = _mask_connectivity_section(raw.get("connectivity"))
     try:
         # The operator-only MCP settings, with the policy defaults filled in.
         # The loader expands ``${ENV}`` placeholders before parsing, so the
@@ -726,10 +704,11 @@ async def get_config(request: Any) -> Response:
             "providers": masked_providers,
             # Groups are read from the live compiled view, never flattened
             # into ``providers``: the panel edits the grouped document.
-            "provider_groups": _provider_groups_public_payload(config),
+            "provider_groups": _provider_groups_payload(config),
             "models": models_normalized,
             "server": server,
             "mcp": mcp,
+            "connectivity": connectivity,
             "shims": raw.get("shims", {}),
             "extensions": raw.get("extensions", {}),
             "shim_sources": _shim_status_payload(request),
@@ -833,3 +812,17 @@ async def get_config(request: Any) -> Response:
             "model_types": _get_model_type_metadata(),
         }
     )
+
+
+def _mask_connectivity_section(raw: Any) -> dict[str, Any]:
+    """Return the connectivity section with its tunnel token masked."""
+    if not isinstance(raw, dict):
+        return {}
+    masked = dict(raw)
+    options = raw.get("options")
+    if isinstance(options, dict):
+        opts = dict(options)
+        if "token" in opts:
+            opts["token"] = _mask_api_key(str(opts["token"]))
+        masked["options"] = opts
+    return masked

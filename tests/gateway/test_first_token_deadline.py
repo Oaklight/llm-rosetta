@@ -554,7 +554,7 @@ class TestTheDeadline:
         )
         assert isinstance(response, StreamingResponse)
         assert "hi" in str([part async for part in response._generator])
-        profile = log.update_profile.await_args.args[1]
+        profile = log.finalize_stream.await_args.kwargs["profile"]
         assert profile["stream_duration_ms"] >= profile["stream_ttfb_ms"] >= 90
 
     def test_a_stalled_lane_answers_504(self):
@@ -663,6 +663,7 @@ class TestTheDeadline:
     async def test_http_failure_at_client_commit_boundary(self, streaming, failure):
         from llm_rosetta_gateway.proxy import handle_non_streaming
         from llm_rosetta_gateway.routing.eligibility import lane_eligibility
+        from llm_rosetta_gateway.transport import UpstreamConnectionError
         from llm_rosetta_gateway.transport.http.transport import HttpTransport
 
         paths = []
@@ -733,9 +734,7 @@ class TestTheDeadline:
                     assert isinstance(response, StreamingResponse)
                     if failure == "partial_event":
                         chunks = []
-                        with pytest.raises(
-                            (asyncio.IncompleteReadError, ConnectionError)
-                        ):
+                        with pytest.raises(UpstreamConnectionError):
                             async for chunk in response._generator:
                                 chunks.append(chunk)
                         assert "partial-A" in str(chunks)

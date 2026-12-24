@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import pytest
 from unittest.mock import AsyncMock
 
 from llm_rosetta_gateway.proxy import (
@@ -11,6 +12,7 @@ from llm_rosetta_gateway.proxy import (
     _run_preflight,
 )
 from llm_rosetta_gateway.transport._base import UpstreamResponse
+from llm_rosetta.contracts.transport import LaneAbandonedError, LaneSaturatedError
 from llm_rosetta.ir.context import StreamContext
 from llm_rosetta.converters.llm.messages.converter import MessagesConverter
 from llm_rosetta.ir.model.stream import StreamStartEvent
@@ -204,6 +206,327 @@ class TestRunPreflight:
             )
         )
         assert result is None
+
+    def test_abandonment_is_not_swallowed(self):
+        transport = AsyncMock()
+        transport.send.side_effect = LaneAbandonedError("client left")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+
+        with pytest.raises(LaneAbandonedError):
+            asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+
+    def test_saturation_is_not_swallowed(self):
+        transport = AsyncMock()
+        transport.send.side_effect = LaneSaturatedError("full")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+
+        with pytest.raises(LaneSaturatedError):
+            asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+
+    def test_successful_preflight_is_not_erased_by_later_local_refusal(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+            note_upstream_started,
+        )
+
+        transport = AsyncMock()
+        transport.send.return_value = UpstreamResponse(
+            status_code=200,
+            body={"usage": {"input_tokens": 3}},
+            raw_content=b"{}",
+        )
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://api.example.com/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        ctx = LifecycleContext(
+            config=GatewayConfig({"providers": {}, "models": {}}),
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        token = _lifecycle_var.set(ctx)
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result == 3
+            assert ctx.upstream_attempt == "started"
+            note_upstream_started()
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt="not_started").as_profile()
+            )
+            assert ctx.upstream_attempt == "started"
+        finally:
+            _lifecycle_var.reset(token)
+
+    def test_active_reservation_and_exception_keep_conservative_state(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.middleware.circuit_breaker import (
+            CircuitBreakerConfig,
+            CircuitState,
+        )
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+        )
+
+        config = GatewayConfig(
+            {
+                "providers": {
+                    "p": {
+                        "type": "messages",
+                        "api_key": "synthetic",
+                        "base_url": "https://p.test",
+                    }
+                },
+                "models": {},
+            }
+        )
+        ctx = LifecycleContext(
+            config=config,
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        config.circuit_breaker_registry.set_override(
+            "p",
+            CircuitBreakerConfig(
+                enabled=True,
+                error_threshold=1,
+                cooldown_seconds=0,
+                half_open_max_probes=1,
+            ),
+        )
+        breaker = config.circuit_breaker_registry.get_or_create("p")
+        breaker.record_failure()
+        assert breaker.state is CircuitState.HALF_OPEN
+        assert ctx.reserve_attempt("p")
+        probe = ctx._probe
+        assert probe is not None
+        assert breaker.reserve() == (False, None), "the only probe slot is held"
+        token = _lifecycle_var.set(ctx)
+        transport = AsyncMock()
+        transport.send.side_effect = ConnectionError("synthetic failure")
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://p.test/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result is None
+            # No response means unknown, not proven started.  The auxiliary
+            # preflight must leave the real route's only probe slot reserved.
+            assert ctx.upstream_attempt == "unknown"
+            assert ctx._breaker is breaker
+            assert ctx._reserved_for == "p"
+            assert ctx._probe is probe
+            assert breaker.reserve() == (False, None)
+            assert breaker.failure_count == 1
+            assert breaker.state is CircuitState.HALF_OPEN
+            ctx.note_local_capacity(
+                LaneSaturatedError("full", upstream_attempt="not_started").as_profile()
+            )
+            assert ctx.upstream_attempt == "unknown"
+        finally:
+            _lifecycle_var.reset(token)
+            ctx.cancel_unsent_attempt()
+
+    def test_successful_preflight_preserves_half_open_reservation(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.middleware.circuit_breaker import (
+            CircuitBreakerConfig,
+            CircuitState,
+        )
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+        )
+
+        config = GatewayConfig(
+            {
+                "providers": {
+                    "p": {
+                        "type": "messages",
+                        "api_key": "synthetic",
+                        "base_url": "https://p.test",
+                    }
+                },
+                "models": {},
+            }
+        )
+        config.circuit_breaker_registry.set_override(
+            "p",
+            CircuitBreakerConfig(
+                enabled=True,
+                error_threshold=1,
+                cooldown_seconds=0,
+                half_open_max_probes=1,
+            ),
+        )
+        ctx = LifecycleContext(
+            config=config,
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        breaker = config.circuit_breaker_registry.get_or_create("p")
+        breaker.record_failure()
+        assert breaker.state is CircuitState.HALF_OPEN
+        assert ctx.reserve_attempt("p")
+        probe = ctx._probe
+        assert probe is not None
+        token = _lifecycle_var.set(ctx)
+        transport = AsyncMock()
+        transport.send.return_value = UpstreamResponse(
+            status_code=200,
+            body={"usage": {"input_tokens": 3}},
+            raw_content=b"{}",
+        )
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://p.test/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result == 3
+            assert ctx.upstream_attempt == "started"
+            assert ctx._breaker is breaker
+            assert ctx._reserved_for == "p"
+            assert ctx._probe is probe
+            assert breaker.reserve() == (False, None)
+            assert breaker.state is CircuitState.HALF_OPEN
+            assert breaker.failure_count == 1
+        finally:
+            _lifecycle_var.reset(token)
+            ctx.cancel_unsent_attempt()
+
+    def test_real_attempt_can_use_reservation_after_preflight(self):
+        from types import SimpleNamespace
+
+        from llm_rosetta_gateway.config import GatewayConfig
+        from llm_rosetta_gateway.middleware.circuit_breaker import (
+            CircuitBreakerConfig,
+            CircuitState,
+        )
+        from llm_rosetta_gateway.proxy.lifecycle import (
+            LifecycleContext,
+            _lifecycle_var,
+            start_attempt,
+        )
+
+        config = GatewayConfig(
+            {
+                "providers": {
+                    "p": {
+                        "type": "messages",
+                        "api_key": "synthetic",
+                        "base_url": "https://p.test",
+                    }
+                },
+                "models": {},
+            }
+        )
+        config.circuit_breaker_registry.set_override(
+            "p",
+            CircuitBreakerConfig(
+                enabled=True,
+                error_threshold=1,
+                cooldown_seconds=0,
+                half_open_max_probes=1,
+            ),
+        )
+        ctx = LifecycleContext(
+            config=config,
+            app=SimpleNamespace(),
+            request_id="r",
+            entry_id="e",
+            model_type="llm",
+            body={},
+        )
+        breaker = config.circuit_breaker_registry.get_or_create("p")
+        breaker.record_failure()
+        assert ctx.reserve_attempt("p")
+        probe = ctx._probe
+        token = _lifecycle_var.set(ctx)
+        transport = AsyncMock()
+        transport.send.return_value = UpstreamResponse(
+            status_code=200,
+            body={"usage": {"input_tokens": 3}},
+            raw_content=b"{}",
+        )
+        provider_info = AsyncMock()
+        provider_info.upstream_url.return_value = "https://p.test/v1/messages"
+        provider_info.with_timeout.return_value = provider_info
+        try:
+            result = asyncio.run(
+                _run_preflight(
+                    transport,
+                    provider_info,
+                    {"model": "claude", "messages": []},
+                    "messages",
+                    "claude",
+                )
+            )
+            assert result == 3
+            assert start_attempt("p") is None
+            assert ctx._reserved_for is None
+            assert ctx._probe is probe
+            assert breaker.state is CircuitState.HALF_OPEN
+        finally:
+            _lifecycle_var.reset(token)
+            ctx.cancel_unsent_attempt()
 
     def test_null_body_response(self):
         transport = AsyncMock()

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import threading
 import warnings
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -13,21 +15,26 @@ from ..retention import RetentionPolicy, RetentionTracker
 from ..visibility import VisibilityFilter
 from ._common import (
     _DB_FILENAME,
+    DEFAULT_BACKUP_INTERVAL,
     DEFAULT_OPS_INFO_MAX,
     DEFAULT_OPS_WARN_MAX,
     DEFAULT_SUCCESS_MAX,
     DEFAULT_WAL_MAX_BYTES,
+    logger,
+    _WriteLock,
 )
 from .backup import _BackupMixin
 from .connection import _ConnectionMixin
 from .dump_export import _DumpExportMixin
 from .dumps import _DumpsMixin
+from .group_commit import GroupCommit
 from .legacy import _LegacyMixin
 from .metrics import _MetricsMixin
 from .ops_log import _OpsLogMixin
 from .request_log import _RequestLogMixin
 from .retention import _RetentionMixin
 from .schema import _SchemaMixin
+from .store_state import StoreState, inspect_store
 from .usage import _UsageMixin
 from .watermarks import _WatermarkMixin
 
@@ -85,6 +92,7 @@ class PersistenceManager(
         ops_warn_max: int | None = None,
         ops_log_max: int | None = None,
         wal_max_bytes: int | None = None,
+        backup_interval: float | None = None,
     ) -> None:
         if max_entries is not None:
             warnings.warn(
@@ -118,6 +126,13 @@ class PersistenceManager(
             wal_max_bytes if wal_max_bytes is not None else DEFAULT_WAL_MAX_BYTES
         )
         self._wal_task: asyncio.Task[None] | None = None
+        #: Seconds between scheduled backups; 0 turns them off.
+        self._backup_interval = (
+            DEFAULT_BACKUP_INTERVAL if backup_interval is None else backup_interval
+        )
+        self._backup_task: asyncio.Task[None] | None = None
+        self._snapshot_conn: sqlite3.Connection | None = None
+        self._snapshot_stop = threading.Event()
         self.on_prune: Callable[[str, int], Awaitable[None]] | None = None
         #: The migration registry that ran when this store was opened, and its
         #: results — ``None`` until then, so a caller can tell "not opened yet"
@@ -128,23 +143,33 @@ class PersistenceManager(
         # Connection is opened by create() or _open(); asserted non-None
         # in all methods (callers must use create() or _open() first).
         self._conn: aiosqlite.Connection = None  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+        #: A second, read-only connection with its own worker thread, for the
+        #: dashboard and history queries.  ``None`` until a writable open has
+        #: finished (and when it could not be opened): reads then use ``_conn``.
+        self._read_conn: aiosqlite.Connection | None = None
         #: Ranges the operator cleared.  Every read consults this, and a read
         #: pays nothing while it is empty, which is the normal state.
         self._visibility = VisibilityFilter()
         #: Serialises a multi-statement write (hide + enqueue) so no other
         #: handler's statement can land in the middle of the unit.
-        self._txn_lock = asyncio.Lock()
+        self._txn_lock = _WriteLock(lambda: self._conn.rollback())
+        #: Lets request-log writes that queue behind each other share one
+        #: durable commit (see :mod:`.group_commit`).
+        self._group = GroupCommit(self._txn_lock, lambda: self._conn)
+        #: Successful request-log rows, hidden ones included; ``None`` until
+        #: counted, and again after any path that deletes request-log rows.
+        self._success_count: int | None = None
 
     async def _open(self, *, backup: bool = True, migrate: bool = True) -> None:
         """Open the database connection, create tables, and run migrations.
 
-        ``backup=False`` skips the pre-open backup.  A long-running gateway
-        wants that copy of the file before the code touches it; a read-mostly
+        ``backup=False`` skips the pre-migration backup.  A store that needs a
+        migration is copied aside before the code touches it; a read-mostly
         caller (the usage CLI) would otherwise stamp a new backup into the
         data directory on every invocation.
 
         ``migrate=False`` opens the store **read-only**: SQLite's own read-only
-        mode, no pre-open backup, no integrity check, no table creation, no
+        mode, no backup, no integrity check, no table creation, no
         versioned migrations, no legacy-file import, and none of the write-mode
         pragmas.  It is for a caller reading a store it does not own — SQLite
         then refuses the write rather than the code having to remember not to
@@ -165,10 +190,7 @@ class PersistenceManager(
         that reason).
         """
         if migrate:
-            if self.db_path.exists():
-                if backup:
-                    await self._create_backup()
-                self._integrity_check()
+            await self._prepare_existing_store(backup=backup)
             self._conn = await aiosqlite.connect(str(self.db_path))
             await self._conn.execute("PRAGMA journal_mode=WAL")
             await self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -182,11 +204,73 @@ class PersistenceManager(
             await self._run_migrations()
             await self._migrate_legacy()
             await self._load_visibility()
+            await self._open_read_connection()
             return
         self._conn = await aiosqlite.connect(
             f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
         )
         await self._load_visibility()
+
+    async def _prepare_existing_store(self, *, backup: bool) -> None:
+        """Look at the file before anything writes to it.
+
+        One read-only catalogue read decides what the open may do.  A store
+        that is current opens at once, with no copy and no scan: the backup
+        and ``quick_check`` that used to run here made every restart wait for
+        a full pass over the file.  A store the open is about to change gets a
+        safety copy first, and an unreadable one stops the open here rather
+        than after ``_init_tables`` has written to it.
+        """
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(
+            None, inspect_store, self.db_path, self.expected_schema_version()
+        )
+        if found.state is StoreState.UNREADABLE:
+            raise RuntimeError(
+                f"cannot read the gateway database {self.db_path}: {found.error}"
+            )
+        if found.state is StoreState.NEWER:
+            logger.warning(
+                "Database schema version %s is newer than this build (%d); "
+                "opening it without migrating",
+                found.version,
+                self.expected_schema_version(),
+            )
+        if found.state is StoreState.CURRENT and not found.needs_backup:
+            logger.info(
+                "Database schema v%s is current; no migration, no backup",
+                found.version,
+            )
+        if found.needs_backup and backup:
+            await self._create_backup(label=f"v{found.version or 0}-")
+
+    async def _open_read_connection(self) -> None:
+        """Open the read-only connection that serves the query methods.
+
+        WAL lets a reader run while the writer commits, so a dashboard
+        aggregate no longer queues the request path's inserts behind it on one
+        worker thread.  It sees committed rows only; :meth:`_rconn` keeps a
+        unit of work on the writer connection so it reads its own writes.
+        """
+        try:
+            conn = await aiosqlite.connect(
+                f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True
+            )
+            await conn.execute("PRAGMA busy_timeout=5000")
+        except Exception as exc:  # noqa: BLE001 - reads fall back to the writer
+            logger.warning("read-only connection unavailable (%s); sharing one", exc)
+            return
+        self._read_conn = conn
+
+    def _rconn(self) -> aiosqlite.Connection:
+        """The connection a read should use.
+
+        The read-only one, unless there is none or the calling task is inside
+        a unit of work (it must see its own uncommitted statements).
+        """
+        if self._read_conn is None or self._txn_lock.held_by_current_task():
+            return self._conn
+        return self._read_conn
 
     @classmethod
     def expected_schema_version(cls) -> int:
@@ -195,7 +279,9 @@ class PersistenceManager(
         Read by a caller that must decide whether it may open a store without
         migrating it: see ``_open(..., migrate=False)``.
         """
-        return max(version for version, _description, _sql in cls._MIGRATIONS)
+        return max(
+            (version for version, _description, _sql in cls._MIGRATIONS), default=0
+        )
 
     @classmethod
     async def create(
@@ -209,6 +295,7 @@ class PersistenceManager(
         ops_warn_max: int | None = None,
         ops_log_max: int | None = None,
         wal_max_bytes: int | None = None,
+        backup_interval: float | None = None,
         backup: bool = True,
         migrate: bool = True,
     ) -> PersistenceManager:
@@ -228,15 +315,17 @@ class PersistenceManager(
             ops_warn_max=ops_warn_max,
             ops_log_max=ops_log_max,
             wal_max_bytes=wal_max_bytes,
+            backup_interval=backup_interval,
         )
         try:
             await instance._open(backup=backup, migrate=migrate)
         except BaseException:
             # A failed open must not leave its connection and worker thread
             # behind.  Closed, not committed: the aborted work is rolled back.
-            conn = getattr(instance, "_conn", None)
-            if conn is not None:
-                await conn.close()
+            for name in ("_read_conn", "_conn"):
+                conn = getattr(instance, name, None)
+                if conn is not None:
+                    await conn.close()
             raise
         return instance
 
@@ -274,8 +363,19 @@ class PersistenceManager(
     async def close(self) -> None:
         """Commit and close the database connection."""
         await self.stop_wal_task()
+        await self.stop_backup_task()
+        if self._read_conn is not None:
+            try:
+                await self._read_conn.close()
+            except Exception:
+                pass
+            self._read_conn = None
         if self._conn is None:
             return
+        try:
+            await self._group.close()
+        except Exception:
+            pass
         try:
             await self._conn.commit()
         except Exception:

@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -117,6 +119,138 @@ class UpstreamConnectionError(Exception):
 
 class UpstreamTimeoutError(UpstreamConnectionError):
     """Raised when the upstream provider does not respond in time."""
+
+
+class LaneAbandonedError(Exception):
+    """The host reported that the client abandoned this lane call.
+
+    This is an ordinary exception, not :class:`asyncio.CancelledError`: the
+    lane observed a disconnect predicate; it did not cancel the caller's task.
+    A host maps it to a response and must not re-raise it into the server.
+
+    Abandonment alone does not prove that no upstream work started.  Hosts
+    record that fact separately as ``upstream_attempt`` in the request profile.
+    """
+
+
+class LaneSaturatedError(Exception):
+    """The local lane cannot admit this request right now.
+
+    A process lane (a CLI, an agent) has a finite number of slots and a
+    bounded queue.  When both are full the request is refused locally, before
+    anything reached the vendor.  A host must report this as a temporary
+    local condition (503 with ``Retry-After``), never as an upstream refusal:
+    it says nothing about quota, the upstream's health or the request itself.
+
+    It is deliberately **not** an :class:`UpstreamConnectionError`: an
+    upstream-failure handler would count it against the lane, fail over and
+    return a 502.  A host catches this type on its own, before its generic
+    transport-error path.
+
+    Attributes:
+        reason: Stable machine-readable reason; always ``"local_capacity"``.
+        provider: The configured provider entry that is full.
+        scope: ``"provider"`` or ``"global"``, the limit that refused.
+        retry_after: Seconds a client should wait before retrying.
+        limit: The slot cap of the refusing scope.
+        active: Slots in use when the request was refused.
+        pending: Turns already waiting when the request was refused.
+        timed_out: Whether the request waited and its queue deadline expired.
+        upstream_attempt: ``not_started`` only when the lane knows no upstream
+            work began; ``started`` when it may have begun; ``unknown`` when
+            the lane cannot prove either.  The default is conservative:
+            saturation after process spawn must not claim ``not_started``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str = "",
+        scope: str = "provider",
+        retry_after: int = 1,
+        limit: int = 0,
+        active: int = 0,
+        pending: int = 0,
+        timed_out: bool = False,
+        upstream_attempt: str = "unknown",
+    ) -> None:
+        super().__init__(message)
+        if upstream_attempt not in ("not_started", "started", "unknown"):
+            raise ValueError(f"invalid upstream_attempt: {upstream_attempt!r}")
+        self.reason = "local_capacity"
+        self.provider = provider
+        self.scope = scope
+        self.retry_after = max(1, int(retry_after))
+        self.limit = limit
+        self.active = active
+        self.pending = pending
+        self.timed_out = timed_out
+        self.upstream_attempt = upstream_attempt
+
+    def retry_after_header(self) -> str:
+        """The ``Retry-After`` value this refusal carries."""
+        return str(self.retry_after)
+
+    def as_profile(self) -> dict[str, Any]:
+        """The facts a request log may carry, without a request body."""
+        return {
+            "reason": self.reason,
+            "scope": self.scope,
+            "provider": self.provider,
+            "retry_after": self.retry_after,
+            "limit": self.limit,
+            "active": self.active,
+            "pending": self.pending,
+            "timed_out": self.timed_out,
+            "upstream_attempt": self.upstream_attempt,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LaneRequestContext:
+    """Per-request facts a host lends to a lane for the duration of a call.
+
+    A process lane may wait before it starts upstream work.  The host knows
+    two things the lane cannot see: how much of the request's own time budget
+    is left, and whether the client has gone away.  Both are optional: a host
+    that does not set them gets the lane's own defaults.
+
+    Attributes:
+        deadline: Monotonic time by which the lane should have started, or
+            ``None`` for no host deadline.
+        is_disconnected: Polled while waiting; ``True`` asks the lane to raise
+            :class:`LaneAbandonedError`, not to cancel the caller's task.
+    """
+
+    deadline: float | None = None
+    is_disconnected: Callable[[], bool] | None = None
+
+
+_LANE_REQUEST_CONTEXT: ContextVar[LaneRequestContext | None] = ContextVar(
+    "llm_rosetta_lane_request_context", default=None
+)
+
+
+def current_lane_request_context() -> LaneRequestContext | None:
+    """Return the host's context for the current lane call, if one is bound."""
+    return _LANE_REQUEST_CONTEXT.get()
+
+
+@contextmanager
+def use_lane_request_context(
+    context: LaneRequestContext | None,
+) -> Iterator[None]:
+    """Bind *context* for one lane call, restoring the previous one after.
+
+    The ContextVar is process-global host state.  Only the host calls this
+    context manager; lanes read it with :func:`current_lane_request_context`.
+    """
+    token = _LANE_REQUEST_CONTEXT.set(context)
+    try:
+        yield
+    finally:
+        _LANE_REQUEST_CONTEXT.reset(token)
 
 
 class TransportProvider(Protocol):
@@ -268,6 +402,20 @@ class LaneProbe(Protocol):
         ...
 
 
+class LaneCapacityReporter(Protocol):
+    """Optional capability: report a process lane's live capacity.
+
+    A lane with a finite process/slot pool exposes an in-memory snapshot:
+    limits, active and pending counts, oldest pending age, and cumulative
+    admission outcomes.  The host may surface it in metrics; it is never a
+    per-request write path.
+    """
+
+    def capacity_snapshot(self) -> dict[str, Any]:
+        """Return the lane's current in-memory capacity snapshot."""
+        ...
+
+
 class LaneReadingSink(Protocol):
     """Optional capability: persist and read a lane's allowance.
 
@@ -287,9 +435,13 @@ class LaneReadingSink(Protocol):
 
 
 __all__ = [
+    "LaneAbandonedError",
+    "LaneCapacityReporter",
     "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
+    "LaneRequestContext",
+    "LaneSaturatedError",
     "LaneTokenCounter",
     "TransportProvider",
     "UpstreamConnectionError",
@@ -297,4 +449,6 @@ __all__ = [
     "UpstreamStream",
     "UpstreamTimeoutError",
     "UpstreamTransport",
+    "current_lane_request_context",
+    "use_lane_request_context",
 ]

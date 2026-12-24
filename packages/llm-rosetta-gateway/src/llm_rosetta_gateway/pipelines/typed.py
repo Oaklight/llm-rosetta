@@ -29,6 +29,7 @@ from ..proxy.lifecycle import (
     current_lifecycle,
     finish_attempt,
     finish_typed,
+    note_upstream_started,
     start_attempt,
 )
 from ..proxy.relay import relay_response
@@ -36,6 +37,7 @@ from ..observability.logging import get_logger
 from ..middleware.headers import build_upstream_extra_headers, get_request_id
 from ..transport.provider_readiness import ProviderNotReady
 from ..transport import (
+    LaneSaturatedError,
     MissingLaneTransport,
     UpstreamConnectionError,
     UpstreamTimeoutError,
@@ -43,7 +45,11 @@ from ..transport import (
     lane_missing_message,
     resolver_for_app,
 )
-from ..proxy.errors import error_response_for_source, model_not_found_fields
+from ..proxy.errors import (
+    error_response_for_source,
+    model_not_found_fields,
+    note_local_capacity_refusal,
+)
 from ._fidelity import check_same_format_fidelity
 
 logger = get_logger()
@@ -534,189 +540,198 @@ def _admit_route(
     return route, excluded, rejection
 
 
-async def handle_typed_request(
-    request: Any, config: GatewayConfig, handler: TypedHandler
-) -> Response:
-    """Run one typed (non-LLM) request through the shared flow."""
-    request_id = get_request_id(request)
+async def _attempt_typed_send(
+    *,
+    request: Any,
+    config: GatewayConfig,
+    handler: TypedHandler,
+    route: TypedRoute,
+    resolver: Any,
+    request_id: str,
+    source_format: ProviderType,
+    model: str,
+    body: dict[str, Any],
+    upstream_model: str,
+    pipeline: Any,
+    same_format: bool,
+    excluded: frozenset[str],
+    refreshed: bool,
+) -> tuple[Any, str, Any, bool, Any]:
+    """Run one upstream attempt, returning (outcome, kind, payload, flag, state).
 
-    def with_request_id(response: Response) -> Response:
-        response.headers["x-request-id"] = request_id
-        return response
-
-    parsed = _parse_and_resolve(request, config, handler)
-    if isinstance(parsed, Response):
-        return with_request_id(parsed)
-    body, model, source_format, route = parsed
-
-    logger.debug("%s: detected source format: %s", handler.model_type, source_format)
-    resolver = resolver_for_app(request.app)
-
-    # One attempt per candidate, at most: a retryable refusal adds the provider
-    # that answered it to the excluded set and resolves again.  The lifecycle
-    # note is re-taken per attempt so the log names the provider that served.
-    excluded: frozenset[str] = frozenset()
-    # A 401 from a provider whose credential is minted means the ring's token
-    # expired early.  The chat route reacts through
-    # ``proxy.errors._handle_401``; a typed request never reaches that handler,
-    # so it reacts here — **once per request**, never in a loop: a refusal that
-    # survives a freshly minted credential is the answer, not another attempt.
-    refreshed = False
-    while True:
-        route, excluded, rejection = _admit_route(
-            config, handler, route, model, source_format, excluded, request
+    ``kind`` is ``"response"`` for a finished response, ``"retry"`` when the
+    caller should resolve again, and ``"error"`` for an error response.
+    """
+    source = source_format
+    upstream_url = _target_url(handler, route, body, upstream_model, config)
+    try:
+        transport: UpstreamTransport = resolver.for_provider(route.provider_info)
+    except MissingLaneTransport as exc:
+        return (
+            error_response_for_source(
+                source,
+                503,
+                lane_missing_message(exc.provider_name, exc.transport_key),
+            ),
+            "response",
+            None,
+            False,
+            (excluded, refreshed),
         )
+    extra_headers = build_upstream_extra_headers(request, request_id)
+
+    t0 = time.monotonic()
+    status_code = 500
+    error_detail: str | None = None
+    usage: dict[str, Any] = {}
+    retrying = False
+    try:
+        rejection = start_attempt(route.provider_name)
         if rejection is not None:
-            return rejection
-
-        # A refused attempt that fails over writes no row: the request is
-        # answered by the next attempt, and one request is one row.
-        retrying = False
-        _prepare_body(handler, body, model, config)
-        # The model the upstream URL is built from; the handler or the shared
-        # rename map may have changed it.
-        upstream_model = _upstream_model_name(body, model, config)
-
-        pipeline = handler.build_pipeline(source_format, route.format)
-        same_format = source_format == route.format
-        original_body = copy.deepcopy(body) if same_format else None
-        target_body, conversion_error = _converted_body(
-            handler, pipeline, body, route, source_format
-        )
-        if conversion_error is not None:
-            return with_request_id(conversion_error)
-        check_same_format_fidelity(
-            handler.model_type,
-            source_format,
-            route.format,
-            original_body,
-            target_body,
-            "request",
-            model=model,
-        )
-
-        upstream_url = _target_url(handler, route, target_body, upstream_model, config)
-
+            return rejection, "response", None, False, (excluded, refreshed)
+        note_upstream_started()
         try:
-            transport: UpstreamTransport = resolver.for_provider(route.provider_info)
-        except MissingLaneTransport as exc:
-            return with_request_id(
-                error_response_for_source(
-                    source_format,
-                    503,
-                    lane_missing_message(exc.provider_name, exc.transport_key),
-                )
-            )
-        extra_headers = build_upstream_extra_headers(request, request_id)
-
-        t0 = time.monotonic()
-        status_code = 500
-        error_detail: str | None = None
-        usage: dict[str, Any] = {}
-
-        try:
-            rejection = start_attempt(route.provider_name)
-            if rejection is not None:
-                return rejection
             resp = await transport.send(
                 route.provider_info,
                 upstream_url,
-                target_body,
+                body,
                 extra_headers=extra_headers,
             )
-            status_code = resp.status_code
-            # Read even on an error status: a 4xx can still carry the tokens the
-            # upstream counted before it refused.
-            usage = handler.response_usage(route.format, resp.body)
-
-            if resp.is_error:
-                error_detail = resp.error_text
-                retried = await _retry_action(
-                    resp,
-                    route,
-                    handler,
-                    config,
-                    model,
+        except LaneSaturatedError as exc:
+            # The lane refused before any upstream send.  Mark the lifecycle
+            # now: the finally below would otherwise record the initial 500
+            # against the breaker and the request ledger.
+            note_local_capacity_refusal(current_lifecycle(), request, exc)
+            status_code = 503
+            error_detail = str(exc)
+            response = _error(
+                str(exc),
+                "local_capacity",
+                503,
+                source_format=source,
+            )
+            response.headers["Retry-After"] = exc.retry_after_header()
+            response.headers["x-rosetta-local-capacity"] = exc.reason
+            return (
+                response,
+                "response",
+                None,
+                False,
+                (excluded, refreshed),
+            )
+        status_code = resp.status_code
+        usage = handler.response_usage(route.format, resp.body)
+        if resp.is_error:
+            error_detail = resp.error_text
+            retried = await _retry_action(
+                resp,
+                route,
+                handler,
+                config,
+                model,
+                excluded,
+                refreshed=refreshed,
+            )
+            if retried is not None:
+                new_route, refreshed, excluded = retried
+                retrying = True
+                return (
+                    None,
+                    "retry",
+                    (new_route, error_detail),
+                    True,
+                    (excluded, refreshed),
+                )
+            return (
+                relay_response(resp, request_id),
+                "response",
+                None,
+                False,
+                (
                     excluded,
-                    refreshed=refreshed,
-                )
-                if retried is not None:
-                    route, refreshed, excluded = retried
-                    retrying = True
-                    continue
-                return relay_response(resp, request_id)
-
-            inband_error = _inband_error(handler, route, resp)
-            if inband_error:
-                status_code = 502
-                error_detail = inband_error
-                return with_request_id(
-                    _error(
-                        inband_error,
-                        "upstream_error",
-                        502,
-                        source_format=source_format,
-                    )
-                )
-
-            attempt_upstream(
-                config, route.provider_info, route=route, model=model
-            ).served()
-            return with_request_id(
-                _success_response(
-                    handler,
-                    pipeline,
-                    resp,
-                    same_format=same_format,
-                    source_format=source_format,
-                    route=route,
-                    model=model,
-                )
+                    refreshed,
+                ),
             )
-
-        except UpstreamTimeoutError as exc:
-            status_code = 504
-            error_detail = f"Upstream timeout: {exc}"
-            attempt_upstream(
-                config, route.provider_info, route=route, model=model
-            ).unreachable()
-            return with_request_id(
-                _error(
-                    f"Upstream timeout: {exc}",
-                    "upstream_error",
-                    504,
-                    source_format=source_format,
-                )
-            )
-        except UpstreamConnectionError as exc:
+        inband_error = _inband_error(handler, route, resp)
+        if inband_error:
             status_code = 502
-            error_detail = f"{handler.connection_error_message}: {exc}"
-            attempt_upstream(
-                config, route.provider_info, route=route, model=model
-            ).unreachable()
-            return with_request_id(
-                _error(
-                    error_detail,
-                    "upstream_error",
-                    502,
-                    source_format=source_format,
-                )
+            error_detail = inband_error
+            return (
+                _error(inband_error, "upstream_error", 502, source_format=source),
+                "response",
+                None,
+                False,
+                (excluded, refreshed),
             )
-        finally:
-            finish_attempt(status_code)
-            if not retrying:
-                duration_ms = (time.monotonic() - t0) * 1000
-                if handler.log_conversion:
-                    logger.info(
-                        "%s: %s → %s (%s→%s) %dms status=%d",
-                        handler.model_type,
-                        model,
-                        route.provider_name,
-                        source_format,
-                        route.format,
-                        duration_ms,
-                        status_code,
-                    )
+        attempt_upstream(config, route.provider_info, route=route, model=model).served()
+        return (
+            _success_response(
+                handler,
+                pipeline,
+                resp,
+                same_format=same_format,
+                source_format=source,
+                route=route,
+                model=model,
+            ),
+            "response",
+            None,
+            False,
+            (excluded, refreshed),
+        )
+    except UpstreamTimeoutError as exc:
+        status_code = 504
+        error_detail = f"Upstream timeout: {exc}"
+        attempt_upstream(
+            config, route.provider_info, route=route, model=model
+        ).unreachable()
+        return (
+            _error(
+                f"Upstream timeout: {exc}",
+                "upstream_error",
+                504,
+                source_format=source,
+            ),
+            "response",
+            None,
+            False,
+            (excluded, refreshed),
+        )
+    except UpstreamConnectionError as exc:
+        status_code = 502
+        error_detail = f"{handler.connection_error_message}: {exc}"
+        attempt_upstream(
+            config, route.provider_info, route=route, model=model
+        ).unreachable()
+        return (
+            _error(
+                error_detail,
+                "upstream_error",
+                502,
+                source_format=source,
+            ),
+            "response",
+            None,
+            False,
+            (excluded, refreshed),
+        )
+    finally:
+        finish_attempt(status_code)
+        duration_ms = (time.monotonic() - t0) * 1000
+        if not retrying:
+            if handler.log_conversion:
+                logger.info(
+                    "%s: %s → %s (%s→%s) %dms status=%d",
+                    handler.model_type,
+                    model,
+                    route.provider_name,
+                    source_format,
+                    route.format,
+                    duration_ms,
+                    status_code,
+                )
+            ctx = current_lifecycle()
+            if ctx is None or not ctx.local_capacity:
                 await finish_typed(
                     request,
                     model=model,
@@ -729,6 +744,72 @@ async def handle_typed_request(
                     model_type=handler.model_type,
                     usage=usage,
                 )
+
+
+async def handle_typed_request(
+    request: Any, config: GatewayConfig, handler: TypedHandler
+) -> Response:
+    """Run one typed (non-LLM) request through the shared flow."""
+    request_id = get_request_id(request)
+    parsed = _parse_and_resolve(request, config, handler)
+    if isinstance(parsed, Response):
+        parsed.headers["x-request-id"] = request_id
+        return parsed
+    body, model, source_format, route = parsed
+
+    logger.debug("%s: detected source format: %s", handler.model_type, source_format)
+    resolver = resolver_for_app(request.app)
+    excluded: frozenset[str] = frozenset()
+    refreshed = False
+    while True:
+        route, excluded, rejection = _admit_route(
+            config, handler, route, model, source_format, excluded, request
+        )
+        if rejection is not None:
+            return rejection
+        _prepare_body(handler, body, model, config)
+        upstream_model = _upstream_model_name(body, model, config)
+        pipeline = handler.build_pipeline(source_format, route.format)
+        same_format = source_format == route.format
+        original_body = copy.deepcopy(body) if same_format else None
+        target_body, conversion_error = _converted_body(
+            handler, pipeline, body, route, source_format
+        )
+        if conversion_error is not None:
+            conversion_error.headers["x-request-id"] = request_id
+            return conversion_error
+        check_same_format_fidelity(
+            handler.model_type,
+            source_format,
+            route.format,
+            original_body,
+            target_body,
+            "request",
+            model=model,
+        )
+        outcome, kind, payload, retrying, state = await _attempt_typed_send(
+            request=request,
+            config=config,
+            handler=handler,
+            route=route,
+            resolver=resolver,
+            request_id=request_id,
+            source_format=source_format,
+            model=model,
+            body=target_body,
+            upstream_model=upstream_model,
+            pipeline=pipeline,
+            same_format=same_format,
+            excluded=excluded,
+            refreshed=refreshed,
+        )
+        if kind == "retry":
+            route, _error_detail = payload
+            excluded, refreshed = state
+            continue
+        response = outcome
+        response.headers["x-request-id"] = request_id
+        return response
 
 
 __all__ = ["TypedHandler", "detect_source_format", "handle_typed_request"]

@@ -1,0 +1,635 @@
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/conversion_pool.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/conversion_pool.py
+new file mode 100644
+index 00000000..44d82be7
+--- /dev/null
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/conversion_pool.py
+@@ -0,0 +1,313 @@
++"""PROTOTYPE: request-only conversion offload to a bounded local worker pool.
++
++Opt-in with ``LLM_ROSETTA_CONVERSION_POOL`` and not a public setting (see
++``benchmarks/conversion_cpu/POOL_AUDIT.md``).  The gateway keeps auth, routing,
++admission, persistence, upstream I/O, response and stream conversion and
++failover.  Only ``read_request`` + metadata injection + ``write_request`` of a
++chat request can run elsewhere; what the response leg needs travels back once,
++as ``ConversionPipeline.export_request_state()``.  Nothing crosses the boundary
++per stream event.
++
++Environment (all read once, when the first request arrives):
++
++* ``LLM_ROSETTA_CONVERSION_POOL`` -- ``inline`` (no offload; only the loop-lag
++  sampler runs), ``thread[:N]`` or ``process:N``.  Unset: this module is inert.
++* ``..._AFFINITY`` -- ``1`` (default) keeps a declared session on one worker so
++  its verified-prefix cursor stays warm; ``0`` sends each job to the
++  least-loaded worker.
++* ``..._WIRE`` -- ``pickle`` (default; the parsed body crosses as a pickle) or
++  ``json`` (the body crosses as JSON bytes and the worker parses it).
++* ``..._QUEUE`` -- jobs allowed per worker, running plus waiting (default 8).
++* ``..._OVERFLOW`` -- ``inline`` (default; a full pool converts on the loop) or
++  ``wait`` (the request waits for a free slot).
++* ``..._STATS`` -- a path the counters and loop-lag summary are written to.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import hashlib
++import json
++import logging
++import multiprocessing
++import os
++import time
++from collections import deque
++from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
++from concurrent.futures.process import BrokenProcessPool
++from typing import Any
++
++logger = logging.getLogger(__name__)
++
++ENV = "LLM_ROSETTA_CONVERSION_POOL"
++_PICKLE_PROTOCOL = 5
++
++
++def _needs_mcp(ir_request: dict[str, Any]) -> bool:
++    groups = ir_request.get("tool_groups") or {}
++    return any(g.get("source") is not None for g in groups.values())
++
++
++def convert_job(job: dict[str, Any]) -> dict[str, Any]:
++    """Run the request leg for one job.  Module level: a worker imports it."""
++    from llm_rosetta.api import ConversionError, ConversionPipeline
++
++    from .image_fetch import fetch_image
++    from .metadata import ProviderMetadataStore, _CacheEntry
++
++    started = time.process_time()
++    body = job["body"]
++    if job["wire"] == "json":
++        body = json.loads(body)
++    store = ProviderMetadataStore()
++    for key, data in job["snapshot"].items():
++        store._store[key] = _CacheEntry(data=data)
++    pipeline = ConversionPipeline(**job["kw"], image_fetcher=fetch_image)
++    try:
++        ir_request = pipeline.read_request(
++            body, on_ir_ready=lambda ir: store.inject_into_request(ir, job["scope"])
++        )
++        if _needs_mcp(ir_request):
++            return {"fallback": "mcp", "cpu": time.process_time() - started}
++        target_body = pipeline.write_request(ir_request)
++    except ConversionError as exc:
++        return {
++            "error": (str(exc), exc.phase),
++            "cpu": time.process_time() - started,
++        }
++    return {
++        "target": target_body,
++        "state": pipeline.export_request_state(),
++        "cpu": time.process_time() - started,
++    }
++
++
++def _warm() -> None:
++    """Worker initializer: import the stack and convert one tiny request."""
++    from llm_rosetta.api import ConversionPipeline
++
++    pipeline = ConversionPipeline("messages", "chat_completions")
++    pipeline.convert_request(
++        {
++            "model": "m",
++            "max_tokens": 8,
++            "messages": [{"role": "user", "content": "hi"}],
++        }
++    )
++
++
++class ConversionPool:
++    """A bounded set of single-worker executors with optional session affinity."""
++
++    def __init__(
++        self,
++        mode: str,
++        workers: int,
++        *,
++        affinity: bool = True,
++        wire: str = "pickle",
++        queue: int = 8,
++        overflow: str = "inline",
++    ) -> None:
++        self.mode = mode
++        self.affinity = affinity
++        self.wire = wire
++        self.queue = queue
++        self.overflow = overflow
++        self._executors: list[Executor] = []
++        self._pending: list[int] = []
++        self._slots: list[asyncio.Event] = []
++        self._make = self._factory(mode)
++        for _ in range(workers):
++            self._executors.append(self._make())
++            self._pending.append(0)
++        self._rr = 0
++        self.stats: dict[str, float] = {
++            "offloaded": 0,
++            "fallback_inline": 0,
++            "overflow_inline": 0,
++            "overflow_waits": 0,
++            "broken_restarts": 0,
++            "cancelled": 0,
++            "worker_cpu_s": 0.0,
++            "queue_wait_s": 0.0,
++            "roundtrip_s": 0.0,
++            "bytes_in": 0,
++            "bytes_out": 0,
++        }
++
++    @staticmethod
++    def _factory(mode: str) -> Any:
++        if mode == "thread":
++            return lambda: ThreadPoolExecutor(max_workers=1)
++        ctx = multiprocessing.get_context("spawn")
++        return lambda: ProcessPoolExecutor(
++            max_workers=1, mp_context=ctx, initializer=_warm
++        )
++
++    def _pick(self, session_key: str | None) -> int | None:
++        n = len(self._executors)
++        if self.affinity and session_key:
++            index = (
++                int.from_bytes(hashlib.sha1(session_key.encode()).digest()[:4], "big")
++                % n
++            )
++            return index if self._pending[index] < self.queue else None
++        order = sorted(range(n), key=lambda i: (self._pending[i], (i - self._rr) % n))
++        self._rr = (self._rr + 1) % n
++        best = order[0]
++        return best if self._pending[best] < self.queue else None
++
++    async def convert(
++        self, job: dict[str, Any], session_key: str | None
++    ) -> dict[str, Any] | None:
++        """Run *job* on a worker, or return ``None`` when the caller must go inline."""
++        index = self._pick(session_key)
++        if index is None:
++            if self.overflow == "wait":
++                self.stats["overflow_waits"] += 1
++                while index is None:
++                    await asyncio.sleep(0.002)
++                    index = self._pick(session_key)
++            else:
++                self.stats["overflow_inline"] += 1
++                return None
++        job["wire"] = self.wire
++        if self.wire == "json":
++            job["body"] = json.dumps(job["body"]).encode()
++        loop = asyncio.get_running_loop()
++        self._pending[index] += 1
++        submitted = time.perf_counter()
++        try:
++            future = loop.run_in_executor(self._executors[index], convert_job, job)
++        except BrokenProcessPool:
++            self._pending[index] -= 1
++            self._restart(index)
++            return None
++        # The slot is held until the worker finishes, not until the caller
++        # stops waiting: a cancelled request still occupies its worker.
++        future.add_done_callback(lambda _f, i=index: self._release(i))
++        try:
++            result = await future
++        except asyncio.CancelledError:
++            self.stats["cancelled"] += 1
++            raise
++        except BrokenProcessPool:
++            self._restart(index)
++            return None
++        self.stats["offloaded"] += 1
++        self.stats["worker_cpu_s"] += result.get("cpu", 0.0)
++        self.stats["roundtrip_s"] += time.perf_counter() - submitted
++        if "fallback" in result:
++            self.stats["fallback_inline"] += 1
++            return None
++        return result
++
++    def _release(self, index: int) -> None:
++        self._pending[index] -= 1
++
++    def _restart(self, index: int) -> None:
++        self.stats["broken_restarts"] += 1
++        try:
++            self._executors[index].shutdown(wait=False, cancel_futures=True)
++        except Exception:  # noqa: BLE001 - best effort on a dead pool
++            pass
++        self._executors[index] = self._make()
++
++    def worker_pids(self) -> list[int]:
++        pids: list[int] = []
++        for ex in self._executors:
++            pids.extend(getattr(ex, "_processes", {}) or {})
++        return pids
++
++    def shutdown(self) -> None:
++        for ex in self._executors:
++            ex.shutdown(wait=False, cancel_futures=True)
++
++
++class LoopLag:
++    """Event-loop lag sampler: how late a 10 ms timer fires."""
++
++    def __init__(self, stats_path: str | None, pool: ConversionPool | None) -> None:
++        self._samples: deque[float] = deque(maxlen=200_000)
++        self._path = stats_path
++        self._pool = pool
++        self._task: asyncio.Task[None] | None = None
++
++    def start(self) -> None:
++        self._task = asyncio.get_running_loop().create_task(self._run())
++
++    async def _run(self) -> None:
++        last_dump = time.monotonic()
++        while True:
++            t0 = time.perf_counter()
++            await asyncio.sleep(0.01)
++            self._samples.append(max(0.0, time.perf_counter() - t0 - 0.01))
++            if self._path and time.monotonic() - last_dump > 2.0:
++                last_dump = time.monotonic()
++                self.dump()
++
++    def summary(self) -> dict[str, Any]:
++        xs = sorted(self._samples)
++
++        def pct(p: float) -> float:
++            return (
++                round(xs[min(len(xs) - 1, int(p / 100 * (len(xs) - 1)))] * 1e3, 2)
++                if xs
++                else 0.0
++            )
++
++        out: dict[str, Any] = {
++            "loop_lag_p50_ms": pct(50),
++            "loop_lag_p95_ms": pct(95),
++            "loop_lag_p99_ms": pct(99),
++            "loop_lag_max_ms": round(xs[-1] * 1e3, 2) if xs else 0.0,
++            "loop_lag_samples": len(xs),
++        }
++        if self._pool is not None:
++            out["pool"] = dict(self._pool.stats)
++            out["worker_pids"] = self._pool.worker_pids()
++        return out
++
++    def dump(self) -> None:
++        if self._path:
++            tmp = self._path + ".tmp"
++            with open(tmp, "w", encoding="utf-8") as fh:
++                json.dump(self.summary(), fh)
++            os.replace(tmp, self._path)
++
++
++_STATE: dict[str, Any] = {"ready": False, "pool": None, "lag": None}
++
++
++def get_pool() -> ConversionPool | None:
++    """Return the pool the environment asks for, starting it on first use."""
++    if _STATE["ready"]:
++        return _STATE["pool"]
++    _STATE["ready"] = True
++    spec = os.environ.get(ENV, "").strip().lower()
++    if not spec:
++        return None
++    kind, _, count = spec.partition(":")
++    pool: ConversionPool | None = None
++    if kind in ("thread", "process"):
++        pool = ConversionPool(
++            kind,
++            int(count or 1),
++            affinity=os.environ.get(ENV + "_AFFINITY", "1") != "0",
++            wire=os.environ.get(ENV + "_WIRE", "pickle"),
++            queue=int(os.environ.get(ENV + "_QUEUE", "8")),
++            overflow=os.environ.get(ENV + "_OVERFLOW", "inline"),
++        )
++    lag = LoopLag(os.environ.get(ENV + "_STATS"), pool)
++    lag.start()
++    _STATE.update(pool=pool, lag=lag)
++    return pool
++
++
++def metadata_snapshot(store: Any, limit: int = 256) -> dict[Any, Any] | None:
++    """The metadata store as plain data, or ``None`` when it is too big to ship."""
++    entries = store._store
++    if len(entries) > limit:
++        return None
++    return {key: entry.data for key, entry in entries.items()}
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/prepare.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/prepare.py
+index 3de44f17..d312f45f 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/prepare.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/proxy/prepare.py
+@@ -49,6 +49,7 @@ from ..transport.mcp_fetch import FetchPolicy
+ from .fidelity import (
+     _fidelity_check_and_dump,
+ )
++from .conversion_pool import get_pool, metadata_snapshot
+ from .image_fetch import fetch_image
+ from .mcp_loop import serves_mcp
+ from .mcp_resolve import resolve_mcp_groups
+@@ -291,18 +292,56 @@ async def prepare_request(
+         session_key=session_key,
+     )
+ 
++    # PROTOTYPE (opt-in, LLM_ROSETTA_CONVERSION_POOL): request-only offload.
++    pool = get_pool()
++    offloaded = None
++    if pool is not None and tool_search_bridge is None and not quiet:
++        snapshot = metadata_snapshot(metadata_store)
++        if snapshot is not None:
++            offloaded = await pool.convert(
++                {
++                    "kw": {
++                        "source_provider": route.source_provider,
++                        "target_provider": route.target_provider,
++                        "target_shim": route.shim_name,
++                        "upstream_model": model,
++                        "model_capabilities": route.model_capabilities,
++                        "reasoning_config_override": route.reasoning_override,
++                        "supports_custom_tools": route.supports_custom_tools,
++                        "allow_permission_widening": route.allow_permission_widening,
++                        "mcp_executor": serves_mcp(route.source_provider, body),
++                        "log_warnings": False,
++                        "max_tool_description_length": route.max_tool_description_length,
++                        "hoist_system_messages": route.hoist_system_messages,
++                        "session_key": session_key,
++                    },
++                    "body": body,
++                    "scope": route_scope(route, model),
++                    "snapshot": snapshot,
++                },
++                session_key,
++            )
++
+     # Phase 1+2: Source → IR → Target
+     try:
+-        ir_request = pipeline.read_request(
+-            body,
+-            on_ir_ready=lambda ir: metadata_store.inject_into_request(
+-                ir, route_scope(route, model)
+-            ),
+-        )
+-        if tool_search_bridge is not None:
+-            tool_search_bridge.apply_request(ir_request)
+-        listings = await _resolve_mcp(ir_request, route, config)
+-        target_body = pipeline.write_request(ir_request, mcp_listings=listings)
++        if offloaded is not None:
++            if "error" in offloaded:
++                message, phase = offloaded["error"]
++                raise ConversionError(message, phase=phase)
++            pipeline.adopt_request_state(offloaded["state"])
++            ir_request = offloaded["state"]["ir_request"]
++            target_body = offloaded["target"]
++        else:
++            ir_request = pipeline.read_request(
++                body,
++                on_ir_ready=lambda ir: metadata_store.inject_into_request(
++                    ir, route_scope(route, model)
++                ),
++            )
++            if tool_search_bridge is not None:
++                tool_search_bridge.apply_request(ir_request)
++            listings = await _resolve_mcp(ir_request, route, config)
++            target_body = pipeline.write_request(ir_request, mcp_listings=listings)
+         if tool_search_bridge is not None:
+             # The corpus is the post-plan tool list: the client's tools plus
+             # the members plan_mcp_groups expanded (plus intrinsic kinds).
+diff --git a/packages/llm-rosetta/src/llm_rosetta/pipeline/chat/pipeline.py b/packages/llm-rosetta/src/llm_rosetta/pipeline/chat/pipeline.py
+index 1097032b..5a972ed9 100644
+--- a/packages/llm-rosetta/src/llm_rosetta/pipeline/chat/pipeline.py
++++ b/packages/llm-rosetta/src/llm_rosetta/pipeline/chat/pipeline.py
+@@ -875,6 +875,59 @@ class ConversionPipeline(PipelineIntrospection):
+         )
+         return target_body
+ 
++    def export_request_state(self) -> dict[str, Any]:
++        """Return what the response leg needs from a finished request leg.
++
++        A request converted in another process hands this back to the process
++        that owns the connection; :meth:`adopt_request_state` installs it on a
++        fresh pipeline.  Everything in it is plain data (it is meant to be
++        pickled once per request, never once per stream event).
++
++        Raises:
++            RuntimeError: If the request leg has not been written.
++        """
++        ctx = self._ctx
++        if ctx is None or not self._request_written:
++            raise RuntimeError("export_request_state() needs a written request.")
++        return {
++            "options": ctx.options,
++            "metadata": ctx.metadata,
++            "warnings": list(ctx.warnings),
++            "ir_request": self._ir_request,
++            "name_map": self._name_map,
++            "mcp_expanded": self._mcp_expanded,
++            "profile": self._profile,
++        }
++
++    def adopt_request_state(self, state: dict[str, Any]) -> None:
++        """Install a request leg that :meth:`export_request_state` produced.
++
++        Leaves this pipeline as :meth:`write_request` would have: the response
++        and stream legs read the same context, name map and IR from it.
++
++        Raises:
++            RuntimeError: If request conversion already started here.
++        """
++        if self._ctx is not None:
++            raise RuntimeError(
++                "request conversion already started on this pipeline instance."
++            )
++        ctx = ConversionContext(
++            image_fetcher=self._image_fetcher, session_key=self._session_key
++        )
++        ctx.options.update(state["options"])
++        ctx.metadata.update(state["metadata"])
++        ctx.warnings.leg = "request"
++        ctx.warnings.converter = self._conversion_label
++        ctx.warnings.log = self._log_warnings
++        ctx.warnings.extend(state["warnings"])
++        self._ctx = ctx
++        self._ir_request = state["ir_request"]
++        self._name_map = state["name_map"]
++        self._mcp_expanded = set(state["mcp_expanded"])
++        self._profile.update(state["profile"])
++        self._request_written = True
++
+     def _write_search_hits(
+         self, ir_request: dict[str, Any], ctx: ConversionContext
+     ) -> None:
+diff --git a/tests/gateway/test_conversion_pool.py b/tests/gateway/test_conversion_pool.py
+new file mode 100644
+index 00000000..233c03ec
+--- /dev/null
++++ b/tests/gateway/test_conversion_pool.py
+@@ -0,0 +1,167 @@
++"""The conversion pool prototype keeps the request leg's output and state.
++
++``export_request_state`` / ``adopt_request_state`` hand a finished request leg
++to a fresh pipeline, and ``ConversionPool`` runs the leg in a worker.  What the
++gateway sends upstream, and what the response leg reads afterwards, must equal
++what an inline conversion produces.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import copy
++import json
++from typing import Any
++
++import pytest
++
++from llm_rosetta import ConversionPipeline
++from llm_rosetta_gateway.proxy import conversion_pool as cp
++
++BODY: dict[str, Any] = {
++    "model": "m",
++    "max_tokens": 64,
++    "system": "be brief",
++    "tools": [
++        {
++            "name": "get weather",  # not a legal Chat Completions name: renamed
++            "description": "d",
++            "input_schema": {"type": "object", "properties": {}},
++        }
++    ],
++    "messages": [
++        {"role": "user", "content": "hi"},
++        {
++            "role": "assistant",
++            "content": [
++                {"type": "tool_use", "id": "t1", "name": "get weather", "input": {}}
++            ],
++        },
++        {
++            "role": "user",
++            "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
++        },
++    ],
++}
++KW: dict[str, Any] = {
++    "source_provider": "messages",
++    "target_provider": "chat_completions",
++    "upstream_model": "m",
++    "log_warnings": False,
++}
++UPSTREAM = {
++    "id": "c1",
++    "object": "chat.completion",
++    "created": 0,
++    "model": "m",
++    "choices": [
++        {
++            "index": 0,
++            "message": {
++                "role": "assistant",
++                "content": None,
++                "tool_calls": [
++                    {
++                        "id": "call_9",
++                        "type": "function",
++                        "function": {"name": "get_weather", "arguments": "{}"},
++                    }
++                ],
++            },
++            "finish_reason": "tool_calls",
++        }
++    ],
++    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
++}
++
++
++def _job(body, wire="pickle"):
++    return {
++        "kw": dict(KW),
++        "body": copy.deepcopy(body),
++        "scope": ("p", "m"),
++        "snapshot": {},
++        "wire": "pickle",
++    }
++
++
++def test_adopted_state_serves_the_response_leg_like_the_inline_one():
++    inline = ConversionPipeline(**KW)
++    target = inline.convert_request(copy.deepcopy(BODY))
++
++    out = cp.convert_job(_job(BODY))
++    adopted = ConversionPipeline(**KW)
++    adopted.adopt_request_state(out["state"])
++
++    assert out["target"] == target
++    assert adopted.tool_name_map == inline.tool_name_map
++    assert adopted.convert_response(copy.deepcopy(UPSTREAM)) == inline.convert_response(
++        copy.deepcopy(UPSTREAM)
++    )
++
++
++def test_a_pipeline_that_adopted_a_request_is_still_one_shot():
++    out = cp.convert_job(_job(BODY))
++    pipeline = ConversionPipeline(**KW)
++    pipeline.adopt_request_state(out["state"])
++    with pytest.raises(RuntimeError):
++        pipeline.adopt_request_state(out["state"])
++
++
++def test_a_conversion_error_comes_back_as_data():
++    bad = copy.deepcopy(BODY)
++    bad["tools"] = [5]
++    out = cp.convert_job(_job(bad))
++    assert "error" in out and "target" not in out
++
++
++@pytest.mark.parametrize("mode", ["thread", "process"])
++@pytest.mark.parametrize("wire", ["pickle", "json"])
++def test_pool_output_equals_inline(mode, wire):
++    expected = ConversionPipeline(**KW).convert_request(copy.deepcopy(BODY))
++
++    async def run():
++        pool = cp.ConversionPool(mode, 2, wire=wire)
++        try:
++            return await pool.convert(_job(BODY), "session-a")
++        finally:
++            pool.shutdown()
++
++    out = asyncio.run(run())
++    assert out is not None
++    assert json.dumps(out["target"], sort_keys=True) == json.dumps(
++        expected, sort_keys=True
++    )
++
++
++def test_a_full_pool_sends_the_caller_inline():
++    async def run():
++        pool = cp.ConversionPool("thread", 1, queue=1)
++        pool._pending[0] = 1  # a job is already running
++        try:
++            return await pool.convert(_job(BODY), None), pool.stats["overflow_inline"]
++        finally:
++            pool.shutdown()
++
++    result, overflow = asyncio.run(run())
++    assert result is None and overflow == 1
++
++
++def test_affinity_pins_a_session_to_one_worker():
++    pool = cp.ConversionPool("thread", 3, affinity=True)
++    try:
++        picks = {pool._pick("s-1") for _ in range(20)}
++        assert len(picks) == 1
++        spread = {pool._pick(None) for _ in range(9)}
++        assert spread == {0, 1, 2}  # no session: idle workers share the jobs
++    finally:
++        pool.shutdown()
++
++
++def test_mcp_declaring_requests_fall_back_to_the_inline_path():
++    body = copy.deepcopy(BODY)
++    body["mcp_servers"] = [{"type": "url", "url": "https://x.example/mcp", "name": "x"}]
++    out = cp.convert_job(_job(body))
++    # Either the converter does not read the field into a group (plain job) or
++    # the worker defers; it must never return a half-resolved MCP request.
++    assert "fallback" in out or "target" in out

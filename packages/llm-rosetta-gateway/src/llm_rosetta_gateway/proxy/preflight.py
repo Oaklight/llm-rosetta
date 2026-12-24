@@ -12,7 +12,10 @@ from llm_rosetta.contracts.usage import read_body_usage
 from ..observability.logging import (
     get_logger,
 )
+from .lifecycle import note_attempt_fact, note_upstream_started
 from ..transport import (
+    LaneAbandonedError,
+    LaneSaturatedError,
     ProviderInfo,
     UpstreamTransport,
 )
@@ -88,12 +91,16 @@ async def _run_preflight(
         preflight_body = _build_preflight_body(target_body, target_provider)
         upstream_url = provider_info.upstream_url(model)
         pinfo = provider_info.with_timeout(_PREFLIGHT_TIMEOUT)
+        note_upstream_started()
         resp = await transport.send(
             pinfo,
             upstream_url,
             preflight_body,
             extra_headers=extra_headers,
         )
+        # Record the response as attempt evidence only.  Preflight did not
+        # acquire the real route's breaker reservation and must not settle it.
+        note_attempt_fact("started")
         if resp.is_error:
             logger.debug("Preflight request failed with status %d", resp.status_code)
             return None
@@ -102,6 +109,14 @@ async def _run_preflight(
         count = _extract_preflight_input_tokens(resp.body, target_provider)
         logger.debug("Preflight input_tokens: %s", count)
         return count
+    except (LaneAbandonedError, LaneSaturatedError):
+        # The lane refused or the client left before any upstream send.
+        # Swallowing either would let the real turn proceed after the host
+        # had already refused or abandoned it.
+        raise
     except Exception:
+        # No established response: preserve possible work as unknown rather
+        # than proving started, and leave route breaker admission untouched.
+        note_attempt_fact("unknown")
         logger.debug("Preflight request error", exc_info=True)
         return None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,15 +13,184 @@ from typing import Any
 from llm_rosetta._vendor.yaml import load as yaml_load
 
 from ...contracts import AUTH_MODULE
-from llm_rosetta.contracts.shim import VendorManifest
+from llm_rosetta.contracts.shim import (
+    GroupChannelPreset,
+    ProviderGroupPreset,
+    VendorManifest,
+)
+from llm_rosetta.model_types import MODEL_TYPES
 from ._fields import _declared_fields, _declares_identity
 from ._limits import parse_model_limits
 from ._sidecars import _load_auth_exchange
 from ._constants import (
+    PROVIDER_GROUP_FILE,
     _CONNECTION_KEYS,
     _IDENTITY_KEYS,
     _MANIFEST_KEYS,
 )
+
+
+_GROUP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_PROVIDER_GROUP_KEYS = frozenset(
+    {"label", "channels", "default_channel", "typed_faces", "model_routes"}
+)
+
+
+def _preset_channels(raw: Any, path: Path) -> list[GroupChannelPreset]:
+    """Validate the preset's ``channels`` map.
+
+    Raises:
+        ValueError: The block is empty, an id is malformed or a shim is
+            missing.
+    """
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(
+            f"{path}: provider_group.channels must declare at least one channel"
+        )
+    channels: list[GroupChannelPreset] = []
+    for channel_id, shim in raw.items():
+        if not isinstance(channel_id, str) or not _GROUP_ID_RE.match(channel_id):
+            raise ValueError(
+                f"{path}: provider_group channel id {channel_id!r} is not valid"
+            )
+        if not isinstance(shim, str) or not shim.strip():
+            raise ValueError(
+                f"{path}: provider_group.channels.{channel_id} must name a shim"
+            )
+        channels.append(GroupChannelPreset(id=channel_id, shim=shim))
+    return channels
+
+
+def _preset_default_channel(
+    raw: Any, channels: list[GroupChannelPreset], path: Path
+) -> str:
+    """The default channel, which must be one of the declared channels."""
+    default = raw if raw is not None else channels[0].id
+    declared = {channel.id for channel in channels}
+    if not isinstance(default, str) or default not in declared:
+        raise ValueError(
+            f"{path}: provider_group.default_channel {default!r} is not one of "
+            "the declared channels"
+        )
+    return default
+
+
+def _preset_faces(raw: Any, path: Path) -> list[tuple[str, str]]:
+    """Validate ``typed_faces``: a non-LLM model type to a shim name."""
+    if raw is None:
+        return []
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: provider_group.typed_faces must be a mapping")
+    faces: list[tuple[str, str]] = []
+    for model_type, shim in raw.items():
+        if model_type not in MODEL_TYPES or model_type == "llm":
+            raise ValueError(
+                f"{path}: provider_group.typed_faces.{model_type} is not a typed "
+                "model type"
+            )
+        if not isinstance(shim, str) or not shim.strip():
+            raise ValueError(
+                f"{path}: provider_group.typed_faces.{model_type} must name a shim"
+            )
+        faces.append((model_type, shim))
+    return faces
+
+
+def _preset_routes(raw: Any, declared: set[str], path: Path) -> list[tuple[str, str]]:
+    """Validate ``model_routes``: an exact model id to a declared channel."""
+    if raw is None:
+        return []
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: provider_group.model_routes must be a mapping")
+    routes: list[tuple[str, str]] = []
+    for model, channel_id in raw.items():
+        if not isinstance(model, str) or not model:
+            raise ValueError(f"{path}: provider_group.model_routes has an empty id")
+        if not isinstance(channel_id, str) or channel_id not in declared:
+            raise ValueError(
+                f"{path}: provider_group.model_routes.{model} names undeclared "
+                f"channel {channel_id!r}"
+            )
+        routes.append((model, channel_id))
+    return routes
+
+
+def _parse_provider_group(
+    raw: Any, path: Path, vendor: str
+) -> ProviderGroupPreset | None:
+    """Read a vendor's ``provider_group:`` preset.
+
+    The block is optional.  Its keys are closed so a typo in a vendor manifest
+    cannot silently drop a channel or a model route; channel ids and model
+    routes are validated against the channels the same block declares.
+
+    Args:
+        raw: The manifest's ``provider_group`` value, or ``None``.
+        path: The manifest path, for error messages.
+        vendor: The vendor id (the manifest directory name).
+
+    Returns:
+        The preset, or ``None`` when the manifest declares none.
+
+    Raises:
+        ValueError: The block is malformed or names an undeclared channel.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: provider_group must be a mapping")
+    unknown = set(raw) - _PROVIDER_GROUP_KEYS
+    if unknown:
+        raise ValueError(
+            f"{path}: provider_group may declare "
+            f"{', '.join(sorted(_PROVIDER_GROUP_KEYS))}; found "
+            f"{', '.join(sorted(unknown))}"
+        )
+    label = raw.get("label", vendor)
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError(f"{path}: provider_group.label must be a non-empty string")
+    channels = _preset_channels(raw.get("channels"), path)
+    declared = {channel.id for channel in channels}
+    return ProviderGroupPreset(
+        vendor=vendor,
+        label=label,
+        channels=tuple(channels),
+        default_channel=_preset_default_channel(
+            raw.get("default_channel"), channels, path
+        ),
+        typed_faces=tuple(_preset_faces(raw.get("typed_faces"), path)),
+        model_routes=tuple(_preset_routes(raw.get("model_routes"), declared, path)),
+    )
+
+
+def _read_provider_group(vendor_dir: Path) -> ProviderGroupPreset | None:
+    """Read the vendor's ``provider_group.yaml`` preset, when it ships one.
+
+    The preset sits in its own file beside the manifest rather than as a key
+    in ``provider.yaml``: a core that predates the preset contract ignores an
+    unrelated file, while an unknown key in the manifest would make it refuse
+    every leaf of the vendor.
+
+    Args:
+        vendor_dir: The vendor root directory.
+
+    Returns:
+        The parsed preset, or ``None`` when the vendor ships none.
+
+    Raises:
+        ValueError: The file is malformed; the keys are closed and every
+            channel and route must name a declared channel.
+    """
+    path = vendor_dir / PROVIDER_GROUP_FILE
+    if not path.is_file():
+        return None
+    with open(path, encoding="utf-8") as f:
+        raw = yaml_load(f.read())
+    if raw is None:
+        # A comment-only file is a declaration with nothing in it; refuse it
+        # like an empty mapping rather than as "no preset".
+        raw = {}
+    return _parse_provider_group(raw, path, vendor_dir.name)
 
 
 def _vendor_manifest(vendor_dir: Path) -> VendorManifest | None:
@@ -103,6 +273,7 @@ def _vendor_manifest(vendor_dir: Path) -> VendorManifest | None:
         fields=_declared_fields(cfg.get("fields"), path),
         quota=dict(quota or {}),
         model_limits=parse_model_limits(cfg.get("model_limits"), str(path)),
+        provider_group=_read_provider_group(vendor_dir),
         **vendor_fields,
     )
 
@@ -241,6 +412,9 @@ class VendorManifestDescription:
             than a manifest.
         schema: The ``vendorManifest`` and ``connection`` definitions of
             ``provider.schema.json``, as ``{"manifest": ..., "connection": ...}``.
+        provider_group: The vendor's group preset, when it declares one.
+        fields: The provider-form inputs the manifest declares (an account
+            email, a workspace), as the panel renders them.
     """
 
     path: Path
@@ -250,6 +424,8 @@ class VendorManifestDescription:
     connection_keys: tuple[str, ...] = _CONNECTION_KEYS
     identity_keys: tuple[str, ...] = _IDENTITY_KEYS
     schema: dict[str, dict[str, Any]] = field(default_factory=dict)
+    provider_group: ProviderGroupPreset | None = None
+    fields: tuple[dict[str, Any], ...] = ()
 
 
 def _read_mapping(path: Path) -> dict[str, Any]:
@@ -341,12 +517,15 @@ def describe_vendor_manifest(
                 effective=dict(effective),
             )
         )
+    declared = _read_mapping(manifest_path)
     return VendorManifestDescription(
         path=manifest_path,
         vendor=manifest.vendor,
         connection=in_force,
         leaves=tuple(leaves),
         schema=_manifest_schema(),
+        provider_group=_read_provider_group(manifest_path.parent),
+        fields=_declared_fields(declared.get("fields"), manifest_path),
     )
 
 

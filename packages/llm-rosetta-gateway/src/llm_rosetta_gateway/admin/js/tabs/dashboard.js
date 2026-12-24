@@ -222,7 +222,7 @@ function renderRequestHistogram(data) {
     const bar = document.createElement('div');
     bar.className = 'hist-bar';
     bar.dataset.idx = String(i);
-    bar.dataset.level = String(_activityLevel(value, max));
+    bar.style.setProperty('--activity-tint', _activityTint(value, max) + '%');
     if (b.errors > 0) bar.classList.add('is-error');
     const tip = _requestBucketLabel(data, b, lastDay) + ' \u2014 ' + t(_tipBodyKey(), {
       count: String(b.count),
@@ -1392,16 +1392,17 @@ function _activityWeekStart(date) {
   return d;
 }
 
-function _activityLevel(value, max) {
-  if (!(value > 0) || !(max > 0)) return 0;
-  // Square-root scaling keeps a heavy-tailed token day from collapsing every
-  // other day into level 0.
-  return Math.min(4, Math.max(1, Math.ceil(4 * Math.sqrt(value / max))));
+// Normalize to the peak of the visible series. Keep nonzero buckets visible
+// without quantizing them into four colors (or compressing the upper range).
+function _activityTint(value, max) {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || value <= 0 || max <= 0) return 0;
+  return 18 + 62 * Math.min(1, value / max);
 }
 
 function _heatmapLegendHtml() {
-  const cells = [0, 1, 2, 3, 4]
-    .map((level) => '<span class="heatmap-cell" data-level="' + level + '"></span>')
+  const cells = [0, 0.25, 0.5, 0.75, 1]
+    .map((ratio) => '<span class="heatmap-cell"' + (ratio > 0
+      ? ' data-active style="--activity-tint:' + _activityTint(ratio, 1) + '%"' : '') + '></span>')
     .join('');
   return '<span class="heatmap-legend"><span>' + esc(t('chart.less')) + '</span>'
     + cells + '<span>' + esc(t('chart.more')) + '</span></span>';
@@ -1464,7 +1465,7 @@ function renderActivityHeatmap() {
     const key = _utcDayKey(d);
     const row = byDay.get(key) || null;
     const value = valueOf(row);
-    if (value > max) max = value;
+    if (key <= todayKey && value > max) max = value;
     cells.push({ key, row, value, future: key > todayKey });
   }
   const dows = [];
@@ -1479,7 +1480,7 @@ function renderActivityHeatmap() {
     if (item.future) {
       return '<span class="heatmap-cell is-future" aria-hidden="true"></span>';
     }
-    const level = _activityLevel(item.value, max);
+    const tint = _activityTint(item.value, max);
     const requests = Number(item.row && item.row.request_count) || 0;
     const tokens = Number(item.row && item.row.total_tokens) || 0;
     const dateLabel = new Date(item.key + 'T00:00:00Z').toLocaleDateString(undefined, {
@@ -1490,7 +1491,8 @@ function renderActivityHeatmap() {
       requests: requests.toLocaleString(),
       tokens: fmtTokens(tokens),
     });
-    return '<span class="heatmap-cell" data-level="' + level + '" title="' + esc(tip)
+    return '<span class="heatmap-cell"' + (tint > 0
+      ? ' data-active style="--activity-tint:' + tint + '%"' : '') + ' title="' + esc(tip)
       + '" aria-label="' + esc(tip) + '"></span>';
   }).join('');
   host.style.setProperty('--heatmap-weeks', String(ACTIVITY_WEEKS));
@@ -2291,7 +2293,7 @@ function renderTokenUsageChart(days) {
     const value = values[i];
     const bar = document.createElement('div');
     bar.className = 'hist-bar';
-    bar.dataset.level = String(_activityLevel(value, max));
+    bar.style.setProperty('--activity-tint', _activityTint(value, max) + '%');
     const tip = t('chart.activityTipTokens', {
       date: d.day,
       requests: (Number(d.request_count) || 0).toLocaleString(),

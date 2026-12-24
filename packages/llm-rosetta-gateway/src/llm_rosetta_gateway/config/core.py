@@ -51,6 +51,7 @@ from .schema import TypedRoute
 from .settings import (
     apply_auth_settings,
     apply_circuit_breaker_settings,
+    apply_connectivity_settings,
     apply_debug_settings,
     apply_extensions_settings,
     apply_rate_limit_settings,
@@ -71,6 +72,7 @@ from .typed import _typed_descriptors, parse_typed_config, reject_retired_sectio
 logger = logging.getLogger("llm-rosetta-gateway")
 
 if TYPE_CHECKING:
+    from ..connectivity.models import ConnectivityConfig
     from ..middleware.request_context import TrustedProxies
     from ..quota.rate_limit import RateLimitPolicy
     from ..shims.shim_sources import ShimSources
@@ -99,12 +101,16 @@ def _compile_provider_groups(
 def _credential_mechanism(pinfo: ProviderInfo, shim_name: str | None) -> Any:
     """What obtains this entry's credential, as a value two entries can compare.
 
-    The shim's ``auth.py`` exchange is identified by the shim that ships it;
-    an argv ``token_command`` by its command.  ``None`` for an entry that does
-    not mint.
+    The shim's ``auth.py`` exchange is identified by its class, not by the
+    leaf that attaches it: a vendor manifest attaches one exchange to every
+    leaf, so two leaves of one vendor are one sign-in even though their shims
+    differ.  Two different exchange classes stay distinct.  An argv
+    ``token_command`` is identified by its command.  ``None`` for an entry
+    that does not mint.
     """
     if pinfo.auth_exchange is not None:
-        return ("auth_exchange", shim_name or type(pinfo.auth_exchange).__name__)
+        cls = type(pinfo.auth_exchange)
+        return ("auth_exchange", cls.__module__, cls.__qualname__)
     command = pinfo.token_command
     if command is None:
         return None
@@ -277,6 +283,7 @@ class GatewayConfig:
     admin_ab_variant: dict[str, float]
     api_keys_db: str | None
     circuit_breaker_registry: Any
+    connectivity: ConnectivityConfig | None
     credential_visible: bool
     data_dir: str | None
     error_dumps_enabled: bool
@@ -337,6 +344,10 @@ class GatewayConfig:
     tool_search_top_k: int
     tool_search_min_relative_score: float
     disabled_extensions: tuple[str, ...]
+    #: Treat a client's read-side EOF as a disconnect while a handler is
+    #: still running (a process lane's queue).  Off would leave a FIN-only
+    #: client holding a slot until the queue deadline.
+    disconnect_on_eof: bool
     self_update: bool
     shims: ShimSources
     socket: str | None
@@ -539,6 +550,7 @@ class GatewayConfig:
         apply_mcp_settings(self, raw.get("mcp"))
         apply_tool_search_settings(self, raw.get("tool_search"))
         apply_extensions_settings(self, raw.get("extensions"))
+        apply_connectivity_settings(self, raw.get("connectivity"))
 
         # An emulated batch spends the interactive pool, so its caps are read
         # here like every other load-time setting: a malformed section fails

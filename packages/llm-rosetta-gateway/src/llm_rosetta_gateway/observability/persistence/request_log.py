@@ -3,17 +3,161 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
 
-from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE
+from llm_rosetta.contracts.usage import DEFAULT_MODEL_TYPE, LEDGER_COLUMNS
+
+from ..._vendor import aiosqlite
 
 from ._common import (
+    _serialised,
     _and,
     _where,
     logger,
 )
 from ._state import _StoreState
+from .group_commit import NO_WRITE
+
+
+_LINK_BATCH = 1000
+
+
+def _json_path(key: str) -> str:
+    """The SQLite JSON path for the top-level object member *key*."""
+    return '$."' + str(key).replace('"', '\\"') + '"'
+
+
+#: The request-log columns, in the order the ``INSERT`` and the ``SELECT`` use.
+#: Both and ``_row_to_dict`` read this one list; the per-column rules below sit
+#: beside it.  A new column is added here, to ``RequestLogEntry`` and in a schema
+#: migration, and the tests fail until it has been given a rule.
+_LOG_COLUMNS = (
+    "id",
+    "timestamp",
+    "model",
+    "source_provider",
+    "target_provider",
+    "is_stream",
+    "status_code",
+    "duration_ms",
+    "error_detail",
+    "api_key_label",
+    "target_provider_name",
+    "client_ip",
+    "profile",
+    "input_tokens",
+    "output_tokens",
+    "total_tokens",
+    "cache_read_tokens",
+    "cache_creation_tokens",
+    "reasoning_tokens",
+    "api_key_bucket",
+    "model_type",
+    "request_id",
+    "ttft_ms",
+    "user_agent",
+    "conversation_id",
+    "upstream_model",
+    "peer_ip",
+    "forwarded_for",
+)
+
+#: Columns a row dict must carry; a missing one is a ``KeyError``, not a NULL.
+_REQUIRED_COLUMNS = frozenset(
+    {
+        "id",
+        "timestamp",
+        "model",
+        "source_provider",
+        "target_provider",
+        "is_stream",
+        "status_code",
+        "duration_ms",
+    }
+)
+
+#: Columns a read leaves out of the dict when the row holds NULL.  Every other
+#: column is returned as ``None`` (``target_provider_name`` and ``user_agent``
+#: among them, as they always were).
+_OMIT_WHEN_NULL = frozenset(
+    {
+        "error_detail",
+        "api_key_label",
+        "client_ip",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cache_read_tokens",
+        "cache_creation_tokens",
+        "reasoning_tokens",
+        "api_key_bucket",
+        "request_id",
+        "ttft_ms",
+        "conversation_id",
+        "upstream_model",
+        "peer_ip",
+        "forwarded_for",
+    }
+)
+
+_INSERT_SQL = (
+    f"INSERT OR IGNORE INTO request_log ({', '.join(_LOG_COLUMNS)}) "
+    f"VALUES ({', '.join('?' for _ in _LOG_COLUMNS)})"
+)
+
+
+def _column_getter(column: str) -> Callable[[dict[str, Any]], Any]:
+    """How a row dict yields *column*'s value for the ``INSERT``."""
+    if column == "is_stream":
+        return lambda e: int(e["is_stream"])
+    if column == "profile":
+        return lambda e: json.dumps(e["profile"]) if e.get("profile") else None
+    if column == "model_type":
+        # Coerced rather than left to the column default: a NULL would fall
+        # out of every model-type breakdown, and a row that no breakdown
+        # counts is a row the report cannot reconcile.
+        return lambda e: e.get("model_type") or DEFAULT_MODEL_TYPE
+    if column in _REQUIRED_COLUMNS:
+        return lambda e: e[column]
+    # Absent when not measured (``ttft_ms`` on a non-stream row, every column
+    # added after a row was written).
+    return lambda e: e.get(column)
+
+
+_INSERT_GETTERS = tuple(_column_getter(c) for c in _LOG_COLUMNS)
+
+
+def _insert_row(entry: dict[str, Any]) -> tuple[Any, ...]:
+    """The ``INSERT`` parameters of one row dict, in ``_LOG_COLUMNS`` order."""
+    return tuple(get(entry) for get in _INSERT_GETTERS)
+
+
+def _json_members(profile: dict[str, Any] | None) -> dict[str, str]:
+    """Each profile key's JSON text; a value that is not JSON is left out.
+
+    A lane's own profile is extension data.  One bad value must cost only its
+    own key: the separate writes the final one replaced let the other parts
+    land when the profile could not.
+    """
+    dumped: dict[str, str] = {}
+    for key, value in (profile or {}).items():
+        try:
+            dumped[key] = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError, OverflowError):
+            logger.debug("finalize_entry: profile key %r is not JSON", key)
+    return dumped
+
+
+def _needs_python_merge(dumped: dict[str, str]) -> bool:
+    """True when SQLite's JSON functions would not match ``dict.update``.
+
+    SQLite's JSON path unescapes backslashes and ``json()`` maps NaN/Infinity
+    to null.
+    """
+    return any("\\" in str(k) or '"' in str(k) for k in dumped) or any(
+        "NaN" in v or "Infinity" in v for v in dumped.values()
+    )
 
 
 class _RequestLogMixin(_StoreState):
@@ -23,99 +167,74 @@ class _RequestLogMixin(_StoreState):
     # Request log
     # ------------------------------------------------------------------
 
-    _LOG_COLUMNS = [
-        "id",
-        "timestamp",
-        "model",
-        "source_provider",
-        "target_provider",
-        "is_stream",
-        "status_code",
-        "duration_ms",
-        "error_detail",
-        "api_key_label",
-        "target_provider_name",
-        "client_ip",
-        "profile",
-        "input_tokens",
-        "output_tokens",
-        "total_tokens",
-        "cache_read_tokens",
-        "cache_creation_tokens",
-        "reasoning_tokens",
-        "api_key_bucket",
-        "model_type",
-        "request_id",
-        "ttft_ms",
-        "user_agent",
-        "conversation_id",
-        "upstream_model",
-        "peer_ip",
-        "forwarded_for",
-    ]
-
     async def insert_log_entries(self, entries: list[dict[str, Any]]) -> None:
-        """Insert request log entries, pruning oldest if over capacity."""
+        """Insert request log entries, pruning oldest if over capacity.
+
+        Returns once the rows are committed.  Concurrent calls share a commit
+        (:class:`~.group_commit.GroupCommit`); a call that finds the writer
+        idle commits by itself.
+        """
         if not entries:
             return
-        await self._conn.executemany(
-            "INSERT OR IGNORE INTO request_log "
-            "(id, timestamp, model, source_provider, target_provider, "
-            "is_stream, status_code, duration_ms, error_detail, api_key_label, "
-            "target_provider_name, client_ip, profile, "
-            "input_tokens, output_tokens, total_tokens, "
-            "cache_read_tokens, cache_creation_tokens, reasoning_tokens, "
-            "api_key_bucket, model_type, request_id, ttft_ms, user_agent, "
-            "conversation_id, upstream_model, peer_ip, forwarded_for) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    e["id"],
-                    e["timestamp"],
-                    e["model"],
-                    e["source_provider"],
-                    e["target_provider"],
-                    int(e["is_stream"]),
-                    e["status_code"],
-                    e["duration_ms"],
-                    e.get("error_detail"),
-                    e.get("api_key_label"),
-                    e.get("target_provider_name"),
-                    e.get("client_ip"),
-                    json.dumps(e["profile"]) if e.get("profile") else None,
-                    e.get("input_tokens"),
-                    e.get("output_tokens"),
-                    e.get("total_tokens"),
-                    e.get("cache_read_tokens"),
-                    e.get("cache_creation_tokens"),
-                    e.get("reasoning_tokens"),
-                    e.get("api_key_bucket"),
-                    # Coerced rather than left to the column default: a NULL
-                    # would fall out of every model-type breakdown, and a row
-                    # that no breakdown counts is a row the report cannot
-                    # reconcile.
-                    e.get("model_type") or DEFAULT_MODEL_TYPE,
-                    e.get("request_id"),
-                    # Absent on a non-stream row and on every row written
-                    # before the column existed.
-                    e.get("ttft_ms"),
-                    e.get("user_agent"),
-                    e.get("conversation_id"),
-                    e.get("upstream_model"),
-                    e.get("peer_ip"),
-                    e.get("forwarded_for"),
-                )
-                for e in entries
-            ],
+        rows = [_insert_row(e) for e in entries]
+
+        async def write(conn: aiosqlite.Connection) -> int:
+            cursor = await conn.executemany(_INSERT_SQL, rows)
+            return cursor.rowcount
+
+        await self._group.run(
+            write, lambda inserted: self._note_success_rows(entries, inserted)
         )
-        await self._conn.commit()
         if self._tracker.note_insert("request_log", len(entries)):
             await self._prune()
-        elif (
-            await self.count_success_entries(include_hidden=True)
-            > self._retention.success_max
-        ):
+        elif await self._over_success_cap():
+            # The cache only decides *whether* to prune; the prune recounts, so
+            # a stale cache (rows deleted by another process) cannot make it
+            # delete rows that are within the cap.
             await self._prune()
+
+    def _note_success_rows(
+        self, entries: list[dict[str, Any]], inserted: int | None
+    ) -> None:
+        """Advance the cached success count by the rows an insert really added.
+
+        ``INSERT OR IGNORE`` skips a duplicate id, so the batch only counts when
+        every row landed; otherwise the cache is dropped and the next check
+        recounts.  An unknown count (``None``) is never advanced.
+        """
+        if self._success_count is None:
+            return
+        if inserted != len(entries):
+            self._success_count = None
+            return
+        self._success_count += sum(1 for e in entries if e["status_code"] < 400)
+
+    async def _over_success_cap(self) -> bool:
+        """True when the successful rows (hidden ones included) exceed the cap.
+
+        The count is kept in memory between checks: a ``COUNT(*)`` per insert
+        scans the whole table, and every insert on the request path paid it.
+        The cache is exact for this connection's own inserts and is dropped by
+        every path that deletes request-log rows (:meth:`_forget_success_count`),
+        so the next check recounts.  A change this process did not see would
+        only delay the next prune to the amortised one in
+        :class:`~..retention.RetentionTracker`, which always recounts.
+        """
+        if self._success_count is None:
+            commits = self._group.commits
+            count = await self.count_success_entries(include_hidden=True)
+            # A batch that committed during the count was skipped by the
+            # after-commit callback (the cache was None); keep the cache
+            # unset so the next check recounts instead of storing a low count.
+            if self._group.commits == commits and self._success_count is None:
+                self._success_count = count
+            else:
+                return count > self._retention.success_max
+        return self._success_count > self._retention.success_max
+
+    def _forget_success_count(self) -> None:
+        """Drop the cached success count; call after rows were deleted."""
+        self._success_count = None
 
     async def query_log_entries(
         self,
@@ -197,13 +316,13 @@ class _RequestLogMixin(_StoreState):
         if where_clauses:
             where_sql = "WHERE " + " AND ".join(where_clauses)
 
-        count_row = await self._conn.execute_fetchone(
+        count_row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log {where_sql}", params
         )
         total = count_row[0] if count_row else 0
 
-        rows = await self._conn.execute_fetchall(
-            f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log {where_sql} "
+        rows = await self._rconn().execute_fetchall(
+            f"SELECT {', '.join(_LOG_COLUMNS)} FROM request_log {where_sql} "
             f"ORDER BY timestamp DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
@@ -220,8 +339,8 @@ class _RequestLogMixin(_StoreState):
         lookups (not called in hot paths).
         """
         vis_sql, vis_params = self._visible("request_log")
-        row = await self._conn.execute_fetchone(
-            f"SELECT {', '.join(self._LOG_COLUMNS)} FROM request_log "
+        row = await self._rconn().execute_fetchone(
+            f"SELECT {', '.join(_LOG_COLUMNS)} FROM request_log "
             f"WHERE id = ?{_and(vis_sql)}",
             (entry_id, *vis_params),
         )
@@ -229,7 +348,7 @@ class _RequestLogMixin(_StoreState):
             return None
         d = self._row_to_dict(row)
         offset_vis, offset_params = self._visible("request_log", since=d["timestamp"])
-        offset_row = await self._conn.execute_fetchone(
+        offset_row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE timestamp > ?{_and(offset_vis)}",
             (d["timestamp"], *offset_params),
         )
@@ -278,7 +397,7 @@ class _RequestLogMixin(_StoreState):
                 return 0
             dump_bound = " AND rowid > ?"
             params += (int(since_rowid),)
-        unmatched = await self._conn.execute_fetchall(
+        unmatched = await self._rconn().execute_fetchall(
             "SELECT id, timestamp, model, status_code, source_provider, target_provider "
             "FROM error_dumps "
             "WHERE (request_log_id IS NULL OR request_log_id = '')"
@@ -288,7 +407,10 @@ class _RequestLogMixin(_StoreState):
         )
         if not unmatched:
             return 0
-        updated = 0
+        # The matching is a long read-only scan, one query per dump; the write
+        # lock is taken only to apply the links it found, so it never stands
+        # between the request path and the log for the length of the scan.
+        links: list[tuple[str, str]] = []
         for dump_id, ts, dump_model, status, source, target in unmatched:
             if not ts:
                 continue
@@ -298,7 +420,7 @@ class _RequestLogMixin(_StoreState):
                     candidate_models.append(alias)
             row = None
             for m in candidate_models:
-                row = await self._conn.execute_fetchone(
+                row = await self._rconn().execute_fetchone(
                     "SELECT id FROM request_log "
                     "WHERE source_provider = ? AND target_provider = ? "
                     "AND status_code = ? AND model = ? "
@@ -313,7 +435,7 @@ class _RequestLogMixin(_StoreState):
             if not row and dump_model:
                 # Fallback: match without model constraint. May mis-link if
                 # two different models error with the same status in the window.
-                row = await self._conn.execute_fetchone(
+                row = await self._rconn().execute_fetchone(
                     "SELECT id FROM request_log "
                     "WHERE source_provider = ? AND target_provider = ? "
                     "AND status_code = ? "
@@ -324,19 +446,20 @@ class _RequestLogMixin(_StoreState):
                     (source, target, status, ts, window_seconds, *log_params, ts),
                 )
             if row:
-                await self._conn.execute(
+                links.append((row[0], dump_id))
+        for start in range(0, len(links), _LINK_BATCH):
+            async with self._txn_lock:
+                await self._conn.executemany(
                     "UPDATE error_dumps SET request_log_id = ? WHERE id = ?",
-                    (row[0], dump_id),
+                    links[start : start + _LINK_BATCH],
                 )
-                updated += 1
-        if updated:
-            await self._conn.commit()
-        return updated
+                await self._conn.commit()
+        return len(links)
 
     async def get_api_key_labels(self) -> list[str]:
         """Return distinct API key labels seen in request logs."""
         vis_sql, vis_params = self._visible("request_log")
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT DISTINCT api_key_label FROM request_log "
             "WHERE api_key_label IS NOT NULL AND api_key_label != ''"
             f"{_and(vis_sql)} ORDER BY api_key_label",
@@ -359,7 +482,9 @@ class _RequestLogMixin(_StoreState):
             "SELECT model, source_provider, target_provider, "
             "target_provider_name, is_stream, status_code, "
             "input_tokens, output_tokens, total_tokens, "
-            "cache_read_tokens, cache_creation_tokens, reasoning_tokens "
+            "cache_read_tokens, cache_creation_tokens, reasoning_tokens, "
+            "CASE WHEN status_code IN (499, 503) OR status_code >= 500 "
+            "THEN profile END AS profile "
             f"FROM request_log{_where(vis_sql)}",
             vis_params,
         )
@@ -381,6 +506,7 @@ class _RequestLogMixin(_StoreState):
                     "cache_read_tokens": r[9],
                     "cache_creation_tokens": r[10],
                     "reasoning_tokens": r[11],
+                    "profile": r[12],
                 }
 
     async def count_log_entries(self, *, include_hidden: bool = False) -> int:
@@ -394,7 +520,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log{_where(vis_sql)}", vis_params
         )
         return row[0] if row else 0
@@ -404,7 +530,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE status_code < 400{_and(vis_sql)}",
             vis_params,
         )
@@ -415,7 +541,7 @@ class _RequestLogMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("request_log")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM request_log WHERE status_code >= 400{_and(vis_sql)}",
             vis_params,
         )
@@ -439,7 +565,7 @@ class _RequestLogMixin(_StoreState):
             absent, not zero.
         """
         vis_sql, vis_params = self._visible("request_log", since=since)
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT model, COUNT(*), MAX(timestamp) FROM request_log "
             f"WHERE timestamp >= ?{_and(vis_sql)} GROUP BY model",
             [since, *vis_params],
@@ -467,64 +593,156 @@ class _RequestLogMixin(_StoreState):
                 sizes[key] = 0
         return sizes
 
+    @_serialised
     async def clear_log(self) -> None:
         """Delete all request log entries."""
         await self._conn.execute("DELETE FROM request_log")
         await self._conn.commit()
+        self._forget_success_count()
 
-    async def update_entry_ttft(self, entry_id: str, ttft_ms: float) -> None:
-        """Record time-to-first-token on an existing log entry.
+    async def finalize_entry(
+        self,
+        entry_id: str,
+        *,
+        profile: dict[str, Any] | None = None,
+        ttft_ms: float | None = None,
+        usage: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Write back what only the response body knows, in one statement.
 
-        The row is written when the handler returns, before the response body
-        runs, so a stream's first chunk arrives afterwards.
+        The row is written when the handler returns, before a stream's body
+        runs; the first-chunk time, the token usage and the stream metrics
+        arrive afterwards.  They used to be three ``UPDATE`` + ``commit``
+        units; one statement is one commit, so a hard kill leaves the row with
+        all three or none of them.  A profile key that is not JSON is dropped
+        on its own; it does not cost the other parts.
+
+        Each part is optional and leaves its columns alone when absent:
+
+        * *profile* is merged key by key into the stored profile JSON (a
+          missing or non-object profile starts from ``{}``).
+        * *ttft_ms* sets the ``ttft_ms`` column.
+        * *usage* sets all six usage columns, so a column it does not name
+          becomes ``NULL`` (the value a first write would have given it).
 
         Args:
             entry_id: The log entry ID to update.
+            profile: Profile keys to merge.
             ttft_ms: Milliseconds from the upstream request to its first
                 stream chunk.
+            usage: Ledger columns from ``usage_columns``.
         """
-        await self._conn.execute(
-            "UPDATE request_log SET ttft_ms = ? WHERE id = ?",
-            (float(ttft_ms), entry_id),
-        )
-        await self._conn.commit()
+        sets: list[str] = []
+        params: list[Any] = []
+        if ttft_ms is not None:
+            sets.append("ttft_ms = ?")
+            params.append(float(ttft_ms))
+        if usage is not None:
+            for column in LEDGER_COLUMNS:
+                sets.append(f"{column} = ?")
+                params.append(usage.get(column))
+        dumped = _json_members(profile)
+        profile = {key: profile[key] for key in dumped} if profile else None
+        if not profile and not sets:
+            return
+
+        async def write(conn: aiosqlite.Connection) -> bool:
+            in_sql = bool(profile) and not _needs_python_merge(dumped)
+            while True:
+                row_sets, row_params = list(sets), list(params)
+                if profile:
+                    part = await self._profile_assignment(
+                        entry_id, profile, dumped, in_sql=in_sql
+                    )
+                    if part is None:
+                        logger.debug("finalize_entry: entry %s not found", entry_id)
+                        return NO_WRITE
+                    row_sets.append(part[0])
+                    row_params.extend(part[1])
+                try:
+                    cur = await conn.execute(
+                        f"UPDATE request_log SET {', '.join(row_sets)} WHERE id = ?",  # noqa: S608
+                        (*row_params, entry_id),
+                    )
+                except aiosqlite.OperationalError as exc:
+                    if in_sql and "json" in str(exc).lower():
+                        # An SQLite build without the JSON functions.
+                        in_sql = False
+                        continue
+                    raise
+                break
+            if cur.rowcount == 0:
+                logger.debug("finalize_entry: entry %s not found", entry_id)
+                return NO_WRITE
+            return True
+
+        await self._group.run(write)
+
+    async def _profile_assignment(
+        self,
+        entry_id: str,
+        profile: dict[str, Any],
+        dumped: dict[str, str],
+        *,
+        in_sql: bool,
+    ) -> tuple[str, list[Any]] | None:
+        """The ``SET`` fragment that merges *profile* into the stored profile.
+
+        Merged inside SQLite when it can be, which is the key-by-key replace
+        ``dict.update`` does without reading the row back; a missing or
+        unusable (non-object) stored profile starts from ``{}``.  ``None``
+        when the Python merge finds no such row.
+        """
+        if in_sql:
+            pairs = ", ".join("?, json(?)" for _ in dumped)
+            params: list[Any] = []
+            for key, text in dumped.items():
+                params.append(_json_path(key))
+                params.append(text)
+            return (
+                "profile = json_set("
+                "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
+                f"THEN profile ELSE '{{}}' END, {pairs})",
+                params,
+            )
+        merged = await self._merged_profile(entry_id, profile)
+        if merged is None:
+            return None
+        return "profile = ?", [merged]
 
     async def update_entry_profile(
         self, entry_id: str, profile_update: dict[str, Any]
     ) -> None:
-        """Merge additional profile data into an existing log entry.
+        """Merge additional profile data into an existing log entry."""
+        await self.finalize_entry(entry_id, profile=profile_update)
 
-        Reads the current profile JSON, merges *profile_update* on top,
-        and writes it back.  Used by the streaming path to write back
-        stream metrics after the stream completes.
+    async def _merged_profile(
+        self, entry_id: str, profile_update: dict[str, Any]
+    ) -> str | None:
+        """The stored profile with *profile_update* on top, as JSON text.
 
-        Args:
-            entry_id: The log entry ID to update.
-            profile_update: Profile keys to merge.
+        ``None`` when the row does not exist.
         """
         row = await self._conn.execute_fetchone(
             "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
         )
         if row is None:
-            logger.debug("update_entry_profile: entry %s not found", entry_id)
-            return
+            return None
         existing: dict[str, Any] = {}
         if row[0]:
             try:
-                existing = json.loads(row[0])
+                loaded = json.loads(row[0])
+                if isinstance(loaded, dict):
+                    existing = loaded
             except (json.JSONDecodeError, TypeError):
                 pass
         existing.update(profile_update)
-        await self._conn.execute(
-            "UPDATE request_log SET profile = ? WHERE id = ?",
-            (json.dumps(existing, ensure_ascii=False), entry_id),
-        )
-        await self._conn.commit()
+        return json.dumps(existing, ensure_ascii=False)
 
     @classmethod
     def _row_to_dict(cls, row: tuple[Any, ...]) -> dict[str, Any]:
         d: dict[str, Any] = {}
-        for col, val in zip(cls._LOG_COLUMNS, row):
+        for col, val in zip(_LOG_COLUMNS, row):
             if col == "is_stream":
                 d[col] = bool(val)
             elif col == "profile":
@@ -534,29 +752,8 @@ class _RequestLogMixin(_StoreState):
                     except (json.JSONDecodeError, TypeError):
                         d[col] = None
                 # omit if None (match old behavior for optional fields)
-            elif (
-                col
-                in (
-                    "error_detail",
-                    "api_key_label",
-                    "client_ip",
-                    "input_tokens",
-                    "output_tokens",
-                    "total_tokens",
-                    "cache_read_tokens",
-                    "cache_creation_tokens",
-                    "reasoning_tokens",
-                    "api_key_bucket",
-                    "request_id",
-                    "ttft_ms",
-                    "conversation_id",
-                    "upstream_model",
-                    "peer_ip",
-                    "forwarded_for",
-                )
-                and val is None
-            ):
-                continue  # omit None optional fields (match old behavior)
+            elif col in _OMIT_WHEN_NULL and val is None:
+                continue
             else:
                 d[col] = val
         return d

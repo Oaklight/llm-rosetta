@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.8.0"
+# version = "0.8.3"
 # deps = []
 # tier = "subsystem"
 # category = "network"
@@ -913,6 +913,7 @@ class StreamingResponse:
         "_async_writer",
         "_async_timeout",
         "_is_chunked",
+        "_expect_body",
         "_content_length",
         "_bytes_remaining",
         "_sync_received",
@@ -935,6 +936,7 @@ class StreamingResponse:
     _async_writer: asyncio.StreamWriter | None
     _async_timeout: float | None
     _is_chunked: bool
+    _expect_body: bool
     _content_length: int | None
     _bytes_remaining: int | None
     _sync_received: int
@@ -963,6 +965,7 @@ class StreamingResponse:
         expect_body: bool = True,
     ) -> "StreamingResponse":
         obj = object.__new__(cls)
+        obj._closed = True
         obj.status_code = status_code
         obj.headers = headers
         obj.url = url
@@ -975,13 +978,13 @@ class StreamingResponse:
         obj._async_reader = None
         obj._async_writer = None
         obj._async_timeout = None
-        chunked = "chunked" in headers.get("transfer-encoding", "").lower()
+        obj._expect_body = expect_body
+        chunked = (
+            expect_body and "chunked" in headers.get("transfer-encoding", "").lower()
+        )
         content_length = None
-        if expect_body and not chunked and headers.get("content-length") is not None:
-            try:
-                content_length = int(headers["content-length"])
-            except ValueError:
-                content_length = None
+        if expect_body and not chunked:
+            content_length = _parse_content_length(headers)
         obj._is_chunked = chunked
         obj._content_length = content_length
         obj._bytes_remaining = content_length
@@ -1012,6 +1015,7 @@ class StreamingResponse:
         expect_body: bool = True,
     ) -> "StreamingResponse":
         obj = object.__new__(cls)
+        obj._closed = True
         obj.status_code = status_code
         obj.headers = headers
         obj.url = url
@@ -1024,8 +1028,10 @@ class StreamingResponse:
         obj._async_reader = reader
         obj._async_writer = writer
         obj._async_timeout = timeout
+        obj._expect_body = expect_body
         if not expect_body:
             content_length = None
+            is_chunked = False
         obj._is_chunked = is_chunked
         obj._content_length = content_length
         obj._bytes_remaining = content_length
@@ -1108,6 +1114,9 @@ class StreamingResponse:
         """
         if self._sync_resp is None:
             raise RuntimeError("iter_bytes() on async response")
+        if not getattr(self, "_expect_body", True):
+            self._fire_body_complete()
+            return
         read1 = getattr(self._sync_resp, "read1", None)
         try:
             while True:
@@ -1180,6 +1189,8 @@ class StreamingResponse:
 
     async def _select_raw_iterator(self, chunk_size: int) -> AsyncIterator[bytes]:
         """Select and yield from the appropriate raw byte iterator."""
+        if not getattr(self, "_expect_body", True):
+            return
         if self._is_chunked:
             async for chunk in self._aiter_chunked():
                 yield chunk
@@ -1225,30 +1236,9 @@ class StreamingResponse:
     async def _aiter_chunked(self) -> AsyncIterator[bytes]:
         """Decode chunked transfer encoding from async reader."""
         assert self._async_reader is not None  # guaranteed by aiter_bytes guard
-        reader = self._async_reader
-        timeout = self._async_timeout
-        while True:
-            size_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
-            size_str = size_line.decode("latin-1").split(";")[0].strip()
-            if not size_str:
-                break
-            try:
-                chunk_size = int(size_str, 16)
-            except ValueError:
-                preview = size_str[:100]
-                raise HttpConnectionError(
-                    f"Invalid chunked encoding: expected hex chunk size, "
-                    f"got {preview!r} (upstream may have injected an error mid-stream)"
-                ) from None
-            if chunk_size == 0:
-                await asyncio.wait_for(
-                    reader.readline(), timeout=timeout
-                )  # trailing \r\n
-                break
-            data = await asyncio.wait_for(
-                reader.readexactly(chunk_size), timeout=timeout
-            )
-            await asyncio.wait_for(reader.readline(), timeout=timeout)  # trailing \r\n
+        async for data in _aiter_chunked_frames(
+            self._async_reader, self._async_timeout
+        ):
             yield data
 
     async def aiter_lines(self) -> AsyncIterator[str]:
@@ -2959,6 +2949,35 @@ def _sync_read_capped(
     return b"".join(chunks)
 
 
+def _sync_buffered_body(
+    resp: http.client.HTTPResponse,
+    resp_headers: dict[str, str],
+    method: str,
+    status: int,
+    url: str,
+    max_response_size: int | None,
+) -> bytes:
+    """Read a sync response body, applying bodyless and framing rules."""
+    if not _response_has_body(method, status):
+        return b""
+    te = resp_headers.get("transfer-encoding", "")
+    if "chunked" not in te.lower():
+        _parse_content_length(resp_headers)
+    return _sync_read_capped(resp, url, max_response_size)
+
+
+def _sync_discard_body(
+    resp: http.client.HTTPResponse,
+    resp_headers: dict[str, str],
+    method: str,
+    status: int,
+    url: str,
+    max_response_size: int | None,
+) -> None:
+    """Consume a sync retry/redirect body, honoring bodyless semantics."""
+    _sync_buffered_body(resp, resp_headers, method, status, url, max_response_size)
+
+
 def _build_sync_response(
     status: int,
     resp_headers: dict[str, str],
@@ -2981,6 +3000,7 @@ def _build_sync_response(
         (response, close_conn) -- close_conn is False when streaming.
     """
     content_encoding = resp_headers.get("content-encoding", "")
+    expect_body = _response_has_body(method, status)
     if stream:
         return StreamingResponse._from_sync(
             status,
@@ -2995,12 +3015,14 @@ def _build_sync_response(
             expect_body=_response_has_body(method, status),
         ), False
 
-    resp_body = _sync_read_capped(resp, url, max_response_size)
+    resp_body = _sync_buffered_body(
+        resp, resp_headers, method, status, url, max_response_size
+    )
     _emit_timing(on_timing, timing_start, "body_complete")
     # HEAD, 204 and 304 have no body; a Content-Encoding header describes the
     # representation, not bytes that are present, so decompressing would
     # report a truncated stream.
-    if content_encoding and _response_has_body(method, status):
+    if content_encoding and expect_body:
         resp_body = _decompress_body(
             resp_body,
             content_encoding,
@@ -3211,7 +3233,14 @@ def _sync_request(
                 status = resp.status
 
                 if follow_redirects and _is_redirect(status, resp_headers):
-                    _sync_read_capped(resp, url, max_response_size)
+                    _sync_discard_body(
+                        resp,
+                        resp_headers,
+                        method,
+                        status,
+                        url,
+                        max_response_size,
+                    )
                     completed = True
                     url, method, body = _compute_redirect(
                         status,
@@ -3234,7 +3263,14 @@ def _sync_request(
                 if _should_attempt_digest(
                     auth_obj, status, resp_headers, _digest_attempted, same_origin
                 ):
-                    _sync_read_capped(resp, url, max_response_size)
+                    _sync_discard_body(
+                        resp,
+                        resp_headers,
+                        method,
+                        status,
+                        url,
+                        max_response_size,
+                    )
                     www_auth = resp_headers["www-authenticate"]
                     req_headers.update(
                         auth_obj.auth_headers_from_challenge(method, path, www_auth)
@@ -3336,39 +3372,96 @@ async def _async_read_response_headers(
     return status_code, headers, raw_set_cookies, version
 
 
+async def _aiter_chunked_frames(
+    reader: asyncio.StreamReader,
+    timeout: float | None,
+    *,
+    url: str = "",
+    max_size: int | None = None,
+) -> AsyncIterator[bytes]:
+    """Yield validated chunks of an HTTP chunked body.
+
+    Consumes chunk-size lines, payloads, CRLF terminators, trailer fields and
+    the final blank line. A missing terminator, EOF before the terminal chunk
+    or blank line, malformed size/trailer syntax, and negative sizes raise
+    ``HttpConnectionError``. With *max_size*, a chunk that would push the
+    accumulated body over the limit is refused before its payload is read.
+    """
+    received = 0
+    while True:
+        size_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+        if not size_line:
+            raise HttpConnectionError("Truncated chunked response body")
+        if not size_line.endswith((b"\r\n", b"\n")):
+            raise HttpConnectionError("Invalid chunked encoding")
+        size_str = size_line.decode("latin-1").split(";")[0].strip()
+        try:
+            chunk_size = int(size_str, 16)
+        except ValueError:
+            preview = size_str[:100]
+            raise HttpConnectionError(
+                f"Invalid chunked encoding: expected hex chunk size, "
+                f"got {preview!r} (upstream may have injected an error mid-stream)"
+            ) from None
+        if chunk_size < 0:
+            raise HttpConnectionError("Invalid chunked encoding")
+        if chunk_size == 0:
+            while True:
+                line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+                if not line:
+                    raise HttpConnectionError("Truncated chunked response body")
+                if line in (b"\r\n", b"\n"):
+                    return
+                if not line.endswith((b"\r\n", b"\n")):
+                    raise HttpConnectionError("Invalid chunked encoding")
+                if b":" not in line:
+                    raise HttpConnectionError("Invalid chunked encoding")
+        if max_size is not None and received + chunk_size > max_size:
+            raise ResponseTooLargeError(url, max_size, received=received + chunk_size)
+        try:
+            data = await asyncio.wait_for(
+                reader.readexactly(chunk_size), timeout=timeout
+            )
+        except asyncio.IncompleteReadError:
+            raise HttpConnectionError("Truncated chunked response body") from None
+        terminator = await asyncio.wait_for(reader.readline(), timeout=timeout)
+        if terminator not in (b"\r\n", b"\n"):
+            raise HttpConnectionError("Invalid chunked encoding")
+        received += len(data)
+        yield data
+
+
 async def _async_read_chunked_body(
     reader: asyncio.StreamReader,
-    timeout: float,
+    timeout: float | None,
     *,
     url: str = "",
     max_size: int | None = None,
 ) -> bytes:
-    """Read a chunked transfer-encoded body from an asyncio StreamReader.
-
-    With *max_size*, a chunk that would push the accumulated body over the
-    limit is refused before its payload is read.
-
-    Raises:
-        ResponseTooLargeError: If the body exceeds *max_size*.
-    """
+    """Read a chunked transfer-encoded body from an asyncio StreamReader."""
     parts: list[bytes] = []
-    received = 0
-    while True:
-        size_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
-        size_str = size_line.decode("latin-1").split(";")[0].strip()
-        if not size_str:
-            break
-        chunk_size = int(size_str, 16)
-        if chunk_size == 0:
-            await asyncio.wait_for(reader.readline(), timeout=timeout)  # trailing \r\n
-            break
-        if max_size is not None and received + chunk_size > max_size:
-            raise ResponseTooLargeError(url, max_size, received=received + chunk_size)
-        data = await asyncio.wait_for(reader.readexactly(chunk_size), timeout=timeout)
-        await asyncio.wait_for(reader.readline(), timeout=timeout)  # trailing \r\n
-        received += len(data)
+    async for data in _aiter_chunked_frames(
+        reader, timeout, url=url, max_size=max_size
+    ):
         parts.append(data)
     return b"".join(parts)
+
+
+def _parse_content_length(headers: dict[str, str]) -> int | None:
+    """Parse a response Content-Length or raise HttpConnectionError.
+
+    Accepts only a non-empty ASCII decimal integer. Negative, signed,
+    whitespace-padded internally, or non-numeric values are rejected the
+    same way in buffered and streaming sync/async paths. Absence returns
+    ``None``.
+    """
+    raw = headers.get("content-length")
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    if not value or not value.isascii() or not value.isdigit():
+        raise HttpConnectionError("Invalid Content-Length")
+    return int(value)
 
 
 async def _async_read_body(
@@ -3395,14 +3488,18 @@ async def _async_read_body(
             reader, timeout, url=url, max_size=max_size
         )
 
-    cl = headers.get("content-length")
-    if cl is not None:
-        length = int(cl)
+    length = _parse_content_length(headers)
+    if length is not None:
         if max_size is not None and length > max_size:
             raise ResponseTooLargeError(url, max_size, declared=length)
         if length == 0:
             return b""
-        return await asyncio.wait_for(reader.readexactly(length), timeout=timeout)
+        try:
+            return await asyncio.wait_for(reader.readexactly(length), timeout=timeout)
+        except asyncio.IncompleteReadError:
+            raise HttpConnectionError(
+                "Response body ended before Content-Length"
+            ) from None
 
     if max_size is None:
         # No Content-Length, no chunked -- read until EOF
@@ -3875,10 +3972,12 @@ def _build_async_streaming_response(
 ) -> StreamingResponse:
     """Build an async StreamingResponse from response metadata."""
     content_encoding = resp_headers.get("content-encoding", "")
+    expect_body = _response_has_body(method, status)
     te = resp_headers.get("transfer-encoding", "")
-    is_chunked = te.lower() == "chunked"
-    cl = resp_headers.get("content-length")
-    content_length = int(cl) if cl else None
+    is_chunked = expect_body and te.lower() == "chunked"
+    content_length = None
+    if expect_body and not is_chunked:
+        content_length = _parse_content_length(resp_headers)
     return StreamingResponse._from_async(
         status,
         resp_headers,
@@ -3892,7 +3991,58 @@ def _build_async_streaming_response(
         raw_set_cookies=raw_set_cookies,
         on_timing=on_timing,
         timing_start=timing_start,
-        expect_body=_response_has_body(method, status),
+        expect_body=expect_body,
+    )
+
+
+async def _async_buffered_body(
+    reader: asyncio.StreamReader,
+    resp_headers: dict[str, str],
+    timeout: float,
+    method: str,
+    status: int,
+    url: str,
+    max_response_size: int | None,
+) -> bytes:
+    """Read and decompress a buffered async response body when present."""
+    if not _response_has_body(method, status):
+        return b""
+    body = await _async_read_body(
+        reader,
+        resp_headers,
+        timeout,
+        url=url,
+        max_size=max_response_size,
+    )
+    content_encoding = resp_headers.get("content-encoding", "")
+    if content_encoding:
+        body = _decompress_body(
+            body,
+            content_encoding,
+            max_size=max_response_size,
+            url=url,
+        )
+    return body
+
+
+async def _async_discard_body(
+    reader: asyncio.StreamReader,
+    resp_headers: dict[str, str],
+    timeout: float,
+    method: str,
+    status: int,
+    url: str,
+    max_response_size: int | None,
+) -> None:
+    """Consume a redirect/auth response body, honoring bodyless semantics."""
+    if not _response_has_body(method, status):
+        return
+    await _async_read_body(
+        reader,
+        resp_headers,
+        timeout,
+        url=url,
+        max_size=max_response_size,
     )
 
 
@@ -4051,12 +4201,14 @@ async def _async_request(
             accumulated_set_cookies.extend(iter_set_cookies)
 
             if follow_redirects and _is_redirect(status, resp_headers):
-                await _async_read_body(
+                await _async_discard_body(
                     reader,
                     resp_headers,
                     timeout,
-                    url=url,
-                    max_size=max_response_size,
+                    method,
+                    status,
+                    url,
+                    max_response_size,
                 )
                 completed = True
                 url, method, body = _compute_redirect(
@@ -4080,12 +4232,14 @@ async def _async_request(
             if _should_attempt_digest(
                 auth_obj, status, resp_headers, _digest_attempted, same_origin
             ):
-                await _async_read_body(
+                await _async_discard_body(
                     reader,
                     resp_headers,
                     timeout,
-                    url=url,
-                    max_size=max_response_size,
+                    method,
+                    status,
+                    url,
+                    max_response_size,
                 )
                 www_auth = resp_headers["www-authenticate"]
                 req_headers.update(
@@ -4098,8 +4252,7 @@ async def _async_request(
                 continue
 
             if stream:
-                close_writer = False
-                return _build_async_streaming_response(
+                streaming_response = _build_async_streaming_response(
                     status,
                     resp_headers,
                     url,
@@ -4111,24 +4264,19 @@ async def _async_request(
                     on_timing=on_timing,
                     timing_start=timing_start,
                 )
+                close_writer = False
+                return streaming_response
 
-            content_encoding = resp_headers.get("content-encoding", "")
-            has_body = _response_has_body(method, status)
-            resp_body = await _async_read_body(
+            resp_body = await _async_buffered_body(
                 reader,
                 resp_headers,
                 timeout,
-                url=url,
-                max_size=max_response_size if has_body else None,
+                method,
+                status,
+                url,
+                max_response_size,
             )
             _emit_timing(on_timing, timing_start, "body_complete")
-            if content_encoding and has_body:
-                resp_body = _decompress_body(
-                    resp_body,
-                    content_encoding,
-                    max_size=max_response_size,
-                    url=url,
-                )
             completed = True
             return Response(
                 status,

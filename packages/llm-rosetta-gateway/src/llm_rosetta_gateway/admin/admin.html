@@ -165,6 +165,7 @@
             <button class="btn btn-sm" id="viewListBtn" onclick="setProviderView('list')" data-i18n-title="label.listView" title="List view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
           </div>
           <button class="btn btn-primary btn-sm" onclick="openShimsForAdd()" data-i18n="btn.addProvider">+ Add Provider</button>
+          <button class="btn btn-sm" id="providerRegisterBtn" onclick="openVendorRegistration()" data-i18n="vendorGroup.register">Register vendor</button>
           <button class="btn btn-sm" onclick="startBlankProvider()" data-i18n="btn.blankProvider">Start from scratch</button>
           <span id="freeProviderHost" style="display:contents">
             <button class="btn btn-sm" id="freeProviderBtn" aria-haspopup="true" aria-expanded="false" onclick="toggleMoreMenu(this)">+ <span data-i18n="free.add">Free resource</span> &#9662;</button>
@@ -1138,6 +1139,7 @@
       <button type="button" class="settings-nav-btn is-active" role="tab" id="settingsNav-appearance" aria-selected="true" aria-controls="settingsPane-appearance" data-pane="appearance" onclick="setSettingsPane('appearance')" data-i18n="settings.nav.appearance">Appearance</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-behavior" aria-selected="false" aria-controls="settingsPane-behavior" data-pane="behavior" onclick="setSettingsPane('behavior')" data-i18n="settings.nav.behavior">Behavior</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-mcp" aria-selected="false" aria-controls="settingsPane-mcp" data-pane="mcp" onclick="setSettingsPane('mcp')" data-i18n="settings.nav.mcp">MCP tools</button>
+      <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-connectivity" aria-selected="false" aria-controls="settingsPane-connectivity" data-pane="connectivity" onclick="setSettingsPane('connectivity')" data-i18n="settings.nav.connectivity">Connectivity</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-rateLimit" aria-selected="false" aria-controls="settingsPane-rateLimit" data-pane="rateLimit" onclick="setSettingsPane('rateLimit')" data-i18n="settings.nav.rateLimit">Rate limiting</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-retention" aria-selected="false" aria-controls="settingsPane-retention" data-pane="retention" onclick="setSettingsPane('retention')" data-i18n="settings.nav.retention">Retention &amp; cleanup</button>
       <button type="button" class="settings-nav-btn" role="tab" id="settingsNav-security" aria-selected="false" aria-controls="settingsPane-security" data-pane="security" onclick="setSettingsPane('security')" data-i18n="settings.nav.security">Security</button>
@@ -1304,6 +1306,102 @@
           </div>
         </div>
         <p class="quota-hint" data-i18n-html="hint.mcpOperatorOnly">Operator-only: these values come from the gateway config. A client, a provider entry, or a tool declaration cannot set them.</p>
+      </section>
+      <section class="settings-pane" id="settingsPane-connectivity" role="tabpanel" aria-labelledby="settingsNav-connectivity">
+        <header class="settings-pane-head">
+          <h3 data-i18n="settings.nav.connectivity">Connectivity</h3>
+          <span class="scope-badge server-save"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="scope.serverSave">Server config · saves on Save</span></span>
+        </header>
+        <div class="settings-group">
+          <div class="settings-group-head">
+            <div class="settings-group-title">
+              <h4 data-i18n="label.connectivityStatus">Exposure status</h4>
+            </div>
+            <p data-i18n-html="hint.connectivity">Expose the gateway listener through an outbound tunnel. Requires a strong admin password (12+ characters with uppercase, lowercase, digit and symbol) and API authentication.</p>
+          </div>
+          <div class="settings-fields">
+            <p class="connectivity-status-row"><span class="scope-badge connectivity-state"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="connectivity.status.disabled" id="connectivityStatusBadge">—</span></span> <code id="connectivityStatusProvider">none</code></p>
+            <p id="connectivityOriginRow" hidden><strong data-i18n="label.connectivityOrigin">Public origin</strong>: <code id="connectivityOriginValue"></code></p>
+            <p id="connectivityErrorRow" hidden class="prov-error"><strong data-i18n="label.connectivityError">Error</strong>: <span id="connectivityErrorValue"></span></p>
+            <p id="connectivityPasswordError" class="prov-error" hidden></p>
+            <p id="connectivityRefusal" class="prov-error" hidden></p>
+          </div>
+        </div>
+        <div class="settings-group" id="cloudflaredGroup">
+          <div class="settings-group-head">
+            <div class="settings-group-title cloudflared-head">
+              <div>
+                <h4 data-i18n="label.cloudflared">cloudflared</h4>
+                <p class="quota-hint" id="cloudflaredHint"></p>
+              </div>
+              <div class="cloudflared-actions">
+                <span class="scope-badge connectivity-cloudflared"><span class="dot is-sm" aria-hidden="true"></span><span data-i18n="connectivity.badge.missing" id="cloudflaredBadgeText">Not found</span></span>
+                <button class="btn btn-sm btn-primary" id="cloudflaredInstallBtn" onclick="installCloudflared()" data-i18n="btn.installCloudflared">Install cloudflared</button>
+              </div>
+            </div>
+          </div>
+          <p class="quota-hint"><code id="cloudflaredPath">—</code> <span id="cloudflaredVersion"></span></p>
+          <p id="cloudflaredError" class="prov-error" hidden></p>
+        </div>
+        <div class="settings-group">
+          <div class="settings-grid">
+            <div class="settings-popup-item">
+              <label for="connectivityProvider" data-i18n="label.connectivityProvider">Tunnel provider</label>
+              <select id="connectivityProvider" onchange="onConnectivityProviderChange()"></select>
+            </div>
+            <div class="settings-popup-item">
+              <label><input type="checkbox" id="connectivityFallback" onchange="onConnectivityProviderChange()"> <span data-i18n="label.connectivityFallback">Fall back to cloudflare_quick on a fixed-tunnel conflict</span></label>
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityCloudflareFields">
+            <div class="settings-popup-item">
+              <label for="connectivityBinary" data-i18n="label.connectivityBinary">cloudflared binary</label>
+              <input type="text" id="connectivityBinary" spellcheck="false" autocomplete="off" placeholder="Leave blank to use the installed cloudflared">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityTimeout" data-i18n="label.connectivityTimeout">Startup timeout (s)</label>
+              <input type="number" id="connectivityTimeout" min="1" step="1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityProxy" data-i18n="label.connectivityProxy">Proxy URL</label>
+              <input type="text" id="connectivityProxy" spellcheck="false" autocomplete="off" placeholder="socks5h://127.0.0.1:1080">
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityAuthFields">
+            <div class="settings-popup-item">
+              <label for="connectivityHostname" data-i18n="label.connectivityHostname">Public hostname</label>
+              <input type="text" id="connectivityHostname" spellcheck="false" autocomplete="off" placeholder="llm.example.com">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityTokenFile" data-i18n="label.connectivityTokenFile">Tunnel token file</label>
+              <input type="text" id="connectivityTokenFile" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityToken" data-i18n="label.connectivityToken">Tunnel token</label>
+              <input type="password" id="connectivityToken" autocomplete="new-password" placeholder="Leave blank to keep the stored token">
+            </div>
+          </div>
+          <div class="settings-grid" id="connectivityReverseFields">
+            <div class="settings-popup-item">
+              <label for="connectivityListenHost" data-i18n="label.connectivityListenHost">Ingress host</label>
+              <input type="text" id="connectivityListenHost" spellcheck="false" autocomplete="off" placeholder="127.0.0.1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityListenPort" data-i18n="label.connectivityListenPort">Ingress port</label>
+              <input type="number" id="connectivityListenPort" min="1" max="65535" step="1">
+            </div>
+            <div class="settings-popup-item">
+              <label for="connectivityPublicOrigin" data-i18n="label.connectivityPublicOrigin">Public origin</label>
+              <input type="text" id="connectivityPublicOrigin" spellcheck="false" autocomplete="off" placeholder="https://llm.example.com">
+            </div>
+          </div>
+          <div class="settings-group-actions">
+            <button class="btn btn-sm btn-primary" id="connectivitySaveBtn" onclick="saveConnectivity()" data-i18n="btn.save">Save</button>
+            <button class="btn btn-sm" id="connectivityStartBtn" onclick="startConnectivity()" data-i18n="btn.connectivityStart">Start</button>
+            <button class="btn btn-sm" id="connectivityStopBtn" onclick="stopConnectivity()" data-i18n="btn.connectivityStop">Stop</button>
+            <span id="connectivityError" class="prov-error" role="status"></span>
+          </div>
+        </div>
       </section>
       <section class="settings-pane" id="settingsPane-rateLimit" role="tabpanel" aria-labelledby="settingsNav-rateLimit">
         <header class="settings-pane-head">
@@ -2420,6 +2518,50 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
     <div class="panel-foot">
       <button class="btn" onclick="closeModal('groupChannelModal')" data-i18n="btn.cancel">Cancel</button>
       <button class="btn btn-primary" onclick="saveGroupChannel()" data-i18n="btn.save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Register a vendor: single provider or provider group (peer modes) -->
+<div class="modal-overlay" id="vendorGroupModal">
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="vendorGroupModalTitle">
+    <h3 id="vendorGroupModalTitle" data-i18n="vendorGroup.title">Register vendor</h3>
+    <div class="form-group">
+      <label for="vgVendor" data-i18n="vendorGroup.vendor">Vendor</label>
+      <select id="vgVendor" onchange="onVendorPresetChange()"></select>
+      <p class="field-hint" id="vgVendorHint"></p>
+    </div>
+    <div class="form-group">
+      <label data-i18n="vendorGroup.mode">Registration mode</label>
+      <div class="seg-control" id="vgMode" role="radiogroup">
+        <div class="active" role="radio" aria-checked="true" tabindex="0" data-mode="group" onclick="setVendorMode('group')" data-i18n="vendorGroup.modeGroup">Provider group</div>
+        <div role="radio" aria-checked="false" tabindex="0" data-mode="single" onclick="setVendorMode('single')" data-i18n="vendorGroup.modeSingle">Single provider</div>
+      </div>
+      <p class="field-hint" id="vgModeHint"></p>
+    </div>
+    <div class="form-group" id="vgChannelRow" hidden>
+      <label for="vgChannel" data-i18n="vendorGroup.channel">Channel</label>
+      <select id="vgChannel" onchange="onVendorPresetChange()"></select>
+    </div>
+    <div class="form-group" id="vgNameRow" hidden>
+      <label for="vgName" data-i18n="vendorGroup.name">Provider name</label>
+      <input id="vgName">
+    </div>
+    <div class="form-group" id="vgLabelRow">
+      <label for="vgLabel" data-i18n="vendorGroup.label">Group label</label>
+      <input id="vgLabel">
+    </div>
+    <label class="route-check" id="vgReplaceRow" hidden><input type="checkbox" id="vgReplace"> <span data-i18n="vendorGroup.replace">Replace the existing group</span></label>
+    <div class="form-group">
+      <label for="vgApiKey" data-i18n="vendorGroup.apiKey">API key</label>
+      <input id="vgApiKey" type="password" autocomplete="off">
+    </div>
+    <div id="vgOverrides"></div>
+    <div id="vgAuthFields"></div>
+    <div id="vgResult" class="pg-impact"></div>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('vendorGroupModal')" data-i18n="btn.cancel">Cancel</button>
+      <button class="btn btn-primary" id="vgSubmit" onclick="saveVendorRegistration()" data-i18n="vendorGroup.submit">Register</button>
     </div>
   </div>
 </div>

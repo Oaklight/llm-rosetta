@@ -1,0 +1,297 @@
+# PROTOTYPE, NOT MERGED. Candidate E: multi-process workers (serve --workers N). Rejected: see REPORT.md.
+# Inert text kept as evidence only; it is not applied by anything and must not be copied into runtime code.
+
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/factory.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/factory.py
+index 39a03a13..bd3f4ab5 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/factory.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/factory.py
+@@ -884,6 +884,11 @@ def _connectivity_refusal(
+     )
+ 
+ 
++async def _idle() -> None:
++    """A task that does nothing, so a non-leader keeps the same task set."""
++    await asyncio.Event().wait()
++
++
+ async def run_gateway(
+     app: App,
+     host: str,
+@@ -891,21 +896,31 @@ async def run_gateway(
+     *,
+     socket: str | None = None,
+     ssl_context: Any | None = None,
++    reuse_port: bool = False,
++    leader: bool = True,
+ ) -> None:
+-    """Start the gateway with lifecycle management."""
++    """Start the gateway with lifecycle management.
++
++    ``reuse_port`` and ``leader`` serve the multi-worker prototype
++    (``--workers N``): every worker binds the same port with ``SO_REUSEPORT``;
++    only the leader (the worker holding the leader flock) runs the periodic
++    maintenance, the job lanes, the deferred startup and the tunnel.
++    """
+     # Expose bind address so admin test tasks can self-call.
+     setattr(app, "_bind_host", host)
+     setattr(app, "_bind_port", port)
+     await _record_startup_entries(app, host, port)
+ 
+     flush_task = asyncio.create_task(_periodic_flush(app))
+-    cleanup_task = asyncio.create_task(_periodic_cleanup(app))
+-    batch_cleanup_task = asyncio.create_task(_periodic_batch_cleanup(app))
++    cleanup_task = asyncio.create_task(_periodic_cleanup(app) if leader else _idle())
++    batch_cleanup_task = asyncio.create_task(
++        _periodic_batch_cleanup(app) if leader else _idle()
++    )
+     rotation_task = asyncio.create_task(_periodic_token_rotation(app))
+     sweep_task = asyncio.create_task(_periodic_sweep(app))
+ 
+     persistence = getattr(app, "persistence", None)
+-    if persistence is not None:
++    if persistence is not None and leader:
+         persistence.start_wal_task()
+ 
+     logger.info(
+@@ -918,7 +933,7 @@ async def run_gateway(
+     from ..maintenance.startup import DeferredStartup
+ 
+     config = getattr(app, "gateway_config", None)
+-    deferred = DeferredStartup(config, app) if config else None
++    deferred = DeferredStartup(config, app) if config and leader else None
+     if deferred is not None:
+         setattr(app, "deferred_startup", deferred)
+         # Expose on config so resolve() can check provider states
+@@ -940,7 +955,7 @@ async def run_gateway(
+     # handler uses exist.  A job interrupted by the previous shutdown is back
+     # in the queue by the time the first request arrives.
+     jobs = getattr(app, "jobs", None)
+-    if jobs is not None:
++    if jobs is not None and leader:
+         await jobs.start()
+ 
+     manager = getattr(app, "connectivity_manager", None)
+@@ -952,14 +967,20 @@ async def run_gateway(
+     scheme = "https" if ssl_context is not None else "http"
+     manager.configure(host=host, port=port, scheme=scheme, socket=socket)
+     connectivity_config = getattr(config, "connectivity", None)
+-    if connectivity_config is not None and connectivity_config.enabled:
++    if leader and connectivity_config is not None and connectivity_config.enabled:
+         refusal = _connectivity_refusal(config, app, socket, port)
+         if refusal is not None:
+             raise ValueError(refusal)
+     try:
+-        if connectivity_config is not None and connectivity_config.enabled:
++        if leader and connectivity_config is not None and connectivity_config.enabled:
+             manager.start(connectivity_config)
+-        await app._serve(host, port, socket=socket, ssl_context=ssl_context)
++        await app._serve(
++            host,
++            port,
++            socket=socket,
++            ssl_context=ssl_context,
++            reuse_port=True if reuse_port else None,
++        )
+     finally:
+         manager.stop()
+         # Stop the worker before anything closes the store: a job in flight
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/__init__.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/__init__.py
+index a6cc0e50..a4d593da 100644
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/__init__.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/__init__.py
+@@ -988,6 +988,13 @@ def _serve_parser() -> argparse.ArgumentParser:
+         + ", ".join(spec.name for spec in _COMMANDS if spec.name != "serve")
+         + f"  (see '{_SERVE_PROG} <command> --help')",
+     )
++    parser.add_argument(
++        "--workers",
++        type=int,
++        default=1,
++        help="EXPERIMENTAL: serve with N processes sharing the port "
++        "(SO_REUSEPORT); see cli/workers.py for what is not shared",
++    )
+     parser.add_argument(
+         "--config",
+         "-c",
+@@ -1454,13 +1461,26 @@ def serve_main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
+         _auto_install_cloudflared(config)
+ 
+     async def _run() -> None:
+-        app = await create_app(
+-            config, config_path=config_path, shim_source_report=shim_source_report
++        from .workers import build_app
++
++        app, extra = await build_app(
++            lambda: create_app(
++                config, config_path=config_path, shim_source_report=shim_source_report
++            ),
++            config,
++            config_path,
++        )
++        await run_gateway(
++            app, host, port, socket=socket_path, ssl_context=ssl_context, **extra
+         )
+-        await run_gateway(app, host, port, socket=socket_path, ssl_context=ssl_context)
+ 
+     from ..app import run_gateway
+ 
++    if args.workers > 1:
++        from .workers import run_workers
++
++        return run_workers(args.workers, lambda: asyncio.run(_run()), socket_path)
++
+     try:
+         asyncio.run(_run())
+     except KeyboardInterrupt:
+diff --git a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/workers.py b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/workers.py
+new file mode 100644
+index 00000000..9e637e0e
+--- /dev/null
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/cli/workers.py
+@@ -0,0 +1,146 @@
++"""EXPERIMENTAL ``serve --workers N``: N processes sharing one listen port.
++
++A prototype to measure whether multi-process serving is viable, not a supported
++mode.  The supervisor forks N workers before any event loop exists; each worker
++binds the port with ``SO_REUSEPORT``.  Two flocks in the data directory:
++
++``.startup.lock``  held while a worker runs ``create_app``, so schema
++                   migration, backup and integrity check never run in two
++                   workers at once (the later ones find a migrated schema).
++``.leader.lock``   held for life by one worker, the *leader*, the only one that
++                   runs periodic cleanup, WAL checkpoints, job lanes, deferred
++                   startup (quota probes, token minting) and the tunnel.
++
++What is deliberately NOT shared (each is an open invariant, see
++``tests/gateway/test_multiproc_invariants.py``): metrics and the dashboard,
++admin sessions, config reload, the API-key validation cache, rate-limit
++windows, quota demotions, ACP sessions, rotating-credential refresh.  A leader
++that dies is not replaced.  Do not use it with those features.
++"""
++
++from __future__ import annotations
++
++import contextlib
++import os
++import signal
++import sys
++from collections.abc import Awaitable, Callable, Iterator
++from dataclasses import dataclass
++from typing import Any
++
++ENV_WORKERS = "LLM_ROSETTA_WORKERS"
++STARTUP_LOCK = ".startup.lock"
++LEADER_LOCK = ".leader.lock"
++
++
++@dataclass
++class WorkerState:
++    """What a worker learned at startup."""
++
++    multi: bool = False
++    leader: bool = True
++    leader_fd: int | None = None
++
++
++def _data_dir(config: Any, config_path: str | None) -> str:
++    from ..config.settings import resolve_data_dir
++
++    path = str(resolve_data_dir(config.data_dir, config_path or config.config_path))
++    os.makedirs(path, exist_ok=True)
++    return path
++
++
++@contextlib.contextmanager
++def startup_lock(config: Any, config_path: str | None) -> Iterator[WorkerState]:
++    """Serialise worker startup and elect the leader; a no-op for one process."""
++    state = WorkerState()
++    if not os.environ.get(ENV_WORKERS):
++        yield state
++        return
++    import fcntl
++
++    state.multi = True
++    data_dir = _data_dir(config, config_path)
++    leader_fd = os.open(
++        os.path.join(data_dir, LEADER_LOCK), os.O_RDWR | os.O_CREAT, 0o600
++    )
++    try:
++        fcntl.flock(leader_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        state.leader, state.leader_fd = True, leader_fd
++    except OSError:
++        os.close(leader_fd)
++        state.leader = False
++    fd = os.open(os.path.join(data_dir, STARTUP_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
++    try:
++        fcntl.flock(fd, fcntl.LOCK_EX)
++        yield state
++    finally:
++        os.close(fd)  # closing releases the flock
++
++
++async def build_app(
++    make_app: Callable[[], Awaitable[Any]], config: Any, config_path: str | None
++) -> tuple[Any, dict[str, Any]]:
++    """Create the app under the startup lock; return it and the extra
++    ``run_gateway`` keywords a worker needs (none for a single process)."""
++    with startup_lock(config, config_path) as state:
++        app = await make_app()
++    extra = {"reuse_port": True, "leader": state.leader} if state.multi else {}
++    return app, extra
++
++
++def run_workers(
++    count: int, serve: Callable[[], None], socket_path: str | None = None
++) -> int:
++    """Fork *count* workers running *serve*; return when all have exited."""
++    if socket_path:
++        print("--workers needs a TCP port, not a unix socket", file=sys.stderr)
++        return 2
++    pids: set[int] = set()
++    stopping = False
++
++    def forward(signum: int, _frame: Any) -> None:
++        nonlocal stopping
++        stopping = True
++        for pid in list(pids):
++            with contextlib.suppress(ProcessLookupError):
++                os.kill(pid, signum)
++
++    for index in range(count):
++        pid = os.fork()
++        if pid == 0:  # worker
++            os.environ[ENV_WORKERS] = str(count)
++            os.environ["LLM_ROSETTA_WORKER_INDEX"] = str(index)
++            signal.signal(signal.SIGINT, signal.SIG_DFL)
++            signal.signal(signal.SIGTERM, signal.SIG_DFL)
++            code = 0
++            try:
++                serve()
++            except SystemExit as exc:
++                code = exc.code if isinstance(exc.code, int) else 1
++            except BaseException:  # noqa: BLE001
++                import traceback
++
++                traceback.print_exc()
++                code = 1
++            finally:
++                sys.stdout.flush()
++                os._exit(code)
++        pids.add(pid)
++    signal.signal(signal.SIGINT, forward)
++    signal.signal(signal.SIGTERM, forward)
++    # Benchmarks poke the process with these; every worker gets them.
++    for extra in (signal.SIGUSR1, signal.SIGUSR2):
++        signal.signal(extra, lambda sig, _f: [os.kill(p, sig) for p in list(pids)])
++    status = 0
++    while pids:
++        try:
++            pid, st = os.wait()
++        except ChildProcessError:
++            break
++        except InterruptedError:  # pragma: no cover
++            continue
++        pids.discard(pid)
++        if not stopping and st != 0:
++            status = 1
++    return status

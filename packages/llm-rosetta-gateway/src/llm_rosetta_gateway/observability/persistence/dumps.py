@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ._common import (
+    _serialised,
     _DUMP_COLUMN_NAMES,
     _DUMP_COLUMNS,
     _DUMP_ORDER,
@@ -28,6 +29,7 @@ class _DumpsMixin(_StoreState):
     # Default retention cap for error_dumps rows.
     DEFAULT_DUMP_MAX = _RP_DEFAULTS.dump_max
 
+    @_serialised
     async def insert_dump_body(
         self, body_hash: str, data: bytes, orig_bytes: int
     ) -> None:
@@ -43,6 +45,7 @@ class _DumpsMixin(_StoreState):
         )
         await self._conn.commit()
 
+    @_serialised
     async def insert_error_dump(
         self,
         *,
@@ -231,12 +234,12 @@ class _DumpsMixin(_StoreState):
             before=before,
         )
 
-        count_row = await self._conn.execute_fetchone(
+        count_row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM error_dumps {where_sql}", params
         )
         total = count_row[0] if count_row else 0
 
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT {_DUMP_COLUMNS} FROM error_dumps {where_sql} "
             f"{_DUMP_ORDER} LIMIT ? OFFSET ?",
             [*params, limit, offset],
@@ -280,7 +283,7 @@ class _DumpsMixin(_StoreState):
             end=end,
             q=q,
         )
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT id FROM error_dumps {where_sql} {_DUMP_ORDER}",
             params,
         )
@@ -302,18 +305,18 @@ class _DumpsMixin(_StoreState):
         dump_vis_sql, dump_vis_params = self._visible("error_dumps", alias="ed.")
         log_vis_sql, log_vis_params = self._visible("request_log", alias="rl.")
         api_key_where = _and(dump_vis_sql) + _and(log_vis_sql)
-        providers = await self._conn.execute_fetchall(
+        providers = await self._rconn().execute_fetchall(
             "SELECT DISTINCT provider_name FROM error_dumps "
             f"WHERE provider_name IS NOT NULL{provider_where} "
             "ORDER BY provider_name",
             list(vis_params),
         )
-        models = await self._conn.execute_fetchall(
+        models = await self._rconn().execute_fetchall(
             "SELECT DISTINCT model FROM error_dumps "
             f"WHERE model IS NOT NULL{provider_where} ORDER BY model",
             list(vis_params),
         )
-        api_keys = await self._conn.execute_fetchall(
+        api_keys = await self._rconn().execute_fetchall(
             "SELECT DISTINCT rl.api_key_label FROM error_dumps ed "
             "JOIN request_log rl ON rl.id = ed.request_log_id "
             f"WHERE rl.api_key_label IS NOT NULL{api_key_where} "
@@ -329,7 +332,7 @@ class _DumpsMixin(_StoreState):
     async def get_error_dump(self, dump_id: str) -> dict[str, Any] | None:
         """Return a single error dump by ID, or ``None``."""
         vis_sql, vis_params = self._visible("error_dumps")
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT {_DUMP_COLUMNS} FROM error_dumps WHERE id = ?{_and(vis_sql)}",
             (dump_id, *vis_params),
         )
@@ -342,7 +345,7 @@ class _DumpsMixin(_StoreState):
 
     async def get_dump_body(self, body_hash: str) -> bytes | None:
         """Return the compressed body blob for a hash, or ``None``."""
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             "SELECT data FROM dump_bodies WHERE hash = ?", (body_hash,)
         )
         return row[0] if row else None
@@ -352,11 +355,12 @@ class _DumpsMixin(_StoreState):
         vis_sql, vis_params = (
             ("", []) if include_hidden else self._visible("error_dumps")
         )
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             f"SELECT COUNT(*) FROM error_dumps{_where(vis_sql)}", vis_params
         )
         return row[0] if row else 0
 
+    @_serialised
     async def delete_error_dump(self, dump_id: str) -> bool:
         """Delete a single error dump by ID and clean up orphaned bodies."""
         cur = await self._conn.execute(
@@ -368,6 +372,7 @@ class _DumpsMixin(_StoreState):
         await self._conn.commit()
         return True
 
+    @_serialised
     async def delete_error_dumps(self, ids: Sequence[str]) -> int:
         """Delete the named error dumps in one statement; return how many.
 
@@ -385,6 +390,7 @@ class _DumpsMixin(_StoreState):
         await self._conn.commit()
         return cur.rowcount or 0
 
+    @_serialised
     async def clear_error_dumps(self) -> None:
         """Delete all error dumps and orphaned bodies."""
         await self._conn.execute("DELETE FROM error_dumps")

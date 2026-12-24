@@ -20,6 +20,7 @@ from ..monitor import (
     fold_minute_rows,
 )
 from ._common import (
+    _serialised,
     _CACHE_ADDITIVE_TARGETS,
     _and,
     _where,
@@ -31,6 +32,7 @@ from ._state import _StoreState
 class _UsageMixin(_StoreState):
     """Usage aggregates, backfills and usage-column updates."""
 
+    @_serialised
     async def backfill_provider_names(
         self,
         model_to_provider: Mapping[str, str],
@@ -75,6 +77,7 @@ class _UsageMixin(_StoreState):
             await self._conn.commit()
         return total
 
+    @_serialised
     async def backfill_total_tokens(self, *, since_rowid: int | None = None) -> int:
         """Fill totals the writer could not, and repair derived Anthropic ones.
 
@@ -226,7 +229,7 @@ class _UsageMixin(_StoreState):
         sql += _where(vis_sql)
         sql += " GROUP BY day, model, provider ORDER BY day"
 
-        rows = await self._conn.execute_fetchall(sql, vis_params)
+        rows = await self._rconn().execute_fetchall(sql, vis_params)
         token_cols = tuple(LEDGER_COLUMNS)
         days: dict[str, dict[str, Any]] = {}
 
@@ -314,7 +317,7 @@ class _UsageMixin(_StoreState):
             params.extend(vis_params)
         sql += " GROUP BY date(timestamp), model_type ORDER BY day DESC"
 
-        rows = await self._conn.execute_fetchall(sql, params)
+        rows = await self._rconn().execute_fetchall(sql, params)
         # ``request_count`` first, then the token columns in the order the
         # select list was built from, which is the order they are read in.
         counters = ("request_count", *LEDGER_COLUMNS)
@@ -365,7 +368,7 @@ class _UsageMixin(_StoreState):
 
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         vis_sql, vis_params = self._visible("request_log", since=cutoff)
-        row = await self._conn.execute_fetchone(
+        row = await self._rconn().execute_fetchone(
             "SELECT COALESCE(SUM(input_tokens), 0), "
             "COALESCE(SUM(output_tokens), 0), "
             "COALESCE(SUM(cache_read_tokens), 0), "
@@ -413,7 +416,7 @@ class _UsageMixin(_StoreState):
         width = max(1, int(minutes * 60 / buckets))
 
         vis_sql, vis_params = self._visible("request_log", since=start.isoformat())
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT CAST((CAST(strftime('%s', timestamp) AS INTEGER) - ?) / ? "
             "AS INTEGER) AS b, "
             "COUNT(*), "
@@ -498,6 +501,7 @@ class _UsageMixin(_StoreState):
         rows = await self.load_monitor_buckets(since_minute)
         return fold_minute_rows(rows, minutes, buckets, now=now)
 
+    @_serialised
     async def save_monitor_buckets(
         self, buckets: Mapping[int, Mapping[str, Any]]
     ) -> None:
@@ -540,7 +544,7 @@ class _UsageMixin(_StoreState):
         self, since_minute: int
     ) -> dict[int, dict[str, Any]]:
         """Load monitor rollup rows at or after *since_minute*."""
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             "SELECT minute, count, errors, sum_ms, max_ms, samples "
             "FROM monitor_rollup WHERE minute >= ? ORDER BY minute",
             (int(since_minute),),
@@ -567,6 +571,7 @@ class _UsageMixin(_StoreState):
             }
         return loaded
 
+    @_serialised
     async def prune_monitor_buckets(self, before_minute: int) -> int:
         """Delete monitor rollup rows older than *before_minute*."""
         cursor = await self._conn.execute(
@@ -589,7 +594,7 @@ class _UsageMixin(_StoreState):
         since_dt = datetime.fromtimestamp(int(since_minute) * 60, tz=timezone.utc)
         since = since_dt.isoformat()
         vis_sql, vis_params = self._visible("request_log", since=since)
-        agg_rows = await self._conn.execute_fetchall(
+        agg_rows = await self._rconn().execute_fetchall(
             "SELECT CAST(CAST(strftime('%s', timestamp) AS INTEGER) / 60 AS INTEGER) "
             "AS minute, "
             "COUNT(*), "
@@ -615,7 +620,7 @@ class _UsageMixin(_StoreState):
             }
         if not minutes:
             return minutes
-        sample_rows = await self._conn.execute_fetchall(
+        sample_rows = await self._rconn().execute_fetchall(
             "WITH b AS ("
             "SELECT CAST(CAST(strftime('%s', timestamp) AS INTEGER) / 60 AS INTEGER) "
             "AS minute, duration_ms "
@@ -668,7 +673,7 @@ class _UsageMixin(_StoreState):
             ("api_key_bucket", "api_key_label", "model_type")
         )
         vis_sql, vis_params = self._visible("request_log", since=since)
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT {select} FROM request_log "
             f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
             "GROUP BY api_key_bucket, api_key_label, model_type",
@@ -766,7 +771,7 @@ class _UsageMixin(_StoreState):
         # The rows are already bounded to the widest window, so the ordering
         # sum is that window's total for the model.
         vis_sql, vis_params = self._visible("request_log", since=since)
-        rows = await self._conn.execute_fetchall(
+        rows = await self._rconn().execute_fetchall(
             f"SELECT {select} FROM request_log "
             f"WHERE timestamp >= ? AND status_code < 400{_and(vis_sql)} "
             "GROUP BY model, model_type ORDER BY SUM(total_tokens) DESC, model",
@@ -777,6 +782,7 @@ class _UsageMixin(_StoreState):
             group["model_type"] = group["model_type"] or DEFAULT_MODEL_TYPE
         return {"windows": [name for name, _hours in USAGE_WINDOWS], "groups": groups}
 
+    @_serialised
     async def backfill_usage_buckets(
         self,
         label_to_bucket: Mapping[str, str],
@@ -822,35 +828,3 @@ class _UsageMixin(_StoreState):
             await self._conn.commit()
             logger.info("Backfilled the usage bucket of %d log rows", updated)
         return updated
-
-    async def update_entry_usage(
-        self,
-        entry_id: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        total_tokens: int | None,
-        *,
-        cache_read_tokens: int | None = None,
-        cache_creation_tokens: int | None = None,
-        reasoning_tokens: int | None = None,
-    ) -> None:
-        """Write back token usage for an existing log entry.
-
-        Used by the streaming path to record usage extracted from the
-        final stream event.
-        """
-        await self._conn.execute(
-            "UPDATE request_log SET input_tokens = ?, output_tokens = ?, "
-            "total_tokens = ?, cache_read_tokens = ?, "
-            "cache_creation_tokens = ?, reasoning_tokens = ? WHERE id = ?",
-            (
-                input_tokens,
-                output_tokens,
-                total_tokens,
-                cache_read_tokens,
-                cache_creation_tokens,
-                reasoning_tokens,
-                entry_id,
-            ),
-        )
-        await self._conn.commit()

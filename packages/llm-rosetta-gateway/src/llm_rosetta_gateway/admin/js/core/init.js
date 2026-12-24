@@ -30,6 +30,7 @@ import { initSchemePicker } from './themes.js';
 import { initTypePicker } from '../components/type-picker.js';
 import { initUpdates } from './updates.js';
 import { syncTopbarTitle } from './topbar.js';
+import './connectivity.js';
 import { installThemeFallback, populateSchemeSelect } from './themes.js';
 import { parseHash, buildHash } from './route.js';
 import { storageGet, storageSet } from './storage.js';
@@ -288,7 +289,7 @@ function activateTab(tab, opts = {}) {
 // ---- Settings groups ----
 // One pane at a time on the settings tab; the choice outlives the visit.
 // 'shims' moved to its own page (#1526); a stored value for it falls back.
-const SETTINGS_PANES = ['appearance', 'behavior', 'mcp', 'rateLimit', 'retention', 'security', 'about'];
+const SETTINGS_PANES = ['appearance', 'behavior', 'mcp', 'connectivity', 'rateLimit', 'retention', 'security', 'about'];
 const SETTINGS_PANE_KEY = 'llm-rosetta-settings-pane';
 
 function setSettingsPane(name) {
@@ -320,6 +321,7 @@ function setSettingsPane(name) {
     }
   }
   localStorage.setItem(SETTINGS_PANE_KEY, name);
+  if (name === 'connectivity') window.loadConnectivityView?.();
 }
 window.setSettingsPane = setSettingsPane;
 

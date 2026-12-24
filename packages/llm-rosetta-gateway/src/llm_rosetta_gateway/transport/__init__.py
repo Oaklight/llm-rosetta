@@ -15,9 +15,13 @@ The official Claude Code CLI is one, shipped by the ``claude`` extension.
 """
 
 from ._base import (
+    LaneAbandonedError,
+    LaneCapacityReporter,
     LaneModelCatalogue,
     LaneProbe,
     LaneReadingSink,
+    LaneRequestContext,
+    LaneSaturatedError,
     LaneTokenCounter,
     TransportProvider,
     UpstreamConnectionError,
@@ -25,6 +29,8 @@ from ._base import (
     UpstreamResponse,
     UpstreamStream,
     UpstreamTransport,
+    current_lane_request_context,
+    use_lane_request_context,
 )
 from .acp import AcpTransport, AcpTurnError
 from .http import HttpTransport
@@ -80,9 +86,13 @@ __all__ = [
     "provider_transport_name",
     "resolver_for_app",
     # Protocol + response types
+    "LaneAbandonedError",
+    "LaneCapacityReporter",
     "LaneModelCatalogue",
     "LaneProbe",
     "LaneReadingSink",
+    "LaneRequestContext",
+    "LaneSaturatedError",
     "LaneTokenCounter",
     "TransportProvider",
     "UpstreamConnectionError",
@@ -90,6 +100,8 @@ __all__ = [
     "UpstreamResponse",
     "UpstreamStream",
     "UpstreamTransport",
+    "current_lane_request_context",
+    "use_lane_request_context",
     # HTTP implementation
     "HttpTransport",
     # Local agent CLI over ACP

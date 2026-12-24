@@ -211,7 +211,9 @@ tr:hover td { background: var(--surface-2); }
 .transform-row > select, .transform-row > input { flex:0 0 170px;min-width:0; }
 .lane-upstream-row { display:flex;align-items:center;gap:6px; }
 .lane-upstream-row > input { flex:1;min-width:0; }
-.lane-model-menu { max-height:260px;overflow-y:auto; }
+/* Two classes: `.more-menu` (later in this file) sets `overflow:hidden`, and it
+   would otherwise drop this menu's cap and scroll. */
+.menu.lane-model-menu { max-height:260px;overflow-y:auto; }
 .cap-probe { border:1px solid transparent;border-radius:var(--radius-control);color:var(--text-dim); }
 .cap-probe:not(:disabled):hover { border-color:var(--accent);color:var(--accent);background:transparent; }
 
@@ -900,7 +902,8 @@ tr:hover td { background: var(--surface-2); }
 /* A page's own actions ride its search row rather than a header of their own:
    a header holding only a hidden title and these buttons left a band of empty
    page above the list (#1502 §13). */
-.page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+/* A phone-width toolbar wraps its action buttons rather than widening the page. */
+.page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .key-cell { display: flex; align-items: center; gap: 4px; }
 .key-cell code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-actions { display: flex; gap: 2px; flex-shrink: 0; }
@@ -1994,10 +1997,7 @@ input.is-host-mismatch { border-color: var(--neg); }
   grid-auto-flow:column; gap:var(--heatmap-gap); }
 .heatmap-cell { width:100%; height:100%; border-radius:2px;
   background:color-mix(in srgb, var(--text-muted) 14%, var(--surface-2)); }
-.heatmap-cell[data-level="1"] { background:color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
-.heatmap-cell[data-level="2"] { background:color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
-.heatmap-cell[data-level="3"] { background:color-mix(in srgb, var(--accent) 55%, var(--surface-2)); }
-.heatmap-cell[data-level="4"] { background:color-mix(in srgb, var(--accent) 80%, var(--surface-2)); }
+.heatmap-cell[data-active] { background:color-mix(in srgb, var(--accent) var(--activity-tint), var(--surface-2)); }
 .heatmap-cell.is-future { background:transparent; box-shadow:inset 0 0 0 1px var(--hairline); opacity:.45; }
 .heatmap-cell:not(.is-future):hover, .hist-bar:hover { box-shadow:0 0 0 1px var(--text-dim); }
 .heatmap-legend { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--text-dim); }
@@ -2008,7 +2008,7 @@ input.is-host-mismatch { border-color: var(--neg); }
 .token-usage-chart { height: 112px; margin: 0 0 12px; box-sizing: border-box; }
 
 /* Short-window histogram: height carries the value, tint follows the same
-   four heat levels as the daily calendar. */
+   continuous peak-relative scale as the daily calendar. */
 .activity-histogram { padding:2px 0 4px; }
 .rq-wrap { height:100%; display:flex; flex-direction:column; gap:6px; }
 .hist-plot { flex:1; min-height:0; display:flex; align-items:flex-end; gap:2px;
@@ -2019,11 +2019,7 @@ input.is-host-mismatch { border-color: var(--neg); }
   justify-content:flex-end; border-radius:2px 2px 0 0; cursor:default; }
 .hist-stack { width:100%; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; }
 .hist-seg-ok, .hist-seg-err { width:100%; min-height:0; }
-.hist-seg-ok { background:color-mix(in srgb, var(--accent) 58%, transparent); }
-.hist-bar[data-level="1"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 32%, transparent); }
-.hist-bar[data-level="2"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 46%, transparent); }
-.hist-bar[data-level="3"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 62%, transparent); }
-.hist-bar[data-level="4"] .hist-seg-ok { background:color-mix(in srgb, var(--accent) 80%, transparent); }
+.hist-seg-ok { background:color-mix(in srgb, var(--accent) var(--activity-tint, 58%), transparent); }
 .hist-seg-err { background:var(--tag-neg); }
 .hist-bar.is-error .hist-stack { box-shadow:inset 0 2px 0 var(--tag-neg); }
 .rq-axis { flex:0 0 14px; display:flex; justify-content:space-between; gap:8px;
@@ -3745,6 +3741,9 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .ext-requires { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .ext-requires-text { flex: 1; min-width: 0; }
 .ext-requires-act { display: inline-flex; align-items: center; gap: 6px; }
+/* What the program reports, then what the extension pins when the two
+   differ.  Tabular figures keep the row steady as a version changes. */
+.ext-program-versions { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ext-rows { display: flex; flex-direction: column; }
 .ext-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--hairline); }
 .ext-row:first-child { border-top: 0; }
