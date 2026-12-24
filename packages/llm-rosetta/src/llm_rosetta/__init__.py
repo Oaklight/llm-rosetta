@@ -66,7 +66,7 @@ except ImportError:
 if _SHIM_LAYER:
     _load_extensions()
 
-__version__ = "0.14.3"
+__version__ = "0.14.4.dev1"
 
 
 __all__ = [

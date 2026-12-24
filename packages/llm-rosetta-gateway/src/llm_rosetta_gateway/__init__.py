@@ -47,7 +47,7 @@ from __future__ import annotations
 #: Released independently of ``llm_rosetta.__version__``; the two can move
 #: apart.  A literal because the build backend reads it without importing
 #: the package.
-__version__ = "0.14.3"
+__version__ = "0.14.4.dev1"
 
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
