@@ -22,9 +22,11 @@ import ipaddress
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -602,12 +604,45 @@ def _swap_in(dest: Path, stage: Path, ext_id: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+#: Parsed manifests by file, keyed by what ``stat`` says about the file.  The
+#: admin's listing reads every manifest once per extension (``plan_removal``
+#: lists the folder again for each one), so a 20-extension panel parsed 400
+#: YAML documents per refresh.  The manifest is a frozen dataclass: sharing it
+#: is safe.  A failed parse is never stored.
+_MANIFEST_CACHE: dict[str, tuple[tuple[int, int, int, int], ExtensionManifest]] = {}
+_MANIFEST_CACHE_LIMIT = 256
+_MANIFEST_SETTLE_NS = 1_000_000_000
+_MANIFEST_CACHE_LOCK = threading.Lock()
+
+
 def _read_manifest_file(folder: Path) -> ExtensionManifest:
     path = folder / MANIFEST_FILENAME
-    if not path.is_file():
+    try:
+        info = path.stat()
+    except OSError:
+        raise FileNotFoundError(f"{path} does not exist") from None
+    if not stat.S_ISREG(info.st_mode):
         raise FileNotFoundError(f"{path} does not exist")
+    # Taken before the read: a write that lands in between changes the
+    # signature, so the next call reads again instead of trusting stale bytes.
+    signature = (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino)
+    key = str(path)
+    with _MANIFEST_CACHE_LOCK:
+        hit = _MANIFEST_CACHE.get(key)
+    if hit is not None and hit[0] == signature:
+        return hit[1]
     with open(path, encoding="utf-8") as handle:
-        return parse_extension_manifest(yaml_load(handle.read()))
+        manifest = parse_extension_manifest(yaml_load(handle.read()))
+    # A file changed within the last second can change again inside the same
+    # timestamp tick with the same size (coarse kernel clocks, NFS), which the
+    # signature cannot tell apart; keep it out of the cache until it settles.
+    if time.time_ns() - info.st_mtime_ns < _MANIFEST_SETTLE_NS:
+        return manifest
+    with _MANIFEST_CACHE_LOCK:
+        if len(_MANIFEST_CACHE) >= _MANIFEST_CACHE_LIMIT and key not in _MANIFEST_CACHE:
+            _MANIFEST_CACHE.pop(next(iter(_MANIFEST_CACHE)))
+        _MANIFEST_CACHE[key] = (signature, manifest)
+    return manifest
 
 
 def install_wheel(
