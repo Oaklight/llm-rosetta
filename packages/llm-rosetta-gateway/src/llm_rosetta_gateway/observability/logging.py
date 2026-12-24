@@ -387,6 +387,11 @@ def sanitize_request_data(
 # ---------------------------------------------------------------------------
 
 
+def log_bodies_enabled() -> bool:
+    """Whether request bodies are logged in full (``debug.log_bodies``)."""
+    return _log_bodies
+
+
 def create_request_summary(data: dict[str, Any]) -> str:
     """One-line summary of a request body."""
     parts: list[str] = []

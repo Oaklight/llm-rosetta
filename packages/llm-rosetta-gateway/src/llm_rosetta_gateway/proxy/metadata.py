@@ -133,6 +133,43 @@ class ProviderMetadataStore:
                     ):
                         google.pop("thought_signature")
 
+    def entry_stamps(self, scope: tuple[str, str], call_ids: list[str]) -> list[Any]:
+        """A comparable stamp per call id; it changes when the injection would.
+
+        :meth:`inject_into_request` puts the cached entry on a tool call, or,
+        when there is none for this route, drops a signature that another route
+        issued for the same call.  A caller that keeps converted output
+        compares these stamps to see whether any call would now be written
+        differently.  Two equal stamps mean the same injection.
+
+        Args:
+            scope: The route scope the entries are keyed by.
+            call_ids: Tool-call ids, in the order they appear in the history.
+
+        Returns:
+            One stamp per id: ``("entry", created)`` for a live entry of this
+            scope, ``("other", signatures)`` when only other routes know the
+            call, ``None`` when nothing does.
+        """
+        self._evict_expired()
+        others: dict[str, frozenset[Any]] | None = None
+        stamps: list[Any] = []
+        for call_id in call_ids:
+            entry = self._store.get((scope, call_id))
+            if entry is not None:
+                stamps.append(("entry", entry.created))
+                continue
+            if others is None:
+                grouped: dict[str, set[Any]] = {}
+                for (_, other_id), cached in self._store.items():
+                    sig = (cached.data.get("google") or {}).get("thought_signature")
+                    if sig:
+                        grouped.setdefault(other_id, set()).add(sig)
+                others = {k: frozenset(v) for k, v in grouped.items()}
+            known = others.get(call_id)
+            stamps.append(("other", known) if known else None)
+        return stamps
+
     def clear(self) -> None:
         """Remove all entries."""
         self._store.clear()

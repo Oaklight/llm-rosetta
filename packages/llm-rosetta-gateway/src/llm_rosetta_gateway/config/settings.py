@@ -14,6 +14,7 @@ from llm_rosetta.api import paths
 from llm_rosetta_gateway.transport.defaults import DEFAULT_UPSTREAM_TIMEOUT
 
 from .io import _ENV_VAR_RE
+from .prefix_cache import build_prefix_cache, parse_prefix_cache_settings
 from .parse import declared_model_type
 from .resolve import routing_loop_warnings
 
@@ -290,6 +291,14 @@ def apply_server_settings(config: GatewayConfig, _server: dict[str, Any]) -> Non
     config.extension_install = _parse_extension_install(
         _server.get("extension_install", True)
     )
+
+    # The conversion prefix cache (#1274 S3): off unless enabled.  It reuses
+    # the part of a long Messages history a session already converted; the
+    # object holds ``enabled``, ``max_bytes`` and ``idle_ttl`` (seconds).
+    config.prefix_cache_settings = parse_prefix_cache_settings(
+        _server.get("prefix_cache")
+    )
+    config.prefix_cache = build_prefix_cache(config.prefix_cache_settings)
 
     # The proxies whose forwarding headers are believed; empty trusts none and
     # the client is the TCP peer.

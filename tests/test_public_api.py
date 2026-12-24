@@ -98,6 +98,9 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "ConversionPipeline",
             "PreReadRequest",
             "preread_request",
+            "PrefixCache",
+            "convert_messages_with_prefix_cache",
+            "prefix_cache_refusal",
             "UnrepresentableFinishReason",
             "flatten_system_content",
             "get_converter_class",
@@ -248,7 +251,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             # Version
             "__version__",
         ],
-        "max_count": 133,
+        "max_count": 136,
     },
     "llm_rosetta.ir.model": {
         "items": None,  # too many to enumerate; just check count

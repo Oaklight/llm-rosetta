@@ -68,6 +68,21 @@ MIN_HISTORY = 128
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 DEFAULT_TTL_S = 1800.0
 
+#: Shim transforms the cache accepts: each acts on one message, one tool or one
+#: top-level field, so a segment converts as it would inside the whole body.
+#: Anything else (``truncate_images`` counts images over the request,
+#: ``auto_cache_breakpoints`` marks the last messages) refuses the cache.
+_LOCAL_IR_TRANSFORMS = ("hoist_late_system_messages(",)
+_LOCAL_BODY_TRANSFORMS = (
+    "replace_message_field(",
+    "default_message_field(",
+    "default_tool_description(",
+    "strip_fields(",
+    "inject_reasoning_split(",
+    "rename_reasoning(",
+    "parse_think_tags(",
+)
+
 _pickle = pickle.dumps
 _blake = hashlib.blake2b
 
@@ -92,6 +107,13 @@ class _Cursor:
     call_ids: list[str]
     call_sigs: list[Any]
     size: int
+    #: ``(input_end, warnings)`` of every converted segment, ascending: what the
+    #: conversion of ``(previous end, input_end]`` reported, so a hit can report
+    #: it again.
+    notes: list[tuple[int, tuple[Any, ...]]] = field(default_factory=list)
+    #: What the caller captured from the segment that held message 0 (the
+    #: leading messages of the conversion), kept for the requests that reuse it.
+    head: Any = None
     touched: float = field(default_factory=time.monotonic)
 
 
@@ -106,12 +128,31 @@ class PrefixCache:
         self._cursors: OrderedDict[str, _Cursor] = OrderedDict()
         self._bytes = 0
         self._lock = threading.Lock()
-        self.stats = {"hit": 0, "miss": 0, "skip": 0, "evict": 0, "msgs_reused": 0}
+        self.stats = {
+            "hit": 0,
+            "miss": 0,
+            "skip": 0,
+            "refused": 0,
+            "error": 0,
+            "evict": 0,
+            "msgs_reused": 0,
+        }
 
     def clear(self) -> None:
         with self._lock:
             self._cursors.clear()
             self._bytes = 0
+
+    def snapshot(self) -> dict[str, Any]:
+        """Counters and size for a metrics surface (a copy, safe to serialise)."""
+        with self._lock:
+            return {
+                **self.stats,
+                "bytes": self._bytes,
+                "sessions": len(self._cursors),
+                "max_bytes": self.max_bytes,
+                "idle_ttl_s": self.ttl_s,
+            }
 
     @property
     def bytes_used(self) -> int:
@@ -190,7 +231,16 @@ def _scan_blocks(
             pending.discard(tid)
         elif t in ("server_tool_use", "web_search_tool_result", "mcp_tool_use"):
             return False
+        elif t in ("image", "document") and _fetched_from_url(b):
+            # The converter downloads it: a stored result would pin the bytes
+            # the URL served when it was first read.
+            return False
     return True
+
+
+def _fetched_from_url(block: dict[str, Any]) -> bool:
+    source = block.get("source")
+    return isinstance(source, dict) and source.get("type") == "url"
 
 
 def closed_ends(
@@ -275,7 +325,33 @@ def _usable_prefix(
         if end[0] > matched or end[2] > ok_calls:
             break
         use = end
-    return use
+    return _snap_to_segment(cur, use)
+
+
+def _snap_to_segment(cur: _Cursor, use: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Back off to a segment end when the cut would split a segment's warnings.
+
+    A segment reports its losses as one list; the part that belongs to the
+    reused messages cannot be told from the part that belongs to the rest.  A
+    clean segment may be cut anywhere; one with warnings is reused whole or not
+    at all.
+    """
+    prev_end = 0
+    for end, warnings in cur.notes:
+        if end <= use[0]:
+            prev_end = end
+            continue
+        if not warnings:
+            return use
+        break
+    else:
+        return use
+    best = (0, 0, 0)
+    for e in cur.ends:
+        if e[0] > prev_end:
+            break
+        best = e
+    return best
 
 
 def _needs_plain_run(
@@ -312,18 +388,15 @@ def _needs_plain_run(
 
 def _kept_state(
     cur: _Cursor | None, use_in: int, use_calls: int
-) -> tuple[list[tuple[int, int, int]], list[str], list[Any]]:
+) -> tuple[list[tuple[int, int, int]], list[str], list[Any], list[Any]]:
     """The part of *cur*'s ledger that lies inside the reused prefix."""
     if cur is None or not use_in:
-        return (
-            [e for e in (cur.ends if cur is not None else []) if e[0] <= use_in],
-            [],
-            [],
-        )
+        return [], [], [], []
     return (
         [e for e in cur.ends if e[0] <= use_in],
         list(cur.call_ids[:use_calls]),
         list(cur.call_sigs[:use_calls]),
+        [n for n in cur.notes if n[0] <= use_in],
     )
 
 
@@ -341,6 +414,47 @@ def _own_system(seg_body: dict[str, Any], out_msgs: list[Any]) -> dict[str, Any]
     return result
 
 
+def _plan_cut(
+    msgs: list[Any], use_in: int
+) -> tuple[int, list[int], list[str], list[int]] | None:
+    """Where to cut the new tail: its last closed boundary that leaves GUARD messages.
+
+    Returns ``(cut, boundaries, call_ids, calls_at_boundary)`` (``cut`` is 0 when
+    the tail is too short to split), or ``None`` when the tail cannot be cut safely.
+    """
+    stop = len(msgs) - GUARD
+    scanned = closed_ends(msgs, use_in, stop) if stop > use_in else ([], [], [])
+    if scanned is None:
+        return None
+    cut_ends, new_ids, calls_at = scanned
+    cut = cut_ends[-1] if cut_ends else 0
+    if cut - use_in < 2:
+        cut = 0
+    return cut, cut_ends, new_ids, calls_at
+
+
+def _publish(
+    cache: PrefixCache,
+    info: dict[str, Any],
+    use_in: int,
+    cover: int,
+    segments: int,
+    notes: list[tuple[int, tuple[Any, ...]]],
+    head: Any,
+) -> None:
+    """Count the request and hand the caller what a tail-only run lacks."""
+    cache.stats["hit" if use_in else "miss"] += 1
+    cache.stats["msgs_reused"] += use_in
+    info.update(
+        hit=use_in > 0,
+        reused=use_in,
+        segments=segments,
+        covered=cover,
+        replay=tuple(w for _, ws in notes for w in ws) if cover else (),
+        head=head if cover else None,
+    )
+
+
 def convert_messages_request(
     body: dict[str, Any],
     session: str | None,
@@ -350,6 +464,7 @@ def convert_messages_request(
     cache: PrefixCache | None = None,
     info: dict[str, Any] | None = None,
     resolver: Callable[[list[str]], list[Any]] | None = None,
+    record: Callable[[], tuple[tuple[Any, ...], Any]] | None = None,
 ) -> dict[str, Any]:
     """Convert *body* with *run*, reusing the session's verified prefix.
 
@@ -360,7 +475,16 @@ def convert_messages_request(
             call: ``read_request`` then ``write_request``).
         extra: Bytes folded into the context fingerprint (pipeline options).
         cache: The store (default: the process-wide one).
-        info: When given, filled with ``hit``, ``reused`` and ``segments``.
+        info: When given, filled with ``hit``, ``reused`` and ``segments``, and
+            with what the caller needs to complete a request whose last
+            ``run`` saw only the tail: ``covered`` (messages converted outside
+            that run), ``replay`` (the warnings of those messages, in order)
+            and ``head`` (what ``record`` captured for the segment that holds
+            message 0; ``None`` when the last run saw the whole body).
+        record: Called right after every ``run``; returns ``(warnings, head)``
+            of that run: the losses it reported and anything the caller wants
+            to keep about the leading messages.  The cursor keeps them with the
+            converted prefix.
         resolver: Maps tool-call ids to the signature of whatever the
             conversion resolves for them (the provider-metadata entry); ``None``
             when the target ignores it.
@@ -373,7 +497,7 @@ def convert_messages_request(
     cache = cache if cache is not None else _DEFAULT
     msgs = body.get("messages")
     info = info if info is not None else {}
-    info.update(hit=False, reused=0, segments=1)
+    info.update(hit=False, reused=0, segments=1, covered=0, replay=(), head=None)
     if session is None or not isinstance(msgs, list) or len(msgs) < MIN_HISTORY:
         cache.stats["skip"] += 1
         return run(body)
@@ -392,18 +516,14 @@ def convert_messages_request(
         use_in, use_out, use_calls = _usable_prefix(cur, keys, resolver)
     prefix_out = (cur.out or [])[:use_out] if cur is not None and use_in else []
 
-    # Cut the new tail at its last closed boundary that leaves GUARD messages.
-    stop = len(msgs) - GUARD
-    scanned = closed_ends(msgs, use_in, stop) if stop > use_in else ([], [], [])
+    scanned = _plan_cut(msgs, use_in)
     if scanned is None:
         cache.stats["skip"] += 1
         return run(body)
-    cut_ends, new_ids, calls_at = scanned
-    cut = cut_ends[-1] if cut_ends else 0
-    if cut - use_in < 2:
-        cut = 0
+    cut, cut_ends, new_ids, calls_at = scanned
 
-    kept_ends, kept_ids, kept_sigs = _kept_state(cur, use_in, use_calls)
+    kept_ends, kept_ids, kept_sigs, kept_notes = _kept_state(cur, use_in, use_calls)
+    head = cur.head if cur is not None and use_in else None
     # A target that writes the system instruction as a leading message (Chat
     # Completions) writes it once, with the segment that holds message 0; the
     # other segments run without it.
@@ -415,6 +535,7 @@ def convert_messages_request(
 
     if cut:
         seg1 = run(seg_body(use_in, cut))["messages"]
+        seg1_note = record() if record is not None else ((), None)
         seg2_body = run(seg_body(cut, None))
         out_msgs = prefix_out + seg1 + seg2_body["messages"]
         new_out = prefix_out + seg1
@@ -423,6 +544,9 @@ def convert_messages_request(
         kept_ids += new_ids[:n_new]
         if resolver is not None:
             kept_sigs += resolver(new_ids[:n_new])
+        kept_notes.append((cut, tuple(seg1_note[0])))
+        if not use_in:
+            head = seg1_note[1]
         cover = cut
         segments = 2
     else:
@@ -443,11 +567,11 @@ def convert_messages_request(
                 call_ids=kept_ids,
                 call_sigs=kept_sigs,
                 size=_approx_size(msgs, cover),
+                notes=kept_notes,
+                head=head,
             ),
         )
-    cache.stats["hit" if use_in else "miss"] += 1
-    cache.stats["msgs_reused"] += use_in
-    info.update(hit=use_in > 0, reused=use_in, segments=segments)
+    _publish(cache, info, use_in, cover, segments, kept_notes, head)
     return result
 
 
@@ -482,3 +606,48 @@ def _approx_size(msgs: list[Any], cover: int) -> int:
         else:
             total += sum(_block_size(b) for b in content or ())
     return total
+
+
+def scope_refusal(
+    body: dict[str, Any], *, source: str, target: str, shim: Any = None
+) -> str | None:
+    """Why the cache must not serve this conversion, or ``None`` when it may.
+
+    The cache is proven for Messages -> Chat Completions with no server tool
+    and no MCP.  Everything else converts in full on the ordinary path.
+
+    Args:
+        body: The Messages request body.
+        source: The source provider as the route names it.
+        target: The target provider as the route names it.
+        shim: The target shim (object or registered name), when the route has one.
+
+    Returns:
+        A short reason, or ``None``.
+    """
+    from llm_rosetta.contracts.resolver import resolve_format, resolve_shim
+
+    if resolve_format(source) != "messages":
+        return "source is not Messages"
+    if resolve_format(target) != "chat_completions":
+        return "target is not Chat Completions"
+    if body.get("mcp_servers"):
+        return "request declares MCP servers"
+    for tool in body.get("tools") or ():
+        kind = tool.get("type") if isinstance(tool, dict) else None
+        if kind not in (None, "custom"):
+            return "request declares a built-in or server tool"
+    resolved = resolve_shim(shim) if shim is not None else None
+    if resolved is None:
+        return None
+    for attr, safe in (
+        ("ir_transforms", _LOCAL_IR_TRANSFORMS),
+        ("pre_ir_transforms", _LOCAL_BODY_TRANSFORMS),
+        ("post_ir_transforms", _LOCAL_BODY_TRANSFORMS),
+    ):
+        for transform in getattr(resolved, attr, ()) or ():
+            if not repr(transform).startswith(safe):
+                return (
+                    f"shim transform {repr(transform)[:40]} acts on the whole request"
+                )
+    return None
