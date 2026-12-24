@@ -17,6 +17,6 @@ title: "可用 Shim"
 
 ## 本节内容
 
-- [扩展与内置 Shim](/zh-cn/guide/shims-catalogue-sources/)
+- [扩展与内置 Shim](/guide/shims-catalogue-sources/)
 
 <!-- section-nav:end -->

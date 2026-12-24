@@ -57,17 +57,17 @@ Open **`http://localhost:8765/admin/`**.
 
 ## In this section
 
-- [Console](/docs/gateway/admin-panel-console/)
+- [Console](/gateway/admin-panel-console/)
 - **Providers and shims**
-  - [Admin Panel Providers](/docs/gateway/admin-panel-providers/)
-  - [Manage providers](/docs/gateway/admin-panel-providers-manage/)
-  - [Manage shims](/docs/gateway/admin-panel-providers-shims/)
+  - [Admin Panel Providers](/gateway/admin-panel-providers/)
+  - [Manage providers](/gateway/admin-panel-providers-manage/)
+  - [Manage shims](/gateway/admin-panel-providers-shims/)
 - **Models and routing**
-  - [Admin Panel Models](/docs/gateway/admin-panel-models/)
-  - [Manage models](/docs/gateway/admin-panel-models-manage/)
-  - [Manage routing](/docs/gateway/admin-panel-models-routing/)
-- [API keys and authentication](/docs/gateway/admin-panel-keys/)
-- [Dashboard and observability](/docs/gateway/admin-panel-monitoring/)
-- [Settings and maintenance](/docs/gateway/admin-panel-settings/)
+  - [Admin Panel Models](/gateway/admin-panel-models/)
+  - [Manage models](/gateway/admin-panel-models-manage/)
+  - [Manage routing](/gateway/admin-panel-models-routing/)
+- [API keys and authentication](/gateway/admin-panel-keys/)
+- [Dashboard and observability](/gateway/admin-panel-monitoring/)
+- [Settings and maintenance](/gateway/admin-panel-settings/)
 
 <!-- section-nav:end -->

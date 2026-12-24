@@ -56,17 +56,17 @@ title: "管理面板（Admin Panel）"
 
 ## 本节内容
 
-- [控制台](/zh-cn/gateway/admin-panel-console/)
+- [控制台](/gateway/admin-panel-console/)
 - **服务方与 Shim**
-  - [Admin Panel Providers](/zh-cn/gateway/admin-panel-providers/)
-  - [管理提供方](/zh-cn/gateway/admin-panel-providers-manage/)
-  - [管理 Shim](/zh-cn/gateway/admin-panel-providers-shims/)
+  - [Admin Panel Providers](/gateway/admin-panel-providers/)
+  - [管理提供方](/gateway/admin-panel-providers-manage/)
+  - [管理 Shim](/gateway/admin-panel-providers-shims/)
 - **模型与路由**
-  - [Admin Panel Models](/zh-cn/gateway/admin-panel-models/)
-  - [管理模型](/zh-cn/gateway/admin-panel-models-manage/)
-  - [管理路由](/zh-cn/gateway/admin-panel-models-routing/)
-- [API Key 与认证](/zh-cn/gateway/admin-panel-keys/)
-- [仪表盘与可观测性](/zh-cn/gateway/admin-panel-monitoring/)
-- [设置与维护](/zh-cn/gateway/admin-panel-settings/)
+  - [Admin Panel Models](/gateway/admin-panel-models/)
+  - [管理模型](/gateway/admin-panel-models-manage/)
+  - [管理路由](/gateway/admin-panel-models-routing/)
+- [API Key 与认证](/gateway/admin-panel-keys/)
+- [仪表盘与可观测性](/gateway/admin-panel-monitoring/)
+- [设置与维护](/gateway/admin-panel-settings/)
 
 <!-- section-nav:end -->

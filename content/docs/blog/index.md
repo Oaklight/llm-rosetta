@@ -14,6 +14,6 @@ Long-form engineering notes from the LLM-Rosetta project: what we measured, what
 
 ## In this section
 
-- [Gateway database performance](/docs/blog/gateway-db-scale/)
+- [Gateway database performance](/blog/gateway-db-scale/)
 
 <!-- section-nav:end -->

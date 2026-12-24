@@ -24,11 +24,11 @@ Rosetta 将 API 格式转换、服务方适配、上游传输和网关运行时�
 
 ## 本节内容
 
-- [中间表示](/zh-cn/architecture/ir/)
-- [转换管线](/zh-cn/architecture/pipeline/)
-- [服务方适配](/zh-cn/architecture/provider-adaptation/)
-- [传输架构](/zh-cn/architecture/transport/)
-- [网关架构](/zh-cn/architecture/gateway/)
-- [扩展体系](/zh-cn/architecture/extensions/)
+- [中间表示](/architecture/ir/)
+- [转换管线](/architecture/pipeline/)
+- [服务方适配](/architecture/provider-adaptation/)
+- [传输架构](/architecture/transport/)
+- [网关架构](/architecture/gateway/)
+- [扩展体系](/architecture/extensions/)
 
 <!-- section-nav:end -->
