@@ -4,7 +4,8 @@ title: 网关快速开始
 
 # 网关快速开始
 
-5 分钟内启动一个格式转换 HTTP 代理。网关是第四层控制粒度：它负责调用提供方、路由、密钥和管理面板，并把上游配置留在你自己的部署里。
+运行一个自托管的 HTTP 代理：接受任意受支持的 LLM API 格式，转发给任意已配置的
+上游，并实时完成转换。网关负责调用提供方、路由、凭据和管理面板。
 
 ## 1. 安装
 
@@ -12,26 +13,35 @@ title: 网关快速开始
 pip install llm-rosetta-gateway
 ```
 
-`pip install "llm-rosetta[gateway]"` 也可以作为过渡别名，同时安装两个发行包。
-
-或使用 Docker（Alpine 二进制版，~21 MB）：
+`pip install "llm-rosetta[gateway]"` 同样可用，作为同时安装两个发行包的过渡别名。
+也可以使用 Docker 镜像：
 
 ```bash
 docker pull oaklight/llm-rosetta-gateway:latest
 ```
 
-参见 [`docker/docker-compose.yaml`](https://github.com/Oaklight/llm-rosetta/blob/master/docker/docker-compose.yaml) 获取开箱即用的 Compose 文件，包含 volume 挂载、环境变量和 ALCF 令牌直通配置。
+镜像变体和 Compose 文件见[安装](installation.md)。
 
-## 2. 创建配置文件
+## 2. 创建配置
 
-创建 `config.jsonc`（支持注释的 JSON）：
+```bash
+llm-rosetta-gateway init
+```
+
+该命令写入 `<ROOT>/config.jsonc`。`<ROOT>` 是网关的数据目录：Linux 上为
+`$XDG_DATA_HOME/llm-rosetta`，macOS 上为 `~/Library/Application Support/llm-rosetta`，
+Windows 上为 `%LOCALAPPDATA%\llm-rosetta`，容器内为 `/config`。
+`llm-rosetta-gateway paths` 会打印解析结果。
+
+编辑该文件。在 `providers` 下添加上游，在 `models` 下把客户端发送的模型名映射到
+上游：
 
 ```jsonc
 {
   "providers": {
-    "my-openai":    { "type": "chat_completions",      "api_key": "${OPENAI_API_KEY}",    "base_url": "https://api.openai.com/v1" },
-    "my-anthropic": { "type": "messages",         "api_key": "${ANTHROPIC_API_KEY}",  "base_url": "https://api.anthropic.com" },
-    "my-google":    { "type": "google_generate",            "api_key": "${GOOGLE_API_KEY}",     "base_url": "https://generativelanguage.googleapis.com" }
+    "my-openai":    { "type": "chat_completions", "api_key": "${OPENAI_API_KEY}",    "base_url": "https://api.openai.com/v1" },
+    "my-anthropic": { "type": "messages",         "api_key": "${ANTHROPIC_API_KEY}", "base_url": "https://api.anthropic.com" },
+    "my-google":    { "type": "google_generate",  "api_key": "${GOOGLE_API_KEY}",    "base_url": "https://generativelanguage.googleapis.com" }
   },
   "models": {
     "gpt-4o": "my-openai",
@@ -42,36 +52,39 @@ docker pull oaklight/llm-rosetta-gateway:latest
   "server": {
     "host": "127.0.0.1",
     "port": 8765,
-    // 仅用于本地演示。共享部署请绑定 0.0.0.0 并置于自己的网络控制之后，
-    // 在 /admin 生成网关密钥，再按各格式的原生鉴权头发送。
+    // 仅用于本地演示。在共享主机上，应放在你自己的网络控制之后，
+    // 在 /admin 创建网关密钥，并在该格式的认证头里发送它。
     "open_on_no_keys": true
   }
 }
 ```
 
-提供方名称随你起。`type` 指定 API 标准（`chat_completions`、`open_responses`、`messages`、`google_generate`、`google_interactions`）。
+提供方名称由你定义。`type` 可以是 API 标准或厂商 shim。像 `messages`、
+`google_generate` 这样的裸格式类型是厂商中立的，必须设置 `base_url`；像
+`anthropic` 这样的厂商 shim 会提供默认 URL 和凭据环境变量。
+
+网关默认读取 `<ROOT>/config.jsonc`。传 `--config` 可以指定其他文件
+（[路径与 ROOT](../gateway/paths.md)）。
 
 ## 3. 启动网关
 
 ```bash
-llm-rosetta-gateway init     # 生成模板配置
-llm-rosetta-gateway          # 在 :8765 启动
+llm-rosetta-gateway
 ```
 
-未指定 `--config` 时，网关只读取 `<ROOT>/config.jsonc`（见[路径与 ROOT](../gateway/paths.md)）。pre-ROOT 位置会在第一次启动时迁移，之后不再搜索。
-
-也可以显式指定配置文件：
+它监听配置中的主机和端口，默认是 `http://localhost:8765`。使用 Docker 时，把
+配置挂载到 `/config`：
 
 ```bash
-llm-rosetta-gateway --config /path/to/config.jsonc
+docker run -p 8765:8765 -v /path/to/config:/config oaklight/llm-rosetta-gateway
 ```
 
 ## 4. 发送请求
 
-使用任意提供方格式 — 网关根据模型名称自动路由：
+使用任意受支持的格式即可，网关按 `model` 字段路由：
 
 ```bash
-# 发送 OpenAI 格式请求，路由到 Anthropic
+# OpenAI 格式请求，路由到 Anthropic 模型
 curl http://localhost:8765/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
@@ -80,12 +93,21 @@ curl http://localhost:8765/v1/chat/completions \
   }'
 ```
 
-流式传输也支持 — 只需添加 `"stream": true`。
+添加 `"stream": true` 启用 SSE 流式。同一个模型也可以通过 `/v1/messages`、
+`/v1/responses` 和 Google 路由访问：源格式由你选择。
+
+## 5. 打开管理面板
+
+`http://localhost:8765/admin/` 管理提供方、模型、API 密钥、路由、扩展和可观测性
+数据。共享部署应在其中创建网关密钥，并关闭 `server.open_on_no_keys`。
+
+![管理面板](../gateway/images/admin-dashboard.png)
 
 ## 下一步
 
 - [配置](../gateway/configuration.md) — 完整配置参考
-- [CLI 参考](../gateway/cli.md) — 所有 CLI 选项和子命令
-- [CLI 工具集成](../gateway/cli-integrations.md) — 配合 Claude Code、Codex、OpenCode 和 Kilo Code 使用
+- [CLI 参考](../gateway/cli.md) — 所有命令和选项
+- [CLI 工具集成](../gateway/cli-integrations.md) — Claude Code、Codex、OpenCode、
+  Kilo Code 和 Ollama
+- [扩展](../guide/extensions.md) — 更多提供方和传输层
 - [三种控制粒度与一个工具箱](../index.md#control-levels) — 网关在分层中的位置
-- [管理面板](../gateway/admin-panel.md) — Web UI 配置与监控

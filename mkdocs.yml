@@ -109,70 +109,33 @@ nav:
   - 首页: index.md
   - 快速入门:
       - 安装: getting-started/installation.md
-      - 迁移到 0.14: guide/migrating-to-0.14.md
       - 核心概念: guide/concepts.md
       - 库快速开始: getting-started/library-quickstart.md
       - 网关快速开始: getting-started/gateway-quickstart.md
-  - 指南:
+      - 迁移到 0.14: guide/migrating-to-0.14.md
+  - 核心库:
       - IR 与类型系统:
           - IR 类型: guide/ir-types.md
           - API 分层: guide/api-layers.md
-          - API 格式:
-              - 文本生成: guide/api-standards.md
-              - Rerank: guide/rerank-formats.md
-              - Embedding: guide/embedding-formats.md
-              - Decision: guide/decision-formats.md
+      - API 格式:
+          - 文本生成: guide/api-standards.md
+          - Rerank: guide/rerank-formats.md
+          - Embedding: guide/embedding-formats.md
+          - Decision: guide/decision-formats.md
       - 转换器:
           - 使用转换器: guide/converters.md
           - 流式处理: guide/streaming.md
           - 批处理 API: guide/batch.md
           - 多轮状态桥接: guide/turn-bridge.md
           - 自动检测: guide/auto-detection.md
-      - 提供方:
-          - 提供方兼容性: guide/compatibility.md
-          - 扩展: guide/extensions.md
-          - 提供方 Shim: guide/shims.md
-          - Shim 归属与成熟度: guide/shim-placement.md
-          - 提供方额度: guide/quota.md
-          - 提供方参考:
-              - guide/providers/index.md
-              - OpenAI: guide/providers/openai.md
-              - Anthropic: guide/providers/anthropic.md
-              - Google: guide/providers/google.md
-              - DeepSeek: guide/providers/deepseek.md
-              - Moonshot: guide/providers/moonshot.md
-              - Qwen: guide/providers/qwen.md
-              - xAI: guide/providers/xai.md
-              - Zhipu: guide/providers/zhipu.md
-              - Volcengine: guide/providers/volcengine.md
-              - OpenRouter: guide/providers/openrouter.md
-              - MiniMax: guide/providers/minimax.md
-              - Z.ai: guide/providers/zai.md
-              - Cohere: guide/providers/cohere.md
-              - Groq: guide/providers/groq.md
-              - NVIDIA NIM: guide/providers/nvidia.md
-              - SiliconFlow: guide/providers/siliconflow.md
-              - ModelScope: guide/providers/modelscope.md
-              - Argo: guide/providers/argo.md
-              - AskSage: guide/providers/asksage.md
-              - ALCF: guide/providers/alcf.md
-              - Kilo: guide/providers/kilo.md
-              - OpenCode: guide/providers/opencode.md
-              - ChatGPT 套餐: guide/providers/openai_chatgpt.md
-              - Antigravity (Google): guide/providers/antigravity.md
-              - Claude（官方 CLI）: guide/providers/claude-cli.md
-              - 免费端点: guide/providers/free.md
-          - 推理 / 思考参数: guide/reasoning.md
-          - 提供方推理行为: guide/provider-reasoning.md
       - 示例:
           - examples/index.md
           - 跨提供方对话: examples/cross-provider.md
           - 工具调用: examples/tool-calling.md
   - 网关:
-      - gateway/index.md
+      - 概览: gateway/index.md
       - 配置: gateway/configuration.md
       - 路径与 ROOT: gateway/paths.md
-      - 工具搜索: guide/tool-search.md
       - 升级: gateway/upgrading.md
       - CLI:
           - CLI 参考: gateway/cli.md
@@ -180,18 +143,60 @@ nav:
       - 管理:
           - 管理面板: gateway/admin-panel.md
           - Admin API: api/admin.md
+      - 工具搜索: guide/tool-search.md
       - 集成指南: gateway/integration.md
       - 可观测性: api/observability.md
       - 验证:
-          - gateway/validation.md
+          - 验证概览: gateway/validation.md
           - CLI 跨格式测试: gateway/validation-cli.md
           - SDK 与集成测试: gateway/validation-sdk.md
           - 合规性测试: gateway/validation-comply.md
-  - 博客:
-      - blog/index.md
-      - "网关数据库性能": blog/gateway-db-scale.md
+  - 提供方与扩展:
+      - 提供方兼容性: guide/compatibility.md
+      - 扩展: guide/extensions.md
+      - 提供方 Shim: guide/shims.md
+      - Shim 归属与成熟度: guide/shim-placement.md
+      - 提供方额度: guide/quota.md
+      - 提供方参考:
+          - guide/providers/index.md
+          - OpenAI: guide/providers/openai.md
+          - Anthropic: guide/providers/anthropic.md
+          - Google: guide/providers/google.md
+          - DeepSeek: guide/providers/deepseek.md
+          - Moonshot: guide/providers/moonshot.md
+          - Qwen: guide/providers/qwen.md
+          - xAI: guide/providers/xai.md
+          - Zhipu: guide/providers/zhipu.md
+          - Volcengine: guide/providers/volcengine.md
+          - OpenRouter: guide/providers/openrouter.md
+          - MiniMax: guide/providers/minimax.md
+          - Z.ai: guide/providers/zai.md
+          - Cohere: guide/providers/cohere.md
+          - Groq: guide/providers/groq.md
+          - NVIDIA NIM: guide/providers/nvidia.md
+          - SiliconFlow: guide/providers/siliconflow.md
+          - ModelScope: guide/providers/modelscope.md
+          - Argo: guide/providers/argo.md
+          - AskSage: guide/providers/asksage.md
+          - ALCF: guide/providers/alcf.md
+          - Kilo: guide/providers/kilo.md
+          - OpenCode: guide/providers/opencode.md
+          - OpenDesign: guide/providers/opendesign.md
+          - ChatGPT: guide/providers/openai_chatgpt.md
+          - Antigravity (Google): guide/providers/antigravity.md
+          - Claude（官方 CLI）: guide/providers/claude-cli.md
+          - 免费端点: guide/providers/free.md
+      - 推理与思考: guide/reasoning.md
+      - 提供方推理行为: guide/provider-reasoning.md
+  - 开发:
+      - 贡献指南: contributing/guide.md
+      - 架构指南: contributing/architecture.md
+      - 风格指南: contributing/style-guide.md
+      - 命名约定: contributing/naming-conventions.md
+      - 添加扩展: contributing/adding-an-extension.md
+      - 管理面板主题: contributing/admin-themes.md
   - 参考:
-      - api/index.md
+      - API 概览: api/index.md
       - 库 API:
           - IR 类型: api/types.md
           - IR 推理类型: api/ir-types.md
@@ -201,12 +206,9 @@ nav:
           - Tool Ops: api/tool-ops.md
           - Shims: api/shims.md
           - 工具函数: api/utils.md
-      - 贡献:
-          - 贡献指南: contributing/guide.md
-          - 风格指南: contributing/style-guide.md
-          - 架构指南: contributing/architecture.md
-          - 添加扩展: contributing/adding-an-extension.md
-          - 命名约定: contributing/naming-conventions.md
-          - 管理面板主题: contributing/admin-themes.md
+  - 研究与发布:
       - 路线图: roadmap.md
       - 更新日志: changelog.md
+      - 博客:
+          - blog/index.md
+          - "网关数据库性能": blog/gateway-db-scale.md
