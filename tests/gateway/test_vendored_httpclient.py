@@ -92,7 +92,7 @@ def test_vendored_httpclient_matches_the_lock():
 
     # The release the bundle was last fetched from; the hashes below are what
     # actually moved.
-    assert lock["source"]["ref"] == "v2026.12.18"
+    assert lock["source"]["ref"] == "v2026.12.24"
     assert lock["modules"]["httpclient"]["version"] == "0.8.3"
     for entry in lock["modules"].values():
         for filename, expected in entry["files"].items():

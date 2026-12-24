@@ -28,19 +28,19 @@
     },
     "httpserver": {
       "files": {
-        "httpserver.py": "9564fe44ccdc78071acb90517ae401836e60c13a56c52b2c39335c7183c61bb2"
+        "httpserver.py": "9ec6617539e4acb19d30e272c25e49a902f3242896590473210c2f6f1cac02f3"
       },
       "requested": true,
-      "upstream_hash": "451322d0d99049354bfa958d2cbbbb568624af8698ef8bbc461fe2589e90c4db",
-      "version": "0.9.1"
+      "upstream_hash": "652e4f91cb61589bfe0bacd639ab08fff9309d1883dc03463e3be8f538ad7096",
+      "version": "0.10.2"
     },
     "jsonrpc": {
       "files": {
-        "jsonrpc.py": "2af5643fca54cfe33f9fa43e3865e5fc1e5351cf7da4270402a1651a83de739e"
+        "jsonrpc.py": "5d4844e81d2a046c13693c980bc393230b81a5b754ff4f8fbda5b96449d4eb16"
       },
       "requested": true,
-      "upstream_hash": "4111e685a0428acfe644215b7b4b7fd55730e6714bac43a40953ee771a5be1c5",
-      "version": "0.4.1"
+      "upstream_hash": "e4160619249af81dc2df1aee43ac97c571d21fb2ff973daaec27edb1f31a3056",
+      "version": "0.5.1"
     },
     "jsonx": {
       "files": {
@@ -84,7 +84,7 @@
     }
   },
   "source": {
-    "ref": "v2026.12.18",
+    "ref": "v2026.12.24",
     "repo": "Oaklight/zerodep"
   }
 }

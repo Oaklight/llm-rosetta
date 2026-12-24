@@ -23,6 +23,11 @@ from llm_rosetta_gateway.proxy.lifecycle import instrumented_handler
 from llm_rosetta_gateway.transport import LaneSaturatedError
 
 
+async def _noop_load_body(stream: bool) -> None:
+    """Stand-in for the server's request-body loader on a fake request."""
+    return None
+
+
 def _request(app: Any, *, body: dict[str, Any] | None = None) -> Any:
     payload = json.dumps(body or {"model": "m", "messages": []}).encode()
     return SimpleNamespace(
@@ -33,6 +38,9 @@ def _request(app: Any, *, body: dict[str, Any] | None = None) -> Any:
         path="/v1/messages",
         state=SimpleNamespace(),
         method="POST",
+        _body_state=None,
+        _body_source=None,
+        _load_body=_noop_load_body,
     )
 
 
@@ -471,6 +479,38 @@ class TestAttemptRebuildEquivalence:
 
 
 class TestGatewayAppDisconnect:
+    @staticmethod
+    def _eof(app: Any, method: str, path: str) -> Any:
+        route = app._initial_route(method, path)
+        assert route is not None
+        return route.disconnect_on_eof
+
+    def test_the_app_wide_flag_is_the_route_default(self):
+        from llm_rosetta_gateway.app.http_app import GatewayApp
+
+        app = GatewayApp(dispatch_disconnect_on_eof=True)
+        app.route("/r", methods=["POST"])(lambda request: None)
+        app.get("/g")(lambda request: None)
+
+        assert self._eof(app, "POST", "/r") is True
+        assert self._eof(app, "GET", "/g") is True
+
+    def test_a_route_may_opt_out_of_the_app_wide_default(self):
+        from llm_rosetta_gateway.app.http_app import GatewayApp
+
+        app = GatewayApp(dispatch_disconnect_on_eof=True)
+        app.route("/r", methods=["POST"], disconnect_on_eof=False)(lambda request: None)
+
+        assert self._eof(app, "POST", "/r") is False
+
+    def test_the_default_is_off_without_the_setting(self):
+        from llm_rosetta_gateway.app.http_app import GatewayApp
+
+        app = GatewayApp()
+        app.route("/r", methods=["POST"])(lambda request: None)
+
+        assert self._eof(app, "POST", "/r") is False
+
     async def test_dispatch_sets_the_predicate_on_the_request(self):
         from llm_rosetta_gateway.app.http_app import GatewayApp
 
