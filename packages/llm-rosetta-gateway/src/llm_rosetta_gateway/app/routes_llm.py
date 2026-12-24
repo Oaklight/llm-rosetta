@@ -23,7 +23,7 @@ from llm_rosetta.contracts.routing import ResolvedRoute
 
 from ..config import GatewayConfig
 from .google_versions import google_route_paths
-from ..routing import SelectionContext
+from ..routing import SelectionContext, declared_session
 from ..proxy.failover import admit_route
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
 from ..transport import (
@@ -321,6 +321,7 @@ def _rule_facts(
     request: Any,
     *,
     need_tokens: bool = True,
+    session_key: str | None = None,
 ):
     """What the model's rules may read, from the source request in IR form.
 
@@ -334,8 +335,12 @@ def _rule_facts(
     source→IR leg alone and runs only for a model that has rules; a model
     without them pays nothing.  A conversion failure is not fatal: the engine
     will report it properly a moment later, and a rule must not fail a request.
+
+    Returns:
+        The facts, and the pre-read the pipeline may adopt instead of reading
+        the body again (``None`` when the body did not convert).
     """
-    from llm_rosetta.api import get_converter_class
+    from llm_rosetta.api import preread_request
 
     from ..routing import facts_from_ir
 
@@ -347,13 +352,13 @@ def _rule_facts(
     if user_agent:
         agents.append(user_agent)
 
-    ir: dict[str, Any] | None = None
-    try:
-        converter = get_converter_class("llm", source_provider)()
-        ir = converter.request_from_provider(body)
-    except Exception:  # noqa: BLE001 - the engine reports a bad body later
-        ir = None
-    return facts_from_ir(ir, agents=tuple(agents), need_tokens=need_tokens)
+    pre = preread_request(source_provider, body, session_key=session_key)
+    facts = facts_from_ir(
+        pre.ir if pre is not None else None,
+        agents=tuple(agents),
+        need_tokens=need_tokens,
+    )
+    return facts, pre
 
 
 def model_allowed(kctx: Any, model: str) -> bool:
@@ -557,12 +562,18 @@ async def _handle_llm(
         from ..routing import required_capabilities
         from ..routing.rules import reads_tokens
 
-        facts = _rule_facts(
+        facts, pre = _rule_facts(
             source_provider,
             body,
             request,
             need_tokens=reads_tokens(_model_rules(config, model)),
+            session_key=declared_session(
+                selection.headers,
+                selection.source_body,
+                client=selection.identity.client,
+            ),
         )
+        selection.with_preread(pre)
         selection.with_rule_facts(facts)
         selection.with_required_capabilities(required_capabilities(facts))
 

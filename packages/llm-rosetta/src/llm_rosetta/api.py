@@ -137,6 +137,7 @@ from llm_rosetta.pipeline import (
     get_rerank_converter,
     typed_response_usage,
 )
+from llm_rosetta.pipeline.chat.preread import PreReadRequest, preread_request
 from llm_rosetta.pipeline.enforcement import reasoning_capability
 from llm_rosetta.profiling import DeepProfiler
 from llm_rosetta.shims import (
@@ -207,10 +208,12 @@ __all__ = [
     # Chat conversion
     "ConversionError",
     "ConversionPipeline",
+    "PreReadRequest",
     "UnrepresentableFinishReason",
     "flatten_system_content",
     "get_converter_class",
     "get_converter_for_provider",
+    "preread_request",
     # Typed pipelines (embeddings, rerank, decisions)
     "DecisionConversionPipeline",
     "EmbeddingConversionPipeline",

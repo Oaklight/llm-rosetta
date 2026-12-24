@@ -46,6 +46,7 @@ from llm_rosetta.contracts.resolver import (
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 from .errors import ConversionError
 from .introspection import PipelineIntrospection
+from .preread import PreReadRequest
 from .response_order import ResponseState, apply_body_stages
 from .ir_transforms import apply_ir_transforms
 from .streaming import (
@@ -375,6 +376,8 @@ class ConversionPipeline(PipelineIntrospection):
 
         # Per-phase timing (always-on, ~30ns per perf_counter call)
         self._profile: dict[str, float] = {}
+        #: Whether ``read_request`` adopted a pre-read IR instead of reading.
+        self.preread_adopted = False
 
     def convert_request(
         self,
@@ -412,6 +415,7 @@ class ConversionPipeline(PipelineIntrospection):
         body: dict[str, Any],
         *,
         on_ir_ready: Callable[[dict[str, Any]], None] | None = None,
+        preread: PreReadRequest | None = None,
     ) -> dict[str, Any]:
         """Read a source-format request body into the IR (Phase 0 and 1).
 
@@ -424,6 +428,11 @@ class ConversionPipeline(PipelineIntrospection):
             body: Source-format request body.
             on_ir_ready: Optional callback invoked with the IR before shim IR
                 transforms.
+            preread: The same body already read into IR by
+                :func:`~llm_rosetta.pipeline.chat.preread.preread_request`.  It
+                is adopted instead of reading again only when it provably
+                equals what this read would return (see ``PreReadRequest.fits``);
+                otherwise it is ignored.
 
         Returns:
             The IR request (``{}`` in baseline mode).
@@ -531,15 +540,29 @@ class ConversionPipeline(PipelineIntrospection):
 
         # Phase 1: Source → IR
         t0 = time.perf_counter()
-        try:
-            with recording_to(ctx.warnings):
-                ir_request = self._source_converter.request_from_provider(
-                    body, context=ctx
-                )
-        except Exception as exc:
-            raise ConversionError(
-                f"Failed to parse request: {exc}", phase="source_to_ir"
-            ) from exc
+        if (
+            preread is not None
+            and not self._source_pre_ir_transforms
+            and preread.fits(
+                body,
+                source_provider=self._source_provider,
+                options=ctx.options,
+                metadata=ctx.metadata,
+                session_key=self._session_key,
+            )
+        ):
+            ir_request = preread.take(ctx.metadata)
+            self.preread_adopted = True
+        else:
+            try:
+                with recording_to(ctx.warnings):
+                    ir_request = self._source_converter.request_from_provider(
+                        body, context=ctx
+                    )
+            except Exception as exc:
+                raise ConversionError(
+                    f"Failed to parse request: {exc}", phase="source_to_ir"
+                ) from exc
         self._profile["source_to_ir_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
         # Hook: let caller inject metadata before IR transforms

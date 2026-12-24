@@ -190,7 +190,7 @@ async def handle_responses_compact(  # noqa: C901 - refusal paths are explicit p
     if _model_rules(config, model) or _entry_capabilities(config, model):
         from ..routing import required_capabilities
 
-        facts = _rule_facts(SOURCE_FORMAT, body, request)
+        facts, _ = _rule_facts(SOURCE_FORMAT, body, request)
         selection.with_rule_facts(facts)
         selection.with_required_capabilities(required_capabilities(facts))
 
