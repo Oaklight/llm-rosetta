@@ -1842,3 +1842,118 @@ async def test_provider_quota_reads_a_disabled_provider(monkeypatch) -> None:
     response = await quota.get_provider_quota(_quota_request(config, "off"), "off")
 
     assert response.status_code == 200
+
+
+class _AcpLane:
+    """An ACP lane answer for the shared admin model-list route."""
+
+    def __init__(self, response: UpstreamResponse) -> None:
+        self.response = response
+        self.calls: list[tuple[str, str, float]] = []
+
+    async def list_models(self, pinfo: Any, path: str, *, timeout: float = 10.0):
+        self.calls.append((pinfo.config_name, path, timeout))
+        return self.response
+
+
+def _acp_admin_request(response: UpstreamResponse) -> tuple[Any, _AcpLane]:
+    provider = ProviderInfo(
+        name="acp",
+        config_name="antigravity",
+        api_key="",
+        base_url="http://agy.local",
+        auth_header_fn=openai_auth,
+        url_template="{base_url}/acp-turn",
+        keyless=True,
+        transport="acp",
+    )
+    config = _Config({"antigravity": provider})
+    config.provider_types["antigravity"] = "acp"
+    lane = _AcpLane(response)
+    app = fake_app(
+        gateway_config=config,
+        transport=object(),
+        transports={"acp": lane},
+    )
+    return _request(app, path_params={"name": "antigravity"}, method="GET"), lane
+
+
+async def test_fetch_models_renders_the_acp_session_catalogue(fake_upstream) -> None:
+    request, lane = _acp_admin_request(
+        UpstreamResponse(
+            200,
+            {"data": [{"id": "gemini-3-flash"}, {"id": "gemini-3.1-pro"}]},
+            b"",
+        )
+    )
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert response.status_code == 200
+    assert _body(response) == {
+        "provider": "antigravity",
+        "api_standard": "acp",
+        "models": ["gemini-3-flash", "gemini-3.1-pro"],
+    }
+    assert lane.calls == [("antigravity", "/models", 10.0)]
+    assert fake_upstream.calls == []
+
+
+async def test_fetch_models_preserves_acp_sign_in_guidance(fake_upstream) -> None:
+    message = (
+        "ACP agent for provider 'antigravity' could not open a session: "
+        "not signed in. Sign the agent CLI in on the gateway host, then retry."
+    )
+    request, _ = _acp_admin_request(
+        UpstreamResponse(
+            503,
+            None,
+            message.encode(),
+            meta={
+                "admin_error": {
+                    "error": message,
+                    "needs_sign_in": True,
+                    "code": "agent_refused_session",
+                }
+            },
+        )
+    )
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert _body(response) == {
+        "error": message,
+        "needs_sign_in": True,
+        "code": "agent_refused_session",
+    }
+    assert "may not support model listing" not in _body(response)["error"]
+    assert fake_upstream.calls == []
+
+
+async def test_fetch_models_reports_an_agent_without_model_options(
+    fake_upstream,
+) -> None:
+    message = (
+        "ACP agent for provider 'antigravity': the ACP agent does not advertise "
+        "a 'model' config option; no model list is available from this agent"
+    )
+    request, _ = _acp_admin_request(
+        UpstreamResponse(
+            502,
+            None,
+            message.encode(),
+            meta={
+                "admin_error": {
+                    "error": message,
+                    "needs_sign_in": False,
+                    "code": "model_option_missing",
+                }
+            },
+        )
+    )
+
+    response = await upstream.fetch_upstream_models(request)
+
+    assert _body(response)["code"] == "model_option_missing"
+    assert "does not advertise" in _body(response)["error"]
+    assert fake_upstream.calls == []
