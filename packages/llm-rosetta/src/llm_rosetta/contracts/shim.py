@@ -74,7 +74,7 @@ ToolSearchMode = Literal["disabled", "native", "bridge"]
 McpSupport = Literal["none", "native", "approval"]
 
 #: A response-side parser for tool calls a model wrote into text.
-ToolCallParser = Literal["hermes"]
+ToolCallParser = Literal["hermes", "mistral"]
 
 
 @dataclass(frozen=True)

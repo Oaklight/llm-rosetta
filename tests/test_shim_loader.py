@@ -566,8 +566,15 @@ class TestLoadProviders:
         (plain / "provider.yaml").write_text(
             "name: plain\nformat: chat_completions\nmodel_type: llm\n"
         )
+        mistral = tmp_path / "mistral"
+        mistral.mkdir()
+        (mistral / "provider.yaml").write_text(
+            "name: mistral\nformat: chat_completions\nmodel_type: llm\n"
+            "tools:\n  tool_call_parser: mistral\n"
+        )
         shims = {s.name: s for s in load_providers_from_dir(tmp_path)}
         assert shims["hermes"].tools.tool_call_parser == "hermes"
+        assert shims["mistral"].tools.tool_call_parser == "mistral"
         assert shims["plain"].tools.tool_call_parser is None
 
     @pytest.mark.parametrize("value", ["hermes-extra", "", 3])

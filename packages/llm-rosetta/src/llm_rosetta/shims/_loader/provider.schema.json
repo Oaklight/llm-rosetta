@@ -310,9 +310,10 @@
             "tool_call_parser": {
               "type": "string",
               "enum": [
-                "hermes"
+                "hermes",
+                "mistral"
               ],
-              "description": "The text dialect this provider writes tool calls in when it has no structured tool-call field. 'hermes' rescues whole <tool_call>JSON</tool_call> calls to tools the request declared. Omitted leaves text untouched.",
+              "description": "The text dialect this provider writes tool calls in when it has no structured tool-call field. 'hermes' rescues whole <tool_call>JSON</tool_call> calls; 'mistral' rescues a [TOOL_CALLS]JSON-array line. Only calls to tools the request declared are rescued. Omitted leaves text untouched.",
               "default": null
             }
           }
