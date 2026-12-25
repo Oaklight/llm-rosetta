@@ -25,7 +25,14 @@ HERE = Path(__file__).resolve().parent
 ITERS = int(os.environ.get("GC_CRASH_ITERS", "4"))
 
 
-def _run_and_kill(tmp_path: Path, delay: float, writers: int, env_extra=None):
+def _run_and_kill(
+    tmp_path: Path,
+    delay: float,
+    writers: int,
+    env_extra=None,
+    *,
+    require_ack: bool = False,
+):
     data = tmp_path / "data"
     data.mkdir()
     ack = tmp_path / "ack.log"
@@ -45,6 +52,18 @@ def _run_and_kill(tmp_path: Path, delay: float, writers: int, env_extra=None):
     try:
         assert proc.stdout is not None
         assert proc.stdout.readline().strip() == "ready"
+        if require_ack:
+            # The write rate depends on the host.  Kill at a random point, but
+            # never before the child has proved the write path can commit.
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if ack.exists() and ack.read_text():
+                    break
+                if proc.poll() is not None:
+                    raise AssertionError("the crash writer exited before writing")
+                time.sleep(0.01)
+            else:
+                raise AssertionError("the crash writer acknowledged nothing in 20s")
         time.sleep(delay)
         proc.send_signal(signal.SIGKILL)
         proc.wait(10)
@@ -71,7 +90,10 @@ def _run_and_kill(tmp_path: Path, delay: float, writers: int, env_extra=None):
 def test_no_acknowledged_write_is_lost_on_sigkill(tmp_path, seed):
     rng = random.Random(seed)
     inserted, finalized, rows = _run_and_kill(
-        tmp_path, delay=rng.uniform(0.4, 1.6), writers=rng.choice([8, 64, 200])
+        tmp_path,
+        delay=rng.uniform(0.4, 1.6),
+        writers=rng.choice([8, 64, 200]),
+        require_ack=True,
     )
     assert inserted, "the child acknowledged nothing; the test proves nothing"
     assert inserted <= rows.keys(), f"{len(inserted - rows.keys())} acked rows lost"
