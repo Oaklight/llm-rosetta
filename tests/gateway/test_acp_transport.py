@@ -2969,6 +2969,39 @@ class TestModelDiscovery:
         assert error["code"] == "discovery_timeout"
         assert "did not answer model discovery" in error["error"]
 
+    async def test_invalidation_during_discovery_prevents_a_stale_cache_write(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        original = transport._read_model_session
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def paused(*args, **kwargs):
+            entered.set()
+            await resume.wait()
+            return await original(*args, **kwargs)
+
+        monkeypatch.setattr(transport, "_read_model_session", paused)
+        try:
+            pending = asyncio.create_task(
+                transport.list_models(provider, "", timeout=10)
+            )
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            transport._invalidate_model_cache("antigravity")
+            resume.set()
+            stale = await pending
+            fresh = await transport.list_models(provider, "", timeout=10)
+        finally:
+            resume.set()
+            await transport.close()
+
+        assert stale.meta == {"acp_model_cache": "stale"}
+        assert fresh.meta == {"acp_model_cache": "miss"}
+        assert _kinds(tmp_path).count("new") == 2
+        assert "prompt" not in _kinds(tmp_path)
+
     async def test_provider_teardown_invalidates_the_catalogue(
         self, monkeypatch, tmp_path
     ):
