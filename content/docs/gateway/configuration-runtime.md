@@ -23,6 +23,56 @@ floor is **1 MB** — a smaller value is clamped to it, because no provider
 payload is that small and the value can only be a typo. A value that is not a
 number is a load error naming the key, not a silent fallback to the default:
 a deployment that thinks it raised the cap must not keep the old one.
+## Conversion prefix cache { #prefix-cache }
+
+The gateway can reuse the converted prefix of a long Anthropic Messages
+conversation. With the cache on, a request that declares a session id and
+extends that session's history sends only the new tail through the conversion
+pipeline, while the prefix already converted for the same session is reused
+after a byte-for-byte check. The setting is **off by default**:
+
+```jsonc
+{
+  "server": {
+    "prefix_cache": {
+      "enabled": true,        // default: false
+      "max_bytes": 67108864,  // default: 64 MiB of estimated message data
+      "idle_ttl": 1800        // default: 1800 seconds
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Turn the conversion prefix cache on. `server.prefix_cache` may also be a bare boolean. |
+| `max_bytes` | `67108864` | Byte budget of the store (estimated message data); a cursor larger than the budget is not cached. |
+| `idle_ttl` | `1800` | Idle seconds before a cursor is evicted. |
+
+Only Messages-source to Chat Completions-target requests can use it, and they
+must declare a session id (the gateway does not derive one from content).
+Requests with MCP servers, built-in or server tools, a tool-search bridge, URL
+image/document blocks, or shim transforms that do not act on one message or
+field take the ordinary full conversion and count as refused or skipped. A
+cursor is isolated by client key, provider, model and declared session id; a
+context or option change, an edited or compacted history, a changed tool
+signature, or a config reload drops it. `debug.log_bodies` turns the cache off
+so the full IR is still logged. Eviction and any cache failure fall back to the
+ordinary conversion.
+
+When enabled, process-lifetime counters appear under `prefix_cache` in
+`GET /admin/api/metrics`: `hit`, `miss`, `skip`, `refused`, `error`, `evict`,
+`msgs_reused`, `bytes`, `sessions`, `max_bytes` and `idle_ttl_s`. The replay
+harness (`benchmarks/conversion_cpu/replay_dumps.py`) classifies misses with
+`warm_up`, `seed`, `context_change`, `compaction`, `tool_change`,
+`metadata_change`, `history_rewrite` and `other`. Committed evidence for the
+proposal is in `benchmarks/conversion_cpu/S3_RESULTS.md`: synthetic workloads
+plus derived consecutive turns from recorded bodies, where one aggregate run
+reports 362 hits and 34 misses over 396 derived requests. Those are not live
+production traffic, the production cache was off during that evidence, and no
+live production hit rate has been measured — treat this as an opt-in
+experiment to measure on your own traffic.
+
 ## Tool Search { #tool-search }
 
 Clients that speak Open Responses or Anthropic Messages can ask for tool

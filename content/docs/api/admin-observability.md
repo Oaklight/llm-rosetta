@@ -46,6 +46,8 @@ GET /admin/api/metrics?seconds=60
 | `avg_ms` | Average latency (ms). |
 | `errors` | Number of error responses (status >= 400). |
 
+When `server.prefix_cache` is enabled, the snapshot also carries `prefix_cache`: process-lifetime counters `hit`, `miss`, `skip`, `refused`, `error`, `evict`, `msgs_reused`, `bytes`, `sessions`, `max_bytes` and `idle_ttl_s` (not persisted). See [Runtime configuration](../gateway/configuration-runtime/#prefix-cache).
+
 ---
 
 ### Request log

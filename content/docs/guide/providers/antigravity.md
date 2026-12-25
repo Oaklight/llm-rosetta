@@ -158,6 +158,33 @@ the agent (`agy` lists its models; the ACP session also advertises a `model`
 option with its choices). A name the agent refuses is logged and the turn
 proceeds on the session's own default, rather than failing the request.
 
+### Model discovery { #model-discovery }
+
+The admin panel's **Fetch Models** action lists the agent's models without a
+prompt. The ACP transport opens a throwaway session on the provider's existing
+process, reads the session's complete `model` config option (from the
+`session/new` response and any complete `config_option_update` already queued),
+and closes the session. Discovery never enters the conversation ledger and
+registers no MCP endpoint. An agent that advertises no `model` option, or a
+`model` option with no values, is reported as such instead of falling back to
+the session's current model or a vendor-invented list.
+
+A successful advertised catalogue is cached for five minutes (`MODEL_CACHE_TTL`
+= 300 seconds) per provider, keyed by a local, token-free account/plan
+fingerprint (credential token digest, declared argv, lane home, and any local
+account/plan facts or auth-exchange `account_id` / `describe` summary). The
+cache is invalidated by a provider reload or teardown, a dropped process, an
+observed `config_option_update`, or a changed fingerprint. A discovery that
+began before an invalidation still answers its own caller, but is marked
+`stale` and is not written back. ACP has no account/plan push notification, so
+without an exchange identity the five-minute TTL is the freshness bound.
+
+Listing failures keep the lane's own guidance in the fetch dialog, including a
+sign-in instruction when the agent refuses `session/new` as unsigned-in, and
+carry a code such as `discovery_timeout`, `agent_start_failed`,
+`agent_refused_session`, `model_option_missing`, `model_option_empty` or
+`discovery_failed`.
+
 ## What travels
 
 | Request side | Treatment |
@@ -201,6 +228,153 @@ tool-result request that also changes the tool set does the same: the gateway
 abandons the suspended call and replays the history rather than continuing
 with the old bridge.
 
+## Adding another ACP agent { #second-agent }
+
+An ACP agent needs only a shim tree and a provider entry — no gateway Python
+change. The vendor manifest declares the vendor; one leaf `provider.yaml` names
+the shim, format `acp`, default capabilities and `connection.acp_argv`; the
+provider entry selects the shim. `base_url` is a placeholder and is never
+dialed.
+
+```yaml
+# <shim root>/secondagent/provider.yaml
+name: secondagent
+connection:
+  keyless: true
+```
+
+```yaml
+# <shim root>/secondagent/llm/provider.yaml
+name: secondagent--acp
+model_type: llm
+format: acp
+default_capabilities: [text]
+connection:
+  base_url: http://second.local   # placeholder; never dialed
+  transport: acp
+  acp_argv: ["/usr/local/bin/second-acp", "acp"]
+```
+
+```jsonc
+{
+  "providers": { "second": { "type": "secondagent--acp" } },
+  "models": { "second-model": { "providers": [{"name": "second"}] } }
+}
+```
+
+A per-provider `lane.argv` (or legacy `acp.argv` / top-level `acp_argv`) wins
+over the shim's `connection.acp_argv`. Hardening follows the executable name:
+only an `agy` executable gets the gateway-owned hardened profile; a non-`agy`
+command is not hardened and the agy profile is never written. Optional
+connection fields include `acp_env`, `acp_env_unset` and `acp_session_meta`
+(extra `_meta` passed on `session/new`, `session/load` and `session/resume`),
+and `default_capabilities`. The offline contract tests in
+`tests/gateway/test_acp_second_agent.py` register a second agent this way and
+serve a chat request through it end to end.
+
+## Agent contract { #agent-contract }
+
+The gateway spawns `acp_argv` with stdin/stdout/stderr pipes and speaks
+newline-delimited JSON-RPC 2.0 over stdin/stdout. The child inherits the
+gateway environment, minus `acp_env_unset`, plus `acp_env` (later wins), plus
+`LLM_ROSETTA_ACP_HOME` when the lane has a home. Its working directory is the
+provider's `acp_cwd`, else the request's `cwd`, else a per-provider scratch
+directory under the system temp dir (`<lane>/workspace` for a hardened `agy`).
+
+Processes and sessions are bounded: one lazily started process per provider
+slot (default 1; `lane.processes` may raise it), pooled per provider, with
+sessions bound to the slot that opened them and turns of one session or process
+serialized. A process that exits or stalls a turn is dropped and replaced on
+the next request; every lane transport is closed on app shutdown. The session
+ledger is in-memory per gateway process, keyed by `(provider config name,
+declared conversation id)`; it does not survive a restart. Default idle TTL is
+1800 s, with at most 32 live sessions per provider and 4096 prompt blocks
+tracked. A request declaring no conversation id gets a one-off session; a
+request declaring tools without an id is refused with `400` before a process
+starts. The client advertises no filesystem or terminal capabilities, so the
+agent's `fs/*` and `terminal/*` requests receive a JSON-RPC error
+(`<method> is not available: agent tools are off`); the agent must do its own
+file or terminal work in its own process. Protocol versions 1 and 2 are
+supported (the client tries v2 first and retries the v1 shape on `-32022`,
+`-32600` or `-32602`).
+
+### Required JSON-RPC methods
+
+| Method | When | Required result | If missing or broken |
+|--------|------|-----------------|----------------------|
+| `initialize` | First call after spawn | `protocolVersion` 1 or 2; `agentInfo`, `agentCapabilities` and `authMethods` are optional | Error or unsupported version → `503` `could not start the ACP agent`, process stopped, no session opened. A hanging `initialize` currently has no deadline. |
+| `session/new` | Every new session | Request carries `cwd`, `mcpServers` and optional shim `_meta`; the contract requires a non-empty `sessionId` (`modes` and `configOptions` are optional), though the turn path does not currently validate a missing or empty id | JSON-RPC error → `502`, or `503` with sign-in wording when the message matches sign-in hints. No answer within the turn deadline → `503`, process dropped. |
+| `session/prompt` | Every turn | Request carries `sessionId` and prompt blocks (`text`, inline `image`). v1 result carries `stopReason` (`end_turn`, `max_tokens`, `max_turn_requests`, `refusal`, `cancelled`); v2 acknowledges with `messageId` and ends with `session/update` `state_update` `{"state":"idle","stopReason":...}` | JSON-RPC error → error chunk and `502`. Process exit mid-turn or turn timeout → failure chunk, session forgotten and process dropped. |
+| `session/close` | One-off completion, abandoned or failed stream, ledger eviction | Request is `{"sessionId": ...}`; any result accepted | A method-not-found or missing answer is swallowed after up to 5 s; a completed text turn still succeeds. |
+
+### Optional methods
+
+| Method | When the lane calls it | When absent |
+|--------|------------------------|-------------|
+| `session/set_mode` | If agent tools are not hardened and the turn declares no tools: uses `plan` when the session advertised it; if the session advertised no modes, probes `plan` | `-32601` with no modes advertised is tolerated for a non-`agy` agent (probed once per process); an `agy` without `plan` fails `502`; any other error fails `502`; no answer fails at the setup deadline (`503`, process dropped). A hardened `agy` skips the call. |
+| `session/set_config_option` | When the session's model differs from the requested `model` | Best-effort: a refusal logs a warning and the turn continues on the session's model. |
+| `session/resume` | A ledger session is not live and the agent advertises resume | Falls through to `session/load` if advertised, otherwise a fresh `session/new` with full-history replay. |
+| `session/load` | When not resumable and the agent declares load support | Same fallback: fresh session and full-history replay. Replayed updates during `session/load` are drained and not forwarded to the client. |
+| `session/cancel` | Notification on timeout, abandonment or a refused tool | Harmless to the gateway; the agent should stop the in-flight turn. |
+| `authenticate`, `logout`, `auth/*`, `session/list`, `session/delete` | Not called by the turn path today (`session/list` is not used by model discovery; discovery reads `session/new` config options) | No effect on turns. `authMethods` is logged only; the gateway never passes credentials — sign-in belongs to the agent CLI on the gateway host. |
+
+### `session/update` kinds
+
+Each notification is
+`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":...,"update":{"sessionUpdate":...}}}`.
+Unknown kinds are ignored.
+
+| Kind | Behaviour |
+|------|-----------|
+| `agent_message_chunk` with text content | Text delta. Other content types are ignored. |
+| `agent_thought_chunk` with text content | Reasoning delta. Other content types are ignored. |
+| `usage_update` | Context usage (`used`, `size`, optional `cost`); rate-limit metadata is recorded for lane quota. A per-turn `usage` object on the `session/prompt` result is read when present. |
+| `state_update` with `state: "idle"` | Required end-of-turn signal for ACP v2; `stopReason` is read and `usage` recorded when present. |
+| `tool_call` / `tool_call_update` | A frame naming a tool the request declared is remembered by tool-call id so later nameless input deltas stay bridged; the actual tool-call chunk comes from MCP `tools/call`. Any other tool frame (file, shell, web search, …) stops the turn with an error chunk (`502`) after `session/cancel` and session close; no host tool is permitted. |
+| Other kinds (`available_commands_update`, `plan`, `current_mode_update`, `config_option_update`, …) | Ignored for turn output; an observed `config_option_update` invalidates the model-discovery cache. |
+
+### Client tools over MCP
+
+When a request declares tools, `session/new` carries a loopback HTTP MCP server
+named `llm_rosetta_tools` (`{"name":"llm_rosetta_tools","type":"http","url":
+"http://127.0.0.1:<port>/mcp/<token>","headers":[]}`). The agent must speak MCP
+streamable HTTP via POST JSON-RPC on that URL (GET returns 405); the endpoint
+handles `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`,
+`resources/list`, `prompts/list`, `logging/setLevel` and
+`notifications/cancelled`, and serves only tools for that session's token.
+
+The agent's MCP server list is fixed for a session: a request whose tool set
+differs (added, removed, disabled or schema changed; ordering is ignored)
+closes the session and replays into a fresh one. The agent must send
+`session/request_permission` for tool calls, offering option kinds
+`allow_once`/`allow_always` or `reject_once`/`reject_always`. The gateway
+approves only a bridged tool call; every other permission request is refused
+with the first reject option (or `{"outcome":{"outcome":"cancelled"}}` when no
+reject option was offered), and a missing verdict never becomes an allow.
+`tools/call` suspends the agent's turn: the API response ends with the tool
+call and the agent's MCP call stays pending until the next API request carries
+the matching result (or is abandoned on timeout or close). If the agent never
+calls the MCP endpoint, no tool-call chunk is emitted. Commands the agent runs
+itself are never allowed; the lane also stops on a built-in `tool_call` frame
+before the permission round-trip can matter.
+
+### Behavior when an agent is missing a piece
+
+| Missing or broken piece | Gateway behaviour |
+|-------------------------|-------------------|
+| `initialize` error | `503` `could not start the ACP agent`; process stopped, no `session/new`. |
+| `initialize` hangs | Waits until the client cancels (`initialize` has no deadline yet). |
+| `session/new` error | `502`; `503` with sign-in wording when the message matches sign-in hints. |
+| `session/new` timeout | `503` after the turn deadline; process dropped. |
+| `session/prompt` error | Error chunk → `502`. |
+| `session/prompt` timeout | Failure chunk after the turn deadline; cancel and close attempted, process dropped. |
+| `session/close` error or hang | Swallowed after up to 5 s; a completed turn is not failed. |
+| `session/set_mode` `-32601`, no modes advertised, non-`agy` | Tolerated; the session runs as started (probed once per process). |
+| No `session/resume` and no `session/load` | Fresh session plus full-history replay. |
+| Unknown `session/update` kind | Ignored. |
+| `session/new` returns a missing or empty `sessionId` | Not validated by the turn path; subsequent `session/prompt` carries it through (agent behaviour decides). Model discovery reports an error instead. |
+| Agent starts a built-in tool | Turn stopped with an error chunk → `502`; no host side effect. |
+
 ## Limitations
 
 - **Client tools need a conversation id.** The client's result is matched to
@@ -242,6 +416,14 @@ with the old bridge.
 - **Plan windows and limits are Google's**, and are not visible here.
 - **`base_url` is a placeholder.** `http://agy.local` exists because the
   transport contract is shared with the HTTP lanes; nothing dials it.
+- **Second-agent contract gaps in 0.14.4.** Another ACP agent needs only a shim
+  tree and config, but three gaps remain: `initialize` has no deadline, so a
+  process that never answers `initialize` parks the request and the slot start
+  lock; the sign-in `503` wording still names `agy` and Google for every agent;
+  and the child's stderr is piped but never drained, so a very verbose second
+  agent can fill the pipe and block. The contract itself is pinned by the
+  offline tests in `tests/gateway/test_acp_second_agent.py` and documented on
+  this page.
 
 ## Errors
 

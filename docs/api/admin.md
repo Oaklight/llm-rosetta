@@ -278,7 +278,8 @@ POST /admin/api/config/reload
 
 ### 获取上游模型列表
 
-查询提供方的 `/v1/models` 端点以发现可用模型。
+向提供方的 transport 请求模型目录。HTTP 通道查询上游 `/v1/models` 端点；ACP 通道
+打开一次不带 prompt 的会话，读取 agent 会话的 `model` 配置选项，忽略任何列表 URL。
 
 ```
 GET /admin/api/config/providers/<name>/models
@@ -295,6 +296,11 @@ GET /admin/api/config/providers/<name>/models
 ```
 
 **错误**：404（提供方不存在）、502（上游连接或 HTTP 错误）。
+
+ACP 通道会把成功公布过的列表缓存五分钟，并把通道特有的失败放在 `error` 中，附带
+可选的 `needs_sign_in` 与 `code`（`discovery_timeout`、`agent_start_failed`、
+`agent_refused_session`、`model_option_missing`、`model_option_empty` 或
+`discovery_failed`）。
 
 ---
 
@@ -325,6 +331,73 @@ POST /admin/api/config/models
   "models": {"my/gpt-4o": "openai", "my/gpt-4o-mini": "openai"}
 }
 ```
+
+---
+
+### 提供方分组
+
+提供方分组路由编辑的是分组文档，而不是编译后的 `<group>/<channel>` 运行时条目。
+编译 id 含有 `/`，因此分组与渠道是两个独立路径参数。所有路由都要求 `providers`
+管理权限。
+
+| 方法与路径 | 用途 |
+|------------|------|
+| `PUT /admin/api/config/provider-groups/<group>` | 创建或更新分组设置（`label`、`logo`、`logo_dark`、`models_path`）；其他键保持不变。 |
+| `DELETE /admin/api/config/provider-groups/<group>?cascade=refuse\|trim\|delete` | 删除分组，按策略拒绝或级联处理引用它的通道。 |
+| `PUT /admin/api/config/provider-groups/<group>/channels/<channel>` | 创建或更新渠道；`rename_from` 会改写通道并返回 `renamed_lanes`。 |
+| `DELETE /admin/api/config/provider-groups/<group>/channels/<channel>` | 删除渠道；拒绝时返回受影响的 `impact`。 |
+| `POST /admin/api/config/provider-groups/<group>/channels/<channel>/toggle` | 启用或禁用一个渠道；请求体 `{"enabled": bool}` 直接设置，空请求体则翻转。 |
+| `GET /admin/api/config/provider-groups/<group>/channels/<channel>/impact` | 返回渠道删除或重命名会触及的模型通道。 |
+| `GET /admin/api/config/provider-groups/<group>/channels/<channel>/models` | 通过共享 transport 路径获取单个渠道的模型列表。 |
+| `POST /admin/api/config/provider-groups/<group>/channels/<channel>/test` | 探测单个渠道的 Base URL 与端点。 |
+| `POST /admin/api/config/provider-groups/<group>/models/apply` | 应用操作者审核后的合并目录；见下。 |
+| `POST /admin/api/config/provider-groups/<group>/alias` | 向一个模型别名显式加入列出的通道（`model`、`lanes`、可选 `capabilities`）；已存在的通道跳过，什么都没加入时返回 `409`。 |
+| `GET /admin/api/config/provider-groups/presets` | 列出已安装 shim 树声明的提供方分组预设。 |
+| `POST /admin/api/config/provider-groups/presets/<vendor>/register` | 把某个提供方预设注册为分组或单个提供方。 |
+
+**应用合并目录。**
+
+```
+POST /admin/api/config/provider-groups/<group>/models/apply
+```
+
+**请求体**
+
+```json
+{
+  "models": [
+    {
+      "name": "claude-sonnet",
+      "lanes": [{"channel": "claude", "upstream_model": "claude-sonnet-4-5"}],
+      "capabilities": ["text", "tools"]
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 是否必填 | 说明 |
+|------|------|---------|------|
+| `models` | `array` | 是 | 非空的选中行列表。 |
+| `models[].name` | `string` | 是 | 别名名称（请求内唯一）。 |
+| `models[].lanes` | `array` | 是 | 非空的 `{channel, upstream_model}` 通道列表；同一渠道不能以相同的上游模型重复出现。 |
+| `models[].capabilities` | `string[]` | 否 | 新模型的能力；已有模型设置保持不变。 |
+
+**响应**
+
+```json
+{
+  "ok": true,
+  "group": "argo",
+  "added": [{"model": "claude-sonnet", "channel": "claude", "upstream_model": "claude-sonnet-4-5"}],
+  "skipped": [],
+  "created_models": ["claude-sonnet"],
+  "models": ["claude-sonnet"]
+}
+```
+
+服务端在第一次写入前校验所有行与渠道。未知渠道或模型返回 `404`；已禁用的渠道返回
+`409`；非对话模型目标或畸形行返回 `400`；若请求的所有通道都已配置，则返回 `409`，
+`added: []` 并列出 `skipped` 通道。
 
 ---
 
@@ -564,6 +637,8 @@ GET /admin/api/metrics?seconds=60
 | `count` | 该秒内的请求数。 |
 | `avg_ms` | 平均延迟（毫秒）。 |
 | `errors` | 错误响应数（状态码 >= 400）。 |
+
+当 `server.prefix_cache` 启用时，快照还会携带 `prefix_cache`：进程生命周期计数 `hit`、`miss`、`skip`、`refused`、`error`、`evict`、`msgs_reused`、`bytes`、`sessions`、`max_bytes` 与 `idle_ttl_s`（不持久化）。
 
 ---
 

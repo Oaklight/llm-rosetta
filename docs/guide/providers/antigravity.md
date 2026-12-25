@@ -142,6 +142,27 @@ agent 命令指定的是**安装**，`lane.home` 指定的是**配置**。要运
 公布可选值）。agent 拒绝某个名字时只记录一条警告，该轮改用会话自己的默认模型，
 而不是让请求失败。
 
+### 模型发现 { #model-discovery }
+
+管理面板的 **Fetch Models** 可以在不发送 prompt 的情况下列出 agent 的模型。ACP
+transport 在提供方已有的进程上打开一个一次性会话，读取会话完整的 `model` 配置选项
+（来自 `session/new` 响应，以及已经排队的完整 `config_option_update`），然后关闭该
+会话。发现过程不进入对话台账，也不注册 MCP 端点。agent 没有公布 `model` 选项，
+或者公布了选项但没有任何值时，会如实报告，而不是退回会话当前模型或凭空编造厂商
+列表。
+
+成功公布过的目录按提供方缓存五分钟（`MODEL_CACHE_TTL` = 300 秒），键是本地、不含
+令牌的账号/套餐指纹（凭据令牌摘要、声明的 argv、lane home，以及任何本地账号/套餐
+事实或认证交换的 `account_id` / `describe` 摘要）。提供方重载或销毁、进程被丢弃、
+观察到 `config_option_update`，或指纹变化时都会使缓存失效。失效前开始的发现仍会把
+结果返回给当时的调用方，但标记为 `stale`，不会写回缓存。ACP 没有账号/套餐推送通知，
+因此没有交换身份时，五分钟 TTL 就是新鲜度的上限。
+
+列表失败时，抓取对话框会保留该通道自己的引导（例如 agent 以未登录为由拒绝
+`session/new` 时提示在网关主机登录），并带有 `discovery_timeout`、
+`agent_start_failed`、`agent_refused_session`、`model_option_missing`、
+`model_option_empty` 或 `discovery_failed` 等代码。
+
 ## 传递了什么
 
 | 请求侧 | 处理 |
@@ -177,6 +198,139 @@ schema —— 网关就关闭会话，把整段对话重放进一个列出新工
 结果的请求如果同时也改变了工具集合，同样如此：网关放弃挂起的调用并重放历史，
 而不是继续使用旧的桥接。
 
+## 添加另一个 ACP agent { #second-agent }
+
+添加 ACP agent 只需要一个 shim 树和一个提供方条目，不需要改网关 Python。服务方清单
+声明厂商；一个叶子 `provider.yaml` 写明 shim 名、格式 `acp`、默认能力和
+`connection.acp_argv`；提供方条目选择该 shim。`base_url` 只是占位，永远不会被连接。
+
+```yaml
+# <shim root>/secondagent/provider.yaml
+name: secondagent
+connection:
+  keyless: true
+```
+
+```yaml
+# <shim root>/secondagent/llm/provider.yaml
+name: secondagent--acp
+model_type: llm
+format: acp
+default_capabilities: [text]
+connection:
+  base_url: http://second.local   # 占位；永远不会连接
+  transport: acp
+  acp_argv: ["/usr/local/bin/second-acp", "acp"]
+```
+
+```jsonc
+{
+  "providers": { "second": { "type": "secondagent--acp" } },
+  "models": { "second-model": { "providers": [{"name": "second"}] } }
+}
+```
+
+提供方级的 `lane.argv`（或旧别名 `acp.argv` / 顶层 `acp_argv`）优先于 shim 的
+`connection.acp_argv`。是否加固按可执行文件名判断：只有 `agy` 可执行文件会套用网关
+自有的加固配置；非 `agy` 命令不会被加固，也不会写入 agy 配置。可选的连接字段包括
+`acp_env`、`acp_env_unset` 和 `acp_session_meta`（在 `session/new`、
+`session/load`、`session/resume` 上额外携带的 `_meta`），以及
+`default_capabilities`。`tests/gateway/test_acp_second_agent.py` 中的离线契约测试
+就是这样注册第二个 agent，并端到端完成一次对话请求。
+
+## Agent 契约 { #agent-contract }
+
+网关用 stdin/stdout/stderr 管道启动 `acp_argv`，在 stdin/stdout 上讲换行分隔的
+JSON-RPC 2.0。子进程继承网关环境变量，先去掉 `acp_env_unset`，再加上 `acp_env`
+（后者优先）；lane 有 home 时还会加上 `LLM_ROSETTA_ACP_HOME`。工作目录依次取提供方
+的 `acp_cwd`、请求的 `cwd`，否则为系统临时目录下按提供方生成的草稿目录（加固的
+`agy` 使用 `<lane>/workspace`）。
+
+进程与会话都有上限：每个提供方槽位（默认 1，`lane.processes` 可调高）在首次请求时
+惰性启动一个进程并按提供方池化；会话绑定到打开它的槽位，按最少负载分配；同一会话
+或同一进程的轮次由锁串行化。进程退出或某一轮卡住时会被丢弃，下一个请求重新启动；
+应用关闭时关闭所有 lane transport。会话台账保存在网关进程内存中，键为
+`(提供方配置名, 客户端声明的对话 id)`，重启后不保留。默认空闲 TTL 为 1800 秒，
+每个提供方最多 32 个活跃会话、最多跟踪 4096 个 prompt 块。未声明对话 id 的请求会
+使用一次性会话；声明了工具但没有声明 id 的请求会在启动进程前以 `400` 拒绝。客户端
+不声明文件系统或终端能力，因此 agent 的 `fs/*` 和 `terminal/*` 请求会收到 JSON-RPC
+错误（`<method> is not available: agent tools are off`）；agent 如需文件或终端操作
+必须在自己进程内完成。支持协议版本 1 和 2（客户端先尝试 v2，遇到 `-32022`、
+`-32600` 或 `-32602` 时以 v1 形状重试）。
+
+### 必须实现的 JSON-RPC 方法
+
+| 方法 | 何时调用 | 必须的结果 | 缺失或损坏时 |
+|------|----------|------------|--------------|
+| `initialize` | 启动后的第一次调用 | `protocolVersion` 为 1 或 2；`agentInfo`、`agentCapabilities` 和 `authMethods` 可选 | 报错或不支持的版本 → `503` `could not start the ACP agent`，进程停止，不打开会话。目前卡住的 `initialize` 没有超时。 |
+| `session/new` | 每个新会话 | 请求带 `cwd`、`mcpServers` 和可选的 shim `_meta`；契约要求返回非空 `sessionId`（`modes` 与 `configOptions` 可选），但当前轮次路径不校验缺失或为空的 id | JSON-RPC 错误 → `502`，消息匹配登录提示时返回带登录引导的 `503`。在轮次截止前无响应 → `503`，丢弃进程。 |
+| `session/prompt` | 每一轮 | 请求带 `sessionId` 和 prompt 块（`text`、内联 `image`）。v1 结果带 `stopReason`（`end_turn`、`max_tokens`、`max_turn_requests`、`refusal`、`cancelled`）；v2 用 `messageId` 确认，并以 `session/update` 的 `state_update` `{"state":"idle","stopReason":...}` 结束 | JSON-RPC 错误 → 错误 chunk 和 `502`。轮次中途进程退出或超时 → 失败 chunk，忘记会话并丢弃进程。 |
+| `session/close` | 一次性轮次完成、流被放弃或失败、台账淘汰 | 请求为 `{"sessionId": ...}`；接受任意结果 | method-not-found 或无响应在最多 5 秒后被忽略；已完成的文本轮次仍然成功。 |
+
+### 可选方法
+
+| 方法 | lane 何时调用 | 缺失时的行为 |
+|------|---------------|--------------|
+| `session/set_mode` | agent 工具未加固且请求没有声明工具时：会话公布了 `plan` 就用它；没有公布任何模式时探测 `plan` | 非 `agy` agent 没有公布模式并返回 `-32601` 时容忍（每进程只探测一次）；没有 `plan` 的 `agy` 以 `502` 失败；其他错误以 `502` 失败；无响应在设置截止时间以 `503` 失败并丢弃进程。加固的 `agy` 跳过该调用。 |
+| `session/set_config_option` | 会话模型与请求的 `model` 不同时 | 尽力而为：拒绝时记录警告，该轮继续使用会话自己的模型。 |
+| `session/resume` | 台账里的会话不活跃且 agent 公布支持 resume | 若公布 `session/load` 则降级到它，否则新建会话并重放完整历史。 |
+| `session/load` | 不可 resume 且 agent 声明支持 load | 同样回退为新建会话并重放完整历史；`session/load` 期间重放的 update 会被排空且不转发给客户端。 |
+| `session/cancel` | 超时、放弃或工具被拒时发送的通知 | 对网关无害；agent 应停止进行中的轮次。 |
+| `authenticate`、`logout`、`auth/*`、`session/list`、`session/delete` | 当前轮次路径不调用（模型发现也不使用 `session/list`，而是读取 `session/new` 的配置选项） | 不影响轮次。`authMethods` 只记录日志；网关从不传递凭据 —— 登录属于网关主机上的 agent CLI。 |
+
+### `session/update` 种类
+
+每条通知为
+`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":...,"update":{"sessionUpdate":...}}}`。
+未知种类会被忽略。
+
+| 种类 | 行为 |
+|------|------|
+| `agent_message_chunk` 的文本内容 | 文本增量。其他内容类型忽略。 |
+| `agent_thought_chunk` 的文本内容 | 推理/思考增量。其他内容类型忽略。 |
+| `usage_update` | 上下文占用（`used`、`size`，可选 `cost`）；限流元数据会记入通道配额。`session/prompt` 结果上若有本轮的 `usage` 对象也会读取。 |
+| `state_update` 且 `state: "idle"` | ACP v2 要求的轮次结束信号；读取 `stopReason`，有 `usage` 时一并记录。 |
+| `tool_call` / `tool_call_update` | 若帧中工具是请求声明过的工具，按工具调用 id 记住，好让后续不带名称的输入增量继续桥接；实际的工具调用 chunk 来自 MCP `tools/call`。其他任何工具帧（文件、shell、网页搜索等）会在 `session/cancel` 和关闭会话后以错误 chunk（`502`）停止该轮；不允许任何主机工具。 |
+| 其他种类（`available_commands_update`、`plan`、`current_mode_update`、`config_option_update` 等） | 不影响轮次输出；观察到 `config_option_update` 会使模型发现缓存失效。 |
+
+### 通过 MCP 的客户端工具
+
+请求声明工具时，`session/new` 会携带名为 `llm_rosetta_tools` 的回环 HTTP MCP
+服务器（`{"name":"llm_rosetta_tools","type":"http","url":
+"http://127.0.0.1:<port>/mcp/<token>","headers":[]}`）。agent 必须在该 URL 上通过
+POST JSON-RPC 讲 MCP streamable HTTP（GET 返回 405）；该端点处理 `initialize`、
+`server/discover`、`ping`、`tools/list`、`tools/call`、`resources/list`、
+`prompts/list`、`logging/setLevel` 与 `notifications/cancelled`，且只提供该会话令牌
+对应的工具。
+
+agent 的 MCP 服务器列表在一个会话内固定不变：请求的工具集不同（新增、移除、禁用
+或 schema 变化；顺序不计）时，网关关闭会话并重放进一个新会话。agent 调用工具时必须
+发送 `session/request_permission`，提供的选项种类为
+`allow_once`/`allow_always` 或 `reject_once`/`reject_always`。网关只批准桥接的工具
+调用；其他权限请求都以第一个拒绝选项拒绝（没有提供拒绝选项时返回
+`{"outcome":{"outcome":"cancelled"}}`），缺失裁决绝不会变成允许。`tools/call` 会挂起
+agent 的轮次：API 响应以工具调用结束，agent 的 MCP 调用保持挂起，直到下一个 API
+请求带回匹配的结果（或超时/关闭时放弃）。如果 agent 从未调用 MCP 端点，不会产生
+工具调用 chunk。agent 自己运行的命令永远不会被允许；内置 `tool_call` 帧会在权限往返
+起作用之前就停止该轮。
+
+### agent 缺少某一部分时的行为
+
+| 缺失或损坏的部分 | 网关行为 |
+|------------------|----------|
+| `initialize` 报错 | `503` `could not start the ACP agent`；进程停止，不发送 `session/new`。 |
+| `initialize` 卡住 | 等到客户端取消（`initialize` 目前没有截止时间）。 |
+| `session/new` 报错 | `502`；消息匹配登录提示时返回带登录引导的 `503`。 |
+| `session/new` 超时 | 在轮次截止时间后返回 `503`；丢弃进程。 |
+| `session/prompt` 报错 | 错误 chunk → `502`。 |
+| `session/prompt` 超时 | 在轮次截止时间后产生失败 chunk；尝试 cancel 与 close，丢弃进程。 |
+| `session/close` 报错或卡住 | 最多 5 秒后被忽略；已完成的轮次不会失败。 |
+| 非 `agy` 的 `session/set_mode` 返回 `-32601` 且未公布模式 | 容忍；会话按启动时的模式运行（每进程探测一次）。 |
+| 既无 `session/resume` 又无 `session/load` | 新建会话并重放完整历史。 |
+| 未知 `session/update` 种类 | 忽略。 |
+| `session/new` 返回缺失或空 `sessionId` | 轮次路径不校验；后续 `session/prompt` 会原样携带（由 agent 行为决定）。模型发现则会报错。 |
+| agent 启动内置工具 | 以错误 chunk 停止该轮 → `502`；主机无副作用。 |
+
 ## 限制
 
 - **客户端工具需要会话 id。** 客户端的结果按会话匹配回挂起的那一轮，所以声明了
@@ -208,6 +362,11 @@ schema —— 网关就关闭会话，把整段对话重放进一个列出新工
 - **套餐窗口与限额由 Google 决定**，这里看不到。
 - **`base_url` 只是占位。** `http://agy.local` 存在是因为传输契约与 HTTP 通道共用；
   没有任何代码会去连接它。
+- **0.14.4 中第二 agent 契约的已知缺口。** 添加另一个 ACP agent 只需要 shim 树和配置，
+  但还有三个缺口：`initialize` 没有截止时间，进程若永不回答 `initialize`，会一直占住
+  请求和槽位的启动锁；登录 `503` 文案对所有 agent 仍写着 `agy` 与 Google；子进程的
+  stderr 虽然接了管道却从未排空，日志非常多的第二个 agent 可能填满管道而阻塞。契约
+  本身由 `tests/gateway/test_acp_second_agent.py` 的离线测试固定，并记录在本页。
 
 ## 错误
 

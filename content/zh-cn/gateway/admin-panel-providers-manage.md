@@ -34,6 +34,42 @@ title: "管理提供方"
 
 API Key 字段自动识别逗号分隔的多个密钥，并切换为多条目列表 —— 每个密钥一行密码输入框。**+ Add key** 随时追加一行；每行有显示 / 隐藏切换与复制按钮，底部提供整段逗号分隔值的“查看全部”和“复制全部”。卡片上显示的脱敏 Key 不会被写回配置文件。两页都是静态 DOM：切换标签、语言或提供方都不会重建密钥行或已粘贴的记录。
 
+### 提供方分组 { #provider-groups }
+
+提供方分组把同一账号的多个 LLM 渠道放在一张卡片上。卡片显示分组标签、聚合状态
+（任一渠道失败即失败，所有渠道关闭即禁用）、凭据来源、渠道数量、能力徽章、模型
+数量，以及每个渠道一行。每个渠道行包含状态点、tooltip 中的编译 id
+`<group>/<channel>`、格式或 shim 标签、自己的启用开关、Base URL、模型列表路径、
+模型数量，以及 **Test**、**Fetch Models**、**Edit** 与 **Remove** 操作。重命名
+渠道会改写引用它的模型通道，并在保存前显示受影响的通道；移除渠道或分组会报告将
+被删除或裁剪的模型与通道，并按所选的 `cascade` 模式拒绝或级联。卡片底部有
+**+ Add channel**、**Fetch all channels**、**Create shared alias**（仅从两个或更多已启用
+渠道共享的模型创建一个显式别名）和 **移除账户**。
+
+**Fetch all channels** 打开整个账号的审核对话框：
+
+- 并行向每个已启用渠道发送
+  `GET /admin/api/config/provider-groups/<group>/channels/<channel>/models?model_type=llm`。
+  已禁用渠道标记为跳过，不发请求。
+- 每个渠道一行状态：正在获取、已获取（含模型数量）、失败（含该渠道的错误）或
+  跳过。失败的渠道保留可见，其模型不参与合并。
+- 成功的目录合并成每个模型 id 一行，行内列出它的渠道通道（`channel → upstream
+  model`）。每行默认选中，以模型 id 为别名，能力为 `text`/`tools`；应用前可以取消
+  选择或修改别名。未选择任何行、别名为空或两个选中行别名相同都会禁用 **Apply
+  Changes** 并说明原因。
+- **Apply Changes** 只把选中的行 POST 到
+  `POST /admin/api/config/provider-groups/<group>/models/apply`。若有渠道失败，对话框
+  会先要求确认仅应用成功的子集。
+- 服务端在第一次写入前校验所有模型行与渠道。已有模型和通道保持不变；已配置的
+  `(channel, upstream_model)` 通道会跳过而不是改写，已禁用的渠道和非对话模型目标会
+  被拒绝，若请求的所有通道都已存在则返回 `409` 且不做任何修改。响应报告 `added`、
+  `skipped`、`created_models` 与 `models`。
+- 获取和审核期间不写入任何配置。单渠道的 **Fetch Models**、手动编辑模型和
+  共享别名流程仍然可用。
+
+`provider_groups` 的配置形状以及 Argo、ALCF 完整示例见
+[LLM 提供方](configuration-providers-llm/#provider-groups)。
+
 ### 凭据来源
 
 **认证** 页按加载器的优先级打开实际生效的来源：条目里的 `token_command` 优先，其次是 Shim 的命令、Shim 的 `auth.py`，最后是静态 Key。四张卡片代表四种来源，只显示加载器能接受的选项：

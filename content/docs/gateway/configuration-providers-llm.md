@@ -40,6 +40,90 @@ Built-in shims: `openai--chat_completions`, `openai--open_responses`, `anthropic
 
 You can also register custom shims programmatically via `register_shim()`.
 
+### Provider groups { #provider-groups }
+
+`provider_groups` declares one account shared by several LLM channels. A group
+is one credential scope: its key, token command, sign-in exchange or key ring
+lives on the group, while each channel owns its shim, endpoint, models path and
+lane settings. The loader compiles each channel to the runtime provider id
+`<group>/<channel>`; models route to those compiled ids, and the grouped
+document remains the only thing the admin edits. An absent `provider_groups`
+section changes nothing for a flat `providers` config.
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:argo"] },
+  "provider_groups": {
+    "argo": {
+      "label": "Argo",
+      "api_key": "${ARGO_API_KEY}",
+      "models_path": "/v1/models",
+      "channels": {
+        "claude": { "shim": "argo--messages" },
+        "gpt": { "shim": "argo--open_responses" },
+        "gemini": {
+          "shim": "argo--chat_completions",
+          "base_url": "https://apps.inside.anl.gov/argoapi/gemini",
+          "models_path": "/gemini/models"
+        }
+      }
+    }
+  },
+  "models": {
+    "claude-sonnet": {
+      "providers": [{"name": "argo/claude", "upstream_model": "claude-sonnet-4-5"}]
+    }
+  }
+}
+```
+
+A group may declare `label`, `logo`, `logo_dark`, `models_path`, the shared
+credential keys (`api_key`, `auth_fields`, `token_command`,
+`token_command_env`, `token_refresh_interval`), `proxy`, `quota`,
+`key_affinity`, its `channels`, and optional non-LLM endpoint faces. A channel
+may declare `shim` or `type`, `base_url`, `models_path`, `url_template`,
+`stream_url_template`, `enabled`, `timeout`, `proxy`, `session_header`,
+`transport`, `transport_options`, `lane` / `acp` / `acp_argv` / `acp_env`,
+`circuit_breaker`, `supports_custom_tools`, `hoist_system_messages`,
+`preflight_token_count`, `max_tool_description_length` and
+`allow_permission_widening`. A channel may not carry a credential key; naming
+one is refused with an error telling you to set it on the group. Group and
+channel ids use letters, digits, `.`, `_` and `-` (starting with a letter or
+digit) and must not collide with each other or with a flat provider.
+
+Worked ALCF example — three clusters under one Globus sign-in supplied by the
+`alcf` extension's `auth.py` exchange:
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:alcf"] },
+  "provider_groups": {
+    "alcf": {
+      "label": "ALCF",
+      "channels": {
+        "metis": { "shim": "alcf_metis--chat_completions" },
+        "minerva": { "shim": "alcf_minerva--chat_completions" },
+        "sophia": { "shim": "alcf_sophia--chat_completions" }
+      }
+    }
+  },
+  "models": {
+    "inkling": {
+      "providers": [
+        {"name": "alcf/minerva", "upstream_model": "inkling-bf16"},
+        {"name": "alcf/sophia", "upstream_model": "inkling-bf16"}
+      ]
+    }
+  }
+}
+```
+
+Combine both examples in one config by adding `"argonne:argo"` beside
+`"argonne:alcf"` in `extensions.install`. Model ids shown here are illustrative;
+use what the channels' **Fetch Models** action discovers. The admin's provider
+group card and **Fetch all channels** workflow are described in
+[Manage providers](admin-panel-providers-manage/#provider-groups).
+
 ### External Shim Sources
 
 Shims need not live inside the package. The top-level `extensions` section reads
