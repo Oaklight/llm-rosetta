@@ -7,8 +7,9 @@ dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), the Llama 3
 dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), the Qwen3
 XML dialect (``<tool_call><function=NAME>...</function></tool_call>``), the
 Kimi K2 section dialect, the XML invoke dialect
-(``<function_calls><invoke name="NAME">...</invoke></function_calls>``), and
-the safety gates around them.
+(``<function_calls><invoke name="NAME">...</invoke></function_calls>``), the
+JSON fence dialect (a ```` ```json ```` block holding
+``{"name": ..., "arguments": {...}}``), and the safety gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
 name was declared by the request, and the assistant turn did not already carry
@@ -1222,6 +1223,232 @@ def rescue_xml_invoke_text(
     if already_has_call or not _declared_names(tools):
         return RescueResult(text)
     rescuer = XmlInvokeStreamRescuer(tools)
+    events = rescuer.push(text) + rescuer.finish()
+    surviving = "".join(
+        event["text"] for event in events if event["type"] == "text_delta"
+    )
+    calls: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "tool_call_start":
+            calls.append(
+                {
+                    "type": "tool_call",
+                    "tool_call_id": event["tool_call_id"],
+                    "tool_name": event["tool_name"],
+                    "tool_input": {},
+                    "tool_type": "function",
+                }
+            )
+        elif event["type"] == "tool_call_delta":
+            calls[-1]["tool_input"] = json.loads(event["arguments_delta"])
+    return RescueResult(surviving, calls)
+
+
+_JSON_FENCE_MARKER = "```json"
+_JSON_FENCE_CLOSE = "```"
+_JSON_FENCE_RE = re.compile(r"```[jJ][sS][oO][nN]")
+_JSON_FENCE_MIN_DETECT = 4
+
+
+def _json_fence_marker_detected(text: str) -> bool:
+    if _JSON_FENCE_RE.search(text):
+        return True
+    marker = _JSON_FENCE_MARKER
+    for start, char in enumerate(text):
+        if char != "`":
+            continue
+        end = start
+        while (
+            end < len(text)
+            and end - start < len(marker)
+            and text[end].lower() == marker[end - start]
+        ):
+            end += 1
+        if end - start >= _JSON_FENCE_MIN_DETECT:
+            return True
+    return False
+
+
+def _parse_json_fence_value(
+    value: Any, declared: set[str], occurrence: int = 0
+) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    if "name" not in value or "arguments" not in value:
+        return None
+    name = value["name"]
+    arguments = value["arguments"]
+    if not isinstance(name, str) or name not in declared:
+        return None
+    if not isinstance(arguments, dict):
+        return None
+    return _parse_call(
+        json.dumps({"name": name, "arguments": arguments}), declared, occurrence
+    )
+
+
+@dataclass
+class JsonFenceStreamRescuer:
+    """Incremental parser for fenced JSON tool-call blocks."""
+
+    tools: list[dict[str, Any]] | None
+    already_has_call: bool = False
+    _buffer: str = ""
+    _candidate: bool = False
+    _call_count: int = 0
+    _decoder: json.JSONDecoder = field(default_factory=json.JSONDecoder, init=False)
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        """Consume one text fragment and return the events it releases."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        return self._parse(final=False)
+
+    def finish(self) -> list[dict[str, Any]]:
+        """Release a final complete block, or all incomplete marker text."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return self.abort()
+        return self._parse(final=True)
+
+    def abort(self) -> list[dict[str, Any]]:
+        """Release buffered text verbatim when a structured call takes over."""
+        if not self._buffer:
+            return []
+        out = [_text_event(self._buffer)]
+        self._buffer = ""
+        self._candidate = False
+        return out
+
+    def _parse(self, *, final: bool) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        while self._buffer:
+            if self._candidate:
+                status = self._parse_block(final=final)
+                if status == "wait":
+                    break
+                events.extend(status)
+                continue
+            match = _JSON_FENCE_RE.search(self._buffer)
+            if match is None:
+                if final:
+                    text, self._buffer = self._buffer, ""
+                else:
+                    newline = self._buffer.rfind("\n")
+                    if newline < 0:
+                        break
+                    text, self._buffer = (
+                        self._buffer[: newline + 1],
+                        self._buffer[newline + 1 :],
+                    )
+                if _json_fence_marker_detected(text):
+                    _report_unparsed("JSON fence")
+                events.append(_text_event(text))
+                break
+            marker = match.start()
+            line_start = self._buffer.rfind("\n", 0, marker) + 1
+            prefix = self._buffer[line_start:marker]
+            if prefix.strip(" \t\r"):
+                end = self._buffer.find("\n", marker)
+                if end < 0:
+                    if not final:
+                        break
+                    end = len(self._buffer) - 1
+                line = self._buffer[: end + 1]
+                self._buffer = self._buffer[end + 1 :]
+                _report_unparsed("JSON fence")
+                events.append(_text_event(line))
+                continue
+            if line_start:
+                events.append(_text_event(self._buffer[:line_start]))
+                self._buffer = self._buffer[line_start:]
+            self._candidate = True
+        return events
+
+    def _parse_block(self, *, final: bool) -> Literal["wait"] | list[dict[str, Any]]:
+        match = _JSON_FENCE_RE.search(self._buffer)
+        if match is None:
+            return self._invalid_block()
+        marker_end = match.end()
+        newline = self._buffer.find("\n", marker_end)
+        if newline < 0:
+            if not final:
+                return "wait"
+            return self._invalid_block()
+        if self._buffer[marker_end:newline].strip(" \t\r"):
+            return self._invalid_block(newline + 1)
+        position = newline + 1
+        while position < len(self._buffer) and self._buffer[position].isspace():
+            position += 1
+        if position == len(self._buffer):
+            if not final:
+                return "wait"
+            return self._invalid_block()
+        try:
+            value, value_end = self._decoder.raw_decode(self._buffer, position)
+        except (TypeError, ValueError):
+            if not final:
+                return "wait"
+            return self._invalid_block()
+        block_end = self._closing_end(value_end, final=final)
+        if block_end == "wait":
+            return "wait"
+        if block_end is None:
+            return self._invalid_block()
+        block, self._buffer = self._buffer[:block_end], self._buffer[block_end:]
+        self._candidate = False
+        call = _parse_json_fence_value(
+            value, _declared_names(self.tools), self._call_count
+        )
+        if call is None:
+            _report_unparsed("JSON fence")
+            return [_text_event(block)]
+        self._call_count += 1
+        return _call_events(call)
+
+    def _closing_end(
+        self, value_end: int, *, final: bool
+    ) -> int | Literal["wait"] | None:
+        """Find the closing fence after the JSON value, or wait/fail."""
+        close = value_end
+        while close < len(self._buffer) and self._buffer[close].isspace():
+            close += 1
+        if close == len(self._buffer):
+            return "wait" if not final else None
+        if not self._buffer.startswith(_JSON_FENCE_CLOSE, close):
+            if not final and _JSON_FENCE_CLOSE.startswith(self._buffer[close:]):
+                return "wait"
+            return None
+        close_end = close + len(_JSON_FENCE_CLOSE)
+        tail_newline = self._buffer.find("\n", close_end)
+        if tail_newline < 0:
+            if self._buffer[close_end:].strip(" \t\r"):
+                return "wait" if not final else None
+            return "wait" if not final else len(self._buffer)
+        if self._buffer[close_end:tail_newline].strip(" \t\r"):
+            return None
+        return tail_newline + 1
+
+    def _invalid_block(self, end: int | None = None) -> list[dict[str, Any]]:
+        if end is None:
+            newline = self._buffer.find("\n")
+            end = len(self._buffer) if newline < 0 else newline + 1
+        block, self._buffer = self._buffer[:end], self._buffer[end:]
+        self._candidate = False
+        _report_unparsed("JSON fence")
+        return [_text_event(block)]
+
+
+def rescue_json_fence_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete fenced JSON calls from standalone assistant-text blocks."""
+    if already_has_call or not _declared_names(tools):
+        return RescueResult(text)
+    rescuer = JsonFenceStreamRescuer(tools)
     events = rescuer.push(text) + rescuer.finish()
     surviving = "".join(
         event["text"] for event in events if event["type"] == "text_delta"
