@@ -82,8 +82,9 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
         event: IRStreamEvent,
         context: StreamContext | None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
-        """Inject sequence_number into emitted Responses events."""
+        """Close finished reasoning items and inject sequence_number."""
         if isinstance(context, OpenResponsesStreamContext):
+            result = self._close_reasoning_before_next_item(result, context)
             if isinstance(result, list):
                 for r in result:
                     if isinstance(r, dict) and "type" in r:
@@ -93,6 +94,21 @@ class OpenResponsesStreamToMixin(OpenResponsesMixinHost):
                 context._sequence_number += 1
                 result["sequence_number"] = context._sequence_number
         return result
+
+    def _close_reasoning_before_next_item(
+        self,
+        result: dict[str, Any] | list[dict[str, Any]],
+        context: OpenResponsesStreamContext,
+    ) -> dict[str, Any] | list[dict[str, Any]]:
+        """End open reasoning items before another output item starts."""
+        ordered: list[dict[str, Any]] = []
+        for event in result if isinstance(result, list) else [result]:
+            if event.get("type") == ResponsesEventType.OUTPUT_ITEM_ADDED:
+                item = event.get("item")
+                keep_open = item.get("id", "") if isinstance(item, dict) else ""
+                self._emit_reasoning_done_events(context, ordered, keep_open=keep_open)
+            ordered.append(event)
+        return ordered if isinstance(result, list) or len(ordered) > 1 else result
 
     # --- to_provider handlers ---
 

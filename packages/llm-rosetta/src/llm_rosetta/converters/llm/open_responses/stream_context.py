@@ -21,6 +21,7 @@ class ReasoningItemState:
     output_index: int = -1
     accumulated_text: str = ""
     encrypted_content: str = ""
+    output_item_done_emitted: bool = False
 
 
 @dataclass
@@ -349,8 +350,9 @@ class OpenResponsesStreamContext(StreamContext):
 
     @property
     def current_reasoning_item(self) -> ReasoningItemState | None:
-        """The most recently started outbound reasoning item."""
-        return self._reasoning_items[-1] if self._reasoning_items else None
+        """The most recently started outbound reasoning item, while open."""
+        last = self._reasoning_items[-1] if self._reasoning_items else None
+        return last if last and not last.output_item_done_emitted else None
 
     def next_output_index(self) -> int:
         """Allocate the next output_index.
