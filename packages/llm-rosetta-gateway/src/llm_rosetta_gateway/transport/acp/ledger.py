@@ -79,7 +79,15 @@ class LedgerEntry:
         session_id: The agent's own id for the session.
         cwd: The working directory the session was opened on.
         model: The model the session is configured with, as the agent names
-            it.  A request that names another model cannot reuse the session.
+            it.  A request whose history extends this record and names another
+            model keeps the session and its transcript and asks the agent to
+            switch in place (``session/set_config_option``); a successful
+            switch updates this field.  A refused switch is not fatal: the
+            session keeps this old model, reports it in the response, and a
+            later request naming the new model retries the switch.  A history
+            that does not extend the record closes the session and replays
+            into a fresh one, as before.  A suspended tool turn keeps the
+            model it was started with.
         seen: One digest per prompt block the agent has been shown, in order.
         agent_slot: Which process of the provider's pool serves it.
         live: Whether the process still holds it open.  False after a restart
@@ -257,6 +265,10 @@ class AcpSessionLedger:
             (e for e in self._entries.values() if e.key.provider == provider),
             key=lambda e: e.last_used,
         )
+
+    def providers(self) -> tuple[str, ...]:
+        """The provider names that currently hold at least one session."""
+        return tuple(sorted({entry.key.provider for entry in self._entries.values()}))
 
     def relationship_for(self, entry: LedgerEntry, digests: Sequence[str]) -> str:
         """Classify *digests* against *entry*'s record."""

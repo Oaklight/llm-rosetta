@@ -433,12 +433,28 @@ def _lane_transports(
         for info in config.providers.values()
         if (owner := getattr(info, "transport_owner", None))
     }
-    return build_lane_transports(
+    transports = build_lane_transports(
         timeout=timeout,
         override=transport if ext.transport is not None else None,
         wanted=wanted,
         reuse=reuse,
     )
+    _register_lane_providers(transports, config)
+    return transports
+
+
+def _register_lane_providers(transports: dict[str, Any], config: GatewayConfig) -> None:
+    """Tell each lane transport which configured providers it serves.
+
+    A process lane reports its capacity in memory, so it needs each provider's
+    caps before that provider's first request.  Registration is additive and
+    optional: a transport with no ``register_provider`` ignores it.
+    """
+    for info in config.providers.values():
+        lane = transports.get(info.transport_key)
+        register = getattr(lane, "register_provider", None)
+        if callable(register):
+            register(info)
 
 
 async def _close_lane_transport(key: str, transport: Any) -> None:

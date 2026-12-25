@@ -18,6 +18,16 @@ Two things decide what happens to a request:
   history that extends it reuses the session and sends the tail; anything else
   closes the session and replays the whole conversation into a fresh one.
 
+A session's model is switched in place when an extending history names another
+model: ``session/set_config_option`` is sent and a success updates the ledger
+model.  A refused switch is non-fatal — the turn runs on, and reports, the
+session's existing model, the ledger keeps it, and a later request naming the
+new model retries.  A diverging history (or a different tool set or working
+directory) still closes the session and replays into a fresh one.  A suspended
+tool turn keeps the model it was started with.  A ``config_option_update``
+that reports a new model during a turn moves the ledger's model to what the
+agent now holds.
+
 Turns of one session are serialised: two HTTP requests for one conversation
 must not interleave inside one agent session.  Turns that share a process also
 take that process's lock, because one stdio connection carries them.
@@ -206,6 +216,15 @@ class _Agent:
         """Whether the agent advertises ``session/load``."""
         caps = getattr(self.info, "agent_capabilities", None)
         return bool(getattr(caps, "load_session", False))
+
+
+@dataclass(frozen=True)
+class _LaneLimits:
+    """The caps one configured provider gives its ACP lane."""
+
+    processes: int
+    max_sessions: int | None = None
+    session_ttl: float | None = None
 
 
 @dataclass
@@ -621,6 +640,10 @@ class AcpTransport:
         # process for a provider, and a session is bound to the process that
         # holds it for as long as it lives.
         self._agents: dict[str, list[_Agent | None]] = {}
+        # One provider's configured lane limits, remembered from the
+        # ProviderInfo that reached this transport.  Read by capacity_snapshot
+        # without asking the config layer or starting a process.
+        self._limits: dict[str, _LaneLimits] = {}
         self._starting: dict[str, asyncio.Lock] = {}
         # Stops of dropped agents still running; ``close()`` waits for them.
         self._retiring: set[asyncio.Task[None]] = set()
@@ -742,8 +765,86 @@ class AcpTransport:
         """How many agent processes this provider may run."""
         return max(1, int(getattr(provider_info, "acp_processes", 1) or 1))
 
+    def register_provider(self, provider_info: ProviderInfo) -> None:
+        """Remember one configured provider's lane limits for capacity reports.
+
+        Called when the app builds its lane transports, so an idle provider
+        still shows its configured process and session caps.  It never starts
+        a process or touches the ledger.
+        """
+        self._remember_provider(provider_info)
+
+    def _remember_provider(self, provider_info: ProviderInfo) -> None:
+        """Keep one provider's lane caps where the capacity snapshot can read."""
+        name = provider_info.config_name
+        processes = self._processes(provider_info)
+        max_sessions = getattr(provider_info, "acp_max_sessions", None)
+        session_ttl = getattr(provider_info, "acp_session_ttl", None)
+        self._limits[name] = _LaneLimits(
+            processes=processes,
+            max_sessions=max_sessions,
+            session_ttl=session_ttl,
+        )
+        self._ledger.set_limits(name, max_sessions=max_sessions, idle_ttl=session_ttl)
+
+    def capacity_snapshot(self) -> dict[str, Any]:
+        """In-memory capacity of this lane's process pools and session ledger.
+
+        Read-only and non-blocking: it starts no process and reads no request
+        body, credential, session id or session text.  Each known provider
+        reports its configured process slots and live processes, its ledger
+        sessions (held and still live), its configured session cap and idle
+        TTL, and how many tool turns are suspended.  ``global`` sums those
+        counts without names, so a public surface such as ``/health`` can
+        copy the aggregate without exposing provider details.
+        """
+        names = sorted(
+            set(self._limits)
+            | set(self._agents)
+            | set(self._ledger.providers())
+            | {key.provider for key in self._suspended}
+        )
+        providers: dict[str, Any] = {}
+        totals = {
+            "providers": len(names),
+            "processes_limit": 0,
+            "processes_active": 0,
+            "sessions_limit": 0,
+            "sessions_active": 0,
+            "sessions_live": 0,
+            "suspended": 0,
+        }
+        for name in names:
+            limits = self._limits.get(name)
+            pool = self._agents.get(name) or []
+            active_processes = sum(1 for agent in pool if agent is not None)
+            process_limit = limits.processes if limits is not None else len(pool)
+            entries = self._ledger.entries_of(name)
+            active_sessions = len(entries)
+            live_sessions = sum(1 for entry in entries if entry.live)
+            session_limit = self._ledger.cap_of(name)
+            suspended = sum(1 for key in self._suspended if key.provider == name)
+            providers[name] = {
+                "processes": {"limit": process_limit, "active": active_processes},
+                "sessions": {
+                    "limit": session_limit,
+                    "active": active_sessions,
+                    "live": live_sessions,
+                    "ttl_seconds": self._ledger.ttl_of(name),
+                },
+                "suspended": suspended,
+            }
+            totals["processes_limit"] += process_limit
+            totals["processes_active"] += active_processes
+            totals["sessions_limit"] += session_limit
+            totals["sessions_active"] += active_sessions
+            totals["sessions_live"] += live_sessions
+            totals["suspended"] += suspended
+        return {"global": totals, "providers": providers}
+
     async def _agent(self, provider_info: ProviderInfo, slot: int = 0) -> _Agent:
         """Start (once) and return the pool member *slot* for this provider."""
+        self._remember_provider(provider_info)
         key = provider_info.config_name
         pool = self._agents.setdefault(key, [])
         while len(pool) <= slot:
@@ -881,6 +982,7 @@ class AcpTransport:
                     )
             self._ledger.drop_provider(key)
         self._agents.clear()
+        self._limits.clear()
         self._starting.clear()
         self._model_cache.clear()
         self._model_locks.clear()
@@ -908,6 +1010,7 @@ class AcpTransport:
         the others.
         """
         pool = self._agents.pop(provider_name, [])
+        self._limits.pop(provider_name, None)
         # ``<provider>#<slot>`` — split rather than prefix-match, so a provider
         # named ``anti`` does not clear the start locks of ``antigravity``.
         self._starting = {
@@ -1682,13 +1785,15 @@ class AcpTransport:
             model = _current_model(getattr(session, "config_options", None))
             requested = str(body.get("model") or "")
             if requested and requested != model:
-                model = await self._switch_model(
+                switched = await self._switch_model(
                     provider_info, agent, session_id, requested, deadline
                 )
+                if switched is not None:
+                    model = switched
             turn = _Turn(
                 agent=agent,
                 session_id=session_id,
-                model=model or requested,
+                model=model,
                 tail_start=0,
                 held=held,
                 digests=digests,
@@ -1831,12 +1936,13 @@ class AcpTransport:
         """Bring the session onto the model this request names, if it differs."""
         requested = str(body.get("model") or "")
         if not requested or requested == entry.model:
-            return entry.model or requested
-        model = await self._switch_model(
+            return entry.model
+        switched = await self._switch_model(
             provider_info, agent, entry.session_id, requested, deadline
         )
-        entry.model = model or entry.model
-        return entry.model or requested
+        if switched is not None:
+            entry.model = switched
+        return entry.model
 
     async def _switch_model(
         self,
@@ -1845,15 +1951,19 @@ class AcpTransport:
         session_id: str,
         requested: str,
         deadline: float,
-    ) -> str:
+    ) -> str | None:
         """Ask the agent to change the session's model.
 
-        A refusal is not fatal: the turn then runs on the model the session
-        already has, which the caller reports as the response's model rather
-        than pretending the requested one is in force.
+        Returns:
+            The model the agent reports in force after the change (the
+            requested id unless the agent's answer names another), or ``None``
+            when the agent refused.  A refusal is not fatal: the turn then
+            runs on the model the session already has, which the caller keeps
+            in the ledger and reports in the response rather than pretending
+            the requested one is in force.
         """
         try:
-            await _bounded(
+            result = await _bounded(
                 agent.client.set_config_option(session_id, "model", requested),
                 deadline,
             )
@@ -1864,18 +1974,30 @@ class AcpTransport:
                 requested,
                 exc,
             )
-            return ""
-        return requested
+            return None
+        effective = _current_model(getattr(result, "config_options", None))
+        return effective or requested
 
     # -- turn execution -----------------------------------------------------
 
-    def _observe(self, provider_info: ProviderInfo, update: dict[str, Any]) -> bool:
-        """Record the allowance an agent reported during a turn.
+    def _observe(
+        self,
+        provider_info: ProviderInfo,
+        update: dict[str, Any],
+        turn: _Turn | None = None,
+    ) -> bool:
+        """Record what an agent reported during a turn.
 
-        The reading is process-wide and lives with the transport foundation:
-        a config reload rebuilds the transport, but the account's windows do
-        not change with it.  A ``usage_update`` with no rate-limit metadata is
-        a token count and leaves the last reading untouched.
+        The allowance reading is process-wide and lives with the transport
+        foundation: a config reload rebuilds the transport, but the account's
+        windows do not change with it.  A ``usage_update`` with no rate-limit
+        metadata is a token count and leaves the last reading untouched.
+
+        A ``config_option_update`` carries complete config state: it
+        invalidates the cached model listing, and when it names a model the
+        ledger's model follows what the agent now holds.  The turn's own
+        reported model is not rewritten, so a suspended tool turn keeps the
+        model it started with.
 
         Returns:
             Whether this update carried an allowance.
@@ -1889,6 +2011,10 @@ class AcpTransport:
             # plan options alongside model.  We cannot tell which vendor fields
             # changed, so invalidate conservatively; the next listing re-asks.
             self._invalidate_model_cache(provider_info.config_name)
+            if turn is not None and turn.entry is not None:
+                current = _current_model(_config_update_options(update))
+                if current:
+                    turn.entry.model = current
         return provider_info.record_lane_reading(update)
 
     async def _run_turn(
@@ -1946,7 +2072,7 @@ class AcpTransport:
                     ),
                     provider=provider_info.config_name,
                     on_error=lambda message: _sign_in_message(provider_info, message),
-                    on_update=lambda update: self._observe(provider_info, update),
+                    on_update=lambda update: self._observe(provider_info, update, turn),
                 )
             try:
                 async for chunk in self._forward_chunks(
@@ -2987,13 +3113,21 @@ def _model_list_error(
 
 
 def _current_model(config_options: Any) -> str:
-    """Return the session's current model, when it advertises one."""
+    """Return the session's current model, when it advertises one.
+
+    Accepts parsed ``ConfigOption`` objects and raw ``config_option_update``
+    dictionaries, so the same reader serves ``session/new`` and an update.
+    """
     for option in config_options or []:
-        if (
-            getattr(option, "id", "") == "model"
-            or getattr(option, "category", None) == "model"
-        ):
-            return str(getattr(option, "current_value", "") or "")
+        option_id, category, _raw_values = _model_option_parts(option)
+        if option_id != "model" and category != "model":
+            continue
+        value = (
+            option.get("currentValue", option.get("current_value"))
+            if isinstance(option, dict)
+            else getattr(option, "current_value", "")
+        )
+        return str(value or "")
     return ""
 
 
