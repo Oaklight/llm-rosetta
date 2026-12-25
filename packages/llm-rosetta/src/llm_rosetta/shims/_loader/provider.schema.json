@@ -320,6 +320,20 @@
               ],
               "description": "The text dialect this provider writes tool calls in when it has no structured tool-call field. 'hermes' rescues whole <tool_call>JSON</tool_call> calls; 'mistral' rescues a [TOOL_CALLS]JSON-array line; 'llama3_json' rescues JSON after <|python_tag|>; 'qwen3_xml' rescues Qwen3 XML function blocks; 'kimi_k2' rescues Kimi K2 tool-call sections; 'xml_invoke' rescues <function_calls><invoke> blocks; 'json_fence' rescues ```json fenced JSON objects with name and arguments. Only calls to tools the request declared are rescued. Omitted leaves text untouched.",
               "default": null
+            },
+            "tool_call_renderer": {
+              "type": "string",
+              "enum": [
+                "hermes",
+                "mistral",
+                "llama3_json",
+                "qwen3_xml",
+                "kimi_k2",
+                "xml_invoke",
+                "json_fence"
+              ],
+              "description": "The text dialect this provider expects historical tool calls rendered in on the request leg. Same dialect ids as tools.tool_call_parser: 'hermes', 'mistral', 'llama3_json', 'qwen3_xml', 'kimi_k2', 'xml_invoke', 'json_fence'. Independent of tools.tool_call_parser; omitted leaves the request IR untouched.",
+              "default": null
             }
           }
         },
