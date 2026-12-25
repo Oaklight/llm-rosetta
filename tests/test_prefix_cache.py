@@ -297,12 +297,39 @@ def test_a_result_without_its_call_in_the_segment_is_unsafe():
     assert pc.closed_ends(msgs, 2, len(msgs)) is None  # starts on a result
 
 
-def test_the_store_is_bounded_by_bytes():
+def test_the_store_never_exceeds_its_byte_budget():
     small = pc.PrefixCache(max_bytes=1)
     for n in range(3):
-        _prime(_body(_history(30, tag=str(n))), f"s{n}", small)
-    assert len(small) == 1  # the newest stays, older ones are evicted
-    assert small.stats["evict"] >= 2
+        body = _body(_history(30, tag=str(n)))
+        for _ in range(2):
+            info: dict = {}
+            got = _cached(body, f"s{n}", small, info=info)
+            assert not info["hit"]
+            assert _same(got, _run(body))
+    assert len(small) == 0
+    assert small.bytes_used == 0
+    assert small.stats["evict"] == 6
+
+
+def _sized_cursor(size: int) -> pc._Cursor:
+    return pc._Cursor(
+        fp=b"",
+        keys=[],
+        out=[],
+        ends=[],
+        call_ids=[],
+        call_sigs=[],
+        size=size,
+    )
+
+
+def test_an_exact_fit_cursor_stays_and_an_oversize_replacement_is_dropped():
+    small = pc.PrefixCache(max_bytes=10)
+    small.put("s", _sized_cursor(10))
+    assert small.bytes_used == 10 and len(small) == 1
+    small.put("s", _sized_cursor(11))
+    assert small.bytes_used == 0 and len(small) == 0
+    assert small.stats["evict"] == 1
 
 
 def test_the_store_expires_an_idle_session(store):
