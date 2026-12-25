@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
@@ -288,6 +289,157 @@ def _face_extract_type(
     return desc.default_format or requested_type
 
 
+@dataclass(frozen=True)
+class _ListingTarget:
+    """The resolved face and URL facts one model listing needs."""
+
+    path: str
+    url: str
+    shim_name: str | None
+    shim: Any
+    extract_type: str
+
+
+def _listing_face_info(
+    config: Any, provider_name: str, requested_type: str | None
+) -> Any:
+    """Resolve the typed face's provider info, or the identity lane's."""
+    pinfo = config.providers[provider_name]
+    if requested_type and requested_type != "llm":
+        pool = getattr(config, f"{requested_type}_provider_infos", None)
+        candidate = pool.get(provider_name) if isinstance(pool, dict) else None
+        if candidate is not None:
+            return candidate
+    return pinfo
+
+
+def _listing_transport(
+    context: Any,
+    provider_name: str,
+    requested_type: str | None,
+    face_info: Any,
+) -> tuple[Any, tuple[dict[str, Any], int] | None]:
+    """Return the lane's listing callable, or its operator-facing error."""
+    transport = context.transport_for(provider_name, requested_type or None)
+    if transport is None:
+        return None, (
+            {
+                "error": context.missing_lane_message(
+                    provider_name, requested_type or None
+                )
+            },
+            200,
+        )
+    list_models = getattr(transport, "list_models", None)
+    if not callable(list_models):
+        lane = context.provider_transport_name(face_info)
+        return None, (
+            {
+                "error": (
+                    f"Provider '{provider_name}' is served over {lane!r}, "
+                    "which has no model list. Ask the local agent for its "
+                    "models and add them to the gateway config by hand."
+                )
+            },
+            200,
+        )
+    return list_models, None
+
+
+def _listing_target(
+    config: Any,
+    provider_name: str,
+    requested_type: str | None,
+    face_info: Any,
+    ptype: str,
+) -> tuple[_ListingTarget | None, tuple[dict[str, Any], int] | None]:
+    """Resolve the shim, extraction dialect, path and display URL."""
+    raw_cfg = getattr(config, "_raw_providers", {}).get(provider_name, {})
+    shim_name, type_error = _model_type_shim(
+        config, provider_name, raw_cfg, requested_type
+    )
+    if type_error is not None:
+        return None, ({"error": type_error}, 400)
+    explicit_path = _resolve_models_path(
+        raw_cfg, config, provider_name, shim_name or "" if requested_type else None
+    )
+    shim = get_shim(shim_name) if shim_name else None
+    extract_type = _face_extract_type(requested_type, shim, raw_cfg, ptype)
+    path = explicit_path or catalogue().default_models_path(extract_type)
+    url = (
+        path
+        if path.startswith(("https://", "http://"))
+        else f"{face_info.base_url}{path}"
+    )
+    return _ListingTarget(path, url, shim_name, shim, extract_type), None
+
+
+def _listing_error(resp: Any, provider_name: str) -> tuple[dict[str, Any], int] | None:
+    """Translate a failed lane response without losing process-lane guidance."""
+    meta = resp.meta if isinstance(resp.meta, dict) else {}
+    lane_error = meta.get("admin_error")
+    if (
+        resp.status_code >= 400
+        and isinstance(lane_error, dict)
+        and isinstance(lane_error.get("error"), str)
+    ):
+        # A process lane can give a more useful answer than an HTTP status: an
+        # unsigned-in local agent needs a host sign-in, not generic HTTP wording.
+        # Do not pass through the rest of its private metadata.
+        return {
+            key: lane_error[key]
+            for key in ("error", "needs_sign_in", "code")
+            if key in lane_error
+        }, 200
+    if resp.status_code >= 400:
+        logger.warning(
+            "Upstream %s returned %d for model listing", provider_name, resp.status_code
+        )
+        return (
+            {
+                "error": (
+                    f"Upstream returned HTTP {resp.status_code}. "
+                    "This provider may not support model listing."
+                )
+            },
+            200,
+        )
+    return None
+
+
+def _listing_success(
+    resp: Any,
+    provider_name: str,
+    ptype: str,
+    target: _ListingTarget,
+) -> tuple[dict[str, Any], int]:
+    """Decode a successful response and apply the face's model-id transform."""
+    try:
+        body = (
+            resp.body if resp.body is not None else json.loads(resp.raw_content or b"")
+        )
+    except Exception:
+        return {"error": "Upstream returned non-JSON response"}, 200
+
+    shim = target.shim
+    id_field = (
+        shim.connection.model_id_field
+        if shim and shim.connection.model_id_field
+        else None
+    )
+    model_ids, upstream_map = _extract_model_ids(
+        body, target.extract_type, target.shim_name, id_field
+    )
+    result: dict[str, Any] = {
+        "provider": provider_name,
+        "api_standard": ptype,
+        "models": model_ids,
+    }
+    if upstream_map:
+        result["upstream_map"] = upstream_map
+    return result, 200
+
+
 async def discover_upstream_models(
     request: Any,
     provider_name: str,
@@ -312,23 +464,15 @@ async def discover_upstream_models(
     config = _get_gateway_config(request)
     if config is None:
         return {"error": "Gateway config not loaded"}, 500
-
     if provider_name not in config.providers:
         return {"error": f"Provider '{provider_name}' not found"}, 404
 
-    pinfo = config.providers[provider_name]
     ptype = config.provider_types.get(provider_name, "unknown")
     # A typed face can sit on another host and credential scope than the
     # provider's identity lane; its resolved ProviderInfo is what the listing
     # must dial (its base_url, headers and path resolver already fold in the
     # face block and shim).
-    face_info = pinfo
-    if requested_type and requested_type != "llm":
-        pool = getattr(config, f"{requested_type}_provider_infos", None)
-        candidate = pool.get(provider_name) if isinstance(pool, dict) else None
-        if candidate is not None:
-            face_info = candidate
-
+    face_info = _listing_face_info(config, provider_name, requested_type)
     # A token_command provider whose initial fetch has not completed still
     # holds the pending sentinel.  Sending it would come back as an upstream
     # 401 that reads as "this provider may not support model listing", so
@@ -345,103 +489,29 @@ async def discover_upstream_models(
             200,
         )
 
-    # Model listing is a transport capability, not an HTTP-only admin
-    # feature.  The route asks the requested face's lane for it, so HTTP and a
-    # process lane take the same path; a lane that cannot list says so in its
-    # own answer.
+    # Model listing is a transport capability, not an HTTP-only admin feature.
     context = admin_context(request)
-    transport = context.transport_for(provider_name, requested_type or None)
-    if transport is None:
-        return (
-            {
-                "error": context.missing_lane_message(
-                    provider_name, requested_type or None
-                )
-            },
-            200,
-        )
-    list_models = getattr(transport, "list_models", None)
-    if not callable(list_models):
-        lane = context.provider_transport_name(face_info)
-        return (
-            {
-                "error": (
-                    f"Provider '{provider_name}' is served over {lane!r}, "
-                    "which has no model list. Ask the local agent for its "
-                    "models and add them to the gateway config by hand."
-                )
-            },
-            200,
-        )
-
-    # Explicit ``models_path`` in the provider config takes precedence
-    # (e.g. ``/v1/models`` for Jina).  A lane may ignore the URL and read its
-    # own catalogue; the HTTP lane appends it to ``base_url``.
-    raw_cfg = getattr(config, "_raw_providers", {}).get(provider_name, {})
-    shim_name, type_error = _model_type_shim(
-        config, provider_name, raw_cfg, requested_type
+    list_models, error = _listing_transport(
+        context, provider_name, requested_type, face_info
     )
-    if type_error is not None:
-        return {"error": type_error}, 400
-    explicit_path = _resolve_models_path(
-        raw_cfg, config, provider_name, shim_name or "" if requested_type else None
+    if error is not None:
+        return error
+    target, error = _listing_target(
+        config, provider_name, requested_type, face_info, ptype
     )
-    shim = get_shim(shim_name) if shim_name else None
-    extract_type = _face_extract_type(requested_type, shim, raw_cfg, ptype)
-    path = explicit_path or catalogue().default_models_path(extract_type)
-    models_url = (
-        path
-        if path.startswith(("https://", "http://"))
-        else f"{face_info.base_url}{path}"
-    )
+    if error is not None:
+        return error
+    assert target is not None
 
     try:
-        resp = await list_models(face_info, path, timeout=10.0)
+        resp = await list_models(face_info, target.path, timeout=10.0)
     except Exception as exc:
         logger.warning("Failed to fetch models from %s: %s", provider_name, exc)
-        msg = _format_connection_error(exc, models_url)
-        return {"error": msg}, 200
-
-    if resp.status_code >= 400:
-        logger.warning(
-            "Upstream %s returned %d for model listing", provider_name, resp.status_code
-        )
-        return (
-            {
-                "error": (
-                    f"Upstream returned HTTP {resp.status_code}. "
-                    "This provider may not support model listing."
-                ),
-            },
-            200,
-        )
-
-    try:
-        body = (
-            resp.body if resp.body is not None else json.loads(resp.raw_content or b"")
-        )
-    except Exception:
-        return {"error": "Upstream returned non-JSON response"}, 200
-
-    # Resolve model_id_field from shim (e.g. "internal_id" instead of "model")
-    id_field = (
-        shim.connection.model_id_field
-        if shim and shim.connection.model_id_field
-        else None
-    )
-
-    model_ids, upstream_map = _extract_model_ids(
-        body, extract_type, shim_name, id_field
-    )
-
-    result: dict[str, Any] = {
-        "provider": provider_name,
-        "api_standard": ptype,
-        "models": model_ids,
-    }
-    if upstream_map:
-        result["upstream_map"] = upstream_map
-    return result, 200
+        return {"error": _format_connection_error(exc, target.url)}, 200
+    error = _listing_error(resp, provider_name)
+    if error is not None:
+        return error
+    return _listing_success(resp, provider_name, ptype, target)
 
 
 async def fetch_upstream_models(

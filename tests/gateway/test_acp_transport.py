@@ -118,6 +118,21 @@ FAKE_AGENT = textwrap.dedent(
             MCP_URL = servers[0]["url"] if servers else ""
             if MCP_URL:
                 note("mcp", url=MCP_URL)
+            model_options = []
+            if MODE != "no-model-option":
+                model_options = [{
+                    "id": "model", "name": "Model", "type": "select",
+                    "currentValue": "gemini-3.1-pro",
+                    "options": (
+                        []
+                        if MODE == "empty-model-option"
+                        else [
+                            {"value": "gemini-3.1-pro", "name": "Pro"},
+                            {"value": "gemini-3-flash", "name": "Flash"},
+                        ]
+                    ),
+                    "category": "model",
+                }]
             send({"jsonrpc": "2.0", "id": req_id, "result": {
                 "sessionId": sid,
                 "modes": None if MODE == "no-mode" else {
@@ -131,12 +146,16 @@ FAKE_AGENT = textwrap.dedent(
                         ]
                     ),
                 },
-                "configOptions": [{
-                    "id": "model", "name": "Model", "type": "select",
-                    "currentValue": "gemini-3.1-pro", "options": [],
-                    "category": "model",
-                }],
+                "configOptions": model_options,
             }})
+            if MODE == "model-update":
+                update(sid, {"sessionUpdate": "config_option_update",
+                             "configOptions": [{
+                                 "id": "model", "name": "Model", "type": "select",
+                                 "currentValue": "updated-model",
+                                 "options": [{"value": "updated-model", "name": "Updated"}],
+                                 "category": "model",
+                             }]})
         elif method in ("session/resume", "session/load"):
             sid = msg["params"]["sessionId"]
             note(method.split("/")[1], session=sid,
@@ -2765,3 +2784,201 @@ class TestTheAllowanceAnAgentReports:
             if isinstance(node, ast.ImportFrom) and node.level == 1
         }
         assert "quota" not in imported
+
+
+def _discovery_error(response: Any) -> dict[str, Any]:
+    assert response.meta is not None
+    error = response.meta["admin_error"]
+    assert isinstance(error, dict)
+    return error
+
+
+class TestModelDiscovery:
+    """The agent's own model option, cached without prompting a turn."""
+
+    async def test_discovers_and_caches_the_advertised_models(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        try:
+            first = await transport.list_models(provider, "", timeout=10)
+            second = await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert first.status_code == 200
+        assert first.body == {
+            "data": [{"id": "gemini-3.1-pro"}, {"id": "gemini-3-flash"}]
+        }
+        assert first.meta == {"acp_model_cache": "miss"}
+        assert second.body == first.body
+        assert second.meta == {"acp_model_cache": "hit"}
+        kinds = _kinds(tmp_path)
+        assert kinds.count("new") == 1
+        assert kinds.count("close") == 1
+        assert "prompt" not in kinds
+        assert "mcp" not in kinds
+        assert transport.ledger.entries_of("antigravity") == []
+
+    async def test_cache_expires_and_reasks_the_agent(self, monkeypatch, tmp_path):
+        transport = AcpTransport(model_cache_ttl=0)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        try:
+            await transport.list_models(provider, "", timeout=10)
+            await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert _kinds(tmp_path).count("new") == 2
+
+    async def test_changed_account_or_plan_fingerprint_reasks(
+        self, monkeypatch, tmp_path
+    ):
+        class _Exchange:
+            plan = "free"
+            account = "account-a"
+
+            def account_id(self, ctx):
+                return self.account
+
+            def describe(self, ctx):
+                return {"account": "account-a", "plan": self.plan}
+
+        transport = AcpTransport(model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        provider.auth_exchange = _Exchange()
+        provider.auth_context = object()
+        try:
+            await transport.list_models(provider, "", timeout=10)
+            provider.auth_exchange.plan = "paid"
+            await transport.list_models(provider, "", timeout=10)
+            provider.auth_exchange.account = "account-b"
+            await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert _kinds(tmp_path).count("new") == 3
+
+    async def test_a_queued_config_update_replaces_the_session_response(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, "model-update")
+        try:
+            response = await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert response.status_code == 200
+        assert response.body == {"data": [{"id": "updated-model"}]}
+        assert "prompt" not in _kinds(tmp_path)
+
+    @pytest.mark.parametrize(
+        ("mode", "code", "wording"),
+        [
+            ("no-model-option", "model_option_missing", "does not advertise"),
+            ("empty-model-option", "model_option_empty", "no model values"),
+        ],
+    )
+    async def test_missing_model_values_are_not_invented(
+        self, monkeypatch, tmp_path, mode, code, wording
+    ):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, mode)
+        try:
+            first = await transport.list_models(provider, "", timeout=10)
+            second = await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        for response in (first, second):
+            assert response.status_code == 502
+            assert _discovery_error(response)["code"] == code
+            assert wording in _discovery_error(response)["error"]
+            assert _discovery_error(response)["needs_sign_in"] is False
+        # Failures and empty catalogues are not cached as successful lists.
+        assert _kinds(tmp_path).count("new") == 2
+        assert "prompt" not in _kinds(tmp_path)
+
+    async def test_signed_out_agent_reports_host_sign_in(self, monkeypatch, tmp_path):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, "signed-out")
+        try:
+            response = await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        error = _discovery_error(response)
+        assert response.status_code == 503
+        assert error["needs_sign_in"] is True
+        assert "sign the agent cli in on the gateway host" in error["error"].lower()
+        assert "prompt" not in _kinds(tmp_path)
+
+    async def test_agent_start_failure_is_an_honest_listing_error(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        provider.acp_argv = (str(tmp_path / "missing-agent"),)
+        try:
+            response = await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert response.status_code == 502
+        assert _discovery_error(response)["code"] == "agent_start_failed"
+        assert "could not start" in _discovery_error(response)["error"]
+        assert _kinds(tmp_path) == []
+
+    async def test_an_observed_config_update_invalidates_the_catalogue(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        try:
+            await transport.list_models(provider, "", timeout=10)
+            transport._observe(
+                provider,
+                {
+                    "update": {
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": [],
+                    }
+                },
+            )
+            await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert _kinds(tmp_path).count("new") == 2
+
+    async def test_discovery_timeout_is_reported_and_the_agent_is_dropped(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(timeout=0.2, model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "mute-new")
+        try:
+            response = await transport.list_models(provider, "", timeout=0.05)
+            assert transport._agents["antigravity"][0] is None
+        finally:
+            await transport.close()
+
+        error = _discovery_error(response)
+        assert response.status_code == 502
+        assert error["code"] == "discovery_timeout"
+        assert "did not answer model discovery" in error["error"]
+
+    async def test_provider_teardown_invalidates_the_catalogue(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(model_cache_ttl=300)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        try:
+            await transport.list_models(provider, "", timeout=10)
+            await transport.aclose_provider("antigravity")
+            await transport.list_models(provider, "", timeout=10)
+        finally:
+            await transport.close()
+
+        assert _kinds(tmp_path).count("new") == 2

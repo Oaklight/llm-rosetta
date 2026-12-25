@@ -156,6 +156,11 @@ _SIGN_IN_HINTS = (
 #: that waits forever is a slot that never comes back.
 CLEANUP_TIMEOUT = 5.0
 
+#: How long a successful agent model catalogue may be reused.  A listing is
+#: account state, not conversation state: it has its own short TTL beside
+#: the session ledger and never keeps a discovery session alive.
+MODEL_CACHE_TTL = 300.0
+
 
 class AcpTurnError(UpstreamConnectionError):
     """The agent refused or failed the turn.
@@ -605,6 +610,7 @@ class AcpTransport:
         *,
         timeout: float = DEFAULT_UPSTREAM_TIMEOUT,
         ledger: AcpSessionLedger | None = None,
+        model_cache_ttl: float = MODEL_CACHE_TTL,
     ) -> None:
         #: How long one turn may take before the agent is asked to stop.
         #: ACP turns have no deadline of their own, and an agent that stops
@@ -619,6 +625,12 @@ class AcpTransport:
         # Stops of dropped agents still running; ``close()`` waits for them.
         self._retiring: set[asyncio.Task[None]] = set()
         self._ledger = ledger or AcpSessionLedger()
+        self._model_cache_ttl = max(0.0, model_cache_ttl)
+        # (provider, account/plan fingerprint) -> (expiry, model ids).
+        # Only successful, advertised lists are cached.  A missing option or
+        # a failed start is retried on the next admin action.
+        self._model_cache: dict[tuple[str, str], tuple[float, tuple[str, ...]]] = {}
+        self._model_locks: dict[str, asyncio.Lock] = {}
         # The loopback MCP endpoints that carry client tools to agents.
         self._mcp = AcpMcpServer()
         # Bridge and suspended runner by agent session id, so a permission
@@ -846,6 +858,8 @@ class AcpTransport:
             self._ledger.drop_provider(key)
         self._agents.clear()
         self._starting.clear()
+        self._model_cache.clear()
+        self._model_locks.clear()
         for suspension in self._suspended.values():
             suspension.runner.cancel()
             suspension.bridge.close()
@@ -877,6 +891,7 @@ class AcpTransport:
             if k.split("#", 1)[0] != provider_name
         }
         self._ledger.drop_provider(provider_name)
+        self._invalidate_model_cache(provider_name)
         for key, suspension in list(self._suspended.items()):
             if key.provider == provider_name:
                 suspension.runner.cancel()
@@ -893,6 +908,209 @@ class AcpTransport:
         for agent in pool:
             if agent is not None:
                 await agent.client.stop()
+
+    async def list_models(
+        self,
+        provider_info: TransportProvider,
+        path: str,
+        *,
+        timeout: float = 10.0,
+    ) -> UpstreamResponse:
+        """Read the model option an ACP agent advertises, without a prompt.
+
+        Discovery opens a throwaway session on the provider's existing process,
+        reads its ``model`` config option, and closes the session.  It never
+        enters the conversation ledger and never registers an MCP endpoint.
+        The process lock serialises it with turns, because one stdio connection
+        carries both.
+
+        A successful list is cached beside the ledger for a short TTL and keyed
+        by the local account/plan fingerprint.  An agent that advertises no
+        model values is reported honestly; no current model or vendor-specific
+        fallback is turned into a catalogue.
+        """
+        del path  # ACP has no listing URL; the session response is the source.
+        info = cast(ProviderInfo, provider_info)
+        provider = info.config_name
+        fingerprint = await self._model_account_fingerprint(info)
+        cache_key = (provider, fingerprint)
+        now = time.monotonic()
+        cached = self._model_cache.get(cache_key)
+        if cached is not None and cached[0] > now:
+            return UpstreamResponse(
+                200,
+                {"data": [{"id": model} for model in cached[1]]},
+                b"",
+                meta={"acp_model_cache": "hit"},
+            )
+        self._model_cache.pop(cache_key, None)
+        lock = self._model_locks.setdefault(provider, asyncio.Lock())
+        async with lock:
+            # Another admin request may have filled the cache while this one
+            # waited for the process lock.
+            now = time.monotonic()
+            cached = self._model_cache.get(cache_key)
+            if cached is not None and cached[0] > now:
+                return UpstreamResponse(
+                    200,
+                    {"data": [{"id": model} for model in cached[1]]},
+                    b"",
+                    meta={"acp_model_cache": "hit"},
+                )
+            return await self._discover_models(info, fingerprint, timeout)
+
+    async def _discover_models(
+        self, provider_info: ProviderInfo, fingerprint: str, timeout: float
+    ) -> UpstreamResponse:
+        """Open, read and close one discovery session."""
+        provider = provider_info.config_name
+        deadline = asyncio.get_running_loop().time() + min(
+            max(0.0, timeout), self._timeout
+        )
+        agent: _Agent | None = None
+        try:
+            self._prune_gone(provider)
+            self._profile(provider_info, self._argv(provider_info))
+            agent = await _bounded(self._agent(provider_info), deadline)
+            async with agent.lock:
+                return await self._read_model_session(
+                    provider_info, agent, fingerprint, deadline
+                )
+        except _TurnDeadline:
+            if agent is not None:
+                self._drop_agent(agent)
+            return _model_list_error(
+                provider,
+                f"the ACP agent did not answer model discovery within {timeout:g}s",
+                code="discovery_timeout",
+            )
+        except AcpTurnError as exc:
+            return _model_list_error(
+                provider,
+                str(exc),
+                needs_sign_in=_looks_like_sign_in(str(exc)),
+                code="agent_start_failed",
+            )
+        except JSONRPCException as exc:
+            message = str(exc)
+            return _model_list_error(
+                provider,
+                _sign_in_message(provider_info, message),
+                needs_sign_in=_looks_like_sign_in(message),
+                code="agent_refused_session",
+            )
+        except (OSError, UpstreamConnectionError) as exc:
+            self._prune_gone(provider)
+            return _model_list_error(
+                provider,
+                f"the ACP agent could not be started or reached: {exc}",
+                code="agent_start_failed",
+            )
+        except Exception as exc:  # noqa: BLE001 - admin discovery reports lane failures
+            return _model_list_error(provider, str(exc))
+
+    async def _read_model_session(
+        self,
+        provider_info: ProviderInfo,
+        agent: _Agent,
+        fingerprint: str,
+        deadline: float,
+    ) -> UpstreamResponse:
+        """Read one session's complete model option, then close that session."""
+        session_id = ""
+        try:
+            session = await _bounded(
+                agent.client.new_session(_workspace(provider_info, {}), []), deadline
+            )
+            session_id = getattr(session, "session_id", "") or ""
+            if not session_id:
+                return _model_list_error(
+                    provider_info.config_name,
+                    "the ACP agent returned no session id for model discovery",
+                )
+            await self._text_only(
+                provider_info,
+                agent,
+                session_id,
+                deadline,
+                modes=getattr(session, "modes", None),
+            )
+            catalogues = _session_model_catalogues(
+                agent.client,
+                session_id,
+                getattr(session, "config_options", None),
+            )
+            return self._model_catalogue_response(
+                provider_info.config_name, fingerprint, catalogues
+            )
+        finally:
+            # Close on the same stdio connection lock as session/new; otherwise
+            # a turn could write between discovery and close.
+            if session_id:
+                await asyncio.shield(_close_quietly(agent.client, session_id))
+
+    def _model_catalogue_response(
+        self, provider: str, fingerprint: str, catalogues: list[Any]
+    ) -> UpstreamResponse:
+        """Shape the newest complete model option as a listing response."""
+        models: list[str] = []
+        advertised = False
+        for catalogue in catalogues:
+            found, present = _model_option_values(catalogue)
+            if present:
+                # ACP describes this as the complete configuration state.  A
+                # newer update replaces the earlier list; merging would keep
+                # models the account no longer has.
+                models = found
+                advertised = True
+        if not advertised:
+            return _model_list_error(
+                provider,
+                "the ACP agent does not advertise a 'model' config option; "
+                "no model list is available from this agent",
+                code="model_option_missing",
+            )
+        if not models:
+            return _model_list_error(
+                provider,
+                "the ACP agent advertises a 'model' option but no model values; "
+                "no model list is available from this agent",
+                code="model_option_empty",
+            )
+        self._model_cache[(provider, fingerprint)] = (
+            time.monotonic() + self._model_cache_ttl,
+            tuple(models),
+        )
+        return UpstreamResponse(
+            200,
+            {"data": [{"id": model} for model in models]},
+            b"",
+            meta={"acp_model_cache": "miss"},
+        )
+
+    async def _model_account_fingerprint(self, provider_info: ProviderInfo) -> str:
+        """Hash local, token-free account and plan facts for cache invalidation.
+
+        ACP itself has no account/plan notification.  A shim's auth exchange may
+        expose its local ``account_id`` and ``describe`` summary; those facts are
+        read off-loop and hashed, never returned.  Without them the TTL is the
+        only freshness bound, and this method says so by returning a stable
+        provider-local fingerprint rather than guessing at login files.
+        """
+        facts: list[tuple[str, str]] = [
+            ("credential", str(getattr(provider_info, "credential_token", "") or "")),
+            ("argv", "\0".join(self._declared_argv(provider_info))),
+            ("home", self._state_dir(provider_info)),
+        ]
+        context = getattr(provider_info, "auth_context", None)
+        facts.extend(_local_account_facts(provider_info, context))
+        facts.extend(
+            await _exchange_account_facts(
+                getattr(provider_info, "auth_exchange", None), context
+            )
+        )
+        canonical = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     async def probe_provider(self, provider_info: ProviderInfo) -> dict[str, Any]:
         """Run one short turn through a keyless lane and report what answered.
@@ -1617,6 +1835,15 @@ class AcpTransport:
         Returns:
             Whether this update carried an allowance.
         """
+        body = update.get("update")
+        if (
+            isinstance(body, dict)
+            and body.get("sessionUpdate") == "config_option_update"
+        ):
+            # ACP config updates carry complete state and may include account or
+            # plan options alongside model.  We cannot tell which vendor fields
+            # changed, so invalidate conservatively; the next listing re-asks.
+            self._invalidate_model_cache(provider_info.config_name)
         return provider_info.record_lane_reading(update)
 
     async def _run_turn(
@@ -2026,6 +2253,14 @@ class AcpTransport:
             return pool[slot]
         return None
 
+    def _invalidate_model_cache(self, provider_name: str) -> None:
+        """Forget catalogues that may belong to an old process or account."""
+        self._model_cache = {
+            key: value
+            for key, value in self._model_cache.items()
+            if key[0] != provider_name
+        }
+
     def _drop_agent(self, agent: _Agent) -> None:
         """Take a process that has gone away out of its pool.
 
@@ -2036,6 +2271,7 @@ class AcpTransport:
         sessions it held are marked dead so they resume — or replay — instead
         of being prompted into a corpse.
         """
+        self._invalidate_model_cache(agent.provider)
         pool = self._agents.get(agent.provider) or []
         if 0 <= agent.slot < len(pool) and pool[agent.slot] is agent:
             pool[agent.slot] = None
@@ -2521,6 +2757,185 @@ def _mode_ids(modes: Any) -> set[str] | None:
     ids = {str(getattr(mode, "id", "") or "") for mode in available}
     ids.discard("")
     return ids
+
+
+def _scalar_identity_facts(record: Any, prefix: str) -> list[tuple[str, str]]:
+    """Read conventional scalar account/plan fields, never credentials."""
+    if not isinstance(record, dict):
+        return []
+    facts: list[tuple[str, str]] = []
+    for key in ("account", "account_id", "subject", "plan", "plan_id", "tier"):
+        value = record.get(key)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            facts.append((f"{prefix}.{key}", str(value)))
+    return facts
+
+
+def _local_account_facts(
+    provider_info: ProviderInfo, context: Any
+) -> list[tuple[str, str]]:
+    """Collect host-declared account/plan fields without reading login files."""
+    facts: list[tuple[str, str]] = []
+    for owner_name, owner in (("provider", provider_info), ("context", context)):
+        if owner is None:
+            continue
+        for key in (
+            "account",
+            "account_id",
+            "plan",
+            "plan_id",
+            "subscription_plan",
+            "acp_account",
+            "acp_plan",
+        ):
+            value = getattr(owner, key, None)
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                facts.append((f"{owner_name}.{key}", str(value)))
+        facts.extend(
+            _scalar_identity_facts(
+                getattr(owner, "config", None), f"{owner_name}.config"
+            )
+        )
+    return facts
+
+
+async def _exchange_account_facts(exchange: Any, context: Any) -> list[tuple[str, str]]:
+    """Read a shim's local identity and plan summary without exposing either."""
+    if exchange is None or context is None:
+        return []
+    facts: list[tuple[str, str]] = []
+    account = getattr(exchange, "account_id", None)
+    if callable(account):
+        try:
+            value = await asyncio.to_thread(account, context)
+            facts.append(("exchange.account", str(value or "")))
+        except Exception:  # noqa: BLE001 - an unreadable identity is not stable
+            facts.append(("exchange.account", "unreadable"))
+    describe = getattr(exchange, "describe", None)
+    if callable(describe):
+        try:
+            summary = await asyncio.to_thread(describe, context)
+            # Only conventional identity/plan fields participate; expiry and
+            # token-shaped record details do not.
+            facts.extend(_scalar_identity_facts(summary, "summary"))
+        except Exception:  # noqa: BLE001 - TTL remains the freshness bound
+            facts.append(("summary", "unreadable"))
+    return facts
+
+
+def _config_update_options(update: Any) -> list[Any] | None:
+    """Return complete options from one config update, if it carries them."""
+    if not isinstance(update, dict):
+        return None
+    body = update.get("update")
+    if (
+        not isinstance(body, dict)
+        or body.get("sessionUpdate") != "config_option_update"
+    ):
+        return None
+    raw = body.get("configOptions", body.get("config_options"))
+    return raw if isinstance(raw, list) else None
+
+
+def _session_model_catalogues(
+    client: ACPClient, session_id: str, initial: Any
+) -> list[Any]:
+    """Return the session response and complete config updates already queued.
+
+    ACP has no get-config request.  The ``session/new`` response is therefore
+    the discovery boundary; an update already delivered to the vendored client's
+    per-session queue is newer complete state.  Discovery does not guess how
+    long a future notification might take, and never edits the vendored client.
+    """
+    catalogues = [initial]
+    pending = getattr(client, "_existing_queue", None)
+    queue = pending(session_id) if callable(pending) else None
+    if queue is None:
+        return catalogues
+    while not queue.empty():
+        try:
+            update = queue.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+        options = _config_update_options(update)
+        if options is not None:
+            catalogues.append(options)
+    return catalogues
+
+
+def _model_option_parts(option: Any) -> tuple[Any, Any, list[Any]]:
+    """Read an option's id, category and values in parsed or raw form."""
+    if isinstance(option, dict):
+        return (
+            option.get("configId") or option.get("id") or "",
+            option.get("category"),
+            option.get("options") or [],
+        )
+    return (
+        getattr(option, "id", ""),
+        getattr(option, "category", None),
+        getattr(option, "options", None) or [],
+    )
+
+
+def _model_value_id(value: Any) -> str:
+    """Return one non-empty advertised model id, or an empty string."""
+    model = (
+        value.get("value", "")
+        if isinstance(value, dict)
+        else getattr(value, "value", "")
+    )
+    return model.strip() if isinstance(model, str) else ""
+
+
+def _model_option_values(config_options: Any) -> tuple[list[str], bool]:
+    """Return advertised model values and whether a model option exists.
+
+    Both parsed ``ConfigOption`` objects and raw ``config_option_update``
+    dictionaries are accepted.  Empty or malformed values are ignored rather
+    than presented as model ids.
+    """
+    models: list[str] = []
+    advertised = False
+    for option in config_options or []:
+        option_id, category, raw_values = _model_option_parts(option)
+        if option_id != "model" and category != "model":
+            continue
+        advertised = True
+        for value in raw_values:
+            model = _model_value_id(value)
+            if model and model not in models:
+                models.append(model)
+    return models, advertised
+
+
+def _model_list_error(
+    provider: str,
+    message: str,
+    *,
+    needs_sign_in: bool = False,
+    code: str = "discovery_failed",
+) -> UpstreamResponse:
+    """A lane-specific listing failure for the admin route to render."""
+    detail = (
+        message
+        if message.startswith("ACP agent")
+        else f"ACP agent for provider {provider!r}: {message}"
+    )
+    if needs_sign_in and "gateway host" not in detail:
+        detail += ". Sign in on the gateway host, then retry model discovery."
+    return UpstreamResponse(
+        503 if needs_sign_in else 502,
+        None,
+        detail.encode("utf-8"),
+        meta={
+            "admin_error": {
+                "error": detail,
+                "needs_sign_in": needs_sign_in,
+                "code": code,
+            }
+        },
+    )
 
 
 def _current_model(config_options: Any) -> str:
