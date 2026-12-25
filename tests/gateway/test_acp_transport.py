@@ -1379,20 +1379,28 @@ class TestAProcessThatStopped:
     async def test_a_timed_out_process_is_replaced_for_the_next_turn(
         self, monkeypatch, tmp_path
     ):
-        transport = AcpTransport(timeout=0.2)
+        # Leave room for a cold Python child to reach its prompt under load;
+        # the point is a turn that stops answering, not a slow session/new.
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "stalls", conversation="conv-1")
         try:
             first = await asyncio.wait_for(
-                transport.send(provider, "", _turn("[User]\none")), 5.0
+                transport.send(provider, "", _turn("[User]\none")), 10.0
             )
             second = await asyncio.wait_for(
-                transport.send(provider, "", _turn("[User]\ntwo")), 5.0
+                transport.send(provider, "", _turn("[User]\ntwo")), 10.0
             )
         finally:
             await transport.close()
 
         assert first.status_code == 502
         assert second.status_code == 502
+        # Both requests reached their prompt: a setup timeout is a different
+        # failure (503), and must not satisfy this test.
+        prompts = [
+            entry["text"] for entry in _log(tmp_path) if entry["kind"] == "prompt"
+        ]
+        assert prompts == ["[User]\none", "[User]\ntwo"]
         # Two processes, not one: the wedged one left its slot.
         starts = [entry["pid"] for entry in _log(tmp_path) if entry["kind"] == "start"]
         assert len(starts) == 2, starts
@@ -1589,7 +1597,10 @@ class TestTheTurnDeadline:
     async def test_a_stalled_turn_ends_with_an_error_and_closes_the_session(
         self, monkeypatch, tmp_path
     ):
-        transport = AcpTransport(timeout=0.2)
+        # The fake agent is a fresh Python process: a 0.2s whole-turn budget
+        # can expire in session/new on a loaded host, which is a different
+        # failure (503).  Give setup room and pin that the prompt was reached.
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "stalls", conversation="conv-1")
         try:
             stream = await transport.send_streaming(provider, "", _turn("[User]\none"))
@@ -1601,16 +1612,18 @@ class TestTheTurnDeadline:
         assert chunks[-1]["type"] == "error"
         assert chunks[-1]["message"] == (
             "ACP agent for provider 'antigravity' did not finish the turn "
-            "within 0.2s; the session was closed."
+            "within 2.0s; the session was closed."
         )
         # A timed-out turn is not reusable: what the agent recorded is unknown.
         assert held is None
-        assert "close" in _kinds(tmp_path)
+        kinds = _kinds(tmp_path)
+        assert "close" in kinds
+        assert "prompt" in kinds
 
     async def test_a_stalled_turn_is_a_failure_when_it_is_not_streamed(
         self, monkeypatch, tmp_path
     ):
-        transport = AcpTransport(timeout=0.2)
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "stalls")
         try:
             resp = await transport.send(provider, "", _turn("[User]\none"))
@@ -1619,6 +1632,7 @@ class TestTheTurnDeadline:
 
         assert resp.status_code == 502
         assert "did not finish the turn" in resp.error_text
+        assert "prompt" in _kinds(tmp_path)
 
 
 class TestTheModelSwitch:
@@ -1919,7 +1933,9 @@ class TestAgentToolsAreOff:
         self, monkeypatch, tmp_path
     ):
         """A session that never becomes a turn must not keep its resources."""
-        transport = AcpTransport(timeout=0.2)
+        # Reach the model switch under load: with a 0.2s whole-turn budget the
+        # timeout can land in session/new, before there is a session to close.
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(
             monkeypatch, tmp_path, "config-stall", conversation="conv-config"
         )
