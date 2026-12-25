@@ -18,6 +18,16 @@ Two things decide what happens to a request:
   history that extends it reuses the session and sends the tail; anything else
   closes the session and replays the whole conversation into a fresh one.
 
+A session's model is switched in place when an extending history names another
+model: ``session/set_config_option`` is sent and a success updates the ledger
+model.  A refused switch is non-fatal — the turn runs on, and reports, the
+session's existing model, the ledger keeps it, and a later request naming the
+new model retries.  A diverging history (or a different tool set or working
+directory) still closes the session and replays into a fresh one.  A suspended
+tool turn keeps the model it was started with.  A ``config_option_update``
+that reports a new model during a turn moves the ledger's model to what the
+agent now holds.
+
 Turns of one session are serialised: two HTTP requests for one conversation
 must not interleave inside one agent session.  Turns that share a process also
 take that process's lock, because one stdio connection carries them.
@@ -1775,13 +1785,15 @@ class AcpTransport:
             model = _current_model(getattr(session, "config_options", None))
             requested = str(body.get("model") or "")
             if requested and requested != model:
-                model = await self._switch_model(
+                switched = await self._switch_model(
                     provider_info, agent, session_id, requested, deadline
                 )
+                if switched is not None:
+                    model = switched
             turn = _Turn(
                 agent=agent,
                 session_id=session_id,
-                model=model or requested,
+                model=model,
                 tail_start=0,
                 held=held,
                 digests=digests,
@@ -1924,12 +1936,13 @@ class AcpTransport:
         """Bring the session onto the model this request names, if it differs."""
         requested = str(body.get("model") or "")
         if not requested or requested == entry.model:
-            return entry.model or requested
-        model = await self._switch_model(
+            return entry.model
+        switched = await self._switch_model(
             provider_info, agent, entry.session_id, requested, deadline
         )
-        entry.model = model or entry.model
-        return entry.model or requested
+        if switched is not None:
+            entry.model = switched
+        return entry.model
 
     async def _switch_model(
         self,
@@ -1938,15 +1951,19 @@ class AcpTransport:
         session_id: str,
         requested: str,
         deadline: float,
-    ) -> str:
+    ) -> str | None:
         """Ask the agent to change the session's model.
 
-        A refusal is not fatal: the turn then runs on the model the session
-        already has, which the caller reports as the response's model rather
-        than pretending the requested one is in force.
+        Returns:
+            The model the agent reports in force after the change (the
+            requested id unless the agent's answer names another), or ``None``
+            when the agent refused.  A refusal is not fatal: the turn then
+            runs on the model the session already has, which the caller keeps
+            in the ledger and reports in the response rather than pretending
+            the requested one is in force.
         """
         try:
-            await _bounded(
+            result = await _bounded(
                 agent.client.set_config_option(session_id, "model", requested),
                 deadline,
             )
@@ -1957,18 +1974,30 @@ class AcpTransport:
                 requested,
                 exc,
             )
-            return ""
-        return requested
+            return None
+        effective = _current_model(getattr(result, "config_options", None))
+        return effective or requested
 
     # -- turn execution -----------------------------------------------------
 
-    def _observe(self, provider_info: ProviderInfo, update: dict[str, Any]) -> bool:
-        """Record the allowance an agent reported during a turn.
+    def _observe(
+        self,
+        provider_info: ProviderInfo,
+        update: dict[str, Any],
+        turn: _Turn | None = None,
+    ) -> bool:
+        """Record what an agent reported during a turn.
 
-        The reading is process-wide and lives with the transport foundation:
-        a config reload rebuilds the transport, but the account's windows do
-        not change with it.  A ``usage_update`` with no rate-limit metadata is
-        a token count and leaves the last reading untouched.
+        The allowance reading is process-wide and lives with the transport
+        foundation: a config reload rebuilds the transport, but the account's
+        windows do not change with it.  A ``usage_update`` with no rate-limit
+        metadata is a token count and leaves the last reading untouched.
+
+        A ``config_option_update`` carries complete config state: it
+        invalidates the cached model listing, and when it names a model the
+        ledger's model follows what the agent now holds.  The turn's own
+        reported model is not rewritten, so a suspended tool turn keeps the
+        model it started with.
 
         Returns:
             Whether this update carried an allowance.
@@ -1982,6 +2011,10 @@ class AcpTransport:
             # plan options alongside model.  We cannot tell which vendor fields
             # changed, so invalidate conservatively; the next listing re-asks.
             self._invalidate_model_cache(provider_info.config_name)
+            if turn is not None and turn.entry is not None:
+                current = _current_model(_config_update_options(update))
+                if current:
+                    turn.entry.model = current
         return provider_info.record_lane_reading(update)
 
     async def _run_turn(
@@ -2039,7 +2072,7 @@ class AcpTransport:
                     ),
                     provider=provider_info.config_name,
                     on_error=lambda message: _sign_in_message(provider_info, message),
-                    on_update=lambda update: self._observe(provider_info, update),
+                    on_update=lambda update: self._observe(provider_info, update, turn),
                 )
             try:
                 async for chunk in self._forward_chunks(
@@ -3080,13 +3113,21 @@ def _model_list_error(
 
 
 def _current_model(config_options: Any) -> str:
-    """Return the session's current model, when it advertises one."""
+    """Return the session's current model, when it advertises one.
+
+    Accepts parsed ``ConfigOption`` objects and raw ``config_option_update``
+    dictionaries, so the same reader serves ``session/new`` and an update.
+    """
     for option in config_options or []:
-        if (
-            getattr(option, "id", "") == "model"
-            or getattr(option, "category", None) == "model"
-        ):
-            return str(getattr(option, "current_value", "") or "")
+        option_id, category, _raw_values = _model_option_parts(option)
+        if option_id != "model" and category != "model":
+            continue
+        value = (
+            option.get("currentValue", option.get("current_value"))
+            if isinstance(option, dict)
+            else getattr(option, "current_value", "")
+        )
+        return str(value or "")
     return ""
 
 

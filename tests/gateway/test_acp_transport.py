@@ -204,6 +204,11 @@ FAKE_AGENT = textwrap.dedent(
                 config=msg["params"].get("configId"),
                 value=msg["params"].get("value"),
             )
+            if MODE == "config-refused":
+                send({"jsonrpc": "2.0", "id": req_id, "error": {
+                    "code": -32602, "message": "model not available",
+                }})
+                continue
             send({"jsonrpc": "2.0", "id": req_id, "result": {}})
         elif method == "session/prompt":
             sid = msg["params"]["sessionId"]
@@ -476,6 +481,15 @@ FAKE_AGENT = textwrap.dedent(
                          "content": {"type": "text", "text": "thinking"}})
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "content": {"type": "text", "text": "Hello"}})
+            if MODE == "config-turn-update":
+                update(sid, {"sessionUpdate": "config_option_update",
+                             "configOptions": [{
+                                 "id": "model", "name": "Model", "type": "select",
+                                 "currentValue": "server-model",
+                                 "options": [{"value": "server-model",
+                                              "name": "Server"}],
+                                 "category": "model",
+                             }]})
             update(sid, {"sessionUpdate": "usage_update", "used": 42,
                          "size": 1000,
                          "_meta": {"_claude/rateLimit": {
@@ -1798,6 +1812,125 @@ class TestTheModelSwitch:
         # The session was kept: only its model moved.
         assert _kinds(tmp_path).count("new") == 1
 
+    async def test_a_successful_switch_keeps_the_session_and_updates_the_ledger(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, "ok", conversation="conv-1")
+        try:
+            await transport.send(provider, "", _turn("[User]\none"))
+            body = _turn("[User]\none", "[Assistant]\ntwo")
+            body["model"] = "gemini-3.1-flash"
+            response = await transport.send(provider, "", body)
+            entry = transport.ledger.get(SessionKey("antigravity", "conv-1"))
+        finally:
+            await transport.close()
+
+        assert response.body is not None
+        assert response.body["model"] == "gemini-3.1-flash"
+        assert entry is not None and entry.model == "gemini-3.1-flash"
+        assert _kinds(tmp_path).count("new") == 1
+        configs = [e for e in _log(tmp_path) if e["kind"] == "config"]
+        assert configs[-1]["value"] == "gemini-3.1-flash"
+
+    async def test_a_refused_switch_keeps_the_old_model_and_retries(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(
+            monkeypatch, tmp_path, "config-refused", conversation="conv-1"
+        )
+        try:
+            first = await transport.send(provider, "", _turn("[User]\none"))
+            body = _turn("[User]\none", "[Assistant]\ntwo")
+            body["model"] = "gemini-3.1-flash"
+            second = await transport.send(provider, "", body)
+            third_body = _turn("[User]\none", "[Assistant]\ntwo", "[User]\nthree")
+            third_body["model"] = "gemini-3.1-flash"
+            third = await transport.send(provider, "", third_body)
+            entry = transport.ledger.get(SessionKey("antigravity", "conv-1"))
+        finally:
+            await transport.close()
+
+        assert first.body is not None and first.body["model"] == "gemini-3.1-pro"
+        assert second.body is not None and second.body["model"] == "gemini-3.1-pro"
+        assert third.body is not None and third.body["model"] == "gemini-3.1-pro"
+        assert entry is not None and entry.model == "gemini-3.1-pro"
+        assert _kinds(tmp_path).count("new") == 1
+        configs = [e for e in _log(tmp_path) if e["kind"] == "config"]
+        assert [c["value"] for c in configs] == [
+            "gemini-3.1-flash",
+            "gemini-3.1-flash",
+        ]
+
+    async def test_a_refused_switch_on_a_new_session_reports_the_session_model(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(
+            monkeypatch, tmp_path, "config-refused", conversation="conv-new"
+        )
+        body = _turn("[User]\none")
+        body["model"] = "gemini-3.1-flash"
+        try:
+            response = await transport.send(provider, "", body)
+            entry = transport.ledger.get(SessionKey("antigravity", "conv-new"))
+        finally:
+            await transport.close()
+
+        assert response.body is not None
+        assert response.body["model"] == "gemini-3.1-pro"
+        assert entry is not None and entry.model == "gemini-3.1-pro"
+
+    async def test_a_diverging_history_with_a_new_model_replays(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(monkeypatch, tmp_path, "ok", conversation="conv-1")
+        try:
+            await transport.send(provider, "", _turn("[User]\none"))
+            body = _turn("[User]\nrewritten")
+            body["model"] = "gemini-3.1-flash"
+            response = await transport.send(provider, "", body)
+            entry = transport.ledger.get(SessionKey("antigravity", "conv-1"))
+        finally:
+            await transport.close()
+
+        assert response.body is not None
+        assert response.body["model"] == "gemini-3.1-flash"
+        assert entry is not None and entry.model == "gemini-3.1-flash"
+        assert entry.session_id == "sess-2"
+        assert _kinds(tmp_path).count("new") == 2
+        configs = [e for e in _log(tmp_path) if e["kind"] == "config"]
+        assert configs[-1]["value"] == "gemini-3.1-flash"
+        prompts = [e["text"] for e in _log(tmp_path) if e["kind"] == "prompt"]
+        assert prompts[-1] == "[User]\nrewritten"
+
+    async def test_a_config_update_during_a_turn_moves_the_ledger_model(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        provider = _provider(
+            monkeypatch, tmp_path, "config-turn-update", conversation="conv-1"
+        )
+        try:
+            first = await transport.send(provider, "", _turn("[User]\none"))
+            second_body = _turn("[User]\none", "[Assistant]\ntwo")
+            second_body["model"] = "server-model"
+            second = await transport.send(provider, "", second_body)
+            entry = transport.ledger.get(SessionKey("antigravity", "conv-1"))
+        finally:
+            await transport.close()
+
+        # The turn that received the update reports the model it started on;
+        # the ledger follows the agent, and the next request naming it does
+        # not ask for a switch.
+        assert first.body is not None and first.body["model"] == "gemini-3.1-pro"
+        assert second.body is not None and second.body["model"] == "server-model"
+        assert entry is not None and entry.model == "server-model"
+        assert _kinds(tmp_path).count("new") == 1
+        assert [e for e in _log(tmp_path) if e["kind"] == "config"] == []
+
     async def test_a_turn_with_no_prompt_is_a_client_error(self, monkeypatch, tmp_path):
         transport = AcpTransport()
         provider = _provider(monkeypatch, tmp_path, "ok", conversation="conv-1")
@@ -2161,6 +2294,43 @@ LOOKUP_TOOL = {
 
 class TestClientTools:
     """A request's tools reach the agent, and its call comes back to the client."""
+
+    async def test_a_suspended_turn_keeps_its_model_across_the_continuation(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(timeout=10)
+        provider = _provider(monkeypatch, tmp_path, "mcp", conversation="conv-tools")
+        first = _turn("[User]\necho hello")
+        first["tools"] = [ECHO_TOOL]
+        first["tool_results"] = []
+        try:
+            stream = await transport.send_streaming(provider, "", first)
+            assert stream.status_code == 200
+            chunks = [chunk async for chunk in stream]
+            call = chunks[1]
+            second = _turn("[User]\necho hello")
+            second["model"] = "gemini-3.1-flash"
+            second["tools"] = [ECHO_TOOL]
+            second["prompt"] = first["prompt"] + [
+                {"type": "text", "text": "[Assistant]\n[called echo]"},
+                {"type": "text", "text": "[Tool result]\nhello back"},
+            ]
+            second["tool_results"] = [
+                {
+                    "tool_call_id": call["tool_call_id"],
+                    "result": "hello back",
+                    "is_error": False,
+                }
+            ]
+            response = await transport.send(provider, "", second)
+        finally:
+            await transport.close()
+
+        assert chunks[0]["model"] == "gemini-3.1-pro"
+        assert response.body is not None
+        assert response.body["model"] == "gemini-3.1-pro"
+        # Continuing the suspended prompt does not switch its model.
+        assert [e for e in _log(tmp_path) if e["kind"] == "config"] == []
 
     async def test_a_bridged_call_suspends_and_the_result_resumes(
         self, monkeypatch, tmp_path
