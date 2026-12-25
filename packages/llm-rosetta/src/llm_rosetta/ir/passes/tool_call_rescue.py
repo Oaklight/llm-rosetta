@@ -3,7 +3,8 @@
 Some chat templates have no structured tool-call field: the model writes the
 call into its text.  This module holds the Hermes dialect
 (``<tool_call>{"name": ..., "arguments": {...}}</tool_call>``), the Mistral
-dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), and the safety
+dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), the Llama 3
+dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), and the safety
 gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
@@ -19,7 +20,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from ...conversion_warnings import report_loss
 
@@ -361,3 +362,188 @@ class MistralStreamRescuer(HermesStreamRescuer):
             return [_text_event(line)]
         self._call_count += len(calls)
         return [event for call in calls for event in _call_events(call)]
+
+
+_LLAMA3_OPEN = "<|python_tag|>"
+
+
+def _llama3_marker_detected(text: str, *, minimum: int = 2) -> bool:
+    if _LLAMA3_OPEN in text:
+        return True
+    return any(
+        len(text) - start >= minimum and _LLAMA3_OPEN.startswith(text[start:])
+        for start, char in enumerate(text)
+        if char == "<"
+    )
+
+
+def _llama3_calls(
+    value: Any, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    items = value if isinstance(value, list) else [value]
+    if not items:
+        return None
+    calls: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        call = _parse_call(json.dumps(item), declared, occurrence + len(calls))
+        if call is None:
+            return None
+        calls.append(call)
+    return calls
+
+
+@dataclass
+class Llama3StreamRescuer:
+    """Incremental parser for line-anchored Llama 3 JSON tool calls."""
+
+    tools: list[dict[str, Any]] | None
+    already_has_call: bool = False
+    _buffer: str = ""
+    _candidate: bool = False
+    _call_count: int = 0
+    _decoder: json.JSONDecoder = field(default_factory=json.JSONDecoder, init=False)
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        """Consume one text fragment and return the events it releases."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        return self._parse(final=False)
+
+    def finish(self) -> list[dict[str, Any]]:
+        """Release a final complete call, or all incomplete marker text."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return self.abort()
+        return self._parse(final=True)
+
+    def abort(self) -> list[dict[str, Any]]:
+        """Release buffered text verbatim when a structured call takes over."""
+        if not self._buffer:
+            return []
+        out = [_text_event(self._buffer)]
+        self._buffer = ""
+        self._candidate = False
+        return out
+
+    def _parse(self, *, final: bool) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        while self._buffer:
+            if self._candidate:
+                status = self._parse_candidate(final=final)
+                if status == "wait":
+                    break
+                events.extend(status)
+                continue
+            marker = self._buffer.find(_LLAMA3_OPEN)
+            newline = self._buffer.find("\n")
+            if marker < 0:
+                if newline >= 0:
+                    line = self._buffer[: newline + 1]
+                    self._buffer = self._buffer[newline + 1 :]
+                    if _llama3_marker_detected(line.rstrip("\r\n")):
+                        _report_unparsed("Llama 3")
+                    events.append(_text_event(line))
+                    continue
+                break
+            line_start = self._buffer.rfind("\n", 0, marker) + 1
+            prefix = self._buffer[line_start:marker]
+            if prefix.strip(" \t\r"):
+                end = self._buffer.find("\n", marker)
+                if end < 0:
+                    if not final:
+                        break
+                    end = len(self._buffer) - 1
+                line = self._buffer[: end + 1]
+                self._buffer = self._buffer[end + 1 :]
+                _report_unparsed("Llama 3")
+                events.append(_text_event(line))
+                continue
+            if line_start:
+                events.append(_text_event(self._buffer[:line_start]))
+                self._buffer = self._buffer[line_start:]
+            self._candidate = True
+        if final and self._buffer and not self._candidate:
+            if _llama3_marker_detected(self._buffer):
+                _report_unparsed("Llama 3")
+            events.append(_text_event(self._buffer))
+            self._buffer = ""
+        return events
+
+    def _parse_candidate(
+        self, *, final: bool
+    ) -> Literal["wait"] | list[dict[str, Any]]:
+        marker = self._buffer.find(_LLAMA3_OPEN)
+        raw_start = marker + len(_LLAMA3_OPEN)
+        while raw_start < len(self._buffer) and self._buffer[raw_start].isspace():
+            raw_start += 1
+        if raw_start == len(self._buffer):
+            if not final:
+                return "wait"
+            return self._invalid_line()
+        try:
+            value, value_end = self._decoder.raw_decode(self._buffer, raw_start)
+        except (TypeError, ValueError):
+            if not final:
+                return "wait"
+            return self._invalid_line()
+        block_end = value_end
+        while block_end < len(self._buffer) and self._buffer[block_end] in " \t\r":
+            block_end += 1
+        if block_end == len(self._buffer) and not final:
+            return "wait"
+        if block_end < len(self._buffer) and self._buffer[block_end] != "\n":
+            return self._invalid_line()
+        if block_end < len(self._buffer):
+            block_end += 1
+        block, self._buffer = self._buffer[:block_end], self._buffer[block_end:]
+        self._candidate = False
+        calls = _llama3_calls(value, _declared_names(self.tools), self._call_count)
+        if calls is None:
+            _report_unparsed("Llama 3")
+            return [_text_event(block)]
+        self._call_count += len(calls)
+        return [event for call in calls for event in _call_events(call)]
+
+    def _invalid_line(self) -> list[dict[str, Any]]:
+        newline = self._buffer.find("\n")
+        if newline < 0:
+            line, self._buffer = self._buffer, ""
+        else:
+            line = self._buffer[: newline + 1]
+            self._buffer = self._buffer[newline + 1 :]
+        self._candidate = False
+        _report_unparsed("Llama 3")
+        return [_text_event(line)]
+
+
+def rescue_llama3_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete Llama 3 JSON calls written after ``<|python_tag|>``."""
+    if already_has_call or not _declared_names(tools):
+        return RescueResult(text)
+    rescuer = Llama3StreamRescuer(tools)
+    events = rescuer.push(text) + rescuer.finish()
+    surviving = "".join(
+        event["text"] for event in events if event["type"] == "text_delta"
+    )
+    calls: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "tool_call_start":
+            calls.append(
+                {
+                    "type": "tool_call",
+                    "tool_call_id": event["tool_call_id"],
+                    "tool_name": event["tool_name"],
+                    "tool_input": {},
+                    "tool_type": "function",
+                }
+            )
+        elif event["type"] == "tool_call_delta":
+            calls[-1]["tool_input"] = json.loads(event["arguments_delta"])
+    return RescueResult(surviving, calls)

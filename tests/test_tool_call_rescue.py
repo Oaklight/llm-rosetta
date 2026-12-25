@@ -465,3 +465,82 @@ class TestMistralStreamParity:
             {"type": "text_delta", "text": "a [TOOL_CALLS]"}
         ]
         assert rescuer.finish() == []
+
+
+def _llama3_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import Llama3StreamRescuer
+
+    rescuer = Llama3StreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+class TestLlama3BodyAndStreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_llama3_text
+
+        examples = [
+            'before\n<|python_tag|>{"name":"read","arguments":{"path":"x"}}\nafter',
+            'before\n<|python_tag|> \n {"name":"read","arguments":{"path":"x"}}',
+            '<|python_tag|>[{"name":"read","arguments":{"path":"x"}},{"name":"grep","arguments":{"pattern":"y"}}]\n',
+            '<|python_tag|>\n[\n{"name":"read","arguments":{"path":"x","nested":{"lines":[1,2]}}}\n]\n',
+            'before\n<|python_tag|>{"name":"delete","arguments":{}}\nafter',
+            'before\n<|python_tag|>{"name":"read","arguments":\nafter',
+            'use <|python_tag|>{"name":"read","arguments":{}} inline',
+            "before\n<|python_ta",
+            'before\nprefix <|python_tag|>{"name":"read","arguments":{}}\nafter',
+            "<|python_tag|>[]\n",
+        ]
+        for text in examples:
+            body = rescue_llama3_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _llama3_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_llama3_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_llama3_text
+
+        examples = [
+            '<|python_tag|>{"name":"delete","arguments":{}}\n',
+            "<|python_tag|>[{\n",
+            "<|python_tag|>[]\n",
+            'Use <|python_tag|>{"name":"read","arguments":{}} inline\n',
+            "<|python_tag|>",
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_llama3_text(text, TOOLS)
+            assert out.text == text and out.calls == []
+        assert rescue_llama3_text(examples[0], []).text == examples[0]
+        assert (
+            rescue_llama3_text(
+                '<|python_tag|>{"name":"read","arguments":{}}',
+                TOOLS,
+                already_has_call=True,
+            ).calls
+            == []
+        )
+        assert losses and all("Llama 3" in str(loss) for loss in losses)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import Llama3StreamRescuer
+
+        rescuer = Llama3StreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a <|python_tag|>") == [
+            {"type": "text_delta", "text": "a <|python_tag|>"}
+        ]
+        assert rescuer.finish() == []

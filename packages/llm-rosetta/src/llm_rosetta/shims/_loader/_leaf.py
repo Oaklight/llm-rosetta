@@ -111,10 +111,10 @@ def _tool_call_parser(value: Any, path: Path) -> ToolCallParser | None:
     """Read ``tools.tool_call_parser``; an unknown dialect is refused."""
     if value is None:
         return None
-    if value not in ("hermes", "mistral"):
+    if value not in ("hermes", "mistral", "llama3_json"):
         raise ValueError(
-            f"{path}: tools.tool_call_parser must be 'hermes' or 'mistral'; "
-            f"got {value!r}"
+            f"{path}: tools.tool_call_parser must be 'hermes', 'mistral' or "
+            f"'llama3_json'; got {value!r}"
         )
     return cast(ToolCallParser, value)
 

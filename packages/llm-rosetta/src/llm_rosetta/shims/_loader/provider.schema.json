@@ -311,9 +311,10 @@
               "type": "string",
               "enum": [
                 "hermes",
-                "mistral"
+                "mistral",
+                "llama3_json"
               ],
-              "description": "The text dialect this provider writes tool calls in when it has no structured tool-call field. 'hermes' rescues whole <tool_call>JSON</tool_call> calls; 'mistral' rescues a [TOOL_CALLS]JSON-array line. Only calls to tools the request declared are rescued. Omitted leaves text untouched.",
+              "description": "The text dialect this provider writes tool calls in when it has no structured tool-call field. 'hermes' rescues whole <tool_call>JSON</tool_call> calls; 'mistral' rescues a [TOOL_CALLS]JSON-array line; 'llama3_json' rescues JSON after <|python_tag|>. Only calls to tools the request declared are rescued. Omitted leaves text untouched.",
               "default": null
             }
           }
