@@ -166,13 +166,13 @@ test('the model side panel takes the same frame and the same role', () => {
 test('the role is on the panel, the overlay is presentational', () => {
   const html = readFileSync(join(ADMIN, 'admin.html'), 'utf8');
   const overlays = [...html.matchAll(/<div class="modal-overlay"([^>]*)>/g)];
-  assert.equal(overlays.length, 21, `expected the 21 overlays, found ${overlays.length}`);
+  assert.equal(overlays.length, 22, `expected the 22 overlays, found ${overlays.length}`);
   for (const [, attrs] of overlays) {
     assert.ok(!/role=|aria-modal/.test(attrs),
       `overlay "${attrs.trim()}" carries dialog semantics; they belong on the panel`);
   }
   const panels = [...html.matchAll(/<div class="modal(?: modal-(?:wide|yaml))?(?: is-drawer)?"([^>]*)>/g)];
-  assert.equal(panels.length, 21, 'expected one panel per overlay');
+  assert.equal(panels.length, 22, 'expected one panel per overlay');
   for (const [, attrs] of panels) {
     assert.match(attrs, /role="dialog"/);
     assert.match(attrs, /aria-modal="true"/);
@@ -186,9 +186,10 @@ test('the role is on the panel, the overlay is presentational', () => {
   }
   // The total the docs quote: centred dialogs and overlay drawers inside the
   // overlays (#1829 added the extension removal dialog; #2009 added the three
-  // provider-group dialogs), plus the model side panel, its own element.
+  // provider-group dialogs, including account fetch-all), plus the model side
+  // panel, its own element.
   const sidePanels = [...html.matchAll(/<aside class="model-drawer"[^>]*>/g)];
   assert.equal(sidePanels.length, 1, 'expected the one model side panel');
-  assert.equal(overlays.length + sidePanels.length, 22,
-    '22 dialog surfaces: 21 overlays and the model side panel');
+  assert.equal(overlays.length + sidePanels.length, 23,
+    '23 dialog surfaces: 22 overlays and the model side panel');
 });

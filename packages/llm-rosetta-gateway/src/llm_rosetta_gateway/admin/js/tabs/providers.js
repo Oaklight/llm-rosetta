@@ -3242,6 +3242,7 @@ function _groupCardHtml([groupId, group]) {
     <div class="pc-foot">
       <div class="pc-actions">
         <button class="btn btn-sm" onclick="openGroupChannelModal(${jsArg(groupId)})">+ ${esc(t('group.addChannel'))}</button>
+        <button class="btn btn-sm" onclick="openGroupFetchAll(${jsArg(groupId)})">${esc(t('group.fetchAll'))}</button>
         <button class="btn btn-sm" onclick="openGroupAliasModal(${jsArg(groupId)})">${esc(t('group.sharedAlias'))}</button>
         <button class="btn btn-sm btn-danger-text" onclick="removeProviderGroup(${jsArg(groupId)})">${esc(t('group.removeGroup'))}</button>
       </div>
