@@ -138,16 +138,27 @@ class TestMistralRescueStage:
         mistral = '[TOOL_CALLS][{"name":"read","arguments":{"path":"x"}}]\n'
         hermes = '<tool_call>{"name":"read","arguments":{"path":"x"}}</tool_call>\n'
         llama3 = '<|python_tag|>{"name":"read","arguments":{"path":"x"}}\n'
+        qwen3 = (
+            "<tool_call>\n<function=read>\n<parameter=path>\nx\n"
+            "</parameter>\n</function>\n</tool_call>\n"
+        )
         for dialect, text, rescued in (
             ("mistral", mistral, True),
             ("mistral", hermes, False),
             ("mistral", llama3, False),
+            ("mistral", qwen3, False),
             ("hermes", hermes, True),
             ("hermes", mistral, False),
             ("hermes", llama3, False),
+            ("hermes", qwen3, False),
             ("llama3_json", llama3, True),
             ("llama3_json", mistral, False),
             ("llama3_json", hermes, False),
+            ("llama3_json", qwen3, False),
+            ("qwen3_xml", qwen3, True),
+            ("qwen3_xml", mistral, False),
+            ("qwen3_xml", hermes, False),
+            ("qwen3_xml", llama3, False),
         ):
             body = self._response(text)
             apply_body_stages(body, self._state(dialect))
