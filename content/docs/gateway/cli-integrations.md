@@ -1,10 +1,10 @@
 ---
-title: "CLI Integrations"
+title: "Client Integrations"
 ---
 
 
 
-The gateway is a drop-in backend for popular AI coding CLI tools. Each tool speaks a different API format — the gateway handles the translation automatically.
+The gateway is a drop-in backend for popular AI coding CLI tools and desktop agent apps. Each client speaks a different API format — the gateway handles the translation automatically.
 
 !!! note "Prerequisites"
     All examples assume the gateway is running at `http://localhost:8765`. Replace with your actual host and port.
@@ -266,6 +266,42 @@ Then use: `kilo --model rosetta/claude-sonnet-5-6`
 
 ---
 
+## WorkBuddy (Tencent)
+
+[Tencent WorkBuddy](https://www.workbuddy.ai/) is Tencent's desktop AI agent for office work. Its model settings can connect a custom model service that speaks the **OpenAI-compatible Chat Completions API** (`/v1/chat/completions`). WorkBuddy's **Custom Protocol** switch only controls URL normalization — it is not a protocol converter — so point WorkBuddy at the gateway's Chat Completions route.
+
+**Prepare the gateway.** Add the model to the gateway's `models` mapping so its exact name routes to an upstream provider, and create a gateway API key in `/admin` → **Keys** (with no keys, the default `server.open_on_no_keys: false` blocks all `/v1/*` requests). List configured model names with:
+
+```bash
+curl http://localhost:8765/v1/models \
+  -H "Authorization: Bearer your-gateway-key"
+```
+
+When the gateway runs on another machine, use an address reachable from the WorkBuddy host and keep gateway authentication enabled.
+
+### In WorkBuddy
+
+1. Open the desktop app and go to **Avatar → System Settings → Models**.
+2. Add a custom model and choose **Custom** as the provider.
+3. Fill in:
+   - **API address**: `http://localhost:8765/v1` (or `http://<host>:8765/v1` for a remote gateway)
+   - **API Key**: the gateway API key created in `/admin` → **Keys**
+   - **Model name**: the exact key in the gateway's `models` mapping, for example `claude-sonnet-5-6`
+4. Leave **Custom Protocol** off (default): WorkBuddy normalizes the address to end in `/chat/completions`, so `.../v1` becomes `.../v1/chat/completions`. Alternatively, enable **Custom Protocol** and enter the full `http://localhost:8765/v1/chat/completions` URL.
+5. Enable **Tool calling** when the upstream model supports it; many WorkBuddy execution tasks require tool calls. Enable **Image input** only if the upstream model accepts images. Set reasoning mode, thinking intensity, and token limits to what the upstream and gateway actually support.
+6. Save, click **Test Connection**, then choose the model from the **Custom Models** group in the conversation model selector.
+
+**Limitations**
+
+- WorkBuddy custom models use the OpenAI Chat Completions dialect only. Rosetta's `/v1/messages`, `/v1/responses`, and `/v1beta/...` routes cannot be selected from WorkBuddy; Custom Protocol does not convert protocols.
+- **Test Connection** only checks that the API responds. Verify tool calling, image input, long prompts, and streaming with real tasks; the capability checkboxes do not test the upstream.
+- The gateway must already route the exact model name; WorkBuddy's built-in model names are not forwarded automatically.
+- WorkBuddy stores custom model settings and API keys locally (`~/.workbuddy-ai/models.json` on the international desktop build). Do not commit or share that file.
+
+**Supported by the gateway route**: chat, multi-turn, streaming, tool calls, vision (when the upstream model supports it)
+
+---
+
 ## Ollama
 
 [Ollama](https://ollama.com/) (v0.13+) exposes OpenAI-compatible endpoints locally, making it a natural fit as both an upstream provider and a client target.
@@ -372,5 +408,6 @@ print(message.content[0].text)
 | agy (gateway mode) | GenAI or OpenAI | `AGY_LLM_GATEWAY_URL` | `http://localhost:8765` |
 | OpenCode | OpenAI | `OPENAI_BASE_URL` | `http://localhost:8765/v1` |
 | Kilo Code | OpenAI | — (config file) | `http://localhost:8765/v1` |
+| WorkBuddy | OpenAI | — (desktop settings) | `http://localhost:8765/v1` |
 | OpenAI SDK | OpenAI | `OPENAI_BASE_URL` | `http://localhost:8765/v1` |
 | Anthropic SDK | Anthropic | `ANTHROPIC_BASE_URL` | `http://localhost:8765` |
