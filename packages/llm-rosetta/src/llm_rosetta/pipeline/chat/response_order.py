@@ -160,7 +160,9 @@ def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
         return
     for choice in ir_response.get("choices") or []:
         message = choice.get("message") if isinstance(choice, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
         if not isinstance(content, list):
             continue
         has_call = any(
