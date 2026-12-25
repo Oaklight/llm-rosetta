@@ -23,6 +23,8 @@ session the agent no longer recognizes.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Any, cast
@@ -35,6 +37,14 @@ from ..._vendor.acp import (
     _parse_session_modes,
     from_raw,
 )
+
+logger = logging.getLogger("llm-rosetta-gateway")
+
+#: How much stderr the drain reads at a time, and how much of that chunk is
+#: kept in one log record.  Reading in bounded pieces means a misbehaving
+#: agent that never writes a newline cannot grow the buffer without bound.
+_STDERR_CHUNK = 4096
+_STDERR_LOG_LIMIT = 2000
 
 
 class _PromptTrackingTransport:
@@ -93,12 +103,48 @@ class AcpMetaClient(ACPClient):
         self.session_meta = dict(session_meta or {})
         self._prompt_requests: dict[Any, str] = {}
         self._prompt_usage: dict[str, dict[str, Any]] = {}
+        self._stderr_task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         """Start the agent, then route prompt ids through the tracker."""
         await super().start()
         if self._transport is not None:
             self._transport = cast(Any, _PromptTrackingTransport(self._transport, self))
+        stream = getattr(self._process, "stderr", None)
+        if stream is not None:
+            self._stderr_task = asyncio.create_task(self._drain_stderr(stream))
+
+    async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
+        """Read the agent's stderr so a chatty agent cannot block on its pipe.
+
+        The vendored client spawns the child with a stderr pipe but never
+        reads it.  Once that pipe fills, the child blocks writing and stops
+        answering JSON-RPC.  Output is drained in bounded chunks and logged at
+        debug level (truncated per chunk), so it neither accumulates in memory
+        nor turns one misbehaving agent into a wedged lane.
+        """
+        try:
+            while True:
+                chunk = await stream.read(_STDERR_CHUNK)
+                if not chunk:
+                    return
+                text = chunk.decode("utf-8", "replace").rstrip()
+                if not text:
+                    continue
+                if len(text) > _STDERR_LOG_LIMIT:
+                    text = text[:_STDERR_LOG_LIMIT] + "... (truncated)"
+                logger.debug("ACP agent stderr: %s", text)
+        except Exception:  # noqa: BLE001 - draining must never fail the client
+            logger.debug("ACP agent stderr reader stopped", exc_info=True)
+
+    async def stop(self) -> None:
+        """Stop the agent and its stderr drain, leaving no reader behind."""
+        stderr_task, self._stderr_task = self._stderr_task, None
+        if stderr_task is not None and not stderr_task.done():
+            stderr_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await stderr_task
+        await super().stop()
 
     async def abort_start(self) -> None:
         """Reap a child that never completed its handshake and cannot be pooled."""
