@@ -16,8 +16,10 @@ from typing import Any
 
 import pytest
 
+from llm_rosetta_gateway.admin.routes.config import register_config_routes
 from llm_rosetta_gateway.admin.routes.config.payload import _provider_groups_payload
 from llm_rosetta_gateway.admin.routes.config.provider_groups import (
+    apply_group_models,
     create_group_alias,
     delete_group_channel,
     delete_provider_group,
@@ -513,3 +515,193 @@ async def test_delete_group_sees_a_typed_model_naming_the_group_id(tmp_path: Pat
 
     assert response.status_code == 409
     assert "embed" in json.loads(response.body)["error"]
+
+
+def _fetch_all_body(*models: dict[str, Any]) -> dict[str, Any]:
+    return {"models": list(models)}
+
+
+def _fetch_all_model(name: str, *lanes: tuple[str, str | None]) -> dict[str, Any]:
+    return {
+        "name": name,
+        "lanes": [
+            {"channel": channel, "upstream_model": upstream}
+            for channel, upstream in lanes
+        ],
+        "capabilities": ["text", "tools"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_merges_selected_models_with_their_own_upstreams(
+    tmp_path: Path,
+):
+    request = _request(
+        tmp_path,
+        _group_document(),
+        path_params={"group": "argo"},
+        body=_fetch_all_body(
+            _fetch_all_model("shared", ("chat", "u-chat"), ("resp", "u-resp")),
+            _fetch_all_model("solo", ("chat", "u-solo")),
+        ),
+        method="POST",
+    )
+
+    response = await apply_group_models(request)
+
+    assert response.status_code == 200
+    payload = json.loads(response.body)
+    assert payload["created_models"] == ["shared", "solo"]
+    assert len(payload["added"]) == 3
+    assert payload["skipped"] == []
+    config = _accepts(request)
+    shared = config.models["shared"]
+    assert [lane.name for lane in shared.providers] == ["argo/chat", "argo/resp"]
+    assert [lane.upstream_model for lane in shared.providers] == ["u-chat", "u-resp"]
+    assert config.models["solo"].providers[0].name == "argo/chat"
+    on_disk = _on_disk(request)
+    assert set(on_disk["provider_groups"]["argo"]["channels"]) == {"chat", "resp"}
+    assert on_disk["providers"] == {}, "compiled channels are never written flat"
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_preserves_existing_lanes_and_settings(tmp_path: Path):
+    raw = _group_document()
+    raw["models"] = {
+        "shared": {
+            "provider": "argo/chat",
+            "upstream_model": "u-chat",
+            "capabilities": ["text"],
+        }
+    }
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"group": "argo"},
+        body=_fetch_all_body(
+            _fetch_all_model("shared", ("chat", "u-chat"), ("resp", "u-resp"))
+        ),
+        method="POST",
+    )
+
+    payload = json.loads((await apply_group_models(request)).body)
+
+    assert [(row["channel"], row["upstream_model"]) for row in payload["added"]] == [
+        ("resp", "u-resp")
+    ]
+    assert payload["skipped"] == [
+        {"model": "shared", "channel": "chat", "upstream_model": "u-chat"}
+    ]
+    entry = _on_disk(request)["models"]["shared"]
+    assert entry["capabilities"] == ["text"]
+    assert entry["providers"] == [
+        {"name": "argo/chat", "upstream_model": "u-chat", "weight": 1},
+        {"name": "argo/resp", "upstream_model": "u-resp"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_validates_every_row_before_writing(tmp_path: Path):
+    request = _request(
+        tmp_path,
+        _group_document(),
+        path_params={"group": "argo"},
+        body=_fetch_all_body(
+            _fetch_all_model("would-be-new", ("chat", "u-chat")),
+            _fetch_all_model("bad", ("missing", "u-missing")),
+        ),
+        method="POST",
+    )
+
+    response = await apply_group_models(request)
+
+    assert response.status_code == 404
+    assert _on_disk(request)["models"] == {}
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_refuses_a_disabled_channel_without_partial_write(
+    tmp_path: Path,
+):
+    raw = _group_document()
+    raw["provider_groups"]["argo"]["channels"]["resp"]["enabled"] = False
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"group": "argo"},
+        body=_fetch_all_body(
+            _fetch_all_model("new", ("chat", "u-chat"), ("resp", "u-resp"))
+        ),
+        method="POST",
+    )
+
+    response = await apply_group_models(request)
+
+    assert response.status_code == 409
+    assert "disabled" in json.loads(response.body)["error"]
+    assert _on_disk(request)["models"] == {}
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_rejects_duplicate_aliases(tmp_path: Path):
+    request = _request(
+        tmp_path,
+        _group_document(),
+        path_params={"group": "argo"},
+        body=_fetch_all_body(
+            _fetch_all_model("same", ("chat", "u1")),
+            _fetch_all_model("same", ("resp", "u2")),
+        ),
+        method="POST",
+    )
+
+    response = await apply_group_models(request)
+
+    assert response.status_code == 400
+    assert "more than once" in json.loads(response.body)["error"]
+    assert _on_disk(request)["models"] == {}
+
+
+@pytest.mark.asyncio
+async def test_fetch_all_apply_reports_when_every_lane_already_exists(tmp_path: Path):
+    raw = _group_document()
+    raw["models"] = {"same": {"provider": "argo/chat", "upstream_model": "u"}}
+    before_models = raw["models"]
+    request = _request(
+        tmp_path,
+        raw,
+        path_params={"group": "argo"},
+        body=_fetch_all_body(_fetch_all_model("same", ("chat", "u"))),
+        method="POST",
+    )
+
+    response = await apply_group_models(request)
+
+    assert response.status_code == 409
+    assert len(json.loads(response.body)["skipped"]) == 1
+    assert _on_disk(request)["models"] == before_models
+
+
+def test_fetch_all_apply_route_is_registered_for_the_group_account():
+    class App:
+        def __init__(self):
+            self.routes = []
+
+        def route(self, path, methods):
+            def register(handler):
+                self.routes.append((path, tuple(methods), handler))
+                return handler
+
+            return register
+
+    app = App()
+    register_config_routes(app)
+
+    matches = [
+        (path, methods)
+        for path, methods, _handler in app.routes
+        if path == "/admin/api/config/provider-groups/<group>/models/apply"
+    ]
+    assert matches == [
+        ("/admin/api/config/provider-groups/<group>/models/apply", ("POST",))
+    ]

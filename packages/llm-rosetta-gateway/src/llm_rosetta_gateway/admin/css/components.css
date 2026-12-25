@@ -4162,6 +4162,25 @@ button.shim-update.unknown { color: var(--tag-warn); }
 .pg-alias-name { font-family: var(--mono); font-size: 12px; min-width: 0; }
 .pg-alias-lanes { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .pg-alias-error { color: var(--neg); font-size: 12px; margin-bottom: 8px; }
+.pg-fetch-progress { margin: 8px 0; color: var(--text-dim); font-size: 12px; }
+.pg-fetch-channels { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; margin-bottom: 12px; }
+.pg-fetch-channel { display: grid; grid-template-columns: auto minmax(80px, .5fr) auto minmax(120px, 1fr); align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--hairline); border-radius: var(--radius-control); font-size: 12px; }
+.pg-fetch-channel.is-error { border-color: color-mix(in srgb, var(--neg) 45%, var(--hairline)); }
+.pg-fetch-channel-status { color: var(--text-dim); }
+.pg-fetch-channel-detail { min-width: 0; overflow-wrap: anywhere; color: var(--text-dim); }
+.pg-fetch-channel.is-error .pg-fetch-channel-detail { color: var(--neg); }
+.pg-fetch-partial { color: var(--neg); font-size: 12px; }
+.pg-fetch-model-list { max-height: 320px; overflow-y: auto; border-top: 1px solid var(--hairline); }
+.pg-fetch-model { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(140px, 1fr); gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+.pg-fetch-model-check { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pg-fetch-model-id, .pg-fetch-model-alias { font-family: var(--mono); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pg-fetch-model-lanes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 640px) {
+  .pg-fetch-channel { grid-template-columns: auto 1fr auto; }
+  .pg-fetch-channel-detail { grid-column: 2 / -1; }
+  .pg-fetch-model { grid-template-columns: 1fr; }
+  .pg-fetch-model-lanes { grid-column: 1; }
+}
 .pp-group-label {
   padding: 6px 10px 2px; font-size: 10px; font-weight: 500;
   letter-spacing: .05em; text-transform: uppercase; color: var(--text-dim);

@@ -14,6 +14,7 @@ import { bindScrimDismiss } from './dialog.js';
 import { loadConfig, renderProviders, applyProviderHealth, applyProviderRoute } from '../tabs/providers.js';
 import { renderModels } from '../tabs/models.js';
 import '../components/fetch-models.js';
+import '../components/group-fetch-all.js';
 import { loadKeys, loadLogKeyLabels, renderKeys } from '../tabs/keys.js';
 import { _applyOpen } from '../tabs/key-examples.js';
 import { loadMetrics, loadDumps, renderPersistence } from '../tabs/dashboard.js';

@@ -172,3 +172,79 @@ export function sharedModelLanes(channelModels) {
     .map(([model, lanes]) => ({ model, lanes }))
     .sort((a, b) => a.model.localeCompare(b.model));
 }
+
+/**
+ * Merge successful channel catalogues into reviewable model rows.
+ *
+ * Failed and disabled channels contribute no lanes, but their result objects
+ * stay in the input so the dialog can render them beside the merged models.
+ * The same model id on several channels becomes one row with explicit lanes;
+ * no config is written here.
+ */
+export function mergeGroupCatalogues(results) {
+  const byModel = new Map();
+  for (const result of results || []) {
+    if (!result || result.status !== 'ok' || !Array.isArray(result.models)) continue;
+    const upstreamMap = result.upstream_map || {};
+    for (const model of result.models) {
+      if (typeof model !== 'string' || !model) continue;
+      if (!byModel.has(model)) byModel.set(model, []);
+      byModel.get(model).push({
+        channel: result.channel,
+        upstream_model: upstreamMap[model] || model,
+      });
+    }
+  }
+  return [...byModel.entries()]
+    .map(([model, lanes]) => ({model, lanes}))
+    .sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** Rebuild merged rows without discarding edits made while fetches finish. */
+export function mergeGroupFetchModels(results, previous = []) {
+  const edits = new Map((previous || []).map((row) => [row.model, row]));
+  return mergeGroupCatalogues(results).map((row) => ({
+    ...row,
+    name: edits.get(row.model)?.name ?? row.model,
+    selected: edits.get(row.model)?.selected ?? true,
+    capabilities: edits.get(row.model)?.capabilities || ['text', 'tools'],
+  }));
+}
+
+/** Counts for the account fetch progress line; failures remain visible. */
+export function groupFetchProgress(results) {
+  const rows = results || [];
+  return {
+    total: rows.length,
+    pending: rows.filter((row) => row.status === 'pending').length,
+    failed: rows.filter((row) => row.status === 'error').length,
+    skipped: rows.filter((row) => row.status === 'skipped').length,
+    succeeded: rows.filter((row) => row.status === 'ok').length,
+  };
+}
+
+/** Why the current fetch-all selection cannot be applied, or `null`. */
+export function groupFetchSelectionError(rows) {
+  const selected = (rows || []).filter((row) => row.selected);
+  if (!selected.length) return 'empty';
+  const names = new Set();
+  for (const row of selected) {
+    const name = String(row.name || '').trim();
+    if (!name) return 'aliasRequired';
+    if (names.has(name)) return 'aliasExists';
+    names.add(name);
+  }
+  return null;
+}
+
+/** The server payload for the selected rows; unselected rows contribute nothing. */
+export function groupFetchApplyPayload(rows) {
+  return (rows || []).filter((row) => row.selected).map((row) => ({
+    name: String(row.name || '').trim(),
+    lanes: row.lanes.map((lane) => ({
+      channel: lane.channel,
+      upstream_model: lane.upstream_model || null,
+    })),
+    capabilities: row.capabilities || ['text', 'tools'],
+  }));
+}

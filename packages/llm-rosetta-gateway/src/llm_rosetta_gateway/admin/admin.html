@@ -2598,6 +2598,25 @@ Rules:..."</code><br><br>Some upstream providers don't support content arrays in
   </div>
 </div>
 
+<!-- Fetch and review every channel of one provider group -->
+<div class="modal-overlay" id="groupFetchAllModal">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="groupFetchTitle">
+    <div class="panel-head">
+      <h3 id="groupFetchTitle" data-i18n="group.fetchAll">Fetch all channels</h3>
+      <button type="button" class="icon-btn" aria-label="Close" data-i18n-aria-label="btn.close" onclick="closeModal('groupFetchAllModal')">&#10005;</button>
+    </div>
+    <p class="field-hint" data-i18n="group.fetchAllHint">Fetch every enabled channel, review the merged models, then apply only what you select. Failed channels stay visible.</p>
+    <div id="groupFetchProgress" class="pg-fetch-progress" role="status" aria-live="polite"></div>
+    <div id="groupFetchChannels" class="pg-fetch-channels"></div>
+    <div id="groupFetchModels" class="pg-fetch-models"></div>
+    <div id="groupFetchSelectionError" class="pg-alias-error" role="alert"></div>
+    <div class="panel-foot">
+      <button class="btn" onclick="closeModal('groupFetchAllModal')" data-i18n="btn.cancel">Cancel</button>
+      <button class="btn btn-primary" id="groupFetchApply" onclick="applyGroupFetchAll()" disabled data-i18n="btn.applyChanges">Apply Changes</button>
+    </div>
+  </div>
+</div>
+
 <!-- Matryoshka Dimensions Modal -->
 <div class="modal-overlay" id="matryoshkaModal">
   <div class="modal" style="max-width:360px" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="matryoshkaModalTitle">

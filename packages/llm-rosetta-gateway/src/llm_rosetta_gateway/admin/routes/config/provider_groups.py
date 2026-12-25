@@ -636,6 +636,219 @@ async def create_group_alias(request: Any, **kwargs: Any) -> Response:
     )
 
 
+def _fetch_all_request(
+    body: dict[str, Any],
+) -> tuple[list[dict[str, Any]], Response | None]:
+    """Validate the merged catalogue an account-level apply will write.
+
+    The browser sends one row per selected model and the successful channels
+    that listed it.  Validation is deliberately separate from mutation so a
+    bad row cannot leave a partially applied account fetch behind.
+    """
+    raw_models = body.get("models")
+    if not isinstance(raw_models, list) or not raw_models:
+        return [], JSONResponse(
+            {"error": "'models' must be a non-empty list"}, status_code=400
+        )
+    models: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for raw_model in raw_models:
+        if not isinstance(raw_model, dict):
+            return [], JSONResponse(
+                {"error": "each model must be an object"}, status_code=400
+            )
+        name = raw_model.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return [], JSONResponse(
+                {"error": "each model needs a non-empty 'name'"}, status_code=400
+            )
+        name = name.strip()
+        if name in names:
+            return [], JSONResponse(
+                {"error": f"Model '{name}' is selected more than once"},
+                status_code=400,
+            )
+        names.add(name)
+        raw_lanes = raw_model.get("lanes")
+        if not isinstance(raw_lanes, list) or not raw_lanes:
+            return [], JSONResponse(
+                {"error": f"Model '{name}' needs at least one channel lane"},
+                status_code=400,
+            )
+        lanes: list[dict[str, str | None]] = []
+        seen_lanes: set[tuple[str, str | None]] = set()
+        for raw_lane in raw_lanes:
+            if not isinstance(raw_lane, dict):
+                return [], JSONResponse(
+                    {"error": "each lane must be an object"}, status_code=400
+                )
+            channel = raw_lane.get("channel")
+            upstream = raw_lane.get("upstream_model")
+            if not isinstance(channel, str) or not channel:
+                return [], JSONResponse(
+                    {"error": "each lane needs a 'channel'"}, status_code=400
+                )
+            if upstream is not None and not isinstance(upstream, str):
+                return [], JSONResponse(
+                    {"error": "'upstream_model' must be a string or null"},
+                    status_code=400,
+                )
+            upstream = upstream or None
+            key = (channel, upstream)
+            if key in seen_lanes:
+                return [], JSONResponse(
+                    {"error": f"Model '{name}' names channel '{channel}' twice"},
+                    status_code=400,
+                )
+            seen_lanes.add(key)
+            lanes.append({"channel": channel, "upstream_model": upstream})
+        capabilities = raw_model.get("capabilities")
+        if capabilities is not None and not (
+            isinstance(capabilities, list)
+            and all(isinstance(item, str) and item for item in capabilities)
+        ):
+            return [], JSONResponse(
+                {"error": "'capabilities' must be a list of names"},
+                status_code=400,
+            )
+        models.append({"name": name, "lanes": lanes, "capabilities": capabilities})
+    return models, None
+
+
+def _validate_fetch_all(
+    document: Any, group_id: str, models: list[dict[str, Any]]
+) -> Response | None:
+    """Refuse unknown channels or entries that cannot hold the requested lanes."""
+    channels = document.group_channels(group_id)
+    if channels is None:
+        return JSONResponse(
+            {"error": f"Provider group '{group_id}' not found"}, status_code=404
+        )
+    for model in models:
+        name = model["name"]
+        existing = document.model_entry(name)
+        if isinstance(existing, dict) and existing.get("type", "llm") != "llm":
+            return JSONResponse(
+                {"error": f"Model '{name}' is not a chat alias"}, status_code=400
+            )
+        for lane in model["lanes"]:
+            channel = lane["channel"]
+            entry = channels.get(channel)
+            if not isinstance(entry, dict):
+                return JSONResponse(
+                    {"error": f"Channel '{channel}' not found in group '{group_id}'"},
+                    status_code=404,
+                )
+            if entry.get("enabled", True) is False:
+                return JSONResponse(
+                    {"error": f"Channel '{channel}' is disabled"}, status_code=409
+                )
+            if existing is not None:
+                outcome = document.lane_outcome(
+                    name,
+                    f"{group_id}/{channel}",
+                    lane["upstream_model"],
+                )
+                if outcome == "ignored":
+                    return JSONResponse(
+                        {"error": f"Model '{name}' cannot hold another channel lane"},
+                        status_code=400,
+                    )
+    return None
+
+
+async def apply_group_models(request: Any, **kwargs: Any) -> Response:
+    """Apply an operator-reviewed merge of several channels' model catalogues.
+
+    Existing lanes and model settings are preserved.  A selected model that
+    already has one of the requested lanes reports it as skipped; only missing
+    lanes are added.  Every row and channel is validated before the first
+    write, and the grouped document remains the only config representation
+    edited here.
+    """
+    group_id = request.path_params["group"]
+    body, err = parse_json_body(request)
+    if err:
+        return err
+    models, request_error = _fetch_all_request(body)
+    if request_error is not None:
+        return request_error
+    current_config = _get_gateway_config(request)
+    data_dir = getattr(current_config, "data_dir", None)
+
+    async with config_mutate(request) as ctx:
+        if ctx.error:
+            return ctx.error
+        document = ctx.document
+        assert document is not None
+        validation_error = _validate_fetch_all(document, group_id, models)
+        if validation_error is not None:
+            return validation_error
+
+        added: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        created_models: list[str] = []
+        for model in models:
+            name = model["name"]
+            exists = document.model_entry(name) is not None
+            for index, lane in enumerate(model["lanes"]):
+                channel = lane["channel"]
+                upstream = lane["upstream_model"]
+                compiled = _compiled(group_id, channel)
+                result = {"model": name, **lane}
+                if not exists and index == 0:
+                    fields = (
+                        {"capabilities": list(model["capabilities"])}
+                        if model["capabilities"]
+                        else {}
+                    )
+                    document.set_model(
+                        name, compiled, upstream_model=upstream, fields=fields
+                    )
+                    created_models.append(name)
+                    added.append(result)
+                    continue
+                outcome = document.add_lane(
+                    name,
+                    compiled,
+                    upstream=upstream,
+                    string_capabilities=model["capabilities"] or ["text"],
+                )
+                if outcome == "merged":
+                    added.append(result)
+                else:
+                    skipped.append(result)
+
+        if not added:
+            return JSONResponse(
+                {
+                    "error": "Every requested channel lane is already configured; "
+                    "nothing was changed",
+                    "added": [],
+                    "skipped": skipped,
+                },
+                status_code=409,
+            )
+        refusal = _preflight(ctx, data_dir)
+        if refusal is not None:
+            return refusal
+        ctx.commit()
+
+    if ctx.error:
+        return ctx.error
+    assert ctx.new_config is not None
+    return JSONResponse(
+        {
+            "ok": True,
+            "group": group_id,
+            "added": added,
+            "skipped": skipped,
+            "created_models": created_models,
+            "models": list(ctx.new_config.models),
+        }
+    )
+
+
 # ---------------------------------------------------------------------------
 # Vendor presets: one registration from a vendor's declared channels
 # ---------------------------------------------------------------------------

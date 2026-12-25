@@ -44,6 +44,7 @@ from .payload import (
     get_config,
 )
 from .provider_groups import (
+    apply_group_models,
     create_group_alias,
     delete_group_channel,
     delete_provider_group,
@@ -121,6 +122,7 @@ __all__ = [
     "_merge_shim_sources_body",
     "_shim_status_payload",
     "_validate_shim_sources_body",
+    "apply_group_models",
     "bulk_add_models",
     "bulk_update_models",
     "check_routing_loops",
@@ -221,6 +223,9 @@ def register_config_routes(app: Any) -> None:
         "/admin/api/config/provider-groups/<group>/channels/<channel>/test",
         methods=["POST"],
     )(_guard("providers", test_group_channel))
+    app.route(
+        "/admin/api/config/provider-groups/<group>/models/apply", methods=["POST"]
+    )(_guard("providers", apply_group_models))
     app.route("/admin/api/config/provider-groups/<group>/alias", methods=["POST"])(
         _guard("providers", create_group_alias)
     )

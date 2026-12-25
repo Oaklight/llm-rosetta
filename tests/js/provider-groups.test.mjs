@@ -25,6 +25,11 @@ import {
   runtimeProviderNames,
   providerIsDisabled,
   providerGroupsForType,
+  mergeGroupCatalogues,
+  mergeGroupFetchModels,
+  groupFetchProgress,
+  groupFetchSelectionError,
+  groupFetchApplyPayload,
 } from '../../packages/llm-rosetta-gateway/src/llm_rosetta_gateway/admin/js/core/provider-groups.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -173,6 +178,67 @@ test('a failed channel adds no candidate', () => {
   assert.deepEqual(sharedModelLanes({}), []);
 });
 
+// ── account-level fetch-all ──
+
+test('fetch-all merges every successful model and keeps each channel upstream', () => {
+  const rows = mergeGroupCatalogues([
+    {channel: 'chat', status: 'ok', models: ['shared', 'solo'], upstream_map: {shared: 'u-chat'}},
+    {channel: 'resp', status: 'ok', models: ['shared'], upstream_map: {shared: 'u-resp'}},
+    {channel: 'broken', status: 'error', models: ['hidden'], error: 'down'},
+    {channel: 'off', status: 'skipped', models: ['hidden-too']},
+  ]);
+  assert.deepEqual(rows, [
+    {
+      model: 'shared',
+      lanes: [
+        {channel: 'chat', upstream_model: 'u-chat'},
+        {channel: 'resp', upstream_model: 'u-resp'},
+      ],
+    },
+    {model: 'solo', lanes: [{channel: 'chat', upstream_model: 'solo'}]},
+  ]);
+});
+
+test('late fetch results preserve aliases and selections already edited', () => {
+  const previous = [{model: 'shared', name: 'friendly', selected: false}];
+  const rows = mergeGroupFetchModels([
+    {channel: 'chat', status: 'ok', models: ['shared']},
+    {channel: 'resp', status: 'ok', models: ['shared', 'new']},
+  ], previous);
+  assert.deepEqual(rows.map((row) => [row.model, row.name, row.selected]), [
+    ['new', 'new', true],
+    ['shared', 'friendly', false],
+  ]);
+  assert.equal(rows[1].lanes.length, 2);
+});
+
+test('fetch progress counts pending, failed, skipped and successful channels', () => {
+  assert.deepEqual(groupFetchProgress([
+    {status: 'pending'}, {status: 'ok'}, {status: 'error'}, {status: 'skipped'},
+  ]), {total: 4, pending: 1, failed: 1, skipped: 1, succeeded: 1});
+});
+
+test('the apply payload contains only valid selected rows and explicit upstreams', () => {
+  const rows = [
+    {
+      model: 'one', name: ' alias ', selected: true, capabilities: ['text'],
+      lanes: [{channel: 'chat', upstream_model: 'u1'}],
+    },
+    {model: 'two', name: 'two', selected: false, lanes: [{channel: 'resp'}]},
+  ];
+  assert.equal(groupFetchSelectionError(rows), null);
+  assert.deepEqual(groupFetchApplyPayload(rows), [{
+    name: 'alias',
+    lanes: [{channel: 'chat', upstream_model: 'u1'}],
+    capabilities: ['text'],
+  }]);
+  assert.equal(groupFetchSelectionError([{name: '', selected: true}]), 'aliasRequired');
+  assert.equal(groupFetchSelectionError([
+    {name: 'same', selected: true}, {name: ' same ', selected: true},
+  ]), 'aliasExists');
+  assert.equal(groupFetchSelectionError([{name: 'one', selected: false}]), 'empty');
+});
+
 // ── the development gate ──
 
 test('typed pickers never see group channels', () => {
@@ -235,6 +301,7 @@ test('the group card exposes channel CRUD and the explicit alias action', () => 
     'toggleGroupChannel',
     'testGroupChannel',
     'fetchGroupChannelModels',
+    'openGroupFetchAll',
     'openGroupAliasModal',
     'createGroupAlias',
   ]) {
