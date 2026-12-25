@@ -58,6 +58,10 @@ class HttpUpstreamStream(UpstreamStream):
     def __init__(self, resp: HttpStreamingResponse) -> None:
         self.status_code = resp.status_code
         self._resp = resp
+        self.retry_after = resp.headers.get("retry-after")
+        self.content_type = (
+            (resp.headers.get("content-type") or "").split(";", 1)[0].lower()
+        )
 
     async def read_error(self) -> str:
         """Read the error body as a string."""
@@ -68,6 +72,13 @@ class HttpUpstreamStream(UpstreamStream):
         except (HttpClientError, zlib.error) as exc:
             raise UpstreamConnectionError(str(exc)) from exc
         return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+
+    async def read_json_body(self) -> Any:
+        """Read a JSON answer sent instead of the requested event stream."""
+        try:
+            return json.loads(await self.read_error())
+        except ValueError:
+            return None
 
     async def __aiter__(self) -> AsyncIterator[dict[str, Any]]:  # type: ignore[override]
         """Yield parsed JSON chunks from the upstream SSE stream.
@@ -267,6 +278,7 @@ class HttpTransport:
             status_code=resp.status_code,
             body=resp.json() if resp.status_code < 400 else None,
             raw_content=resp.content,
+            retry_after=resp.headers.get("retry-after"),
         )
 
     async def send_streaming(

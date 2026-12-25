@@ -673,6 +673,30 @@ _REMOVED_ATTRIBUTES: dict[str, str] = {
 
 
 @dataclass(frozen=True)
+class InferenceError:
+    """A failure inside an otherwise successful inference body or SSE event.
+
+    A shim supplies a client-safe message and, optionally, a retry delay in
+    seconds. Do not put upstream diagnostics or identifiers in the message.
+    """
+
+    status: int
+    message: str
+    retry_after: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.status) is not int or not 400 <= self.status <= 599:
+            raise ValueError("inference error status must be an HTTP error status")
+        if self.retry_after is not None and (
+            type(self.retry_after) is not int or self.retry_after < 0
+        ):
+            raise ValueError("retry_after must be a non-negative number of seconds")
+
+
+InferenceErrorDetector = Callable[[dict[str, Any]], InferenceError | None]
+
+
+@dataclass(frozen=True)
 class SoftErrorPattern:
     """A pattern that detects upstream 200-but-error responses.
 
@@ -956,6 +980,7 @@ class ProviderShim:
     needs: tuple[str, ...] | None = None
     store_default: bool | None = None
     hoist_system_messages: bool = True
+    inference_error: InferenceErrorDetector | None = None
     soft_error_patterns: tuple[SoftErrorPattern, ...] = ()
     error_class_rules: tuple[ErrorClassRule, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
@@ -1016,6 +1041,7 @@ class ProviderShim:
             "needs": None,
             "store_default": None,
             "hoist_system_messages": True,
+            "inference_error": None,
             "soft_error_patterns": (),
             "error_class_rules": (),
             "params": {},
@@ -1104,6 +1130,8 @@ __all__ = [
     "ErrorClassRule",
     "GroupChannelPreset",
     "ProviderGroupPreset",
+    "InferenceError",
+    "InferenceErrorDetector",
     "ProviderShim",
     "QuotaDeclaration",
     "ReasoningCapability",

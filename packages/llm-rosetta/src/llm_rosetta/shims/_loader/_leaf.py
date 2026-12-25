@@ -8,7 +8,7 @@ from typing import Any, cast
 
 from llm_rosetta._vendor.yaml import load as yaml_load
 
-from ...contracts import MODEL_LIST_TRANSFORM, QUOTA_MODULE
+from ...contracts import INFERENCE_ERROR, MODEL_LIST_TRANSFORM, QUOTA_MODULE
 from llm_rosetta.contracts.shim import (
     ConnectionConfig,
     ErrorClassRule,
@@ -407,6 +407,7 @@ def _load_single_provider(
         post_ir_transforms=post_t,
         ir_transforms=ir_t,
         response_body_transforms=resp_t,
+        inference_error=getattr(transforms_mod, INFERENCE_ERROR, None),
         reasoning=reasoning_cap,
         model_reasoning=model_reasoning,
         model_limits=model_limits,
