@@ -178,9 +178,12 @@ class PrefixCache:
         with self._lock:
             if session in self._cursors:
                 self._drop(session)
+            if cur.size > self.max_bytes:
+                self.stats["evict"] += 1
+                return
             self._cursors[session] = cur
             self._bytes += cur.size
-            while self._bytes > self.max_bytes and len(self._cursors) > 1:
+            while self._bytes > self.max_bytes:
                 self._drop(next(iter(self._cursors)))
                 self.stats["evict"] += 1
 
