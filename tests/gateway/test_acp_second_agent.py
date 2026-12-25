@@ -428,7 +428,14 @@ class TestWhatTheLaneDoesWhenAPieceIsMissing:
             await transport.close()
 
         assert response.status_code == 503
-        assert b"could not open a session" in response.raw_content
+        text = response.raw_content.decode()
+        assert "could not open a session" in text
+        assert "provider 'second'" in text
+        assert "Sign the agent CLI in on the gateway host" in text
+        # The generic hint must not tell a second agent's operator to sign
+        # in with Antigravity's CLI.
+        assert "for Antigravity" not in text
+        assert "run `agy`" not in text
         assert "prompt" not in second_agent.kinds()
 
     async def test_a_missing_session_prompt_is_a_502(

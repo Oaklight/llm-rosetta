@@ -777,20 +777,30 @@ class AcpTransport:
                 ),
             )
         )
+        # The handshake is part of the turn's budget: a process that starts
+        # but never answers ``initialize`` must not park the start lock (and
+        # every turn behind it) forever.  ``client.start`` is bounded too: a
+        # spawn that hangs on a full pipe would park the same lock.
+        deadline = asyncio.get_running_loop().time() + self._timeout
         try:
-            await client.start()
-            info = await client.initialize(
-                InitializeParams(
-                    client_info=ImplementationInfo(
-                        name="llm-rosetta-gateway", version=""
-                    ),
-                    # No fs and no terminal: the agent must not be able to
-                    # use the client as a tool.
-                    client_capabilities=ClientCapabilities(
-                        fs=FsCapabilities(read_text_file=False, write_text_file=False),
-                        terminal=False,
-                    ),
-                )
+            await _bounded(client.start(), deadline)
+            info = await _bounded(
+                client.initialize(
+                    InitializeParams(
+                        client_info=ImplementationInfo(
+                            name="llm-rosetta-gateway", version=""
+                        ),
+                        # No fs and no terminal: the agent must not be able to
+                        # use the client as a tool.
+                        client_capabilities=ClientCapabilities(
+                            fs=FsCapabilities(
+                                read_text_file=False, write_text_file=False
+                            ),
+                            terminal=False,
+                        ),
+                    )
+                ),
+                deadline,
             )
         except asyncio.CancelledError:
             cleanup = asyncio.create_task(client.abort_start())
@@ -798,6 +808,17 @@ class AcpTransport:
             cleanup.add_done_callback(self._retiring.discard)
             await asyncio.shield(cleanup)
             raise
+        except _TurnDeadline:
+            cleanup = asyncio.create_task(client.abort_start())
+            self._retiring.add(cleanup)
+            cleanup.add_done_callback(self._retiring.discard)
+            await asyncio.shield(cleanup)
+            raise AcpTurnError(
+                f"provider {provider_info.config_name!r}: the ACP agent "
+                f"{argv!r} did not complete its startup handshake within "
+                f"{self._timeout:.1f}s; the process was dropped.",
+                status_code=503,
+            ) from None
         except (OSError, JSONRPCException) as exc:
             await client.stop()
             raise AcpTurnError(
@@ -2982,20 +3003,42 @@ def _reason_text(result: Any) -> str:
     return str(getattr(reason, "value", reason) or "end_turn")
 
 
+def _agent_identity(provider_info: ProviderInfo) -> str:
+    """The provider type and agent command, for an operator-facing message."""
+    details: list[str] = []
+    provider_type = str(getattr(provider_info, "name", "") or "")
+    if provider_type and provider_type != "acp":
+        details.append(f"type {provider_type!r}")
+    argv = list(getattr(provider_info, "acp_argv", None) or DEFAULT_AGENT_ARGV)
+    if argv:
+        command = os.path.basename(str(argv[0]))
+        if command:
+            details.append(f"agent {command!r}")
+    return f" ({', '.join(details)})" if details else ""
+
+
 def _sign_in_message(provider_info: ProviderInfo, message: str) -> str:
     """Explain a refused session in the operator's terms.
 
     An agent that cannot open a session is usually not signed in; saying so
     alongside the agent's own words is what lets an operator act.  Any other
-    refusal keeps the agent's message as written.
+    refusal keeps the agent's message as written.  The sign-in hint names the
+    configured agent and only spells out Antigravity's terminal sign-in when
+    the command really is ``agy``.
     """
     if not _looks_like_sign_in(message):
         return f"ACP agent for provider {provider_info.config_name!r}: {message}"
+    argv = list(getattr(provider_info, "acp_argv", None) or DEFAULT_AGENT_ARGV)
+    hint = ""
+    if is_agy(argv):
+        hint = (
+            " (for Antigravity: run `agy` in a terminal and complete the Google "
+            "sign-in)"
+        )
     return (
-        f"ACP agent for provider {provider_info.config_name!r} could not open a "
-        f"session: {message}. Sign the agent CLI in on the gateway host "
-        f"(for Antigravity: run `agy` in a terminal and complete the Google "
-        f"sign-in), then retry."
+        f"ACP agent for provider {provider_info.config_name!r}"
+        f"{_agent_identity(provider_info)} could not open a session: {message}. "
+        f"Sign the agent CLI in on the gateway host{hint}, then retry."
     )
 
 

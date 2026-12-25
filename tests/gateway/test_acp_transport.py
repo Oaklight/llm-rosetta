@@ -76,6 +76,11 @@ FAKE_AGENT = textwrap.dedent(
     note("start", pid=os.getpid(), argv=sys.argv[1:],
          marker=os.environ.get("FAKE_ACP_MARKER"),
          has_path=bool(os.environ.get("PATH")))
+    if MODE == "chatty-stderr":
+        # Well past a pipe buffer: an undrained stderr pipe blocks this
+        # process before it can read even ``initialize``.
+        sys.stderr.write("noisy stderr line " * 16384)
+        sys.stderr.flush()
 
     def capabilities():
         if MODE in ("resume", "resume-no-plan"):
@@ -1239,6 +1244,90 @@ def _alive(pid: int) -> bool:
     return True
 
 
+class TestAHandshakeThatNeverCompletes:
+    """``initialize`` spends the turn's budget like any other request."""
+
+    async def test_an_initialize_that_never_answers_times_out(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(timeout=1.0)
+        provider = _provider(monkeypatch, tmp_path, "mute-initialize")
+        try:
+            resp = await asyncio.wait_for(transport.send(provider, "", TURN), 5.0)
+            pooled = transport._pool("antigravity")
+            kinds = _kinds(tmp_path)
+            pid = next(
+                entry["pid"] for entry in _log(tmp_path) if entry["kind"] == "start"
+            )
+            assert not _alive(pid)
+        finally:
+            await transport.close()
+
+        assert resp.status_code == 503
+        assert "did not complete its startup handshake within 1.0s" in resp.error_text
+        assert "could not start the ACP agent" not in resp.error_text
+        assert pooled == []
+        assert kinds == ["start", "initialize"]
+
+    async def test_a_timed_out_handshake_is_a_streamed_503(self, monkeypatch, tmp_path):
+        transport = AcpTransport(timeout=0.2)
+        provider = _provider(monkeypatch, tmp_path, "mute-initialize")
+        try:
+            stream = await asyncio.wait_for(
+                transport.send_streaming(provider, "", TURN), 5.0
+            )
+            error = await stream.read_error()
+            chunks = [chunk async for chunk in stream]
+        finally:
+            await transport.close()
+
+        assert stream.status_code == 503
+        assert "did not complete its startup handshake" in error
+        assert chunks == []
+
+
+class TestTheAgentsStderr:
+    """The child's stderr is drained, not left to fill its pipe."""
+
+    async def test_a_chatty_stderr_agent_does_not_wedge_its_turn(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(timeout=5)
+        provider = _provider(monkeypatch, tmp_path, "chatty-stderr")
+        try:
+            response = await asyncio.wait_for(transport.send(provider, "", TURN), 5.0)
+        finally:
+            await transport.close()
+
+        assert response.status_code == 200
+        assert response.body is not None
+        texts = [
+            update.get("text")
+            for update in response.body["updates"]
+            if update.get("type") == "text"
+        ]
+        assert texts == ["Hello"]
+
+    async def test_closing_the_transport_stops_the_stderr_reader(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport(timeout=5)
+        provider = _provider(monkeypatch, tmp_path, "ok")
+        drain = None
+        try:
+            response = await transport.send(provider, "", TURN)
+            assert response.status_code == 200
+            client = transport._pool("antigravity")[0].client
+            drain = getattr(client, "_stderr_task", None)
+            assert isinstance(drain, asyncio.Task)
+            assert not drain.done()
+        finally:
+            await transport.close()
+
+        assert drain is not None
+        assert drain.done()
+
+
 async def test_cancelled_cold_handshake_reaps_the_unpooled_child(monkeypatch, tmp_path):
     transport = AcpTransport(timeout=10)
     provider = _provider(monkeypatch, tmp_path, "mute-initialize")
@@ -1281,7 +1370,7 @@ class TestASessionThatNeverOpens:
     async def test_a_session_new_that_never_answers_times_out(
         self, monkeypatch, tmp_path
     ):
-        transport = AcpTransport(timeout=0.2)
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "mute-new", conversation="conv-1")
         body = _turn("[User]\none")
         body["tools"] = [ECHO_TOOL]
@@ -1301,12 +1390,12 @@ class TestASessionThatNeverOpens:
         assert registrations == {}
         assert resp.error_text == (
             "ACP agent for provider 'antigravity' did not open a session "
-            "within 0.2s; the process was dropped. Check the agent on the "
+            "within 2.0s; the process was dropped. Check the agent on the "
             "gateway host."
         )
 
     async def test_the_stream_reports_it_as_a_status(self, monkeypatch, tmp_path):
-        transport = AcpTransport(timeout=0.2)
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "mute-new", conversation="conv-1")
         try:
             stream = await asyncio.wait_for(
@@ -1319,7 +1408,7 @@ class TestASessionThatNeverOpens:
         assert stream.status_code == 503
         assert error == (
             "ACP agent for provider 'antigravity' did not open a session "
-            "within 0.2s; the process was dropped. Check the agent on the "
+            "within 2.0s; the process was dropped. Check the agent on the "
             "gateway host."
         )
 
@@ -1331,7 +1420,7 @@ class TestASessionThatNeverOpens:
         Left in its slot it stays half-read, and every later request on the
         lane queues behind its lock.
         """
-        transport = AcpTransport(timeout=0.2)
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "mute-new", conversation="conv-1")
         try:
             first = await asyncio.wait_for(
@@ -1363,7 +1452,7 @@ class TestASessionThatNeverOpens:
         pipes, until the gateway exited.
         """
         pids: list[int] = []
-        transport = AcpTransport(timeout=0.2)
+        transport = AcpTransport(timeout=2.0)
         provider = _provider(monkeypatch, tmp_path, "mute-new", conversation="conv-1")
         try:
             resp = await asyncio.wait_for(
@@ -1546,9 +1635,26 @@ class TestRefusals:
         assert resp.status_code == 503
         text = resp.error_text
         assert "could not open a session" in text
-        assert "Sign the agent CLI in" in text
+        assert "Sign the agent CLI in on the gateway host" in text
         # The agent's own words are kept: they are what an operator googles.
         assert "Failed to start Antigravity conversation" in text
+        # A non-agy command gets the generic hint, not another vendor's steps.
+        assert "for Antigravity" not in text
+        assert "run `agy`" not in text
+
+    async def test_antigravity_sign_in_hint_is_only_for_agy(
+        self, monkeypatch, tmp_path
+    ):
+        transport = AcpTransport()
+        try:
+            resp = await transport.send(
+                _provider(monkeypatch, tmp_path, "signed-out", agy=True), "", TURN
+            )
+        finally:
+            await transport.close()
+
+        assert resp.status_code == 503
+        assert "for Antigravity: run `agy`" in resp.error_text
 
     async def test_a_streamed_refusal_is_a_status_not_a_chunk(
         self, monkeypatch, tmp_path
