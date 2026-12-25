@@ -19,7 +19,7 @@ import asyncio
 import copy
 import json
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
 from llm_rosetta_gateway.admin_api import catalogue
@@ -636,6 +636,94 @@ async def create_group_alias(request: Any, **kwargs: Any) -> Response:
     )
 
 
+class _FetchAllLane(TypedDict):
+    """One explicitly reviewed channel and its upstream model id."""
+
+    channel: str
+    upstream_model: str | None
+
+
+def _fetch_all_error(message: str) -> Response:
+    """One malformed fetch-all payload, with the route's usual status."""
+    return JSONResponse({"error": message}, status_code=400)
+
+
+def _fetch_all_lane(
+    raw_lane: Any, model: str, seen: set[tuple[str, str | None]]
+) -> tuple[_FetchAllLane | None, Response | None]:
+    """Validate one channel lane in a fetched model row."""
+    if not isinstance(raw_lane, dict):
+        return None, _fetch_all_error("each lane must be an object")
+    channel = raw_lane.get("channel")
+    upstream = raw_lane.get("upstream_model")
+    if not isinstance(channel, str) or not channel:
+        return None, _fetch_all_error("each lane needs a 'channel'")
+    if upstream is not None and not isinstance(upstream, str):
+        return None, _fetch_all_error("'upstream_model' must be a string or null")
+    upstream = upstream or None
+    key = (channel, upstream)
+    if key in seen:
+        return None, _fetch_all_error(
+            f"Model '{model}' names channel '{channel}' twice"
+        )
+    seen.add(key)
+    return {"channel": channel, "upstream_model": upstream}, None
+
+
+def _fetch_all_lanes(
+    raw_lanes: Any, model: str
+) -> tuple[list[_FetchAllLane], Response | None]:
+    """Validate all lanes before any part of the account apply is written."""
+    if not isinstance(raw_lanes, list) or not raw_lanes:
+        return [], _fetch_all_error(f"Model '{model}' needs at least one channel lane")
+    lanes: list[_FetchAllLane] = []
+    seen: set[tuple[str, str | None]] = set()
+    for raw_lane in raw_lanes:
+        lane, error = _fetch_all_lane(raw_lane, model, seen)
+        if error is not None:
+            return [], error
+        assert lane is not None
+        lanes.append(lane)
+    return lanes, None
+
+
+def _fetch_all_capabilities(
+    raw_capabilities: Any,
+) -> tuple[list[str] | None, Response | None]:
+    """Read optional model capabilities without coercing malformed values."""
+    if raw_capabilities is None:
+        return None, None
+    if not isinstance(raw_capabilities, list) or not all(
+        isinstance(item, str) and item for item in raw_capabilities
+    ):
+        return None, _fetch_all_error("'capabilities' must be a list of names")
+    return raw_capabilities, None
+
+
+def _fetch_all_model(
+    raw_model: Any, names: set[str]
+) -> tuple[dict[str, Any] | None, Response | None]:
+    """Validate one selected model and its explicitly reviewed lanes."""
+    if not isinstance(raw_model, dict):
+        return None, _fetch_all_error("each model must be an object")
+    name = raw_model.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None, _fetch_all_error("each model needs a non-empty 'name'")
+    name = name.strip()
+    if name in names:
+        return None, _fetch_all_error(f"Model '{name}' is selected more than once")
+    lanes, lane_error = _fetch_all_lanes(raw_model.get("lanes"), name)
+    if lane_error is not None:
+        return None, lane_error
+    capabilities, capability_error = _fetch_all_capabilities(
+        raw_model.get("capabilities")
+    )
+    if capability_error is not None:
+        return None, capability_error
+    names.add(name)
+    return {"name": name, "lanes": lanes, "capabilities": capabilities}, None
+
+
 def _fetch_all_request(
     body: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], Response | None]:
@@ -647,72 +735,70 @@ def _fetch_all_request(
     """
     raw_models = body.get("models")
     if not isinstance(raw_models, list) or not raw_models:
-        return [], JSONResponse(
-            {"error": "'models' must be a non-empty list"}, status_code=400
-        )
+        return [], _fetch_all_error("'models' must be a non-empty list")
     models: list[dict[str, Any]] = []
     names: set[str] = set()
     for raw_model in raw_models:
-        if not isinstance(raw_model, dict):
-            return [], JSONResponse(
-                {"error": "each model must be an object"}, status_code=400
-            )
-        name = raw_model.get("name")
-        if not isinstance(name, str) or not name.strip():
-            return [], JSONResponse(
-                {"error": "each model needs a non-empty 'name'"}, status_code=400
-            )
-        name = name.strip()
-        if name in names:
-            return [], JSONResponse(
-                {"error": f"Model '{name}' is selected more than once"},
-                status_code=400,
-            )
-        names.add(name)
-        raw_lanes = raw_model.get("lanes")
-        if not isinstance(raw_lanes, list) or not raw_lanes:
-            return [], JSONResponse(
-                {"error": f"Model '{name}' needs at least one channel lane"},
-                status_code=400,
-            )
-        lanes: list[dict[str, str | None]] = []
-        seen_lanes: set[tuple[str, str | None]] = set()
-        for raw_lane in raw_lanes:
-            if not isinstance(raw_lane, dict):
-                return [], JSONResponse(
-                    {"error": "each lane must be an object"}, status_code=400
-                )
-            channel = raw_lane.get("channel")
-            upstream = raw_lane.get("upstream_model")
-            if not isinstance(channel, str) or not channel:
-                return [], JSONResponse(
-                    {"error": "each lane needs a 'channel'"}, status_code=400
-                )
-            if upstream is not None and not isinstance(upstream, str):
-                return [], JSONResponse(
-                    {"error": "'upstream_model' must be a string or null"},
-                    status_code=400,
-                )
-            upstream = upstream or None
-            key = (channel, upstream)
-            if key in seen_lanes:
-                return [], JSONResponse(
-                    {"error": f"Model '{name}' names channel '{channel}' twice"},
-                    status_code=400,
-                )
-            seen_lanes.add(key)
-            lanes.append({"channel": channel, "upstream_model": upstream})
-        capabilities = raw_model.get("capabilities")
-        if capabilities is not None and not (
-            isinstance(capabilities, list)
-            and all(isinstance(item, str) and item for item in capabilities)
-        ):
-            return [], JSONResponse(
-                {"error": "'capabilities' must be a list of names"},
-                status_code=400,
-            )
-        models.append({"name": name, "lanes": lanes, "capabilities": capabilities})
+        model, error = _fetch_all_model(raw_model, names)
+        if error is not None:
+            return [], error
+        assert model is not None
+        models.append(model)
     return models, None
+
+
+def _fetch_all_channel(
+    document: Any,
+    group_id: str,
+    channels: dict[str, Any],
+    model: str,
+    lane: _FetchAllLane,
+    existing: Any,
+) -> Response | None:
+    """Validate one requested lane against the current grouped document."""
+    channel = lane["channel"]
+    entry = channels.get(channel)
+    if not isinstance(entry, dict):
+        return JSONResponse(
+            {"error": f"Channel '{channel}' not found in group '{group_id}'"},
+            status_code=404,
+        )
+    if entry.get("enabled", True) is False:
+        return JSONResponse(
+            {"error": f"Channel '{channel}' is disabled"}, status_code=409
+        )
+    if existing is not None:
+        outcome = document.lane_outcome(
+            model,
+            f"{group_id}/{channel}",
+            lane["upstream_model"],
+        )
+        if outcome == "ignored":
+            return JSONResponse(
+                {"error": f"Model '{model}' cannot hold another channel lane"},
+                status_code=400,
+            )
+    return None
+
+
+def _validate_fetch_all_model(
+    document: Any,
+    group_id: str,
+    channels: dict[str, Any],
+    model: dict[str, Any],
+) -> Response | None:
+    """Validate one model row and all of its channel references."""
+    name = model["name"]
+    existing = document.model_entry(name)
+    if isinstance(existing, dict) and existing.get("type", "llm") != "llm":
+        return JSONResponse(
+            {"error": f"Model '{name}' is not a chat alias"}, status_code=400
+        )
+    for lane in model["lanes"]:
+        error = _fetch_all_channel(document, group_id, channels, name, lane, existing)
+        if error is not None:
+            return error
+    return None
 
 
 def _validate_fetch_all(
@@ -725,36 +811,61 @@ def _validate_fetch_all(
             {"error": f"Provider group '{group_id}' not found"}, status_code=404
         )
     for model in models:
-        name = model["name"]
-        existing = document.model_entry(name)
-        if isinstance(existing, dict) and existing.get("type", "llm") != "llm":
-            return JSONResponse(
-                {"error": f"Model '{name}' is not a chat alias"}, status_code=400
-            )
-        for lane in model["lanes"]:
-            channel = lane["channel"]
-            entry = channels.get(channel)
-            if not isinstance(entry, dict):
-                return JSONResponse(
-                    {"error": f"Channel '{channel}' not found in group '{group_id}'"},
-                    status_code=404,
-                )
-            if entry.get("enabled", True) is False:
-                return JSONResponse(
-                    {"error": f"Channel '{channel}' is disabled"}, status_code=409
-                )
-            if existing is not None:
-                outcome = document.lane_outcome(
-                    name,
-                    f"{group_id}/{channel}",
-                    lane["upstream_model"],
-                )
-                if outcome == "ignored":
-                    return JSONResponse(
-                        {"error": f"Model '{name}' cannot hold another channel lane"},
-                        status_code=400,
-                    )
+        error = _validate_fetch_all_model(document, group_id, channels, model)
+        if error is not None:
+            return error
     return None
+
+
+def _apply_fetch_all_lane(
+    document: Any,
+    group_id: str,
+    model: dict[str, Any],
+    lane: _FetchAllLane,
+    first: bool,
+) -> tuple[str, dict[str, Any]]:
+    """Add one validated lane, returning ``added``/``skipped`` and its result."""
+    name = model["name"]
+    channel = lane["channel"]
+    upstream = lane["upstream_model"]
+    compiled = _compiled(group_id, channel)
+    result = {"model": name, **lane}
+    if first:
+        fields = (
+            {"capabilities": list(model["capabilities"])}
+            if model["capabilities"]
+            else {}
+        )
+        document.set_model(name, compiled, upstream_model=upstream, fields=fields)
+        return "added", result
+    outcome = document.add_lane(
+        name,
+        compiled,
+        upstream=upstream,
+        string_capabilities=model["capabilities"] or ["text"],
+    )
+    return ("added" if outcome == "merged" else "skipped"), result
+
+
+def _apply_fetch_all_model(
+    document: Any,
+    group_id: str,
+    model: dict[str, Any],
+    added: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
+) -> bool:
+    """Apply one model row and report whether it created a new model."""
+    exists = document.model_entry(model["name"]) is not None
+    for index, lane in enumerate(model["lanes"]):
+        outcome, result = _apply_fetch_all_lane(
+            document,
+            group_id,
+            model,
+            lane,
+            first=not exists and index == 0,
+        )
+        (added if outcome == "added" else skipped).append(result)
+    return not exists
 
 
 async def apply_group_models(request: Any, **kwargs: Any) -> Response:
@@ -789,35 +900,8 @@ async def apply_group_models(request: Any, **kwargs: Any) -> Response:
         skipped: list[dict[str, Any]] = []
         created_models: list[str] = []
         for model in models:
-            name = model["name"]
-            exists = document.model_entry(name) is not None
-            for index, lane in enumerate(model["lanes"]):
-                channel = lane["channel"]
-                upstream = lane["upstream_model"]
-                compiled = _compiled(group_id, channel)
-                result = {"model": name, **lane}
-                if not exists and index == 0:
-                    fields = (
-                        {"capabilities": list(model["capabilities"])}
-                        if model["capabilities"]
-                        else {}
-                    )
-                    document.set_model(
-                        name, compiled, upstream_model=upstream, fields=fields
-                    )
-                    created_models.append(name)
-                    added.append(result)
-                    continue
-                outcome = document.add_lane(
-                    name,
-                    compiled,
-                    upstream=upstream,
-                    string_capabilities=model["capabilities"] or ["text"],
-                )
-                if outcome == "merged":
-                    added.append(result)
-                else:
-                    skipped.append(result)
+            if _apply_fetch_all_model(document, group_id, model, added, skipped):
+                created_models.append(model["name"])
 
         if not added:
             return JSONResponse(
