@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 
@@ -147,20 +148,58 @@ async def handle_list_models(request: Any) -> Response:
     * ``type=decisions`` — only decision models
     * ``type=all`` or omitted — all model types
     """
+    type_filter, rejected = _type_filter(request)
+    if rejected is not None:
+        return rejected
+
+    data = await _model_entries(request, type_filter)
+    all_ids = [d["id"] for d in data]
+    return JSONResponse(
+        {
+            "object": "list",
+            "data": data,
+            "has_more": False,
+            "first_id": all_ids[0] if all_ids else None,
+            "last_id": all_ids[-1] if all_ids else None,
+        }
+    )
+
+
+async def handle_get_model(request: Any, model_id: str) -> Response:
+    """Return the listed entry, or the same 404 for a hidden or absent id."""
+    entries = await _model_entries(request, None, model_id)
+    if entries:
+        return JSONResponse(entries[0])
+    return JSONResponse(
+        {
+            "error": {
+                "message": f"The model '{model_id}' does not exist",
+                "type": "invalid_request_error",
+                "param": "model",
+                "code": "model_not_found",
+            }
+        },
+        status_code=404,
+    )
+
+
+async def _model_entries(
+    request: Any, type_filter: str | None, model_id: str | None = None
+) -> list[dict[str, Any]]:
     config = request.app.gateway_config
     assert config is not None
     resolver = _resolver_for(request)
 
-    # Parse optional type filter from query params
-    type_filter, rejected = _type_filter(request)
-    if rejected is not None:
-        return rejected
+    def visible_names(pool: Mapping[str, Any]) -> list[str]:
+        if model_id is None:
+            return _visible(sorted(pool))
+        return _visible([model_id]) if model_id in pool else []
 
     data = []
 
     # LLM models (main pool)
     if type_filter is None or type_filter == "llm":
-        names = _visible(sorted(config.models.keys()))
+        names = visible_names(config.models)
         windows, outputs = await advertised_limits(config, names, resolver)
         for name in names:
             model_route = config.models[name]
@@ -189,7 +228,7 @@ async def handle_list_models(request: Any) -> Response:
 
     # Embedding models
     if type_filter is None or type_filter == "embeddings":
-        for name in _visible(sorted(config.embeddings_models.keys())):
+        for name in visible_names(config.embeddings_models):
             provider_name = config.embeddings_models[name]
             api_standard = config.provider_types.get(provider_name, "unknown")
             data.append(
@@ -208,7 +247,7 @@ async def handle_list_models(request: Any) -> Response:
 
     # Rerank models
     if type_filter is None or type_filter == "rerank":
-        for name in _visible(sorted(config.rerank_models.keys())):
+        for name in visible_names(config.rerank_models):
             provider_name = config.rerank_models[name]
             api_standard = config.provider_types.get(provider_name, "unknown")
             data.append(
@@ -230,7 +269,7 @@ async def handle_list_models(request: Any) -> Response:
     # the `type` makes the two entries distinct.  No dedupe: it would hide a
     # real endpoint.
     if type_filter is None or type_filter == "decisions":
-        for name in _visible(sorted(config.decisions_models.keys())):
+        for name in visible_names(config.decisions_models):
             provider_name = config.decisions_models[name]
             api_standard = config.provider_types.get(provider_name, "unknown")
             data.append(
@@ -247,16 +286,7 @@ async def handle_list_models(request: Any) -> Response:
                 }
             )
 
-    all_ids = [d["id"] for d in data]
-    return JSONResponse(
-        {
-            "object": "list",
-            "data": data,
-            "has_more": False,
-            "first_id": all_ids[0] if all_ids else None,
-            "last_id": all_ids[-1] if all_ids else None,
-        }
-    )
+    return data
 
 
 async def handle_list_models_google(request: Any) -> Response:
