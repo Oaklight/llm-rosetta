@@ -258,6 +258,10 @@ class AcpSessionLedger:
             key=lambda e: e.last_used,
         )
 
+    def providers(self) -> tuple[str, ...]:
+        """The provider names that currently hold at least one session."""
+        return tuple(sorted({entry.key.provider for entry in self._entries.values()}))
+
     def relationship_for(self, entry: LedgerEntry, digests: Sequence[str]) -> str:
         """Classify *digests* against *entry*'s record."""
         return relationship(entry.seen, digests)

@@ -208,6 +208,15 @@ class _Agent:
         return bool(getattr(caps, "load_session", False))
 
 
+@dataclass(frozen=True)
+class _LaneLimits:
+    """The caps one configured provider gives its ACP lane."""
+
+    processes: int
+    max_sessions: int | None = None
+    session_ttl: float | None = None
+
+
 @dataclass
 class _Turn:
     """An open ACP session, ready to be prompted."""
@@ -621,6 +630,10 @@ class AcpTransport:
         # process for a provider, and a session is bound to the process that
         # holds it for as long as it lives.
         self._agents: dict[str, list[_Agent | None]] = {}
+        # One provider's configured lane limits, remembered from the
+        # ProviderInfo that reached this transport.  Read by capacity_snapshot
+        # without asking the config layer or starting a process.
+        self._limits: dict[str, _LaneLimits] = {}
         self._starting: dict[str, asyncio.Lock] = {}
         # Stops of dropped agents still running; ``close()`` waits for them.
         self._retiring: set[asyncio.Task[None]] = set()
@@ -742,8 +755,86 @@ class AcpTransport:
         """How many agent processes this provider may run."""
         return max(1, int(getattr(provider_info, "acp_processes", 1) or 1))
 
+    def register_provider(self, provider_info: ProviderInfo) -> None:
+        """Remember one configured provider's lane limits for capacity reports.
+
+        Called when the app builds its lane transports, so an idle provider
+        still shows its configured process and session caps.  It never starts
+        a process or touches the ledger.
+        """
+        self._remember_provider(provider_info)
+
+    def _remember_provider(self, provider_info: ProviderInfo) -> None:
+        """Keep one provider's lane caps where the capacity snapshot can read."""
+        name = provider_info.config_name
+        processes = self._processes(provider_info)
+        max_sessions = getattr(provider_info, "acp_max_sessions", None)
+        session_ttl = getattr(provider_info, "acp_session_ttl", None)
+        self._limits[name] = _LaneLimits(
+            processes=processes,
+            max_sessions=max_sessions,
+            session_ttl=session_ttl,
+        )
+        self._ledger.set_limits(name, max_sessions=max_sessions, idle_ttl=session_ttl)
+
+    def capacity_snapshot(self) -> dict[str, Any]:
+        """In-memory capacity of this lane's process pools and session ledger.
+
+        Read-only and non-blocking: it starts no process and reads no request
+        body, credential, session id or session text.  Each known provider
+        reports its configured process slots and live processes, its ledger
+        sessions (held and still live), its configured session cap and idle
+        TTL, and how many tool turns are suspended.  ``global`` sums those
+        counts without names, so a public surface such as ``/health`` can
+        copy the aggregate without exposing provider details.
+        """
+        names = sorted(
+            set(self._limits)
+            | set(self._agents)
+            | set(self._ledger.providers())
+            | {key.provider for key in self._suspended}
+        )
+        providers: dict[str, Any] = {}
+        totals = {
+            "providers": len(names),
+            "processes_limit": 0,
+            "processes_active": 0,
+            "sessions_limit": 0,
+            "sessions_active": 0,
+            "sessions_live": 0,
+            "suspended": 0,
+        }
+        for name in names:
+            limits = self._limits.get(name)
+            pool = self._agents.get(name) or []
+            active_processes = sum(1 for agent in pool if agent is not None)
+            process_limit = limits.processes if limits is not None else len(pool)
+            entries = self._ledger.entries_of(name)
+            active_sessions = len(entries)
+            live_sessions = sum(1 for entry in entries if entry.live)
+            session_limit = self._ledger.cap_of(name)
+            suspended = sum(1 for key in self._suspended if key.provider == name)
+            providers[name] = {
+                "processes": {"limit": process_limit, "active": active_processes},
+                "sessions": {
+                    "limit": session_limit,
+                    "active": active_sessions,
+                    "live": live_sessions,
+                    "ttl_seconds": self._ledger.ttl_of(name),
+                },
+                "suspended": suspended,
+            }
+            totals["processes_limit"] += process_limit
+            totals["processes_active"] += active_processes
+            totals["sessions_limit"] += session_limit
+            totals["sessions_active"] += active_sessions
+            totals["sessions_live"] += live_sessions
+            totals["suspended"] += suspended
+        return {"global": totals, "providers": providers}
+
     async def _agent(self, provider_info: ProviderInfo, slot: int = 0) -> _Agent:
         """Start (once) and return the pool member *slot* for this provider."""
+        self._remember_provider(provider_info)
         key = provider_info.config_name
         pool = self._agents.setdefault(key, [])
         while len(pool) <= slot:
@@ -881,6 +972,7 @@ class AcpTransport:
                     )
             self._ledger.drop_provider(key)
         self._agents.clear()
+        self._limits.clear()
         self._starting.clear()
         self._model_cache.clear()
         self._model_locks.clear()
@@ -908,6 +1000,7 @@ class AcpTransport:
         the others.
         """
         pool = self._agents.pop(provider_name, [])
+        self._limits.pop(provider_name, None)
         # ``<provider>#<slot>`` — split rather than prefix-match, so a provider
         # named ``anti`` does not clear the start locks of ``antigravity``.
         self._starting = {

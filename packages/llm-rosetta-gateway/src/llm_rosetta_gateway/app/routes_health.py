@@ -93,6 +93,41 @@ def _clock_info() -> dict[str, Any]:
     }
 
 
+def _acp_capacity(app: Any) -> dict[str, Any] | None:
+    """Aggregate ACP lane capacity for public health, when a lane reports it.
+
+    Only counts and configured caps leave this function: no provider config
+    name, command, path, session id or credential.  ``None`` when the app has
+    no ACP transport, or it exposes no ``capacity_snapshot``.
+    """
+    transports = getattr(app, "transports", None) or {}
+    transport = transports.get("acp") if hasattr(transports, "get") else None
+    reader = getattr(transport, "capacity_snapshot", None)
+    if not callable(reader):
+        return None
+    try:
+        snapshot = reader()
+    except Exception:  # noqa: BLE001 - health must not fail on a metrics read
+        return None
+    if not isinstance(snapshot, dict):
+        return None
+    totals = snapshot.get("global")
+    if not isinstance(totals, dict):
+        return None
+    return {
+        "providers": int(totals.get("providers", 0) or 0),
+        "processes": {
+            "limit": int(totals.get("processes_limit", 0) or 0),
+            "active": int(totals.get("processes_active", 0) or 0),
+        },
+        "sessions": {
+            "limit": int(totals.get("sessions_limit", 0) or 0),
+            "active": int(totals.get("sessions_active", 0) or 0),
+            "live": int(totals.get("sessions_live", 0) or 0),
+        },
+    }
+
+
 async def handle_health(request: Any) -> Response:
     """Return aggregate health status without exposing provider details.
 
@@ -102,12 +137,25 @@ async def handle_health(request: Any) -> Response:
 
     Per-provider health details are available via the authenticated
     admin metrics endpoint (``/admin/api/metrics``).
+
+    When an ACP lane transport is present in ``app.transports``, the payload
+    also carries ``acp_capacity``: ``providers`` (how many providers are
+    known), ``processes`` (``limit`` and ``active`` pooled processes) and
+    ``sessions`` (``limit``, ``active`` ledger entries and ``live`` entries).
+    It is an aggregate only — provider names, commands, paths, session ids
+    and credentials never appear on this public endpoint.
     """
     metrics = getattr(request.app, "metrics", None)
+    acp_capacity = _acp_capacity(request.app)
     if metrics is None:
-        return JSONResponse(
-            {"status": "ok", "versions": version_info(), **_clock_info()}
-        )
+        payload: dict[str, Any] = {
+            "status": "ok",
+            "versions": version_info(),
+            **_clock_info(),
+        }
+        if acp_capacity is not None:
+            payload["acp_capacity"] = acp_capacity
+        return JSONResponse(payload)
 
     snap = metrics.snapshot(series_seconds=3600)
     errors_last_hour = sum(
@@ -128,6 +176,8 @@ async def handle_health(request: Any) -> Response:
         "versions": version_info(),
         **_clock_info(),
     }
+    if acp_capacity is not None:
+        payload["acp_capacity"] = acp_capacity
     return JSONResponse(payload, status_code=200)
 
 
