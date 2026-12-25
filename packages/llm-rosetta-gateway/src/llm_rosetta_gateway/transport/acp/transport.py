@@ -631,6 +631,9 @@ class AcpTransport:
         # a failed start is retried on the next admin action.
         self._model_cache: dict[tuple[str, str], tuple[float, tuple[str, ...]]] = {}
         self._model_locks: dict[str, asyncio.Lock] = {}
+        # Incremented on invalidation so a discovery that began before an
+        # account/config/process change cannot repopulate the stale cache.
+        self._model_generations: dict[str, int] = {}
         # The loopback MCP endpoints that carry client tools to agents.
         self._mcp = AcpMcpServer()
         # Bridge and suspended runner by agent session id, so a permission
@@ -860,6 +863,7 @@ class AcpTransport:
         self._starting.clear()
         self._model_cache.clear()
         self._model_locks.clear()
+        self._model_generations.clear()
         for suspension in self._suspended.values():
             suspension.runner.cancel()
             suspension.bridge.close()
@@ -933,6 +937,7 @@ class AcpTransport:
         info = cast(ProviderInfo, provider_info)
         provider = info.config_name
         fingerprint = await self._model_account_fingerprint(info)
+        generation = self._model_generations.get(provider, 0)
         cache_key = (provider, fingerprint)
         now = time.monotonic()
         cached = self._model_cache.get(cache_key)
@@ -957,10 +962,14 @@ class AcpTransport:
                     b"",
                     meta={"acp_model_cache": "hit"},
                 )
-            return await self._discover_models(info, fingerprint, timeout)
+            return await self._discover_models(info, fingerprint, generation, timeout)
 
     async def _discover_models(
-        self, provider_info: ProviderInfo, fingerprint: str, timeout: float
+        self,
+        provider_info: ProviderInfo,
+        fingerprint: str,
+        generation: int,
+        timeout: float,
     ) -> UpstreamResponse:
         """Open, read and close one discovery session."""
         provider = provider_info.config_name
@@ -974,7 +983,7 @@ class AcpTransport:
             agent = await _bounded(self._agent(provider_info), deadline)
             async with agent.lock:
                 return await self._read_model_session(
-                    provider_info, agent, fingerprint, deadline
+                    provider_info, agent, fingerprint, generation, deadline
                 )
         except _TurnDeadline:
             if agent is not None:
@@ -1014,6 +1023,7 @@ class AcpTransport:
         provider_info: ProviderInfo,
         agent: _Agent,
         fingerprint: str,
+        generation: int,
         deadline: float,
     ) -> UpstreamResponse:
         """Read one session's complete model option, then close that session."""
@@ -1041,7 +1051,7 @@ class AcpTransport:
                 getattr(session, "config_options", None),
             )
             return self._model_catalogue_response(
-                provider_info.config_name, fingerprint, catalogues
+                provider_info.config_name, fingerprint, generation, catalogues
             )
         finally:
             # Close on the same stdio connection lock as session/new; otherwise
@@ -1050,7 +1060,11 @@ class AcpTransport:
                 await asyncio.shield(_close_quietly(agent.client, session_id))
 
     def _model_catalogue_response(
-        self, provider: str, fingerprint: str, catalogues: list[Any]
+        self,
+        provider: str,
+        fingerprint: str,
+        generation: int,
+        catalogues: list[Any],
     ) -> UpstreamResponse:
         """Shape the newest complete model option as a listing response."""
         models: list[str] = []
@@ -1076,6 +1090,16 @@ class AcpTransport:
                 "the ACP agent advertises a 'model' option but no model values; "
                 "no model list is available from this agent",
                 code="model_option_empty",
+            )
+        if generation != self._model_generations.get(provider, 0):
+            # Invalidated while this session was opening.  The answer may
+            # describe the previous account or process; return it to this
+            # caller but do not let it become the next caller's cache hit.
+            return UpstreamResponse(
+                200,
+                {"data": [{"id": model} for model in models]},
+                b"",
+                meta={"acp_model_cache": "stale"},
             )
         self._model_cache[(provider, fingerprint)] = (
             time.monotonic() + self._model_cache_ttl,
@@ -2260,6 +2284,9 @@ class AcpTransport:
             for key, value in self._model_cache.items()
             if key[0] != provider_name
         }
+        self._model_generations[provider_name] = (
+            self._model_generations.get(provider_name, 0) + 1
+        )
 
     def _drop_agent(self, agent: _Agent) -> None:
         """Take a process that has gone away out of its pool.
