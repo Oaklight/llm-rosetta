@@ -47,12 +47,14 @@ from llm_rosetta.ir.passes import (
 )
 from llm_rosetta.ir.passes.tool_call_rescue import (
     HermesStreamRescuer,
+    JsonFenceStreamRescuer,
     KimiK2StreamRescuer,
     Llama3StreamRescuer,
     MistralStreamRescuer,
     Qwen3StreamRescuer,
     XmlInvokeStreamRescuer,
     rescue_hermes_text,
+    rescue_json_fence_text,
     rescue_kimi_k2_text,
     rescue_llama3_text,
     rescue_mistral_text,
@@ -115,6 +117,7 @@ class ResponseState:
     request_tools: tuple[dict[str, Any], ...] = ()
     rescue_stream: (
         HermesStreamRescuer
+        | JsonFenceStreamRescuer
         | KimiK2StreamRescuer
         | MistralStreamRescuer
         | Llama3StreamRescuer
@@ -183,12 +186,14 @@ def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
             "qwen3_xml",
             "kimi_k2",
             "xml_invoke",
+            "json_fence",
         )
         or not state.request_tools
     ):
         return
     rescue = {
         "hermes": rescue_hermes_text,
+        "json_fence": rescue_json_fence_text,
         "kimi_k2": rescue_kimi_k2_text,
         "mistral": rescue_mistral_text,
         "llama3_json": rescue_llama3_text,
@@ -248,6 +253,7 @@ def _rescue_events(
             "qwen3_xml",
             "kimi_k2",
             "xml_invoke",
+            "json_fence",
         )
         or not state.request_tools
     ):
@@ -255,6 +261,7 @@ def _rescue_events(
     if state.rescue_stream is None:
         cls = {
             "hermes": HermesStreamRescuer,
+            "json_fence": JsonFenceStreamRescuer,
             "kimi_k2": KimiK2StreamRescuer,
             "mistral": MistralStreamRescuer,
             "llama3_json": Llama3StreamRescuer,

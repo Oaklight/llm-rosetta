@@ -118,10 +118,12 @@ def _tool_call_parser(value: Any, path: Path) -> ToolCallParser | None:
         "qwen3_xml",
         "kimi_k2",
         "xml_invoke",
+        "json_fence",
     ):
         raise ValueError(
             f"{path}: tools.tool_call_parser must be 'hermes', 'mistral', "
-            f"'llama3_json', 'qwen3_xml', 'kimi_k2' or 'xml_invoke'; "
+            f"'llama3_json', 'qwen3_xml', 'kimi_k2', 'xml_invoke' or "
+            f"'json_fence'; "
             f"got {value!r}"
         )
     return cast(ToolCallParser, value)

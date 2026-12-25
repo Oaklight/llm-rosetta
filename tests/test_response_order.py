@@ -152,18 +152,30 @@ class TestMistralRescueStage:
             '{"path":"x"}<|tool_call_end|>\n'
             "<|tool_calls_section_end|>"
         )
+        json_fence = '```json\n{"name":"read","arguments":{"path":"x"}}\n```\n'
         for dialect, text, rescued in (
             ("xml_invoke", xml_invoke, True),
             ("xml_invoke", kimi, False),
             ("xml_invoke", hermes, False),
+            ("xml_invoke", json_fence, False),
             ("kimi_k2", xml_invoke, False),
             ("kimi_k2", kimi, True),
             ("kimi_k2", hermes, False),
+            ("kimi_k2", json_fence, False),
+            ("json_fence", json_fence, True),
+            ("json_fence", kimi, False),
+            ("json_fence", xml_invoke, False),
+            ("json_fence", hermes, False),
+            ("json_fence", mistral, False),
+            ("json_fence", llama3, False),
+            ("json_fence", qwen3, False),
             ("hermes", kimi, False),
+            ("hermes", json_fence, False),
             ("mistral", mistral, True),
             ("mistral", hermes, False),
             ("mistral", llama3, False),
             ("mistral", qwen3, False),
+            ("mistral", json_fence, False),
             ("hermes", hermes, True),
             ("hermes", mistral, False),
             ("hermes", llama3, False),
@@ -172,10 +184,12 @@ class TestMistralRescueStage:
             ("llama3_json", mistral, False),
             ("llama3_json", hermes, False),
             ("llama3_json", qwen3, False),
+            ("llama3_json", json_fence, False),
             ("qwen3_xml", qwen3, True),
             ("qwen3_xml", mistral, False),
             ("qwen3_xml", hermes, False),
             ("qwen3_xml", llama3, False),
+            ("qwen3_xml", json_fence, False),
         ):
             body = self._response(text)
             apply_body_stages(body, self._state(dialect))

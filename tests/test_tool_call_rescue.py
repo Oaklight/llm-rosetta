@@ -1046,3 +1046,233 @@ class TestXmlInvokePipelineIntegration(TestPipelineIntegration):
                 TestPipelineIntegration._shim().tools, tool_call_parser="xml_invoke"
             ),
         )
+
+
+def _json_fence_text(name="read", **args):
+    return "```json\n" + json.dumps({"name": name, "arguments": args}) + "\n```"
+
+
+def _json_block(name="read", **args):
+    return _json_fence_text(name, **args)
+
+
+def _json_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import JsonFenceStreamRescuer
+
+    rescuer = JsonFenceStreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+class TestJsonFenceBodyRescue:
+    def test_a_declared_call_becomes_a_tool_call_and_leaves_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = "I will read.\n" + _json_block(path="/tmp/x")
+        out = rescue_json_fence_text(text, TOOLS)
+        assert out.text == "I will read.\n"
+        assert out.calls[0]["tool_name"] == "read"
+        assert out.calls[0]["tool_input"] == {"path": "/tmp/x"}
+
+    def test_uppercase_json_tag_is_accepted(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = (
+            "```JSON\n"
+            + json.dumps({"name": "read", "arguments": {"path": "x"}})
+            + "\n```\n"
+        )
+        out = rescue_json_fence_text(text, TOOLS)
+        assert [call["tool_name"] for call in out.calls] == ["read"]
+        assert out.text == ""
+
+    def test_multiple_blocks_keep_surrounding_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = (
+            "before\n"
+            + _json_block(path="a")
+            + "\nbetween\n"
+            + _json_block(name="grep", pattern="y")
+            + "\nafter"
+        )
+        out = rescue_json_fence_text(text, TOOLS)
+        assert out.text == "before\nbetween\nafter"
+        assert [(call["tool_name"], call["tool_input"]) for call in out.calls] == [
+            ("read", {"path": "a"}),
+            ("grep", {"pattern": "y"}),
+        ]
+
+    def test_an_untagged_fence_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = (
+            "```\n"
+            + json.dumps({"name": "read", "arguments": {"path": "x"}})
+            + "\n```\n"
+        )
+        out = rescue_json_fence_text(text, TOOLS)
+        assert out.text == text and out.calls == []
+
+    def test_no_declared_tools_leaves_the_marker_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = _json_block(path="x")
+        out = rescue_json_fence_text(text, [])
+        assert out.text == text and out.calls == []
+
+    def test_an_undeclared_name_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = _json_block("delete", path="x")
+        out = rescue_json_fence_text(text, TOOLS)
+        assert out.text == text and out.calls == []
+
+    def test_a_partial_block_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = '```json\n{"name": "read", "arguments": {'
+        assert rescue_json_fence_text(text, TOOLS).text == text
+
+    def test_an_inline_marker_is_treated_as_prose(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = 'Use ```json\n{"name":"read","arguments":{}}\n``` here\n'
+        assert rescue_json_fence_text(text, TOOLS).text == text
+
+    def test_an_existing_structured_call_disables_the_pass(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        text = _json_block(path="x")
+        assert rescue_json_fence_text(text, TOOLS, already_has_call=True).text == text
+
+
+class TestJsonFenceStreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        examples = [
+            "before\n" + _json_block(path="/tmp/x") + "\nafter",
+            "before\n" + _json_block(path="/tmp/x"),
+            _json_block(path="/tmp/x") + "\n",
+            _json_block(path="/tmp/x", nested={"lines": [1, 2]}),
+            "before\n  " + _json_block(path="/tmp/x") + "\nafter",
+            "before\n"
+            + _json_block(path="a")
+            + "\nbetween\n"
+            + _json_block(name="grep", pattern="y")
+            + "\nafter",
+            "```JSON\n"
+            + json.dumps({"name": "read", "arguments": {"path": "x"}})
+            + "\n```\n",
+            _json_block("delete", path="x"),
+            "use " + _json_block(path="x") + " inline",
+            '```json\n{"name": "read", "arguments": {',
+            '```json\n{"name": "read", "arguments": []}\n```\n',
+            '```json\n{"name": "read"}\n```\n',
+            '```json\n{"arguments": {}}\n```\n',
+            "```\n"
+            + json.dumps({"name": "read", "arguments": {"path": "x"}})
+            + "\n```\n",
+            "before\n```js",
+        ]
+        for text in examples:
+            body = rescue_json_fence_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _json_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_json_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_json_fence_text
+
+        examples = [
+            _json_block("delete", path="x"),
+            '```json\n{"name": "read", "arguments": {]\n```\n',
+            '```json\n{"name": "read"}\n```\n',
+            '```json\n{"arguments": {}}\n```\n',
+            '```json\n{"name": "read", "arguments": []}\n```\n',
+            '```json\n["read"]\n```\n',
+            "use " + _json_block(path="x") + " inline",
+            '```json\n{"name": "read", "arguments": {',
+            "before\n```jso",
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_json_fence_text(text, TOOLS)
+            assert out.text == text and out.calls == [], text
+        assert rescue_json_fence_text(examples[0], []).text == examples[0]
+        assert (
+            rescue_json_fence_text(
+                _json_block(path="x"), TOOLS, already_has_call=True
+            ).calls
+            == []
+        )
+        assert losses and all("JSON fence" in str(loss) for loss in losses)
+
+    def test_invalid_markers_report_a_loss_at_every_split(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+
+        examples = [
+            _json_block("delete", path="x"),
+            '```json\n{"name": "read", "arguments": {]\n```\n',
+            '```json\n{"name": "read"}\n```\n',
+            '```json\n{"name": "read", "arguments": []}\n```\n',
+            "use " + _json_block(path="x") + " inline",
+            '```json\n{"name": "read", "arguments": {',
+            "before\n```jso",
+        ]
+        for text in examples:
+            for split in range(len(text) + 1):
+                losses = []
+                monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+                events = _json_stream([text[:split], text[split:]])
+                assert _mistral_stream_result(events)[0] == text
+                assert not [e for e in events if e["type"] == "tool_call_start"]
+                assert losses, (text, split)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import JsonFenceStreamRescuer
+
+        rescuer = JsonFenceStreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a ```json") == [
+            {"type": "text_delta", "text": "a ```json"}
+        ]
+        assert rescuer.finish() == []
+
+
+class TestJsonFencePipelineIntegration(TestPipelineIntegration):
+    @staticmethod
+    def _surviving_text():
+        return "I will read.\n"
+
+    _block = staticmethod(lambda name="read", **args: _json_block(name, **args))
+
+    @staticmethod
+    def _stream_chunks():
+        text = "I will read.\n" + TestJsonFencePipelineIntegration._block(path="x")
+        return [text[:17], text[17:40], text[40:]]
+
+    @staticmethod
+    def _shim():
+        from dataclasses import replace
+
+        return replace(
+            TestPipelineIntegration._shim(),
+            tools=replace(
+                TestPipelineIntegration._shim().tools, tool_call_parser="json_fence"
+            ),
+        )

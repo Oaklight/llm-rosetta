@@ -596,6 +596,12 @@ class TestLoadProviders:
             "name: xml_invoke\nformat: chat_completions\nmodel_type: llm\n"
             "tools:\n  tool_call_parser: xml_invoke\n"
         )
+        json_fence = tmp_path / "json_fence"
+        json_fence.mkdir()
+        (json_fence / "provider.yaml").write_text(
+            "name: json_fence\nformat: chat_completions\nmodel_type: llm\n"
+            "tools:\n  tool_call_parser: json_fence\n"
+        )
         shims = {s.name: s for s in load_providers_from_dir(tmp_path)}
         assert shims["hermes"].tools.tool_call_parser == "hermes"
         assert shims["mistral"].tools.tool_call_parser == "mistral"
@@ -603,9 +609,10 @@ class TestLoadProviders:
         assert shims["qwen3"].tools.tool_call_parser == "qwen3_xml"
         assert shims["kimi"].tools.tool_call_parser == "kimi_k2"
         assert shims["xml_invoke"].tools.tool_call_parser == "xml_invoke"
+        assert shims["json_fence"].tools.tool_call_parser == "json_fence"
         assert shims["plain"].tools.tool_call_parser is None
 
-    @pytest.mark.parametrize("value", ["hermes-extra", "", 3])
+    @pytest.mark.parametrize("value", ["hermes-extra", "", 3, "json_fence_extra"])
     def test_an_unknown_tool_call_parser_is_refused(
         self, tmp_path: Path, value: object
     ):
