@@ -260,6 +260,55 @@ class ConnectionConfig:
     supplies; its settings go in :attr:`transport_options`.  The gateway
     refuses a name it has no transport for at config load rather than on the
     first request.
+
+    An ``acp`` provider is :attr:`acp_argv` plus the optional connection
+    fields below; another agent needs no gateway Python change.  Its contract:
+
+    * Required JSON-RPC methods: ``initialize`` (protocol version 1 or 2; a
+      refusal, error or unsupported version is a 503 before any session
+      opens), ``session/new`` (returns a non-empty opaque ``sessionId``; a
+      refusal is a 502, or a 503 when its message names sign-in), and
+      ``session/prompt`` (v1 returns a ``stopReason``; v2 acknowledges the
+      prompt and ends the turn with a ``session/update`` ``state_update``
+      whose ``state`` is ``idle``; a refusal or broken turn is a 502).
+    * Optional methods, called best-effort: ``session/close`` (a missing
+      method or a silent agent is waited on briefly and then ignored, so a
+      text turn still succeeds), ``session/set_mode`` (a non-``agy`` agent
+      that advertised no modes may answer method-not-found and run as
+      started; any other refusal fails the turn), ``session/set_config_option``
+      (a refused model switch is non-fatal: the session keeps and reports its
+      old model, and a later request retries), ``session/resume`` and
+      ``session/load`` (with neither advertised, a dead ledger session is
+      replaced by a fresh ``session/new`` and a full history replay), and
+      ``session/cancel`` (sent on timeout, abandonment and built-in tool
+      refusal; never awaited for an answer).
+    * ``session/update`` kinds the lane reads: ``agent_message_chunk`` and
+      ``agent_thought_chunk`` (text content blocks), ``usage_update`` (context
+      usage, cost and rate-limit metadata), ``state_update`` (the v2 idle
+      turn end), and ``tool_call``/``tool_call_update`` (to detect and stop a
+      built-in tool frame).  Every other kind is ignored for output; a
+      ``config_option_update`` still invalidates the cached model listing and
+      moves the ledger's model to the model it reports.
+    * Client tools are served over a loopback HTTP MCP endpoint named
+      ``llm_rosetta_tools``, passed to ``session/new`` in ``mcpServers``.  A
+      ``tools/call`` becomes an IR tool call and suspends the agent's
+      ``session/prompt`` until the next API request carries its result; the
+      agent's own built-in tools are refused and stop the turn.  A session's
+      MCP server list is fixed: a request whose tool set differs closes the
+      session and replays into a fresh one, and a request declaring tools
+      without a declared conversation id is refused with 400.
+    * Sessions live in an in-memory ledger per gateway process, keyed by
+      (provider config name, declared conversation id), and are not
+      persisted.  ``lane.processes`` bounds the provider's lazily started
+      process pool (default 1), ``lane.max_sessions`` the provider's held
+      sessions (default 32) and ``lane.session_ttl`` their idle lifetime
+      (default 1800 s).  A request with no declared conversation id gets a
+      one-off session closed after its turn.
+    * Missing or broken pieces: an ``initialize`` failure is 503; a missing
+      ``session/new`` or ``session/prompt``, a built-in tool use, or any
+      other turn failure is 502 (``session/new`` sign-in wording is 503).
+      An agent that exits, stalls past the turn deadline, or fails its
+      handshake is dropped and a fresh process starts on the next turn.
     """
     acp_argv: tuple[str, ...] | None = None
     """The agent command an ``acp`` transport starts.
