@@ -2,6 +2,9 @@ name: minimax--open_responses
 model_type: llm
 format: open_responses
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
+hint_msg:
+  en: 'Default (China mainland): https://api.minimaxi.com/v1. International: https://api.minimax.io/v1. US (M4/M4-Highspeed, pay-as-you-go key): https://api-us.minimax.io/v1.'
+  zh: '默认（中国大陆）：https://api.minimaxi.com/v1。国际：https://api.minimax.io/v1。美国（M4/M4-Highspeed，按量付费 Key）：https://api-us.minimax.io/v1。'
 
 # `POST /v1/responses` on the same root as the Chat lane (Create Response,
 # https://platform.minimax.io/docs/api-reference/responses-create.md).  The

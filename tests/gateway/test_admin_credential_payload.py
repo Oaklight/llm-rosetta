@@ -165,6 +165,21 @@ class TestTheConfigPayload:
         assert "zen/v1" in hint["en"]
         assert by_name["openai--open_responses"]["hint_msg"] is None
 
+    def test_minimax_regional_hints_reach_the_provider_editor(self, monkeypatch):
+        payload = self._payload(monkeypatch, SimpleNamespace(providers={}))
+
+        by_name = {s["name"]: s for s in payload["registered_shims"]}
+        for lane in (
+            "minimax--chat_completions",
+            "minimax--messages",
+            "minimax--open_responses",
+        ):
+            hint = by_name[lane]["hint_msg"]
+            assert set(hint) == {"en", "zh"}
+            for text in hint.values():
+                assert "https://api.minimax.io/" in text
+                assert "https://api-us.minimax.io/" in text
+
     def test_a_shim_carries_the_format_s_hoist_requirement(self, monkeypatch):
         """The panel locks the hoist switch from the shim's format fact.
 
