@@ -49,9 +49,11 @@ from llm_rosetta.ir.passes.tool_call_rescue import (
     HermesStreamRescuer,
     Llama3StreamRescuer,
     MistralStreamRescuer,
+    Qwen3StreamRescuer,
     rescue_hermes_text,
     rescue_llama3_text,
     rescue_mistral_text,
+    rescue_qwen3_text,
 )
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
 
@@ -108,7 +110,11 @@ class ResponseState:
     rescue_dialect: str | None = None
     request_tools: tuple[dict[str, Any], ...] = ()
     rescue_stream: (
-        HermesStreamRescuer | MistralStreamRescuer | Llama3StreamRescuer | None
+        HermesStreamRescuer
+        | MistralStreamRescuer
+        | Llama3StreamRescuer
+        | Qwen3StreamRescuer
+        | None
     ) = None
     rescue_active: bool = False
 
@@ -163,7 +169,7 @@ def _restore_mcp(ir_response: dict[str, Any], state: ResponseState) -> None:
 def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
     """Turn a declared text dialect into tool-call parts on the body path."""
     if (
-        state.rescue_dialect not in ("hermes", "mistral", "llama3_json")
+        state.rescue_dialect not in ("hermes", "mistral", "llama3_json", "qwen3_xml")
         or not state.request_tools
     ):
         return
@@ -171,6 +177,7 @@ def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
         "hermes": rescue_hermes_text,
         "mistral": rescue_mistral_text,
         "llama3_json": rescue_llama3_text,
+        "qwen3_xml": rescue_qwen3_text,
     }[state.rescue_dialect]
     for choice in ir_response.get("choices") or []:
         message = choice.get("message") if isinstance(choice, dict) else None
@@ -217,7 +224,7 @@ def _rescue_events(
 ) -> list[dict[str, Any]]:
     """Run the stateful text-dialect parser over one chunk's IR events."""
     if (
-        state.rescue_dialect not in ("hermes", "mistral", "llama3_json")
+        state.rescue_dialect not in ("hermes", "mistral", "llama3_json", "qwen3_xml")
         or not state.request_tools
     ):
         return events
@@ -226,6 +233,7 @@ def _rescue_events(
             "hermes": HermesStreamRescuer,
             "mistral": MistralStreamRescuer,
             "llama3_json": Llama3StreamRescuer,
+            "qwen3_xml": Qwen3StreamRescuer,
         }[state.rescue_dialect]
         state.rescue_stream = cls(list(state.request_tools))
     out: list[dict[str, Any]] = []

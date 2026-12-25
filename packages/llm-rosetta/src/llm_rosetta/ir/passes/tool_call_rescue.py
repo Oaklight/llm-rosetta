@@ -4,8 +4,9 @@ Some chat templates have no structured tool-call field: the model writes the
 call into its text.  This module holds the Hermes dialect
 (``<tool_call>{"name": ..., "arguments": {...}}</tool_call>``), the Mistral
 dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), the Llama 3
-dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), and the safety
-gates around them.
+dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), the Qwen3
+XML dialect (``<tool_call><function=NAME>...</function></tool_call>``), and
+the safety gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
 name was declared by the request, and the assistant turn did not already carry
@@ -528,6 +529,229 @@ def rescue_llama3_text(
     if already_has_call or not _declared_names(tools):
         return RescueResult(text)
     rescuer = Llama3StreamRescuer(tools)
+    events = rescuer.push(text) + rescuer.finish()
+    surviving = "".join(
+        event["text"] for event in events if event["type"] == "text_delta"
+    )
+    calls: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "tool_call_start":
+            calls.append(
+                {
+                    "type": "tool_call",
+                    "tool_call_id": event["tool_call_id"],
+                    "tool_name": event["tool_name"],
+                    "tool_input": {},
+                    "tool_type": "function",
+                }
+            )
+        elif event["type"] == "tool_call_delta":
+            calls[-1]["tool_input"] = json.loads(event["arguments_delta"])
+    return RescueResult(surviving, calls)
+
+
+_QWEN_FUNCTION_OPEN = "<function="
+_QWEN_FUNCTION_CLOSE = "</function>"
+_QWEN_PARAMETER_OPEN = "<parameter="
+_QWEN_PARAMETER_CLOSE = "</parameter>"
+
+
+def _qwen_marker_detected(text: str, *, minimum: int = 2) -> bool:
+    if _OPEN in text:
+        return True
+    return any(
+        len(text) - start >= minimum and _OPEN.startswith(text[start:])
+        for start, char in enumerate(text)
+        if char == "<"
+    )
+
+
+def _qwen_parameters(raw: str) -> dict[str, str] | None:
+    arguments: dict[str, str] = {}
+    position = 0
+    while position < len(raw):
+        while position < len(raw) and raw[position].isspace():
+            position += 1
+        if position == len(raw):
+            break
+        if not raw.startswith(_QWEN_PARAMETER_OPEN, position):
+            return None
+        key_start = position + len(_QWEN_PARAMETER_OPEN)
+        key_end = raw.find(">", key_start)
+        if key_end < 0:
+            return None
+        key = raw[key_start:key_end]
+        if not key:
+            return None
+        value_start = key_end + 1
+        value_end = raw.find(_QWEN_PARAMETER_CLOSE, value_start)
+        if value_end < 0:
+            return None
+        value = raw[value_start:value_end]
+        arguments[key] = value.removeprefix("\n").removesuffix("\n")
+        position = value_end + len(_QWEN_PARAMETER_CLOSE)
+    return arguments
+
+
+def _parse_qwen_block(
+    block: str, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    raw = block[block.index(_OPEN) + len(_OPEN) : block.rindex(_CLOSE)]
+    calls: list[dict[str, Any]] = []
+    position = 0
+    while position < len(raw):
+        while position < len(raw) and raw[position].isspace():
+            position += 1
+        if position == len(raw):
+            break
+        if not raw.startswith(_QWEN_FUNCTION_OPEN, position):
+            return None
+        name_start = position + len(_QWEN_FUNCTION_OPEN)
+        name_end = raw.find(">", name_start)
+        if name_end < 0:
+            return None
+        name = raw[name_start:name_end]
+        if not name or name not in declared:
+            return None
+        body_start = name_end + 1
+        body_end = raw.find(_QWEN_FUNCTION_CLOSE, body_start)
+        if body_end < 0:
+            return None
+        arguments = _qwen_parameters(raw[body_start:body_end])
+        if arguments is None:
+            return None
+        call = _parse_call(
+            json.dumps({"name": name, "arguments": arguments}),
+            declared,
+            occurrence + len(calls),
+        )
+        if call is None:
+            return None
+        calls.append(call)
+        position = body_end + len(_QWEN_FUNCTION_CLOSE)
+    return calls or None
+
+
+@dataclass
+class Qwen3StreamRescuer:
+    """Incremental parser for standalone Qwen3 XML tool-call blocks."""
+
+    tools: list[dict[str, Any]] | None
+    already_has_call: bool = False
+    _buffer: str = ""
+    _candidate: bool = False
+    _call_count: int = 0
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        """Consume one text fragment and return the events it releases."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        return self._parse(final=False)
+
+    def finish(self) -> list[dict[str, Any]]:
+        """Release a final complete call, or all incomplete marker text."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return self.abort()
+        return self._parse(final=True)
+
+    def abort(self) -> list[dict[str, Any]]:
+        """Release buffered text verbatim when a structured call takes over."""
+        if not self._buffer:
+            return []
+        out = [_text_event(self._buffer)]
+        self._buffer = ""
+        self._candidate = False
+        return out
+
+    def _parse(self, *, final: bool) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        while self._buffer:
+            if self._candidate:
+                status = self._parse_candidate(final=final)
+                if status == "wait":
+                    break
+                events.extend(status)
+                continue
+            marker = self._buffer.find(_OPEN)
+            newline = self._buffer.find("\n")
+            if marker < 0:
+                if newline >= 0:
+                    line = self._buffer[: newline + 1]
+                    self._buffer = self._buffer[newline + 1 :]
+                    if _qwen_marker_detected(line.rstrip("\r\n")):
+                        _report_unparsed("Qwen3 XML")
+                    events.append(_text_event(line))
+                    continue
+                break
+            line_start = self._buffer.rfind("\n", 0, marker) + 1
+            prefix = self._buffer[line_start:marker]
+            if prefix.strip(" \t\r"):
+                end = self._buffer.find("\n", marker)
+                if end < 0:
+                    if not final:
+                        break
+                    end = len(self._buffer) - 1
+                line = self._buffer[: end + 1]
+                self._buffer = self._buffer[end + 1 :]
+                _report_unparsed("Qwen3 XML")
+                events.append(_text_event(line))
+                continue
+            if line_start:
+                events.append(_text_event(self._buffer[:line_start]))
+                self._buffer = self._buffer[line_start:]
+            self._candidate = True
+        if final and self._buffer and not self._candidate:
+            if _qwen_marker_detected(self._buffer):
+                _report_unparsed("Qwen3 XML")
+            events.append(_text_event(self._buffer))
+            self._buffer = ""
+        return events
+
+    def _parse_candidate(
+        self, *, final: bool
+    ) -> Literal["wait"] | list[dict[str, Any]]:
+        close = self._buffer.find(_CLOSE, len(_OPEN))
+        if close < 0:
+            if not final:
+                return "wait"
+            return self._invalid_block()
+        close_end = close + len(_CLOSE)
+        newline = self._buffer.find("\n", close_end)
+        if newline < 0 and not final:
+            return "wait"
+        block_end = len(self._buffer) if newline < 0 else newline + 1
+        if self._buffer[close_end:block_end].strip(" \t\r\n"):
+            return self._invalid_block(block_end)
+        block, self._buffer = self._buffer[:block_end], self._buffer[block_end:]
+        self._candidate = False
+        calls = _parse_qwen_block(block, _declared_names(self.tools), self._call_count)
+        if calls is None:
+            _report_unparsed("Qwen3 XML")
+            return [_text_event(block)]
+        self._call_count += len(calls)
+        return [event for call in calls for event in _call_events(call)]
+
+    def _invalid_block(self, end: int | None = None) -> list[dict[str, Any]]:
+        if end is None:
+            newline = self._buffer.find("\n")
+            end = len(self._buffer) if newline < 0 else newline + 1
+        block, self._buffer = self._buffer[:end], self._buffer[end:]
+        self._candidate = False
+        _report_unparsed("Qwen3 XML")
+        return [_text_event(block)]
+
+
+def rescue_qwen3_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete Qwen3 XML calls from standalone assistant-text blocks."""
+    if already_has_call or not _declared_names(tools):
+        return RescueResult(text)
+    rescuer = Qwen3StreamRescuer(tools)
     events = rescuer.push(text) + rescuer.finish()
     surviving = "".join(
         event["text"] for event in events if event["type"] == "text_delta"

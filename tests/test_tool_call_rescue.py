@@ -544,3 +544,157 @@ class TestLlama3BodyAndStreamParity:
             {"type": "text_delta", "text": "a <|python_tag|>"}
         ]
         assert rescuer.finish() == []
+
+
+def _qwen3_block(name="read", **params):
+    inner = "".join(
+        f"<parameter={key}>\n{value}\n</parameter>\n" for key, value in params.items()
+    )
+    return f"<tool_call>\n<function={name}>\n{inner}</function>\n</tool_call>"
+
+
+def _qwen3_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import Qwen3StreamRescuer
+
+    rescuer = Qwen3StreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+class TestQwen3BodyRescue:
+    def test_a_declared_call_becomes_a_tool_call_and_leaves_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = "I will read.\n" + _qwen3_block(path="/tmp/x", offset="3")
+        out = rescue_qwen3_text(text, TOOLS)
+        assert out.text == "I will read.\n"
+        assert out.calls[0]["tool_name"] == "read"
+        assert out.calls[0]["tool_input"] == {"path": "/tmp/x", "offset": "3"}
+
+    def test_multiple_function_blocks_become_multiple_calls(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = (
+            "<tool_call>\n"
+            "<function=read>\n<parameter=path>\na\n</parameter>\n</function>\n"
+            "<function=grep>\n<parameter=pattern>\ny\n</parameter>\n</function>\n"
+            "</tool_call>"
+        )
+        out = rescue_qwen3_text(text, TOOLS)
+        assert [(call["tool_name"], call["tool_input"]) for call in out.calls] == [
+            ("read", {"path": "a"}),
+            ("grep", {"pattern": "y"}),
+        ]
+
+    def test_multiple_tool_call_blocks_become_multiple_calls(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = _qwen3_block(path="a") + "\n" + _qwen3_block(name="grep", pattern="y")
+        out = rescue_qwen3_text(text, TOOLS)
+        assert [call["tool_name"] for call in out.calls] == ["read", "grep"]
+
+    def test_no_declared_tools_leaves_the_marker_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = _qwen3_block(path="x")
+        assert rescue_qwen3_text(text, []).text == text
+
+    def test_an_undeclared_name_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = _qwen3_block(name="delete", path="x")
+        assert rescue_qwen3_text(text, TOOLS).text == text
+
+    def test_a_partial_block_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = "<tool_call>\n<function=read>\n<parameter=path>\n/tmp/x"
+        assert rescue_qwen3_text(text, TOOLS).text == text
+
+    def test_an_inline_marker_is_treated_as_prose(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = "Use <tool_call><function=read></function></tool_call> like this"
+        assert rescue_qwen3_text(text, TOOLS).text == text
+
+    def test_an_existing_structured_call_disables_the_pass(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        text = _qwen3_block(path="x")
+        assert rescue_qwen3_text(text, TOOLS, already_has_call=True).text == text
+
+
+class TestQwen3StreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        examples = [
+            "before\n" + _qwen3_block(path="/tmp/x") + "\nafter",
+            "before\n" + _qwen3_block(path="/tmp/x"),
+            _qwen3_block(path="/tmp/x") + "\n",
+            "<tool_call>\n<function=read>\n<parameter=path>\n/tmp/x\n"
+            "</parameter>\n</function>\n"
+            "<function=grep>\n<parameter=pattern>\ny\n</parameter>\n"
+            "</function>\n</tool_call>\n",
+            "<tool_call>\n<function=delete>\n<parameter=path>\nx\n"
+            "</parameter>\n</function>\n</tool_call>\n",
+            "<tool_call>\n<function=read>\n<parameter=path>\n/tmp/x",
+            "use <tool_call><function=read></function></tool_call> inline",
+            "before\n<tool_cal",
+            "<tool_call>\n<function=read>\n<parameter=path>\n"
+            "/tmp/x\n</parameter>\n</function>\n</tool_call>\n"
+            "<tool_call>\n<function=grep>\n<parameter=pattern>\n"
+            "y\n</parameter>\n</function>\n</tool_call>\n",
+        ]
+        for text in examples:
+            body = rescue_qwen3_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _qwen3_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_qwen3_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_qwen3_text
+
+        examples = [
+            _qwen3_block(name="delete"),
+            "<tool_call>\n<function=read>\n<parameter=path>\nx\n",
+            "<tool_call>\n<function=read>\n<parameter=path>\n/tmp/x\n"
+            "</function>\n</tool_call>\n",
+            "Use <tool_call><function=read></function></tool_call> inline\n",
+            "<tool_call>\n<function=read>\n<parameter=path>\n",
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_qwen3_text(text, TOOLS)
+            assert out.text == text and out.calls == []
+        assert rescue_qwen3_text(examples[0], []).text == examples[0]
+        assert (
+            rescue_qwen3_text(
+                _qwen3_block(path="x"), TOOLS, already_has_call=True
+            ).calls
+            == []
+        )
+        assert losses and all("Qwen3 XML" in str(loss) for loss in losses)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import Qwen3StreamRescuer
+
+        rescuer = Qwen3StreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a <tool_call>") == [
+            {"type": "text_delta", "text": "a <tool_call>"}
+        ]
+        assert rescuer.finish() == []
