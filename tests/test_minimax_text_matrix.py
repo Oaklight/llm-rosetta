@@ -25,6 +25,23 @@ FORMAT = {
     "minimax--open_responses": "open_responses",
 }
 ALWAYS_ON = ("MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash")
+REGIONAL_BASE_URLS = {
+    "minimax--chat_completions": (
+        "https://api.minimaxi.com/v1",
+        "https://api.minimax.io/v1",
+        "https://api-us.minimax.io/v1",
+    ),
+    "minimax--messages": (
+        "https://api.minimaxi.com/anthropic",
+        "https://api.minimax.io/anthropic",
+        "https://api-us.minimax.io/anthropic",
+    ),
+    "minimax--open_responses": (
+        "https://api.minimaxi.com/v1",
+        "https://api.minimax.io/v1",
+        "https://api-us.minimax.io/v1",
+    ),
+}
 
 
 def _post(lane: str, body: dict) -> dict:
@@ -38,6 +55,23 @@ def _reasoning(lane: str, model: str, ir: Any) -> dict:
     cap = match_model_reasoning(get_shim(lane), model) or get_shim(lane).reasoning
     assert cap is not None
     return apply_reasoning_config(ir, cap, converter_type=FORMAT[lane], max_tokens=4096)
+
+
+class TestRegionalHints:
+    @pytest.mark.parametrize("lane", LANES)
+    def test_regional_base_urls_are_user_visible(self, lane):
+        shim = get_shim(lane)
+        default, international, us = REGIONAL_BASE_URLS[lane]
+
+        assert shim.connection.base_url == default
+        assert shim.hint_msg is not None
+        assert set(shim.hint_msg) == {"en", "zh"}
+        for text in shim.hint_msg.values():
+            assert default in text
+            assert international in text
+            assert us in text
+        assert "M4/M4-Highspeed" in shim.hint_msg["en"]
+        assert "pay-as-you-go" in shim.hint_msg["en"]
 
 
 class TestLimits:

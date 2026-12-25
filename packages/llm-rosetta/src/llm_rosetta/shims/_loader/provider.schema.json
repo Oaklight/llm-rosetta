@@ -79,6 +79,20 @@
           "type": "string",
           "description": "Title of the shim's top-level group. Falls back to the group key. Keep it identical across the members of one group; as with 'logo', the last shim loaded wins."
         },
+        "hint_msg": {
+          "description": "Display-only note shown beside the Base URL field, either as plain text or as a mapping of language codes to text.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        },
         "free_source": {
           "type": "boolean",
           "description": "Mark this provider as a source with a free model pool. The admin UI groups its keyless entry under a 'Free Resource' section.",

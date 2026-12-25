@@ -2,6 +2,9 @@ name: minimax--chat_completions
 model_type: llm
 format: chat_completions
 logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg
+hint_msg:
+  en: 'Default (China mainland): https://api.minimaxi.com/v1. International: https://api.minimax.io/v1. US (M4/M4-Highspeed, pay-as-you-go key): https://api-us.minimax.io/v1.'
+  zh: '默认（中国大陆）：https://api.minimaxi.com/v1。国际：https://api.minimax.io/v1。美国（M4/M4-Highspeed，按量付费 Key）：https://api-us.minimax.io/v1。'
 
 # Domestic (China mainland): api.minimaxi.com; international: api.minimax.io;
 # US hosting of M4 / M4-Highspeed (same paths, pay-as-you-go key only):

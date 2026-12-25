@@ -65,6 +65,14 @@ def test_a_shipped_leaf_passes_the_published_schema(relative_path, data):
     )
 
 
+def test_the_schema_carries_hint_msg():
+    base = {"name": "vendor--messages", "format": "messages", "model_type": "llm"}
+    for hint in ("Regional endpoint", {"en": "Regional endpoint", "zh": "区域端点"}):
+        assert not list(_validator().iter_errors(dict(base, hint_msg=hint)))
+
+    assert list(_validator().iter_errors(dict(base, hint_msg={"en": 1})))
+
+
 def test_the_schema_names_every_batch_key_the_loader_reads():
     """The one block that used to be missing, pinned by name.
 
