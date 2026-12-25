@@ -1,10 +1,10 @@
 ---
-title: "CLI 工具集成"
+title: "客户端集成"
 ---
 
 
 
-网关可以作为主流 AI 编程 CLI 工具的后端。每个工具使用不同的 API 格式——网关会自动处理格式转换。
+网关可以作为主流 AI 编程 CLI 工具和桌面 Agent 应用的后端。每个客户端使用不同的 API 格式——网关会自动处理格式转换。
 
 !!! note "前提条件"
     以下所有示例假设网关运行在 `http://localhost:8765`，请替换为你的实际地址和端口。
@@ -266,6 +266,42 @@ title: "CLI 工具集成"
 
 ---
 
+## WorkBuddy（腾讯）
+
+[腾讯 WorkBuddy](https://www.workbuddy.ai/) 是腾讯面向办公场景的桌面 AI Agent 工作台。其模型设置支持接入使用 **OpenAI 兼容 Chat Completions API**（`/v1/chat/completions`）的自定义模型服务。WorkBuddy 的 **自定义协议** 开关只控制接口地址规范化，不是协议转换器，因此应将其指向网关的 Chat Completions 路由。
+
+**准备网关。** 在网关的 `models` 映射中加入该模型，使精确的模型名称路由到上游服务，并在 `/admin` → **Keys** 创建网关 API Key（未配置 Key 时，默认 `server.open_on_no_keys: false` 会拦截所有 `/v1/*` 请求）。可用以下命令查看已配置的模型名：
+
+```bash
+curl http://localhost:8765/v1/models \
+  -H "Authorization: Bearer your-gateway-key"
+```
+
+网关运行在其他机器时，请填写 WorkBuddy 所在主机可访问的地址，并保持网关认证开启。
+
+### 在 WorkBuddy 中配置
+
+1. 打开桌面端，进入 **头像 → 系统设置 → 模型**（中国版入口为 设置 → 模型）。
+2. 添加自定义模型，提供商选择 **自定义 / Custom**。
+3. 填写：
+   - **接口地址**：`http://localhost:8765/v1`（远程网关填写 `http://<host>:8765/v1`）
+   - **API Key**：在 `/admin` → **Keys** 创建的网关 API Key
+   - **模型名称**：网关 `models` 映射中的精确名称，例如 `claude-sonnet-5-6`
+4. 保持 **自定义协议** 关闭（默认）：WorkBuddy 会把地址规范化为以 `/chat/completions` 结尾，因此 `.../v1` 会变成 `.../v1/chat/completions`。也可以开启 **自定义协议**，直接填写完整地址 `http://localhost:8765/v1/chat/completions`。
+5. 上游模型支持时勾选 **工具调用**；WorkBuddy 的许多执行类任务依赖工具调用。仅在上游模型支持图片输入时勾选 **图片输入**。推理模式、思考强度和 Token 上限按上游及网关实际支持情况设置。
+6. 保存后点击 **测试连接**，再在对话的模型选择器 **自定义模型** 分组中选择该模型。
+
+**限制**
+
+- WorkBuddy 自定义模型目前只使用 OpenAI 兼容 Chat Completions 协议。Rosetta 的 `/v1/messages`、`/v1/responses` 和 `/v1beta/...` 路由无法在 WorkBuddy 中选择；自定义协议也不会转换协议。
+- **测试连接** 只检查接口能否响应。工具调用、图片输入、长输入和流式传输仍需用真实任务验证；能力勾选本身不会验证上游。
+- 网关必须已配置精确的模型名称；WorkBuddy 内置模型名不会自动转发。
+- WorkBuddy 将自定义模型配置和 API Key 保存在本地（国际版桌面端默认为 `~/.workbuddy-ai/models.json`）。请勿提交或分享该文件。
+
+**网关路由支持**：对话、多轮对话、流式传输、工具调用、图片输入（取决于上游模型）
+
+---
+
 ## Ollama
 
 [Ollama](https://ollama.com/) (v0.13+) 提供 OpenAI 兼容端点，既可以作为上游 provider，也可以作为客户端。
@@ -372,5 +408,6 @@ print(message.content[0].text)
 | agy（gateway 模式） | GenAI 或 OpenAI | `AGY_LLM_GATEWAY_URL` | `http://localhost:8765` |
 | OpenCode | OpenAI | `OPENAI_BASE_URL` | `http://localhost:8765/v1` |
 | Kilo Code | OpenAI | —（配置文件）| `http://localhost:8765/v1` |
+| WorkBuddy | OpenAI | —（桌面设置）| `http://localhost:8765/v1` |
 | OpenAI SDK | OpenAI | `OPENAI_BASE_URL` | `http://localhost:8765/v1` |
 | Anthropic SDK | Anthropic | `ANTHROPIC_BASE_URL` | `http://localhost:8765` |
