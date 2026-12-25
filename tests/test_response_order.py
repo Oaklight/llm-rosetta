@@ -142,6 +142,10 @@ class TestMistralRescueStage:
             "<tool_call>\n<function=read>\n<parameter=path>\nx\n"
             "</parameter>\n</function>\n</tool_call>\n"
         )
+        xml_invoke = (
+            '<function_calls>\n<invoke name="read">\n<parameter name="path">'
+            "\nx\n</parameter>\n</invoke>\n</function_calls>\n"
+        )
         kimi = (
             "<|tool_calls_section_begin|>\n"
             "<|tool_call_begin|>functions.read:0<|tool_call_argument_begin|>"
@@ -149,6 +153,10 @@ class TestMistralRescueStage:
             "<|tool_calls_section_end|>"
         )
         for dialect, text, rescued in (
+            ("xml_invoke", xml_invoke, True),
+            ("xml_invoke", kimi, False),
+            ("xml_invoke", hermes, False),
+            ("kimi_k2", xml_invoke, False),
             ("kimi_k2", kimi, True),
             ("kimi_k2", hermes, False),
             ("hermes", kimi, False),

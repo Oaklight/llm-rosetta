@@ -51,11 +51,13 @@ from llm_rosetta.ir.passes.tool_call_rescue import (
     Llama3StreamRescuer,
     MistralStreamRescuer,
     Qwen3StreamRescuer,
+    XmlInvokeStreamRescuer,
     rescue_hermes_text,
     rescue_kimi_k2_text,
     rescue_llama3_text,
     rescue_mistral_text,
     rescue_qwen3_text,
+    rescue_xml_invoke_text,
 )
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
 
@@ -117,6 +119,7 @@ class ResponseState:
         | MistralStreamRescuer
         | Llama3StreamRescuer
         | Qwen3StreamRescuer
+        | XmlInvokeStreamRescuer
         | None
     ) = None
     rescue_active: bool = False
@@ -179,6 +182,7 @@ def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
             "llama3_json",
             "qwen3_xml",
             "kimi_k2",
+            "xml_invoke",
         )
         or not state.request_tools
     ):
@@ -189,6 +193,7 @@ def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
         "mistral": rescue_mistral_text,
         "llama3_json": rescue_llama3_text,
         "qwen3_xml": rescue_qwen3_text,
+        "xml_invoke": rescue_xml_invoke_text,
     }[state.rescue_dialect]
     for choice in ir_response.get("choices") or []:
         message = choice.get("message") if isinstance(choice, dict) else None
@@ -242,6 +247,7 @@ def _rescue_events(
             "llama3_json",
             "qwen3_xml",
             "kimi_k2",
+            "xml_invoke",
         )
         or not state.request_tools
     ):
@@ -253,6 +259,7 @@ def _rescue_events(
             "mistral": MistralStreamRescuer,
             "llama3_json": Llama3StreamRescuer,
             "qwen3_xml": Qwen3StreamRescuer,
+            "xml_invoke": XmlInvokeStreamRescuer,
         }[state.rescue_dialect]
         state.rescue_stream = cls(list(state.request_tools))
     out: list[dict[str, Any]] = []

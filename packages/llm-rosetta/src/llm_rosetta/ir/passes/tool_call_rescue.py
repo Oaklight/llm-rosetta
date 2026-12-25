@@ -6,7 +6,9 @@ call into its text.  This module holds the Hermes dialect
 dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), the Llama 3
 dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), the Qwen3
 XML dialect (``<tool_call><function=NAME>...</function></tool_call>``), the
-Kimi K2 section dialect, and the safety gates around them.
+Kimi K2 section dialect, the XML invoke dialect
+(``<function_calls><invoke name="NAME">...</invoke></function_calls>``), and
+the safety gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
 name was declared by the request, and the assistant turn did not already carry
@@ -971,6 +973,255 @@ def rescue_kimi_k2_text(
     if already_has_call or not _declared_names(tools):
         return RescueResult(text)
     rescuer = KimiK2StreamRescuer(tools)
+    events = rescuer.push(text) + rescuer.finish()
+    surviving = "".join(
+        event["text"] for event in events if event["type"] == "text_delta"
+    )
+    calls: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "tool_call_start":
+            calls.append(
+                {
+                    "type": "tool_call",
+                    "tool_call_id": event["tool_call_id"],
+                    "tool_name": event["tool_name"],
+                    "tool_input": {},
+                    "tool_type": "function",
+                }
+            )
+        elif event["type"] == "tool_call_delta":
+            calls[-1]["tool_input"] = json.loads(event["arguments_delta"])
+    return RescueResult(surviving, calls)
+
+
+_XML_OPEN = "<function_calls>"
+_XML_CLOSE = "</function_calls>"
+_XML_INVOKE_OPEN = "<invoke"
+_XML_INVOKE_CLOSE = "</invoke>"
+_XML_PARAMETER_OPEN = "<parameter"
+_XML_PARAMETER_CLOSE = "</parameter>"
+_XML_MARKERS = (
+    _XML_OPEN,
+    _XML_CLOSE,
+    _XML_INVOKE_OPEN,
+    _XML_INVOKE_CLOSE,
+    _XML_PARAMETER_OPEN,
+    _XML_PARAMETER_CLOSE,
+)
+
+
+def _xml_marker_detected(text: str) -> bool:
+    if any(marker in text for marker in _XML_MARKERS):
+        return True
+    return any(
+        len(text) - start >= 2
+        and any(marker.startswith(text[start:]) for marker in _XML_MARKERS)
+        for start, char in enumerate(text)
+        if char == "<"
+    )
+
+
+def _xml_partial_marker_suffix(text: str) -> int:
+    maximum = min(len(text), max(map(len, _XML_MARKERS)) - 1)
+    for length in range(maximum, 0, -1):
+        suffix = text[-length:]
+        if any(
+            marker != suffix and marker.startswith(suffix) for marker in _XML_MARKERS
+        ):
+            return length
+    return 0
+
+
+def _xml_tag(raw: str, position: int, opening: str) -> tuple[str, int] | None:
+    """Read one tag whose only attribute is ``name="value"``."""
+    if not raw.startswith(opening, position):
+        return None
+    cursor = position + len(opening)
+    if cursor >= len(raw) or raw[cursor] not in " \t\r\n":
+        return None
+    while cursor < len(raw) and raw[cursor].isspace():
+        cursor += 1
+    prefix = 'name="'
+    if not raw.startswith(prefix, cursor):
+        return None
+    value_start = cursor + len(prefix)
+    value_end = raw.find('"', value_start)
+    if value_end < 0:
+        return None
+    name = raw[value_start:value_end]
+    tag_end = raw.find(">", value_end + 1)
+    if not name or tag_end < 0 or raw[value_end + 1 : tag_end].strip():
+        return None
+    return name, tag_end + 1
+
+
+def _xml_parameters(raw: str, start: int, end: int) -> dict[str, str] | None:
+    arguments: dict[str, str] = {}
+    position = start
+    while position < end:
+        while position < end and raw[position].isspace():
+            position += 1
+        if position == end:
+            break
+        parameter = _xml_tag(raw, position, _XML_PARAMETER_OPEN)
+        if parameter is None:
+            return None
+        key, value_start = parameter
+        value_end = raw.find(_XML_PARAMETER_CLOSE, value_start, end)
+        if value_end < 0:
+            return None
+        value = raw[value_start:value_end]
+        arguments[key] = value.removeprefix("\n").removesuffix("\n")
+        position = value_end + len(_XML_PARAMETER_CLOSE)
+    return arguments
+
+
+def _xml_invokes(
+    raw: str, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    calls: list[dict[str, Any]] = []
+    position = 0
+    while position < len(raw):
+        while position < len(raw) and raw[position].isspace():
+            position += 1
+        if position == len(raw):
+            break
+        invoke = _xml_tag(raw, position, _XML_INVOKE_OPEN)
+        if invoke is None:
+            return None
+        name, body_start = invoke
+        if name not in declared:
+            return None
+        body_end = raw.find(_XML_INVOKE_CLOSE, body_start)
+        if body_end < 0:
+            return None
+        arguments = _xml_parameters(raw, body_start, body_end)
+        if arguments is None:
+            return None
+        call = _parse_call(
+            json.dumps({"name": name, "arguments": arguments}),
+            declared,
+            occurrence + len(calls),
+        )
+        if call is None:
+            return None
+        calls.append(call)
+        position = body_end + len(_XML_INVOKE_CLOSE)
+    return calls or None
+
+
+@dataclass
+class XmlInvokeStreamRescuer:
+    """Incremental parser for standalone XML invoke tool-call blocks."""
+
+    tools: list[dict[str, Any]] | None
+    already_has_call: bool = False
+    _buffer: str = ""
+    _candidate: bool = False
+    _call_count: int = 0
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        """Consume one text fragment and return the events it releases."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        return self._parse(final=False)
+
+    def finish(self) -> list[dict[str, Any]]:
+        """Release a final complete block, or all incomplete marker text."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return self.abort()
+        return self._parse(final=True)
+
+    def abort(self) -> list[dict[str, Any]]:
+        """Release buffered text verbatim when a structured call takes over."""
+        if not self._buffer:
+            return []
+        out = [_text_event(self._buffer)]
+        self._buffer = ""
+        self._candidate = False
+        return out
+
+    def _parse(self, *, final: bool) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        while self._buffer:
+            if self._candidate:
+                status = self._parse_block(final=final)
+                if status == "wait":
+                    break
+                events.extend(status)
+                continue
+            marker = self._buffer.find(_XML_OPEN)
+            if marker < 0:
+                hold = 0 if final else _xml_partial_marker_suffix(self._buffer)
+                end = len(self._buffer) - hold
+                if end:
+                    text, self._buffer = self._buffer[:end], self._buffer[end:]
+                    if _xml_marker_detected(text):
+                        _report_unparsed("XML invoke")
+                    events.append(_text_event(text))
+                if final and self._buffer:
+                    text, self._buffer = self._buffer, ""
+                    if _xml_marker_detected(text):
+                        _report_unparsed("XML invoke")
+                    events.append(_text_event(text))
+                break
+            line_start = self._buffer.rfind("\n", 0, marker) + 1
+            prefix = self._buffer[line_start:marker]
+            if prefix.strip(" \t\r"):
+                end = marker + len(_XML_OPEN)
+                text, self._buffer = self._buffer[:end], self._buffer[end:]
+                _report_unparsed("XML invoke")
+                events.append(_text_event(text))
+                continue
+            if line_start:
+                events.append(_text_event(self._buffer[:line_start]))
+                self._buffer = self._buffer[line_start:]
+            self._candidate = True
+        return events
+
+    def _parse_block(self, *, final: bool) -> Literal["wait"] | list[dict[str, Any]]:
+        close = self._buffer.find(_XML_CLOSE, len(_XML_OPEN))
+        if close < 0:
+            if not final:
+                return "wait"
+            return self._invalid_block()
+        close_end = close + len(_XML_CLOSE)
+        newline = self._buffer.find("\n", close_end)
+        if newline < 0 and not final:
+            return "wait"
+        block_end = len(self._buffer) if newline < 0 else newline + 1
+        if self._buffer[close_end:block_end].strip(" \t\r\n"):
+            return self._invalid_block(block_end)
+        block, self._buffer = self._buffer[:block_end], self._buffer[block_end:]
+        self._candidate = False
+        raw = block[block.index(_XML_OPEN) + len(_XML_OPEN) : block.rindex(_XML_CLOSE)]
+        calls = _xml_invokes(raw, _declared_names(self.tools), self._call_count)
+        if calls is None:
+            _report_unparsed("XML invoke")
+            return [_text_event(block)]
+        self._call_count += len(calls)
+        return [event for call in calls for event in _call_events(call)]
+
+    def _invalid_block(self, end: int | None = None) -> list[dict[str, Any]]:
+        if end is None:
+            end = len(self._buffer)
+        block, self._buffer = self._buffer[:end], self._buffer[end:]
+        self._candidate = False
+        _report_unparsed("XML invoke")
+        return [_text_event(block)]
+
+
+def rescue_xml_invoke_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete XML invoke calls from standalone assistant-text blocks."""
+    if already_has_call or not _declared_names(tools):
+        return RescueResult(text)
+    rescuer = XmlInvokeStreamRescuer(tools)
     events = rescuer.push(text) + rescuer.finish()
     surviving = "".join(
         event["text"] for event in events if event["type"] == "text_delta"

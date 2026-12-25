@@ -847,3 +847,202 @@ class TestKimiK2PipelineIntegration(TestPipelineIntegration):
                 TestPipelineIntegration._shim().tools, tool_call_parser="kimi_k2"
             ),
         )
+
+
+def _xml_invoke(name="read", **params):
+    inner = "".join(
+        f'<parameter name="{key}">\n{value}\n</parameter>\n'
+        for key, value in params.items()
+    )
+    return f'<invoke name="{name}">\n{inner}</invoke>'
+
+
+def _xml_block(*invokes):
+    return "<function_calls>\n" + "\n".join(invokes) + "\n</function_calls>"
+
+
+def _xml_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import XmlInvokeStreamRescuer
+
+    rescuer = XmlInvokeStreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+class TestXmlInvokeBodyRescue:
+    def test_a_declared_call_becomes_a_tool_call_and_leaves_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = "I will read.\n" + _xml_block(_xml_invoke(path="/tmp/x", offset="3"))
+        out = rescue_xml_invoke_text(text, TOOLS)
+        assert out.text == "I will read.\n"
+        assert out.calls[0]["tool_name"] == "read"
+        assert out.calls[0]["tool_input"] == {"path": "/tmp/x", "offset": "3"}
+
+    def test_multiple_invokes_become_multiple_calls(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = _xml_block(_xml_invoke(path="a"), _xml_invoke(name="grep", pattern="y"))
+        out = rescue_xml_invoke_text(text, TOOLS)
+        assert [(call["tool_name"], call["tool_input"]) for call in out.calls] == [
+            ("read", {"path": "a"}),
+            ("grep", {"pattern": "y"}),
+        ]
+
+    def test_multiple_blocks_become_multiple_calls(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = (
+            _xml_block(_xml_invoke(path="a"))
+            + "\n"
+            + _xml_block(_xml_invoke(name="grep", pattern="y"))
+        )
+        out = rescue_xml_invoke_text(text, TOOLS)
+        assert [call["tool_name"] for call in out.calls] == ["read", "grep"]
+
+    def test_no_declared_tools_leaves_the_marker_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = _xml_block(_xml_invoke(path="x"))
+        assert rescue_xml_invoke_text(text, []).text == text
+
+    def test_an_undeclared_name_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = _xml_block(_xml_invoke(name="delete", path="x"))
+        assert rescue_xml_invoke_text(text, TOOLS).text == text
+
+    def test_a_partial_block_stays_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = '<function_calls>\n<invoke name="read">\n<parameter name="path">\nx'
+        assert rescue_xml_invoke_text(text, TOOLS).text == text
+
+    def test_an_inline_marker_is_treated_as_prose(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = 'Use <function_calls><invoke name="read"></invoke></function_calls> like this'
+        assert rescue_xml_invoke_text(text, TOOLS).text == text
+
+    def test_an_existing_structured_call_disables_the_pass(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        text = _xml_block(_xml_invoke(path="x"))
+        assert rescue_xml_invoke_text(text, TOOLS, already_has_call=True).text == text
+
+
+class TestXmlInvokeStreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        examples = [
+            "before\n" + _xml_block(_xml_invoke(path="/tmp/x")) + "\nafter",
+            "before\n" + _xml_block(_xml_invoke(path="/tmp/x")),
+            _xml_block(_xml_invoke(path="/tmp/x")) + "\n",
+            _xml_block(
+                _xml_invoke(path="/tmp/x"),
+                _xml_invoke(name="grep", pattern="y"),
+            ),
+            _xml_block(_xml_invoke(path="a"))
+            + "\n"
+            + _xml_block(_xml_invoke(name="grep", pattern="b")),
+            _xml_block(_xml_invoke(name="delete", path="x")),
+            "use " + _xml_block(_xml_invoke(path="x")) + " inline",
+            '<function_calls>\n<invoke name="read">\n<parameter name="path">\nx',
+            "before\n<function_ca",
+            _xml_block(_xml_invoke(path="x")).replace("</parameter>", "</parameter"),
+        ]
+        for text in examples:
+            body = rescue_xml_invoke_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _xml_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_xml_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_xml_invoke_text
+
+        complete = _xml_block(_xml_invoke(path="x"))
+        examples = [
+            _xml_block(_xml_invoke(name="delete")),
+            _xml_block(_xml_invoke(path="x")[:-9]),
+            _xml_block(_xml_invoke(path="x").replace("</parameter>", "</parameter")),
+            "use " + complete + " inline",
+            '<function_calls>\n<invoke name="read">',
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_xml_invoke_text(text, TOOLS)
+            assert out.text == text and out.calls == []
+        assert rescue_xml_invoke_text(complete, []).text == complete
+        assert (
+            rescue_xml_invoke_text(complete, TOOLS, already_has_call=True).calls == []
+        )
+        assert losses and all("XML invoke" in str(loss) for loss in losses)
+
+    def test_invalid_markers_report_a_loss_at_every_split(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+
+        examples = [
+            _xml_block(_xml_invoke(name="delete", path="x")),
+            "use " + _xml_block(_xml_invoke(path="x")) + " inline",
+            "before\n<function_ca",
+            '<function_calls>\n<invoke name="read">',
+            _xml_block(_xml_invoke(path="x")).replace("</parameter>", "</parameter"),
+        ]
+        for text in examples:
+            for split in range(len(text) + 1):
+                losses = []
+                monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+                events = _xml_stream([text[:split], text[split:]])
+                assert _mistral_stream_result(events)[0] == text
+                assert not [e for e in events if e["type"] == "tool_call_start"]
+                assert losses, (text, split)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import XmlInvokeStreamRescuer
+
+        rescuer = XmlInvokeStreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a <function_calls>") == [
+            {"type": "text_delta", "text": "a <function_calls>"}
+        ]
+        assert rescuer.finish() == []
+
+
+class TestXmlInvokePipelineIntegration(TestPipelineIntegration):
+    @staticmethod
+    def _surviving_text():
+        return "I will read.\n"
+
+    _block = staticmethod(
+        lambda name="read", **args: _xml_block(_xml_invoke(name, **args))
+    )
+
+    @staticmethod
+    def _stream_chunks():
+        block = TestXmlInvokePipelineIntegration._block(path="x")
+        return [block[:17], block[17:63], block[63:]]
+
+    @staticmethod
+    def _shim():
+        from dataclasses import replace
+
+        return replace(
+            TestPipelineIntegration._shim(),
+            tools=replace(
+                TestPipelineIntegration._shim().tools, tool_call_parser="xml_invoke"
+            ),
+        )
