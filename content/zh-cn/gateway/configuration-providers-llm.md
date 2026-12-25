@@ -40,6 +40,84 @@ title: "LLM 提供方"
 
 也可以通过 `register_shim()` 以编程方式注册自定义 shim。
 
+### 提供方分组 { #provider-groups }
+
+`provider_groups` 声明一个由多个 LLM 渠道共享的账号。分组是一个凭据作用域：密钥、
+令牌命令、登录交换或 key ring 放在分组上，而每个渠道各自拥有 shim、端点、模型列表
+路径和通道设置。加载器把每个渠道编译成运行时提供方 id `<group>/<channel>`；模型
+路由到这些编译后的 id，管理面板编辑的始终是分组文档。没有 `provider_groups` 段时，
+扁平的 `providers` 配置完全不受影响。
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:argo"] },
+  "provider_groups": {
+    "argo": {
+      "label": "Argo",
+      "api_key": "${ARGO_API_KEY}",
+      "models_path": "/v1/models",
+      "channels": {
+        "claude": { "shim": "argo--messages" },
+        "gpt": { "shim": "argo--open_responses" },
+        "gemini": {
+          "shim": "argo--chat_completions",
+          "base_url": "https://apps.inside.anl.gov/argoapi/gemini",
+          "models_path": "/gemini/models"
+        }
+      }
+    }
+  },
+  "models": {
+    "claude-sonnet": {
+      "providers": [{"name": "argo/claude", "upstream_model": "claude-sonnet-4-5"}]
+    }
+  }
+}
+```
+
+分组可声明 `label`、`logo`、`logo_dark`、`models_path`、共享凭据键（`api_key`、
+`auth_fields`、`token_command`、`token_command_env`、`token_refresh_interval`）、
+`proxy`、`quota`、`key_affinity`、`channels`，以及可选的端点级非 LLM 接口。渠道可
+声明 `shim` 或 `type`、`base_url`、`models_path`、`url_template`、
+`stream_url_template`、`enabled`、`timeout`、`proxy`、`session_header`、
+`transport`、`transport_options`、`lane` / `acp` / `acp_argv` / `acp_env`、
+`circuit_breaker`、`supports_custom_tools`、`hoist_system_messages`、
+`preflight_token_count`、`max_tool_description_length` 和
+`allow_permission_widening`。渠道不能携带凭据键；出现此类键会被拒绝并提示把凭据放到
+分组上。分组与渠道 id 使用字母、数字、`.`、`_` 和 `-`（以字母或数字开头），彼此
+之间以及和扁平提供方之间都不能重名。
+
+ALCF 实例 —— 三个集群共用 `alcf` 扩展中 `auth.py` 交换提供的一次 Globus 登录：
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:alcf"] },
+  "provider_groups": {
+    "alcf": {
+      "label": "ALCF",
+      "channels": {
+        "metis": { "shim": "alcf_metis--chat_completions" },
+        "minerva": { "shim": "alcf_minerva--chat_completions" },
+        "sophia": { "shim": "alcf_sophia--chat_completions" }
+      }
+    }
+  },
+  "models": {
+    "inkling": {
+      "providers": [
+        {"name": "alcf/minerva", "upstream_model": "inkling-bf16"},
+        {"name": "alcf/sophia", "upstream_model": "inkling-bf16"}
+      ]
+    }
+  }
+}
+```
+
+在同一个配置中合并两个示例时，在 `extensions.install` 里 `"argonne:alcf"` 旁边加上
+`"argonne:argo"`。这里的模型 id 只是示意；请以各渠道 **Fetch Models** 发现的结果
+为准。管理面板的分组卡片与 **Fetch all channels** 流程见
+[管理提供方](admin-panel-providers-manage/#provider-groups)。
+
 ### 外部 Shim 源 { #external-shim-sources }
 
 shim 不必放在包内。顶层 `extensions` 段会读取**扩展索引**并从中安装服务方，于是一套 shim 可以维护在独立仓库里，无需重新构建 gateway 镜像就能使用。源是扩展仓库发布的索引（`index.json`）；安装就是把一个[扩展](../guide/extensions/) wheel 放进扩展目录。`shims` 段继续负责单个 shim 开关与缓存设置。

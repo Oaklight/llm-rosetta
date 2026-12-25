@@ -20,6 +20,48 @@ title: "运行时"
 不做转换。下限是 **1 MB** —— 更小的值会被夹到下限，因为没有任何提供方的载荷会这么小，
 这样的值只可能是笔误。不是数字的值是加载错误，会点名这个键，而不是悄悄退回默认值：
 以为调高了上限的部署，不能继续用着旧的那一个。
+## 转换前缀缓存 { #prefix-cache }
+
+网关可以复用一段长 Anthropic Messages 对话已经转换过的前缀。开启缓存后，声明了会话
+id 并延续该会话历史的请求只把新增的尾部送回转换管线，同一会话已转换的前缀在逐字节
+校验后复用。该设置**默认关闭**：
+
+```jsonc
+{
+  "server": {
+    "prefix_cache": {
+      "enabled": true,        // 默认：false
+      "max_bytes": 67108864,  // 默认：64 MiB（按估算的消息数据计）
+      "idle_ttl": 1800        // 默认：1800 秒
+    }
+  }
+}
+```
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `enabled` | `false` | 开启转换前缀缓存。`server.prefix_cache` 也可以直接写布尔值。 |
+| `max_bytes` | `67108864` | 存储的字节预算（估算的消息数据）；超过预算的游标不会被缓存。 |
+| `idle_ttl` | `1800` | 游标空闲多少秒后被淘汰。 |
+
+只有源为 Messages、目标为 Chat Completions 的请求可以使用它，且请求必须声明会话 id
+（网关不会从内容推导）。带 MCP 服务器、内置工具或服务端工具、工具搜索桥接、URL
+图片/文档块，或带有非单条消息/单字段 shim transform 的请求都走普通完整转换，并计入
+refused 或 skipped。游标按客户端 key、提供方、模型和声明的会话 id 隔离；上下文或选项
+变化、历史被编辑或压缩、工具签名变化、配置重载都会丢弃游标。`debug.log_bodies`
+会关闭缓存，以便仍然记录完整 IR。淘汰以及任何缓存失败都会回退到普通转换。
+
+启用后，进程生命周期计数出现在 `GET /admin/api/metrics` 的 `prefix_cache` 下：
+`hit`、`miss`、`skip`、`refused`、`error`、`evict`、`msgs_reused`、`bytes`、
+`sessions`、`max_bytes` 和 `idle_ttl_s`。回放工具
+（`benchmarks/conversion_cpu/replay_dumps.py`）用 `warm_up`、`seed`、
+`context_change`、`compaction`、`tool_change`、`metadata_change`、
+`history_rewrite` 和 `other` 分类未命中原因。已提交的证据位于
+`benchmarks/conversion_cpu/S3_RESULTS.md`：包括合成负载以及从录制请求体推导出的连续
+轮次，其中一组聚合运行在 396 个推导请求上得到 362 次命中、34 次未命中。这些不是线上
+生产流量，采集证据时生产缓存并未开启，也没有测得过线上命中率 —— 请把它当作可在自己
+流量上验证的按需实验。
+
 ## 工具搜索 { #tool-search }
 
 使用 Open Responses 或 Anthropic Messages 方言的客户端可以要求工具搜索：一个搜索工具，

@@ -27,6 +27,8 @@ LLM-Rosetta 只有四个**转换器**——每种 API 标准一个（OpenAI Chat
   [推理配置](shims-configuration/#reasoning-configuration)
   <a id="能力标志"></a>
   [能力标志](shims-configuration/#能力标志)
+  <a id="tool-call-dialects"></a>
+  [文本工具调用的救援与渲染](shims-configuration/#tool-call-dialects)
   <a id="request-constraints"></a>
   [请求约束](shims-configuration/#request-constraints)
 - [转换规则](shims-transforms/)

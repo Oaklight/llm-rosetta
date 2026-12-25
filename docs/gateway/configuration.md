@@ -46,6 +46,90 @@ Built-in shims: `openai--chat_completions`, `openai--open_responses`, `anthropic
 
 You can also register custom shims programmatically via `register_shim()`.
 
+### Provider groups { #provider-groups }
+
+`provider_groups` declares one account shared by several LLM channels. A group
+is one credential scope: its key, token command, sign-in exchange or key ring
+lives on the group, while each channel owns its shim, endpoint, models path and
+lane settings. The loader compiles each channel to the runtime provider id
+`<group>/<channel>`; models route to those compiled ids, and the grouped
+document remains the only thing the admin edits. An absent `provider_groups`
+section changes nothing for a flat `providers` config.
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:argo"] },
+  "provider_groups": {
+    "argo": {
+      "label": "Argo",
+      "api_key": "${ARGO_API_KEY}",
+      "models_path": "/v1/models",
+      "channels": {
+        "claude": { "shim": "argo--messages" },
+        "gpt": { "shim": "argo--open_responses" },
+        "gemini": {
+          "shim": "argo--chat_completions",
+          "base_url": "https://apps.inside.anl.gov/argoapi/gemini",
+          "models_path": "/gemini/models"
+        }
+      }
+    }
+  },
+  "models": {
+    "claude-sonnet": {
+      "providers": [{"name": "argo/claude", "upstream_model": "claude-sonnet-4-5"}]
+    }
+  }
+}
+```
+
+A group may declare `label`, `logo`, `logo_dark`, `models_path`, the shared
+credential keys (`api_key`, `auth_fields`, `token_command`,
+`token_command_env`, `token_refresh_interval`), `proxy`, `quota`,
+`key_affinity`, its `channels`, and optional non-LLM endpoint faces. A channel
+may declare `shim` or `type`, `base_url`, `models_path`, `url_template`,
+`stream_url_template`, `enabled`, `timeout`, `proxy`, `session_header`,
+`transport`, `transport_options`, `lane` / `acp` / `acp_argv` / `acp_env`,
+`circuit_breaker`, `supports_custom_tools`, `hoist_system_messages`,
+`preflight_token_count`, `max_tool_description_length` and
+`allow_permission_widening`. A channel may not carry a credential key; naming
+one is refused with an error telling you to set it on the group. Group and
+channel ids use letters, digits, `.`, `_` and `-` (starting with a letter or
+digit) and must not collide with each other or with a flat provider.
+
+Worked ALCF example — three clusters under one Globus sign-in supplied by the
+`alcf` extension's `auth.py` exchange:
+
+```jsonc
+{
+  "extensions": { "install": ["argonne:alcf"] },
+  "provider_groups": {
+    "alcf": {
+      "label": "ALCF",
+      "channels": {
+        "metis": { "shim": "alcf_metis--chat_completions" },
+        "minerva": { "shim": "alcf_minerva--chat_completions" },
+        "sophia": { "shim": "alcf_sophia--chat_completions" }
+      }
+    }
+  },
+  "models": {
+    "inkling": {
+      "providers": [
+        {"name": "alcf/minerva", "upstream_model": "inkling-bf16"},
+        {"name": "alcf/sophia", "upstream_model": "inkling-bf16"}
+      ]
+    }
+  }
+}
+```
+
+Combine both examples in one config by adding `"argonne:argo"` beside
+`"argonne:alcf"` in `extensions.install`. Model ids shown here are illustrative;
+use what the channels' **Fetch Models** action discovers. The admin's provider
+group card and **Fetch all channels** workflow are described in
+[Manage providers](admin-panel.md#provider-groups).
+
 ### External Shim Sources
 
 Shims need not live inside the package. The top-level `extensions` section reads
@@ -1071,6 +1155,56 @@ Every value must be a positive integer; an unknown key stops the start.
 Emulation spends the interactive pool: no batch discount, no separate
 rate-limit pool. The defaults are low on purpose — a 50,000-item batch must be
 a configuration change, not an accident.
+
+## Conversion prefix cache { #prefix-cache }
+
+The gateway can reuse the converted prefix of a long Anthropic Messages
+conversation. With the cache on, a request that declares a session id and
+extends that session's history sends only the new tail through the conversion
+pipeline, while the prefix already converted for the same session is reused
+after a byte-for-byte check. The setting is **off by default**:
+
+```jsonc
+{
+  "server": {
+    "prefix_cache": {
+      "enabled": true,        // default: false
+      "max_bytes": 67108864,  // default: 64 MiB of estimated message data
+      "idle_ttl": 1800        // default: 1800 seconds
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Turn the conversion prefix cache on. `server.prefix_cache` may also be a bare boolean. |
+| `max_bytes` | `67108864` | Byte budget of the store (estimated message data); a cursor larger than the budget is not cached. |
+| `idle_ttl` | `1800` | Idle seconds before a cursor is evicted. |
+
+Only Messages-source to Chat Completions-target requests can use it, and they
+must declare a session id (the gateway does not derive one from content).
+Requests with MCP servers, built-in or server tools, a tool-search bridge, URL
+image/document blocks, or shim transforms that do not act on one message or
+field take the ordinary full conversion and count as refused or skipped. A
+cursor is isolated by client key, provider, model and declared session id; a
+context or option change, an edited or compacted history, a changed tool
+signature, or a config reload drops it. `debug.log_bodies` turns the cache off
+so the full IR is still logged. Eviction and any cache failure fall back to the
+ordinary conversion.
+
+When enabled, process-lifetime counters appear under `prefix_cache` in
+`GET /admin/api/metrics`: `hit`, `miss`, `skip`, `refused`, `error`, `evict`,
+`msgs_reused`, `bytes`, `sessions`, `max_bytes` and `idle_ttl_s`. The replay
+harness (`benchmarks/conversion_cpu/replay_dumps.py`) classifies misses with
+`warm_up`, `seed`, `context_change`, `compaction`, `tool_change`,
+`metadata_change`, `history_rewrite` and `other`. Committed evidence for the
+proposal is in `benchmarks/conversion_cpu/S3_RESULTS.md`: synthetic workloads
+plus derived consecutive turns from recorded bodies, where one aggregate run
+reports 362 hits and 34 misses over 396 derived requests. Those are not live
+production traffic, the production cache was off during that evidence, and no
+live production hit rate has been measured — treat this as an opt-in
+experiment to measure on your own traffic.
 
 ## Soft Error Detection
 

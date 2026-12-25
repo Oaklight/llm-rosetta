@@ -97,6 +97,8 @@ reasoning:
 | `tools.custom_tools` | `bool` | `False` | 提供方 API 是否原生支持 `{type: "custom"}` 工具定义。`False` 时，自定义工具降级为函数包装并合成 JSON schema。 |
 | `hoist_system_messages` | `bool` | `True` | 将对话中间的 system/developer 消息改写为 user 角色 `[System: ...]` 信封，保持 prompt cache 前缀稳定。 |
 | `tools.multimodal_result` | `bool \| None` | `None` | 提供方是否原生支持工具结果中的多模态内容（图片、文件）。`None` 使用转换器的类级默认值。`True` 强制原生透传；`False` 强制双重编码（文本回退 + 合成 user 消息）。 |
+| `tools.tool_call_parser` | `string \| None` | `None` | 响应侧的文本工具调用救援方言（`hermes`、`mistral`、`llama3_json`、`qwen3_xml`、`kimi_k2`、`xml_invoke`、`json_fence`）。仅当请求声明了工具且该轮没有结构化调用时运行；未知值在加载时被拒绝。 |
+| `tools.tool_call_renderer` | `string \| None` | `None` | 请求侧的渲染方言，用于历史工具调用（以及该方言所需的工具结果）。id 与 `tools.tool_call_parser` 相同且彼此独立；未知值在加载时被拒绝。 |
 
 `provider.yaml` 示例：
 
@@ -112,6 +114,68 @@ hoist_system_messages: true
 
 这些标志在转换时注入 `ConversionContext.options`，转换器无需知道当前使用的是哪个 shim 即可查询。
 
+### 文本工具调用的救援与渲染 { #tool-call-dialects }
+
+有些聊天模板没有结构化的工具调用字段：模型把调用写进了文本。shim 可以用
+`tools.tool_call_parser` 选择在响应侧把这段文本解析回工具调用，并可以独立地用
+`tools.tool_call_renderer` 选择在请求侧把历史调用按同一方言写回。加载器和发布的
+schema 会拒绝下表中不存在的方言 id：
+
+| 方言 | 线上形式 | 请求侧的工具结果标记 |
+|------|----------|----------------------|
+| `hermes` | `tool_call` JSON 行 | `<tool_response>` user 消息 |
+| `mistral` | `TOOL_CALLS` JSON 数组行 | `[TOOL_RESULTS]` user 消息 |
+| `llama3_json` | `python_tag` JSON 行 | 保留为普通 `role: "tool"` 消息 |
+| `qwen3_xml` | Qwen3 XML function 块 | `<tool_response>` user 消息 |
+| `kimi_k2` | Kimi K2 tool-calls 段 | `## Return of NAME` user 消息 |
+| `xml_invoke` | XML invoke 块 | `<function_results>` user 消息 |
+| `json_fence` | 围栏 JSON 对象 | 保留为普通 `role: "tool"` 消息 |
+
+一次 `get_weather` 调用（参数 `{"city": "Paris"}`）的精确形式：
+
+```text
+hermes      <tool_call>{"name": "get_weather", "arguments": {"city": "Paris"}}</tool_call>
+mistral     [TOOL_CALLS][{"name": "get_weather", "arguments": {"city": "Paris"}}]
+llama3_json <|python_tag|>{"name": "get_weather", "arguments": {"city": "Paris"}}
+qwen3_xml   <tool_call><function=get_weather><parameter=city>Paris</parameter></function></tool_call>
+kimi_k2     <|tool_calls_section_begin|><|tool_call_begin|>functions.get_weather:0<|tool_call_argument_begin|>{"city": "Paris"}<|tool_call_end|><|tool_calls_section_end|>
+xml_invoke  <function_calls><invoke name="get_weather"><parameter name="city">Paris</parameter></invoke></function_calls>
+json_fence  ```json
+            {"name": "get_weather", "arguments": {"city": "Paris"}}
+            ```
+```
+
+两条路径共用这些规则：
+
+- **按 shim 显式开启且彼此独立。** `tool_call_parser` 只影响响应读取；
+  `tool_call_renderer` 只影响请求 IR。声明其中一个不会启用另一个，也不会从模型名
+  推断。
+- **响应侧门禁。** 仅当请求声明了工具、该轮没有结构化调用、标记独占一行或一个块、
+  调用完整，且工具名在请求声明的工具中时才会救援。只是提到标记的文字、行内示例、
+  不完整的标记和未声明的名称都保留为文本；检测到但无法解析的标记会报告为转换警告。
+  救出的调用获得确定性的 `rescued_<digest>` id。非流式与流式路径共用解析器；能感知
+  行的流缓冲会重组跨 chunk 拆开的标记。
+- **请求侧规则。** 渲染在目标工具名映射之后运行，因此标记里的名称就是请求声明的
+  工具名。采用写时复制：输入 IR 不会被修改，工具定义、system 指令、非工具文本和
+  提供方元数据保持原样。历史调用以独占行的标记追加到 assistant 文本。对于有文本
+  结果容器的方言，每个工具结果在结果原位变为 `user` 消息；`llama3_json` 与
+  `json_fence` 则把工具结果保留为普通 `role: "tool"` 消息。
+- **往返限制。** 除两个 XML 方言外，JSON 参数在所有方言中都能精确往返：
+  `qwen3_xml` 与 `xml_invoke` 把参数值作为文本携带，所以非字符串参数会被转成字符串，
+  并以字符串返回；包含 `</parameter>` 的值无法被按行隔离的解析器找回。畸形或有歧义
+  的块保留为文本。
+- **未知 id 会被拒绝。** `ProviderShim` 校验与 YAML 加载器会拒绝未知的
+  `tool_call_parser` 或 `tool_call_renderer`；两者都省略的 shim 不改变请求和响应。
+
+```yaml
+name: my-provider
+model_type: llm
+format: chat_completions
+tools:
+  custom_tools: true
+  tool_call_parser: hermes     # 响应：把写进文本的调用救回来
+  tool_call_renderer: hermes   # 请求：把历史调用渲染成文本
+```
 
 ### 声明批处理接口 { #batch-declaration }
 

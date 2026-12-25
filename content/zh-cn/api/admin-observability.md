@@ -45,6 +45,8 @@ GET /admin/api/metrics?seconds=60
 | `avg_ms` | 平均延迟（毫秒）。 |
 | `errors` | 错误响应数（状态码 >= 400）。 |
 
+当 `server.prefix_cache` 启用时，快照还会携带 `prefix_cache`：进程生命周期计数 `hit`、`miss`、`skip`、`refused`、`error`、`evict`、`msgs_reused`、`bytes`、`sessions`、`max_bytes` 与 `idle_ttl_s`（不持久化）。见[运行时配置](../gateway/configuration-runtime/#prefix-cache)。
+
 ---
 
 ### 请求日志

@@ -19,11 +19,13 @@ The **Models** section is the model routing table: every configured model, the c
 
 ![Per-provider capability picker](/assets/en/gateway/images/admin-model-capabilities.png)
 
-Two actions are not in the table: **+ Add Model** in the header, and **Fetch from Provider**, which queries the upstream `/v1/models` endpoint, lists what it returns with checkboxes, and bulk-adds the selection with an optional name prefix. Its failure messages are diagnostic rather than generic:
+Two actions are not in the table: **+ Add Model** in the header, and **Fetch from Provider**, which asks the provider's transport for its model list — HTTP lanes query the upstream `/v1/models` endpoint, while an ACP lane reads the agent session's `model` config option — lists what it returns with checkboxes, and bulk-adds the selection with an optional name prefix. Its failure messages are diagnostic rather than generic:
 
 - **Connection refused** — the upstream service is not running, or a firewall blocks the connection
 - **Timeout** — the upstream host is not reachable from the gateway
 - **DNS failure** — the Base URL hostname does not resolve
+
+An ACP lane has no `/v1/models` URL: discovery opens a prompt-free throwaway session, reads its `model` option, closes the session, and caches a successful advertised list for five minutes. An unsigned-in agent makes the ACP lane answer `503`, which the admin route reports as an `error` with `needs_sign_in` guidance for the gateway host; an agent that advertises no model option or no values says so instead of inventing a list. See [Model discovery](../guide/providers/antigravity/#model-discovery).
 
 Renaming a model onto a name that already exists merges the providers instead of failing: the confirm dialog adds the new provider to `providers[]` rather than replacing the entry that already held the name. The merge is only offered when it can add a lane. One provider may serve several upstream models, so merging the same provider with a different `upstream_model` adds a second lane instead of being refused; only the exact same `(provider, upstream_model)` pair twice is refused, with `409`, leaving both models as they were — the panel shows the reason naming the lanes the target already uses.
 

@@ -71,6 +71,50 @@ The provider form is a right-side drawer with a sticky title, a tab bar and a st
 
 An API key field auto-detects comma-separated values and switches to a multi-entry list with one password row per key. **+ Add key** appends a row at any time; each row has an eye toggle and a copy button, and the footer offers view-all and copy-all for the whole comma-separated value. Masked keys on cards are never written back to the config file. The panes are static DOM: switching tabs, languages or providers never rebuilds the key rows or a pasted record.
 
+### Provider groups { #provider-groups }
+
+Provider groups bundle one account's several LLM channels on a single card.
+The card shows the group label, aggregate status (failed if any channel
+failed, disabled when every channel is off), credential source, channel count,
+capability badges, model count, and one row per channel. Each channel row has
+its status dot, the compiled id `<group>/<channel>` in its tooltip, a format or
+shim tag, its own enable switch, base URL, models path, model count, and
+**Test**, **Fetch Models**, **Edit** and **Remove** actions. Renaming a channel
+rewrites the model lanes that name it and shows the affected lanes before
+saving; removing a channel or a group reports the models and lanes it would
+delete or trim, and refuses or cascades according to the chosen `cascade`
+mode. The card footer holds **+ Add channel**, **Fetch all channels**, **Create shared
+alias** (one explicit model alias from models shared by two or more enabled
+channels) and **Remove account**.
+
+**Fetch all channels** opens a review dialog for the whole account:
+
+- It requests every enabled channel in parallel through
+  `GET /admin/api/config/provider-groups/<group>/channels/<channel>/models?model_type=llm`.
+  Disabled channels are marked skipped and not requested.
+- One status row per channel shows fetching, fetched with its model count,
+  failed with the channel's error, or skipped. A failed channel stays visible
+  and its models are excluded from the merge.
+- Successful catalogues merge into one row per model id, each row listing its
+  channel lanes (`channel → upstream model`). Every row starts selected with
+  the model id as its alias and `text`/`tools` capabilities; unselect rows or
+  edit aliases before applying. An empty selection, a blank alias or two
+  selected rows with the same alias disable **Apply Changes** and say why.
+- **Apply Changes** posts only the selected rows to
+  `POST /admin/api/config/provider-groups/<group>/models/apply`. If any channel
+  failed, the dialog first asks to confirm applying the successful subset.
+- The server validates every model row and channel before the first write.
+  Existing models and lanes are preserved; an already-configured
+  `(channel, upstream_model)` lane is skipped rather than rewritten, disabled
+  channels and non-chat model targets are refused, and a request whose lanes
+  all already exist returns `409` with nothing changed. The response reports
+  `added`, `skipped`, `created_models` and `models`.
+- Nothing is written while fetching or reviewing. The per-channel **Fetch
+  Models**, manual model edits and the shared-alias workflow remain available.
+
+The `provider_groups` config shape and the worked Argo and ALCF examples are on
+[LLM providers](configuration.md#provider-groups).
+
 ### Credential sources
 
 The **Auth** pane opens on the source the entry actually uses, derived from the loader's own precedence: a `token_command` written into the entry outranks the shim, then the shim's command, then its `auth.py`, then a static key. Four cards offer the sources, and only the ones the loader can honour are shown:
@@ -151,11 +195,13 @@ The **Models** section is the model routing table: every configured model, the c
 
 ![Per-provider capability picker](images/admin-model-capabilities.png)
 
-Two actions are not in the table: **+ Add Model** in the header, and **Fetch from Provider**, which queries the upstream `/v1/models` endpoint, lists what it returns with checkboxes, and bulk-adds the selection with an optional name prefix. Its failure messages are diagnostic rather than generic:
+Two actions are not in the table: **+ Add Model** in the header, and **Fetch from Provider**, which asks the provider's transport for its model list — HTTP lanes query the upstream `/v1/models` endpoint, while an ACP lane reads the agent session's `model` config option — lists what it returns with checkboxes, and bulk-adds the selection with an optional name prefix. Its failure messages are diagnostic rather than generic:
 
 - **Connection refused** — the upstream service is not running, or a firewall blocks the connection
 - **Timeout** — the upstream host is not reachable from the gateway
 - **DNS failure** — the Base URL hostname does not resolve
+
+An ACP lane has no `/v1/models` URL: discovery opens a prompt-free throwaway session, reads its `model` option, closes the session, and caches a successful advertised list for five minutes. An unsigned-in agent makes the ACP lane answer `503`, which the admin route reports as an `error` with `needs_sign_in` guidance for the gateway host; an agent that advertises no model option or no values says so instead of inventing a list.
 
 Renaming a model onto a name that already exists merges the providers instead of failing: the confirm dialog adds the new provider to `providers[]` rather than replacing the entry that already held the name. The merge is only offered when it can add a lane. One provider may serve several upstream models, so merging the same provider with a different `upstream_model` adds a second lane instead of being refused; only the exact same `(provider, upstream_model)` pair twice is refused, with `409`, leaving both models as they were — the panel shows the reason naming the lanes the target already uses.
 

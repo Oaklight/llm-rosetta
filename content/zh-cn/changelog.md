@@ -8,6 +8,21 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [未发布]
 
+### 新增
+- **文本工具调用救援与请求侧渲染**（[#2060](https://github.com/Oaklight/llm-rosetta/issues/2060)、[#2233](https://github.com/Oaklight/llm-rosetta/pull/2233)、[#2235](https://github.com/Oaklight/llm-rosetta/pull/2235)、[#2236](https://github.com/Oaklight/llm-rosetta/pull/2236)、[#2238](https://github.com/Oaklight/llm-rosetta/pull/2238)、[#2239](https://github.com/Oaklight/llm-rosetta/pull/2239)、[#2241](https://github.com/Oaklight/llm-rosetta/pull/2241)、[#2245](https://github.com/Oaklight/llm-rosetta/pull/2245)、[#2246](https://github.com/Oaklight/llm-rosetta/pull/2246)）：shim 可以选择 `hermes`、`mistral`、`llama3_json`、`qwen3_xml`、`kimi_k2`、`xml_invoke` 和 `json_fence` 文本方言。响应侧的 `tools.tool_call_parser` 在该轮没有结构化调用时，救援完整、独占行且工具名已声明的调用；请求侧的 `tools.tool_call_renderer`（独立于解析器）把历史 assistant 工具调用和方言所需的工具结果渲染成 prompt 标记。主体与流式路径共用解析器和安全门禁；畸形、不完整、行内或未声明的标记保留为文本并产生转换警告；加载器和发布的 schema 拒绝未知方言 id。
+- **提供方分组全量获取**（[#2009](https://github.com/Oaklight/llm-rosetta/issues/2009)、[#2247](https://github.com/Oaklight/llm-rosetta/pull/2247)）：账号卡片可以并行获取每个已启用渠道的模型列表，显示每个渠道的成功或错误（失败渠道不参与合并但保持可见），把成功目录合并成可按渠道通道、可编辑别名和勾选状态审核的行，再通过 `POST /admin/api/config/provider-groups/<group>/models/apply` 仅应用审核后的子集。服务端在写入前校验所有行和渠道，保留已有模型和通道，跳过已存在的通道，拒绝已禁用的渠道，并在一无所改时返回 `409`；部分失败会先要求确认，绝不应用失败渠道。单渠道获取、手动编辑和显式共享别名流程保持不变。
+- **ACP 模型发现**（[#1604](https://github.com/Oaklight/llm-rosetta/issues/1604)、[#2249](https://github.com/Oaklight/llm-rosetta/pull/2249)、[#2253](https://github.com/Oaklight/llm-rosetta/pull/2253)）：ACP transport 通过提供方已有进程上的一次不带 prompt 的一次性会话来列出模型：读取会话的 `model` 配置选项（来自 `session/new` 以及已排队的完整 `config_option_update`），随后关闭会话，不进入对话台账，也不注册 MCP。成功公布过的列表按提供方缓存五分钟，键为本地、不含令牌的账号/套餐指纹；配置/账号变化、观察到的配置更新和进程被丢弃都会使缓存失效，失效前开始的进行中发现在结果返回给调用方时标记为 `stale`，不会写回缓存。缺少或为空的模型选项以及超时都会如实报告，管理面板的 Fetch Models 路由会呈现登录引导等通道提示。
+- **第二 ACP agent 契约**（[#1604](https://github.com/Oaklight/llm-rosetta/issues/1604)、[#2250](https://github.com/Oaklight/llm-rosetta/pull/2250)）：添加第二个 ACP agent 只需要一个 shim 树和 `connection.transport: acp` 加 `connection.acp_argv`，不需要改网关 Python。离线契约测试固定了必须与可选的 JSON-RPC 方法、`session/update` 处理、回环 MCP 客户端工具、进程/会话上限和失败映射。已知剩余限制已写入文档：`initialize` 尚无超时、登录文案对所有 agent 仍写 Antigravity、子进程 stderr 未排空。
+- **转换前缀缓存与回放未命中分类**（[#1274](https://github.com/Oaklight/llm-rosetta/issues/1274)、[#2199](https://github.com/Oaklight/llm-rosetta/pull/2199)、[#2206](https://github.com/Oaklight/llm-rosetta/pull/2206)、[#2212](https://github.com/Oaklight/llm-rosetta/pull/2212)、[#2248](https://github.com/Oaklight/llm-rosetta/pull/2248)）：按需开启的 `server.prefix_cache` 转换缓存（默认关闭）在逐字节校验后复用声明会话已转换的 Messages → Chat Completions 前缀，受 `max_bytes`（默认 64 MiB）与 `idle_ttl`（默认 1800 秒）约束，并在 `/admin/api/metrics` 的 `prefix_cache` 下暴露计数。回放工具现在把未命中分类为 `warm_up`、`seed`、`context_change`、`compaction`、`tool_change`、`metadata_change`、`history_rewrite` 或 `other`。已提交的证据覆盖合成负载与推导出的连续轮次；生产环境当时未开启该缓存，因此不声称线上命中率。
+
+### 修复
+- **Argo Gemini 工具调用 id**（[#2224](https://github.com/Oaklight/llm-rosetta/issues/2224)、[#2231](https://github.com/Oaklight/llm-rosetta/pull/2231)）：缩短超长 `call_g_` id 时把前缀改写为 `call_x_`，截断后的尾部不会再被当作 Gemini thought signature 回放；`call_g_1` 这类短 id 保持不变。
+- **Open Responses 推理项顺序**（[#2234](https://github.com/Oaklight/llm-rosetta/issues/2234)、[#2237](https://github.com/Oaklight/llm-rosetta/pull/2237)）：流式响应中的推理项会在下一个输出项开始前关闭，推理增量保留自己的 item id，使加密内容仍绑定到对应项。
+- **前缀缓存字节预算**（[#2229](https://github.com/Oaklight/llm-rosetta/pull/2229)）：大于 `max_bytes` 的游标不再被保留，会计为一次淘汰，该请求走普通完整转换。
+
+### 基础设施
+- **Claude CLI 验证**（[#2230](https://github.com/Oaklight/llm-rosetta/issues/2230)）：针对已部署的 0.14.4.dev2 镜像进行了一次受监控的九轮运行（五次 Sonnet、四次 Opus），HTTP/上游均为 200，无超时，也没有 Claude 返回的 503（首 token 延迟中位数 1.72 秒）。这是一次短期持续检查，不是长时间浸泡测试，也没有改动任何部署设置。
+
 ## v0.14.3 — 2026-12-24
 
 ### 新增

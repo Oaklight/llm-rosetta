@@ -50,6 +50,10 @@ GET /admin/api/config
     Literal API keys are masked (`sk-a***abcd`).  Environment variable
     placeholders like `${OPENAI_API_KEY}` are returned as-is.
 
+`provider_groups` carries the compiled group view (labels, channels, status,
+credential source, model count) without credential values; it is empty when the
+document declares no groups.
+
 ---
 
 ### Add / update provider
@@ -215,7 +219,9 @@ POST /admin/api/config/reload
 
 ### Fetch upstream models
 
-Query a provider's `/v1/models` endpoint to discover available models.
+Ask the provider's transport for its model catalogue. An HTTP lane queries the
+upstream `/v1/models` endpoint; an ACP lane opens a prompt-free session and
+reads the agent session's `model` config option, ignoring any listing URL.
 
 ```
 GET /admin/api/config/providers/<name>/models
@@ -232,6 +238,13 @@ GET /admin/api/config/providers/<name>/models
 ```
 
 **Errors**: 404 (provider not found), 502 (upstream connection or HTTP error).
+
+An ACP lane caches a successful advertised list for five minutes and reports
+lane-specific failures in `error` with optional `needs_sign_in` and `code`
+(`discovery_timeout`, `agent_start_failed`, `agent_refused_session`,
+`model_option_missing`, `model_option_empty` or `discovery_failed`). A
+discovery timeout or a missing/empty `model` option is an error, not an empty
+list.
 
 ---
 
@@ -262,6 +275,75 @@ POST /admin/api/config/models
   "models": {"my/gpt-6.2-sol": "openai", "my/gpt-6.2-sol": "openai"}
 }
 ```
+
+---
+
+### Provider groups
+
+Provider-group routes edit the grouped document, never the compiled
+`<group>/<channel>` runtime entries. The group and channel are separate path
+parameters because a compiled id contains `/`. All routes require the
+`providers` admin permission.
+
+| Method and path | Purpose |
+|-----------------|---------|
+| `PUT /admin/api/config/provider-groups/<group>` | Create or update group settings (`label`, `logo`, `logo_dark`, `models_path`); other keys are kept. |
+| `DELETE /admin/api/config/provider-groups/<group>?cascade=refuse\|trim\|delete` | Remove a group, refusing or cascading lanes that name it. |
+| `PUT /admin/api/config/provider-groups/<group>/channels/<channel>` | Create or update a channel; `rename_from` rewrites lanes and returns `renamed_lanes`. |
+| `DELETE /admin/api/config/provider-groups/<group>/channels/<channel>` | Remove a channel; the refusal reports the affected `impact`. |
+| `POST /admin/api/config/provider-groups/<group>/channels/<channel>/toggle` | Enable or disable one channel; body `{"enabled": bool}` sets it, empty body flips it. |
+| `GET /admin/api/config/provider-groups/<group>/channels/<channel>/impact` | Return the model lanes a channel removal or rename touches. |
+| `GET /admin/api/config/provider-groups/<group>/channels/<channel>/models` | Fetch one channel's model list through the shared transport path. |
+| `POST /admin/api/config/provider-groups/<group>/channels/<channel>/test` | Probe one channel's base URL and endpoints. |
+| `POST /admin/api/config/provider-groups/<group>/models/apply` | Apply an operator-reviewed merged catalogue; see below. |
+| `POST /admin/api/config/provider-groups/<group>/alias` | Add explicitly listed lanes to one model alias (`model`, `lanes`, optional `capabilities`); existing lanes are skipped and nothing added returns `409`. |
+| `GET /admin/api/config/provider-groups/presets` | List vendor group presets declared by installed shim trees. |
+| `POST /admin/api/config/provider-groups/presets/<vendor>/register` | Register one vendor preset as a group or a single provider. |
+
+**Apply a merged catalogue.**
+
+```
+POST /admin/api/config/provider-groups/<group>/models/apply
+```
+
+**Request body**
+
+```json
+{
+  "models": [
+    {
+      "name": "claude-sonnet",
+      "lanes": [{"channel": "claude", "upstream_model": "claude-sonnet-4-5"}],
+      "capabilities": ["text", "tools"]
+    }
+  ]
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `models` | `array` | Yes | Non-empty list of selected rows. |
+| `models[].name` | `string` | Yes | Alias name (unique within the request). |
+| `models[].lanes` | `array` | Yes | Non-empty list of `{channel, upstream_model}` lanes; the same channel may not appear twice with the same upstream model. |
+| `models[].capabilities` | `string[]` | No | Capabilities for a new model; existing model settings are preserved. |
+
+**Response**
+
+```json
+{
+  "ok": true,
+  "group": "argo",
+  "added": [{"model": "claude-sonnet", "channel": "claude", "upstream_model": "claude-sonnet-4-5"}],
+  "skipped": [],
+  "created_models": ["claude-sonnet"],
+  "models": ["claude-sonnet"]
+}
+```
+
+Every row and channel is validated before the first write. Unknown channels or
+models return `404`; a disabled channel returns `409`; a non-chat model target
+or malformed row returns `400`; a request whose requested lanes are all already
+configured returns `409` with `added: []` and the `skipped` lanes.
 
 ---
 

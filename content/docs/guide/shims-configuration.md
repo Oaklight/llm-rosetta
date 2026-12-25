@@ -102,6 +102,8 @@ Beyond reasoning, shims can declare provider-level capability flags that control
 | `tools.custom_tools` | `bool` | `False` | Whether the provider's API natively accepts `{type: "custom"}` tool definitions. When `False`, custom tools are downgraded to function wrappers with a synthesized JSON schema. |
 | `hoist_system_messages` | `bool` | `True` | Rewrite mid-conversation system/developer messages as user-role `[System: ...]` envelopes to preserve prompt cache prefix stability. |
 | `tools.multimodal_result` | `bool \| None` | `None` | Whether the provider supports multimodal content (images, files) in tool results natively. `None` defers to the converter's class-level default. `True` forces native pass-through; `False` forces dual-encoding (text fallback + synthetic user message). |
+| `tools.tool_call_parser` | `string \| None` | `None` | Response-side text tool-call rescue dialect (`hermes`, `mistral`, `llama3_json`, `qwen3_xml`, `kimi_k2`, `xml_invoke`, `json_fence`). Runs only when the request declared tools and the turn carries no structured call; an unknown value is refused at load. |
+| `tools.tool_call_renderer` | `string \| None` | `None` | Request-side renderer dialect for historical tool calls (and dialect-specific tool results). Same ids as `tools.tool_call_parser` and independent of it; an unknown value is refused at load. |
 
 Example in `provider.yaml`:
 
@@ -117,6 +119,77 @@ hoist_system_messages: true
 
 These flags are injected into `ConversionContext.options` at conversion time, so converters can query them without knowing which shim is active.
 
+### Text tool-call rescue and rendering { #tool-call-dialects }
+
+Some chat templates have no structured tool-call field: the model writes the
+call into its text. A shim can opt into reading that text back on the response
+leg with `tools.tool_call_parser`, and independently opt into writing history
+in the same dialect on the request leg with `tools.tool_call_renderer`. The
+loader and published schema refuse any dialect id not in this table:
+
+| Dialect | Wire shape | Tool-result markup on the request leg |
+|---------|------------|---------------------------------------|
+| `hermes` | `tool_call` JSON line | `<tool_response>` user message |
+| `mistral` | `TOOL_CALLS` JSON array line | `[TOOL_RESULTS]` user message |
+| `llama3_json` | `python_tag` JSON line | left as an ordinary `role: "tool"` message |
+| `qwen3_xml` | Qwen3 XML function block | `<tool_response>` user message |
+| `kimi_k2` | Kimi K2 tool-calls section | `## Return of NAME` user message |
+| `xml_invoke` | XML invoke block | `<function_results>` user message |
+| `json_fence` | fenced JSON object | left as an ordinary `role: "tool"` message |
+
+Exact shapes for one call `get_weather` with `{"city": "Paris"}`:
+
+```text
+hermes      <tool_call>{"name": "get_weather", "arguments": {"city": "Paris"}}</tool_call>
+mistral     [TOOL_CALLS][{"name": "get_weather", "arguments": {"city": "Paris"}}]
+llama3_json <|python_tag|>{"name": "get_weather", "arguments": {"city": "Paris"}}
+qwen3_xml   <tool_call><function=get_weather><parameter=city>Paris</parameter></function></tool_call>
+kimi_k2     <|tool_calls_section_begin|><|tool_call_begin|>functions.get_weather:0<|tool_call_argument_begin|>{"city": "Paris"}<|tool_call_end|><|tool_calls_section_end|>
+xml_invoke  <function_calls><invoke name="get_weather"><parameter name="city">Paris</parameter></invoke></function_calls>
+json_fence  ```json
+            {"name": "get_weather", "arguments": {"city": "Paris"}}
+            ```
+```
+
+Both legs share these rules:
+
+- **Opt-in per shim and independent.** `tool_call_parser` only affects response
+  reading; `tool_call_renderer` only affects the request IR. Declaring one does
+  not enable the other, and neither is inferred from a model name.
+- **Response gates.** Rescue runs only when the request declared tools, the
+  turn has no structured call, the marker occupies a line or block of its own,
+  the call is complete, and the tool name is one the request declared. Prose
+  mentioning a marker, inline examples, partial markers and undeclared names
+  stay text; a detected marker that cannot be parsed is reported as a
+  conversion warning. A rescued call gets a deterministic `rescued_<digest>`
+  id. Body and streaming paths share the parser; the line-aware stream buffer
+  reassembles a marker split across chunks.
+- **Request rules.** Rendering runs after target tool-name mapping, so the
+  markup names the tools the request declares. It is copy-on-write: the input
+  IR is not mutated, and tool definitions, the system instruction, non-tool
+  text and provider metadata are left exactly as they were. Historical calls
+  are appended to the assistant text as line-isolated markup. For a dialect
+  with a text result container, each tool result becomes a `user` message at
+  the result's position; `llama3_json` and `json_fence` leave tool results as
+  ordinary `role: "tool"` messages.
+- **Round-trip limits.** JSON arguments round-trip exactly for every dialect
+  except the two XML ones: `qwen3_xml` and `xml_invoke` carry parameter values
+  as text, so non-string arguments are stringified and come back as strings,
+  and a value containing `</parameter>` cannot be recovered by the
+  line-isolated parser. Malformed or ambiguous blocks stay text.
+- **Unknown ids are refused.** `ProviderShim` validation and the YAML loader
+  reject an unknown `tool_call_parser` or `tool_call_renderer`; a shim that
+  omits both leaves request and response unchanged.
+
+```yaml
+name: my-provider
+model_type: llm
+format: chat_completions
+tools:
+  custom_tools: true
+  tool_call_parser: hermes     # response: rescue calls written into text
+  tool_call_renderer: hermes   # request: render historical calls as text
+```
 
 ### Declaring a batch surface { #batch-declaration }
 

@@ -19,11 +19,13 @@ title: "管理模型"
 
 ![按提供方选择能力](/assets/zh-cn/gateway/images/admin-model-capabilities.png)
 
-不在表内的操作有两个：标题栏的 **+ Add Model**，以及 **Fetch from Provider** —— 它查询上游 `/v1/models`，带复选框列出返回结果，按可选前缀批量添加。失败信息是可操作的诊断结论，而不是笼统报错：
+不在表内的操作有两个：标题栏的 **+ Add Model**，以及 **Fetch from Provider** —— 它向提供方的 transport 请求模型列表：HTTP 通道查询上游 `/v1/models`，ACP 通道则读取 agent 会话的 `model` 配置选项；带复选框列出返回结果，按可选前缀批量添加。失败信息是可操作的诊断结论，而不是笼统报错：
 
 - **连接被拒绝** —— 上游服务未运行，或防火墙拦截了连接
 - **超时** —— 从网关无法访问上游主机
 - **DNS 解析失败** —— Base URL 的主机名解析不出来
+
+ACP 通道没有 `/v1/models` URL：发现过程打开一次不带 prompt 的一次性会话，读取其 `model` 选项，关闭会话，并把成功公布过的列表缓存五分钟。未登录时 ACP 通道会返回 `503`，管理路由把它报告为带网关主机 `needs_sign_in` 引导的 `error`；agent 没有公布 `model` 选项或没有值时，会如实说明，而不是编造列表。见[模型发现](../guide/providers/antigravity/#model-discovery)。
 
 把模型重命名为已存在的名称时会合并提供方，而不是失败：确认框会把新提供方加入 `providers[]`，而不是覆盖原本持有该名称的条目。只有确实能加入车道时才会提示合并。同一提供方可以服务多个上游模型，因此把该提供方以不同的 `upstream_model` 合并进来会追加一条车道，而不是被拒绝；只有完全相同的 `(provider, upstream_model)` 对出现两次才以 `409` 拒绝，两个模型保持原样 —— 面板给出的原因会列出目标已在使用的车道。
 

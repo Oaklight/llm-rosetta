@@ -27,6 +27,8 @@ The **shim layer** bridges this gap. A shim is a lightweight identity card that 
   [Reasoning Configuration](shims-configuration/#reasoning-configuration)
   <a id="capability-flags"></a>
   [Capability Flags](shims-configuration/#capability-flags)
+  <a id="tool-call-dialects"></a>
+  [Text tool-call rescue and rendering](shims-configuration/#tool-call-dialects)
   <a id="request-constraints"></a>
   [Request Constraints](shims-configuration/#request-constraints)
 - [Transforms](shims-transforms/)
