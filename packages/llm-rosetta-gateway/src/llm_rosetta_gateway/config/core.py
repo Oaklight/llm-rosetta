@@ -308,6 +308,8 @@ class GatewayConfig:
     model_upstream_names: Any
     model_url_templates: Any
     open_on_no_keys: bool
+    default_chat_model: str | None
+    default_embeddings_model: str | None
     extension_install: bool
     prefix_cache_settings: Any
     prefix_cache: Any

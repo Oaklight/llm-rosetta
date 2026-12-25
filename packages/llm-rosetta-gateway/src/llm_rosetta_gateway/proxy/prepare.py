@@ -95,7 +95,15 @@ def detect_stream_request(source_provider: ProviderType, body: dict[str, Any]) -
 
 
 #: The Gemini lane's model path segment: ``/v1beta/models/<model>:verb``.
-_MODEL_IN_PATH = re.compile(r"/v1(?:beta)?/models/([^/:]+)")
+_MODEL_IN_PATH = re.compile(r"^/v1(?:beta)?/models/([^:]+)")
+
+
+def google_model_name(resource: str) -> str:
+    """Remove one optional Google model resource prefix from a route parameter."""
+    for prefix in ("publishers/google/models/", "models/"):
+        if resource.startswith(prefix):
+            return resource[len(prefix) :]
+    return resource
 
 
 def extract_model(
@@ -122,7 +130,7 @@ def extract_model(
     if source_provider == "google_generate":
         match = _MODEL_IN_PATH.search(path)
         if match:
-            return match.group(1)
+            return google_model_name(match.group(1))
     model = body.get("model")
     return model if isinstance(model, str) else None
 

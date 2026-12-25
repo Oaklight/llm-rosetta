@@ -31,7 +31,13 @@
       "pair": "chat_completions->google_generate",
       "case": "refusal_with_words",
       "field": "refusal",
-      "reason": "a refusal that rides only on the finish event has no content block to carry it, so the target dialect writes the words nowhere and the return leg reads a turn without them"
+      "reason": "Google has no refusal part, so its text part preserves the words but not the refusal field"
+    },
+    {
+      "pair": "chat_completions->google_generate",
+      "case": "refusal_with_words",
+      "field": "text",
+      "reason": "the refusal words return as ordinary text from the terminal Google chunk"
     },
     {
       "pair": "chat_completions->google_interactions",
@@ -193,7 +199,13 @@
       "pair": "messages->google_generate",
       "case": "refusal_with_words",
       "field": "refusal",
-      "reason": "a refusal that rides only on the finish event has no content block to carry it, so the target dialect writes the words nowhere and the return leg reads a turn without them"
+      "reason": "Google has no refusal part, so its text part preserves the words but not the refusal field"
+    },
+    {
+      "pair": "messages->google_generate",
+      "case": "refusal_with_words",
+      "field": "text",
+      "reason": "the refusal words return as ordinary text from the terminal Google chunk"
     },
     {
       "pair": "messages->google_interactions",
