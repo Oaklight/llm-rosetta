@@ -13,6 +13,7 @@ from .stream_context import (
     ContentPartState,
     MessageItemState,
     OpenResponsesStreamContext,
+    ReasoningItemState,
 )
 from ._mixin_host import OpenResponsesMixinHost
 from . import mcp_items, tool_search_items
@@ -576,43 +577,51 @@ class OpenResponsesStreamFinishMixin(OpenResponsesMixinHost):
         self,
         context: OpenResponsesStreamContext,
         results: list[dict[str, Any]],
+        *,
+        keep_open: str = "",
     ) -> None:
-        """Emit reasoning lifecycle done events, one set per item."""
+        """Emit done events for every reasoning item not yet closed."""
         for item in context._reasoning_items:
-            accumulated = item.accumulated_text
-            results.append(
-                {
-                    "type": ResponsesEventType.REASONING_SUMMARY_TEXT_DONE,
-                    "item_id": item.item_id,
-                    "output_index": item.output_index,
-                    "summary_index": 0,
-                    "text": accumulated,
-                }
-            )
-            results.append(
-                {
-                    "type": ResponsesEventType.REASONING_SUMMARY_PART_DONE,
-                    "item_id": item.item_id,
-                    "output_index": item.output_index,
-                    "summary_index": 0,
-                    "part": {"type": "summary_text", "text": accumulated},
-                }
-            )
-            reasoning_item: dict[str, Any] = {
-                "id": item.item_id,
-                "type": "reasoning",
-                "summary": [{"type": "summary_text", "text": accumulated}],
-                "status": "completed",
-            }
-            if item.encrypted_content:
-                reasoning_item["encrypted_content"] = item.encrypted_content
-            results.append(
-                {
-                    "type": ResponsesEventType.OUTPUT_ITEM_DONE,
-                    "output_index": item.output_index,
-                    "item": reasoning_item,
-                }
-            )
+            if item.output_item_done_emitted or item.item_id == keep_open:
+                continue
+            results.extend(self._close_reasoning_item_events(item))
+
+    @staticmethod
+    def _close_reasoning_item_events(
+        item: ReasoningItemState,
+    ) -> list[dict[str, Any]]:
+        """Emit the events that end one reasoning item, once."""
+        item.output_item_done_emitted = True
+        accumulated = item.accumulated_text
+        reasoning_item: dict[str, Any] = {
+            "id": item.item_id,
+            "type": "reasoning",
+            "summary": [{"type": "summary_text", "text": accumulated}],
+            "status": "completed",
+        }
+        if item.encrypted_content:
+            reasoning_item["encrypted_content"] = item.encrypted_content
+        return [
+            {
+                "type": ResponsesEventType.REASONING_SUMMARY_TEXT_DONE,
+                "item_id": item.item_id,
+                "output_index": item.output_index,
+                "summary_index": 0,
+                "text": accumulated,
+            },
+            {
+                "type": ResponsesEventType.REASONING_SUMMARY_PART_DONE,
+                "item_id": item.item_id,
+                "output_index": item.output_index,
+                "summary_index": 0,
+                "part": {"type": "summary_text", "text": accumulated},
+            },
+            {
+                "type": ResponsesEventType.OUTPUT_ITEM_DONE,
+                "output_index": item.output_index,
+                "item": reasoning_item,
+            },
+        ]
 
     def _emit_text_done_events(
         self,

@@ -227,13 +227,14 @@ class OpenResponsesStreamFromMixin(OpenResponsesMixinHost):
             type="reasoning_delta",
             reasoning=chunk.get("delta", ""),
         )
-        if (
-            isinstance(context, OpenResponsesStreamContext)
-            and context._inbound_reasoning_item_id
-        ):
-            event["provider_metadata"] = {
-                "responses_reasoning_id": context._inbound_reasoning_item_id,
-            }
+        if isinstance(context, OpenResponsesStreamContext):
+            item_id = chunk.get("item_id", "")
+            if not isinstance(item_id, str) or not item_id:
+                item_id = context._inbound_reasoning_item_id
+            if item_id:
+                event["provider_metadata"] = {
+                    "responses_reasoning_id": item_id,
+                }
         events.append(event)
 
     def _handle_p_refusal_delta_to_ir(

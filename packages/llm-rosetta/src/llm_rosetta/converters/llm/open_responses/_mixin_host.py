@@ -70,6 +70,14 @@ if TYPE_CHECKING:
             self, item: MessageItemState
         ) -> list[dict[str, Any]]: ...
 
+        def _emit_reasoning_done_events(
+            self,
+            context: OpenResponsesStreamContext,
+            results: list[dict[str, Any]],
+            *,
+            keep_open: str = "",
+        ) -> None: ...
+
         @staticmethod
         def _build_stream_function_call_item(
             context: OpenResponsesStreamContext | None,

@@ -1015,6 +1015,153 @@ class TestForcedResponsesStreamPipeline:
         ] == [(item_id, blob) for item_id, _, blob in self.BLOCKS]
         assert len({event["output_index"] for event in done}) == len(self.BLOCKS)
 
+    def test_each_reasoning_item_closes_before_the_next_one_opens(self):
+        events = self._run(self._multi_reasoning_chunks(self.BLOCKS))
+        added = [
+            position
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.added"
+            and event["item"]["type"] == "reasoning"
+        ]
+        done = [
+            position
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.done"
+            and event["item"]["type"] == "reasoning"
+        ]
+
+        assert len(added) == len(done) == len(self.BLOCKS)
+        for previous_done, next_added in zip(done, added[1:]):
+            assert previous_done < next_added
+        for event_type in (
+            "response.reasoning_summary_text.done",
+            "response.reasoning_summary_part.done",
+            "response.output_item.done",
+        ):
+            matching = [
+                event
+                for event in events
+                if event["type"] == event_type
+                and (
+                    event_type != "response.output_item.done"
+                    or event["item"]["type"] == "reasoning"
+                )
+            ]
+            assert len(matching) == len(self.BLOCKS)
+
+    def test_message_item_closes_reasoning_before_it_opens(self):
+        chunks = self._reasoning_chunks("rs_real", "think", "enc_real")[:-1]
+        reasoning_item = chunks[-1]["item"]
+        message_item = {
+            "id": "msg_real",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "answer"}],
+        }
+        chunks += [
+            {
+                "type": "response.output_item.added",
+                "output_index": 1,
+                "item": {**message_item, "status": "in_progress", "content": []},
+            },
+            {
+                "type": "response.content_part.added",
+                "item_id": "msg_real",
+                "output_index": 1,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": ""},
+            },
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_real",
+                "output_index": 1,
+                "content_index": 0,
+                "delta": "answer",
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 1,
+                "item": message_item,
+            },
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_source",
+                    "model": "gpt-test",
+                    "created_at": 1_700_000_000,
+                    "status": "completed",
+                    "output": [reasoning_item, message_item],
+                },
+            },
+        ]
+
+        events = self._run(chunks)
+        message_added = next(
+            position
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.added"
+            and event["item"]["type"] == "message"
+        )
+        reasoning_done = [
+            position
+            for position, event in enumerate(events)
+            if event["type"]
+            in {
+                "response.reasoning_summary_text.done",
+                "response.reasoning_summary_part.done",
+                "response.output_item.done",
+            }
+            and event.get("item_id", event.get("item", {}).get("id")) == "rs_real"
+        ]
+
+        assert len(reasoning_done) == 3
+        assert max(reasoning_done) < message_added
+
+    def test_late_encrypted_content_reaches_completed_without_a_second_done(self):
+        chunks = self._multi_reasoning_chunks(self.BLOCKS[:2])
+        first_done = chunks.pop(6)
+        second_added = next(
+            position
+            for position, chunk in enumerate(chunks)
+            if chunk["type"] == "response.output_item.added"
+            and chunk["item"]["id"] == "rs_second"
+        )
+        chunks.insert(second_added + 1, first_done)
+
+        events = self._run(chunks)
+        done = [
+            event
+            for event in events
+            if event["type"] == "response.output_item.done"
+            and event["item"]["type"] == "reasoning"
+        ]
+        completed = next(
+            event for event in events if event["type"] == "response.completed"
+        )
+        relayed = [
+            item
+            for item in completed["response"]["output"]
+            if item["type"] == "reasoning"
+        ]
+
+        assert len(done) == 2
+        assert [
+            (event["item"]["id"], event["item"].get("encrypted_content"))
+            for event in done
+        ] == [
+            ("rs_first", "enc_first"),
+            ("rs_second", "enc_second"),
+        ]
+        assert [event["item"]["summary"][0]["text"] for event in done] == [
+            "step one",
+            "step two",
+        ]
+        assert [(item["id"], item.get("encrypted_content")) for item in relayed] == [
+            ("rs_first", "enc_first"),
+            ("rs_second", "enc_second"),
+        ]
+
     def test_reasoning_interleaved_with_tool_calls_keeps_emission_order(self):
         """Each reasoning item must stay in front of the call it produced.
 
@@ -1122,6 +1269,73 @@ class TestForcedResponsesStreamPipeline:
             ("function_call", "fc_call_one"),
             ("reasoning", "rs_two"),
             ("function_call", "fc_call_two"),
+        ]
+
+
+class TestChatReasoningItemSplits:
+    def test_reasoning_text_reasoning_opens_and_closes_two_items(self):
+        pipeline = ConversionPipeline("open_responses", "chat_completions")
+        pipeline.convert_request(
+            {
+                "model": "gpt-test",
+                "stream": True,
+                "messages": [{"role": "user", "content": "go"}],
+            }
+        )
+        processor = pipeline.create_stream_processor()
+        chunks = []
+        for delta, finish_reason in (
+            ({"reasoning_content": "first"}, None),
+            ({"content": "answer"}, None),
+            ({"reasoning_content": "second"}, None),
+            ({}, "stop"),
+        ):
+            chunks.append(
+                {
+                    "id": "chat_1",
+                    "object": "chat.completion.chunk",
+                    "created": 1,
+                    "model": "gpt-test",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": delta,
+                            "finish_reason": finish_reason,
+                        }
+                    ],
+                }
+            )
+
+        events = [event for chunk in chunks for event in processor.process_chunk(chunk)]
+        events.extend(processor.process_chunk(None))
+        added = [
+            (position, event["item"]["id"])
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.added"
+            and event["item"]["type"] == "reasoning"
+        ]
+        done = [
+            (position, event["item"]["id"])
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.done"
+            and event["item"]["type"] == "reasoning"
+        ]
+
+        assert len(added) == len(done) == 2
+        assert added[0][1] != added[1][1]
+        assert [item_id for _, item_id in added] == [item_id for _, item_id in done]
+        assert done[0][0] < added[1][0]
+        completed = next(
+            event for event in events if event["type"] == "response.completed"
+        )
+        reasoning = [
+            item
+            for item in completed["response"]["output"]
+            if item["type"] == "reasoning"
+        ]
+        assert [item["summary"][0]["text"] for item in reasoning] == [
+            "first",
+            "second",
         ]
 
 
@@ -2733,6 +2947,35 @@ class TestReasoningStreamingLifecycle:
         assert "output_index" in d
         assert d["summary_index"] == 0
         assert d["delta"] == "step 1"
+
+    def test_function_call_closes_reasoning_before_it_opens(self):
+        events = self._run_stream(
+            [
+                {"type": "stream_start", "response_id": "resp_1", "model": "m"},
+                {"type": "reasoning_delta", "reasoning": "step 1"},
+                {
+                    "type": "tool_call_start",
+                    "tool_call_id": "call_1",
+                    "tool_name": "shell",
+                },
+                {"type": "finish", "finish_reason": {"reason": "tool_calls"}},
+            ]
+        )
+        call_added = next(
+            position
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.added"
+            and event["item"]["type"] == "function_call"
+        )
+        reasoning_done = [
+            position
+            for position, event in enumerate(events)
+            if event["type"] == "response.output_item.done"
+            and event["item"]["type"] == "reasoning"
+        ]
+
+        assert len(reasoning_done) == 1
+        assert reasoning_done[0] < call_added
 
     def test_reasoning_done_events_at_finish(self):
         events = self._run_stream(
