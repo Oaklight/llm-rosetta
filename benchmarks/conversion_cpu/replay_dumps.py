@@ -5,6 +5,10 @@ one record per line with ``ts``, ``src``, ``tgt``, ``sess`` and ``blob`` (the
 base64 of the zlib-compressed JSON body, as ``dump_bodies.data`` stores it).
 The bodies are private: this tool prints and writes aggregates only
 (counts, sizes, timings, output digests), never a body, id or text.
+Miss diagnostics record reason labels, changed field names and counts.  The
+``metadata_change`` label concerns top-level request metadata; this in-process
+harness has no provider-metadata resolver, so resolver-backed gateway misses
+need separate instrumentation.
 
 Modes
 -----
@@ -142,6 +146,117 @@ def expand_turns(recs: list[dict[str, Any]], turns: int) -> list[dict[str, Any]]
     return out
 
 
+def _changed_context_fields(
+    previous: dict[str, Any] | None, current: dict[str, Any]
+) -> tuple[str, ...]:
+    """Names of non-message fields that differ between two recorded bodies."""
+    if previous is None:
+        return ()
+    return tuple(
+        sorted(
+            k
+            for k in set(previous) | set(current)
+            if k != "messages" and previous.get(k) != current.get(k)
+        )
+    )
+
+
+def _history_rewrite(
+    previous: dict[str, Any] | None,
+    current: dict[str, Any],
+    covered: int,
+) -> str | None:
+    """Describe a rewrite inside the cursor's covered history, without content."""
+    if previous is None or covered <= 0:
+        return None
+    before = previous.get("messages")
+    after = current.get("messages")
+    if not isinstance(before, list) or not isinstance(after, list):
+        return None
+    # Only the stored keys participate in reuse.  Changes in the uncached tail
+    # are normal growth and must not be called a history rewrite.
+    stop = min(covered, len(before), len(after))
+    first = next(
+        (i for i in range(stop) if before[i] != after[i]),
+        None,
+    )
+    if first is None:
+        if len(after) < covered:
+            return f"covered history truncated to {len(after)} messages"
+        return None
+    if first == 0:
+        return f"history reset at message 0 ({covered} covered messages)"
+    return f"history changed at message {first} within {covered} covered messages"
+
+
+def _has_compaction_edit(body: dict[str, Any]) -> bool:
+    """Whether the current request explicitly declares a compaction edit."""
+    management = body.get("context_management")
+    if not isinstance(management, dict):
+        return False
+    edits = management.get("edits")
+    return isinstance(edits, list) and any(
+        isinstance(edit, dict) and str(edit.get("type", "")).startswith("compact_")
+        for edit in edits
+    )
+
+
+def classify_miss(
+    *,
+    cursor_present: bool,
+    cursor_seeded: bool,
+    context_changed: bool,
+    cursor_body: dict[str, Any] | None,
+    body: dict[str, Any],
+    matched: int,
+    reusable: int,
+    covered: int,
+    evicted: bool = False,
+) -> tuple[str, str]:
+    """Classify a miss from the cursor state and the recorded request transition.
+
+    The returned detail contains counts and field names only.  In particular, a
+    shortened or edited history is called ``history_rewrite`` unless the current
+    body explicitly declares compaction; the harness does not guess that every
+    reset is compaction.  ``matched`` and ``reusable`` are message counts from
+    the same cursor inspection that preceded the cached conversion.
+    """
+    # A fingerprint belongs to the request that created the cursor.  The
+    # immediately previous request may already have missed and installed a new
+    # cursor, so comparing only with it can attribute the wrong field change.
+    fields = _changed_context_fields(cursor_body, body)
+    field_detail = (
+        ", ".join(fields) if fields else "no fields changed since cursor creation"
+    )
+    if not cursor_present:
+        if evicted:
+            return "other", "cursor was evicted or expired before this request"
+        return "warm_up", "first cached request for this declared session"
+    if context_changed and "tools" in fields:
+        return "tool_change", f"tool definition changed; context fields: {field_detail}"
+    if context_changed and "metadata" in fields:
+        return (
+            "metadata_change",
+            f"request metadata changed; context fields: {field_detail}",
+        )
+    if context_changed:
+        if "context_management" in fields and _has_compaction_edit(body):
+            return "compaction", "current request declares a compaction edit"
+        return "context_change", f"context fingerprint changed; {field_detail}"
+    rewrite = _history_rewrite(cursor_body, body, covered)
+    if rewrite is not None:
+        return "history_rewrite", rewrite
+    if not cursor_seeded:
+        return (
+            "seed",
+            f"key chain only; matched {matched} messages, no converted prefix yet",
+        )
+    return (
+        "other",
+        f"no reusable prefix (matched {matched}, reusable {reusable}); {field_detail}",
+    )
+
+
 def load(path: str, replayable: bool = False, expand: int = 0) -> list[dict[str, Any]]:
     """Records sorted by ``ts`` with the decoded raw body bytes in ``raw``.
 
@@ -227,14 +342,112 @@ def profile(recs: list[dict[str, Any]]) -> None:
 # -------------------------------------------------------------------- run
 
 
+def _miss_diagnostics(
+    prefix_cache: Any,
+    cache: Any,
+    session: str | None,
+    body: dict[str, Any],
+    extra: bytes,
+    cursor_raw: dict[str, bytes],
+    error: str | None,
+    outcome: str | None,
+) -> dict[str, Any]:
+    """Inspect one miss after timing; return aggregate labels and counts only."""
+    observation = cache.before.get(session)
+    cur = observation["cursor"] if observation else None
+    messages = body.get("messages", [])
+    keys = [prefix_cache.message_key(m) for m in messages]
+    fp = prefix_cache.context_fingerprint(body, extra)
+    matched = prefix_cache._chain_match(cur.keys, keys) if cur is not None else 0
+    reusable = (
+        prefix_cache._usable_prefix(cur, keys, None)[0]
+        if cur is not None and cur.out is not None
+        else 0
+    )
+    cursor_body = json.loads(cursor_raw[session]) if session in cursor_raw else None
+    if error is not None:
+        reason, detail = "other", f"conversion error: {error}"
+    elif session is None:
+        reason, detail = "other", "no declared session id"
+    elif outcome is not None:
+        reason, detail = "other", f"cache declined the request: {outcome}"
+    elif len(messages) < prefix_cache.MIN_HISTORY:
+        reason, detail = "other", "history is below the cache threshold"
+    else:
+        reason, detail = classify_miss(
+            cursor_present=cur is not None,
+            cursor_seeded=cur is not None and cur.out is not None,
+            context_changed=cur is not None and cur.fp != fp,
+            cursor_body=cursor_body,
+            body=body,
+            matched=matched,
+            reusable=reusable,
+            covered=len(cur.keys) if cur is not None else 0,
+            evicted=bool(observation and observation["evicted"]),
+        )
+    return {
+        "miss_reason": reason,
+        "miss_detail": detail,
+        "miss_context_fields": list(_changed_context_fields(cursor_body, body)),
+        "miss_matched": matched,
+        "miss_reusable": reusable,
+    }
+
+
+def _cache_observer(prefix_cache: Any) -> type[Any]:
+    """Build the diagnostic store after the variant-specific imports."""
+
+    class _ObservedCache(prefix_cache.PrefixCache):
+        """Retain the exact cursor returned by each get, without another get."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.before: dict[str, dict[str, Any]] = {}
+            self.installed: set[str] = set()
+            self.seen: set[str] = set()
+
+        def get(self, session: str) -> Any:
+            evictions = self.stats["evict"]
+            cur = super().get(session)
+            self.before[session] = {
+                "cursor": cur,
+                "evicted": self.stats["evict"] > evictions
+                or (cur is None and session in self.seen),
+            }
+            self.seen.add(session)
+            return cur
+
+        def put(self, session: str, cur: Any) -> None:
+            super().put(session, cur)
+            if self._cursors.get(session) is cur:
+                self.installed.add(session)
+
+    return _ObservedCache
+
+
+def _counter_delta(before: dict[str, int], after: dict[str, int]) -> str | None:
+    """The cache exit counter advanced by one request, if any."""
+    return next(
+        (name for name in ("skip", "refused") if after[name] > before[name]),
+        None,
+    )
+
+
 def run_variant(recs: list[dict[str, Any]], variant: str, out_path: str) -> None:
     from llm_rosetta import ConversionPipeline
     from llm_rosetta.pipeline import prefix_cache
 
-    cache = prefix_cache.PrefixCache()
+    cache = (
+        _cache_observer(prefix_cache)()
+        if variant == "s3"
+        else prefix_cache.PrefixCache()
+    )
     rows = []
+    cursor_raw: dict[str, bytes] = {}
+    session_turns: Counter = Counter()
+    session_numbers: dict[str, int] = {}
     base_rss = rss_mb()
-    for r in recs:
+    for request_ordinal, r in enumerate(recs):
         src, tgt, sess = r["src"], r["fmt"], r["sess"]
         raw = r["raw"]
         use_s3 = variant == "s3" and src == "messages" and tgt == "chat_completions"
@@ -242,7 +455,14 @@ def run_variant(recs: list[dict[str, Any]], variant: str, out_path: str) -> None
         info: dict[str, Any] = {}
         err = None
         digest = ""
+        body: dict[str, Any] = {}
         loads = read = write = dumps = 0.0
+        replay_turn = session_turns[sess]
+        counters_before = dict(cache.stats)
+        if use_s3:
+            session_turns[sess] += 1
+            if sess not in session_numbers:
+                session_numbers[sess] = len(session_numbers) + 1
         gc.disable()
         t0 = time.process_time()
         try:
@@ -284,27 +504,51 @@ def run_variant(recs: list[dict[str, Any]], variant: str, out_path: str) -> None
         gc.enable()
         gc.collect()
         ml = msg_list(body) if err is None else []
-        rows.append(
-            {
-                "idx": r["idx"],
-                "pair": pair,
-                "sess": (r["sess"] or "-")[:6],
-                "bytes": len(raw),
-                "n_msgs": len(ml),
-                "cpu_ms": (t_end - t0) * 1e3,
-                "loads_ms": loads * 1e3,
-                "conv_ms": conv_total * 1e3,
-                "read_ms": read * 1e3,
-                "write_ms": write * 1e3,
-                "dumps_ms": dumps * 1e3,
-                "digest": digest,
-                "err": err,
-                "s3_eligible": use_s3,
-                "hit": bool(info.get("hit")),
-                "reused": info.get("reused", 0),
-                "segments": info.get("segments", 0),
-            }
-        )
+        row = {
+            "idx": r["idx"],
+            "request_ordinal": request_ordinal,
+            "pair": pair,
+            "sess": (r["sess"] or "-")[:6],
+            "bytes": len(raw),
+            "n_msgs": len(ml),
+            "cpu_ms": (t_end - t0) * 1e3,
+            "loads_ms": loads * 1e3,
+            "conv_ms": conv_total * 1e3,
+            "read_ms": read * 1e3,
+            "write_ms": write * 1e3,
+            "dumps_ms": dumps * 1e3,
+            "digest": digest,
+            "err": err,
+            "s3_eligible": use_s3,
+            "hit": bool(info.get("hit")),
+            "reused": info.get("reused", 0),
+            "segments": info.get("segments", 0),
+        }
+        declined = _counter_delta(counters_before, cache.stats)
+        if use_s3:
+            if sess is not None:
+                row["replay_turn"] = replay_turn
+                row["session_ordinal"] = session_numbers[sess]
+            if not info.get("hit"):
+                # Deliberately after t_end: diagnostics do not inflate timings.
+                row.update(
+                    _miss_diagnostics(
+                        prefix_cache,
+                        cache,
+                        sess,
+                        body,
+                        tgt.encode(),
+                        cursor_raw,
+                        err,
+                        declined,
+                    )
+                )
+            # Only now may the body installed by this request replace the
+            # cursor-creation body used above for the current miss attribution.
+            if sess is not None and sess in cache.installed:
+                cursor_raw[sess] = raw
+                cache.installed.remove(sess)
+        rows.append(row)
     meta = {
         "variant": variant,
         "rss_base_mb": round(base_rss),
@@ -452,6 +696,17 @@ def _vs_master(rows: list[dict], masterm: dict[int, float]) -> str:
     return f"{len(rows)} requests, CPU {(a / b - 1) * 100:+.1f}% vs master"
 
 
+def _request_phases(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Split eligible rows into each session's first two and later requests."""
+    positions: Counter = Counter()
+    initial, later = [], []
+    for row in rows:
+        session = row.get("session_ordinal")
+        positions[session] += 1
+        (initial if positions[session] <= 2 else later).append(row)
+    return initial, later
+
+
 def _s3_report(runs: dict) -> None:
     meta, rows = runs["s3"][0]
     el = [r for r in rows if r["s3_eligible"]]
@@ -471,8 +726,17 @@ def _s3_report(runs: dict) -> None:
     )
     print(f"  RSS base/end MB {meta['rss_base_mb']}/{meta['rss_end_mb']}")
     print(f"  hits: {_vs_master(hits, masterm)}")
+    misses = [r for r in big if not r["hit"]]
+    print(f"  >=128 msgs without reuse: {_vs_master(misses, masterm)}")
+    reasons = Counter(r.get("miss_reason", "unclassified") for r in misses)
+    print(f"  miss reasons: {dict(sorted(reasons.items()))}")
+    initial, later = _request_phases(big)
+    initial_misses = [r for r in initial if not r["hit"]]
+    later_misses = [r for r in later if not r["hit"]]
+    later_reasons = Counter(r.get("miss_reason", "unclassified") for r in later_misses)
     print(
-        f"  >=128 msgs without reuse: {_vs_master([r for r in big if not r['hit']], masterm)}"
+        f"  first two eligible requests per session: {len(initial_misses)} misses; "
+        f"later: {len(later_misses)} {dict(sorted(later_reasons.items()))}"
     )
 
 
