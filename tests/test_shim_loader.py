@@ -572,9 +572,16 @@ class TestLoadProviders:
             "name: mistral\nformat: chat_completions\nmodel_type: llm\n"
             "tools:\n  tool_call_parser: mistral\n"
         )
+        llama3 = tmp_path / "llama3"
+        llama3.mkdir()
+        (llama3 / "provider.yaml").write_text(
+            "name: llama3\nformat: chat_completions\nmodel_type: llm\n"
+            "tools:\n  tool_call_parser: llama3_json\n"
+        )
         shims = {s.name: s for s in load_providers_from_dir(tmp_path)}
         assert shims["hermes"].tools.tool_call_parser == "hermes"
         assert shims["mistral"].tools.tool_call_parser == "mistral"
+        assert shims["llama3"].tools.tool_call_parser == "llama3_json"
         assert shims["plain"].tools.tool_call_parser is None
 
     @pytest.mark.parametrize("value", ["hermes-extra", "", 3])

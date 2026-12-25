@@ -47,8 +47,10 @@ from llm_rosetta.ir.passes import (
 )
 from llm_rosetta.ir.passes.tool_call_rescue import (
     HermesStreamRescuer,
+    Llama3StreamRescuer,
     MistralStreamRescuer,
     rescue_hermes_text,
+    rescue_llama3_text,
     rescue_mistral_text,
 )
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
@@ -105,7 +107,9 @@ class ResponseState:
     mcp_expanded: frozenset[str] = frozenset()
     rescue_dialect: str | None = None
     request_tools: tuple[dict[str, Any], ...] = ()
-    rescue_stream: HermesStreamRescuer | MistralStreamRescuer | None = None
+    rescue_stream: (
+        HermesStreamRescuer | MistralStreamRescuer | Llama3StreamRescuer | None
+    ) = None
     rescue_active: bool = False
 
 
@@ -158,11 +162,16 @@ def _restore_mcp(ir_response: dict[str, Any], state: ResponseState) -> None:
 
 def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
     """Turn a declared text dialect into tool-call parts on the body path."""
-    if state.rescue_dialect not in ("hermes", "mistral") or not state.request_tools:
+    if (
+        state.rescue_dialect not in ("hermes", "mistral", "llama3_json")
+        or not state.request_tools
+    ):
         return
-    rescue = (
-        rescue_hermes_text if state.rescue_dialect == "hermes" else rescue_mistral_text
-    )
+    rescue = {
+        "hermes": rescue_hermes_text,
+        "mistral": rescue_mistral_text,
+        "llama3_json": rescue_llama3_text,
+    }[state.rescue_dialect]
     for choice in ir_response.get("choices") or []:
         message = choice.get("message") if isinstance(choice, dict) else None
         if not isinstance(message, dict):
@@ -207,14 +216,17 @@ def _rescue_events(
     events: list[dict[str, Any]], state: ResponseState
 ) -> list[dict[str, Any]]:
     """Run the stateful text-dialect parser over one chunk's IR events."""
-    if state.rescue_dialect not in ("hermes", "mistral") or not state.request_tools:
+    if (
+        state.rescue_dialect not in ("hermes", "mistral", "llama3_json")
+        or not state.request_tools
+    ):
         return events
     if state.rescue_stream is None:
-        cls = (
-            HermesStreamRescuer
-            if state.rescue_dialect == "hermes"
-            else MistralStreamRescuer
-        )
+        cls = {
+            "hermes": HermesStreamRescuer,
+            "mistral": MistralStreamRescuer,
+            "llama3_json": Llama3StreamRescuer,
+        }[state.rescue_dialect]
         state.rescue_stream = cls(list(state.request_tools))
     out: list[dict[str, Any]] = []
     for event in events:
