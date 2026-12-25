@@ -5,8 +5,8 @@ call into its text.  This module holds the Hermes dialect
 (``<tool_call>{"name": ..., "arguments": {...}}</tool_call>``), the Mistral
 dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), the Llama 3
 dialect (``<|python_tag|>{"name": ..., "arguments": {...}}``), the Qwen3
-XML dialect (``<tool_call><function=NAME>...</function></tool_call>``), and
-the safety gates around them.
+XML dialect (``<tool_call><function=NAME>...</function></tool_call>``), the
+Kimi K2 section dialect, and the safety gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
 name was declared by the request, and the assistant turn did not already carry
@@ -752,6 +752,225 @@ def rescue_qwen3_text(
     if already_has_call or not _declared_names(tools):
         return RescueResult(text)
     rescuer = Qwen3StreamRescuer(tools)
+    events = rescuer.push(text) + rescuer.finish()
+    surviving = "".join(
+        event["text"] for event in events if event["type"] == "text_delta"
+    )
+    calls: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "tool_call_start":
+            calls.append(
+                {
+                    "type": "tool_call",
+                    "tool_call_id": event["tool_call_id"],
+                    "tool_name": event["tool_name"],
+                    "tool_input": {},
+                    "tool_type": "function",
+                }
+            )
+        elif event["type"] == "tool_call_delta":
+            calls[-1]["tool_input"] = json.loads(event["arguments_delta"])
+    return RescueResult(surviving, calls)
+
+
+_KIMI_SECTION_BEGIN = "<|tool_calls_section_begin|>"
+_KIMI_SECTION_END = "<|tool_calls_section_end|>"
+_KIMI_CALL_BEGIN = "<|tool_call_begin|>"
+_KIMI_ARGUMENT_BEGIN = "<|tool_call_argument_begin|>"
+_KIMI_CALL_END = "<|tool_call_end|>"
+_KIMI_MARKERS = (
+    _KIMI_SECTION_BEGIN,
+    _KIMI_SECTION_END,
+    _KIMI_CALL_BEGIN,
+    _KIMI_ARGUMENT_BEGIN,
+    _KIMI_CALL_END,
+)
+_KIMI_HEADER = re.compile(r"functions\.(.+):([0-9]+)")
+
+
+def _kimi_marker_detected(text: str) -> bool:
+    if any(marker in text for marker in _KIMI_MARKERS):
+        return True
+    return any(
+        len(text) - start >= 2
+        and any(marker.startswith(text[start:]) for marker in _KIMI_MARKERS)
+        for start, char in enumerate(text)
+        if char == "<"
+    )
+
+
+def _kimi_partial_marker_suffix(text: str) -> int:
+    maximum = min(len(text), max(map(len, _KIMI_MARKERS)) - 1)
+    for length in range(maximum, 0, -1):
+        suffix = text[-length:]
+        if any(
+            marker != suffix and marker.startswith(suffix) for marker in _KIMI_MARKERS
+        ):
+            return length
+    return 0
+
+
+def _parse_kimi_section(
+    block: str, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    raw = block[
+        block.index(_KIMI_SECTION_BEGIN) + len(_KIMI_SECTION_BEGIN) : block.rindex(
+            _KIMI_SECTION_END
+        )
+    ]
+    calls: list[dict[str, Any]] = []
+    position = 0
+    while position < len(raw):
+        while position < len(raw) and raw[position].isspace():
+            position += 1
+        if position == len(raw):
+            break
+        if not raw.startswith(_KIMI_CALL_BEGIN, position):
+            return None
+        header_start = position + len(_KIMI_CALL_BEGIN)
+        argument_marker = raw.find(_KIMI_ARGUMENT_BEGIN, header_start)
+        if argument_marker < 0:
+            return None
+        header = raw[header_start:argument_marker].strip()
+        match = _KIMI_HEADER.fullmatch(header)
+        if match is None:
+            return None
+        name = match.group(1)
+        arguments_start = argument_marker + len(_KIMI_ARGUMENT_BEGIN)
+        call_end = raw.find(_KIMI_CALL_END, arguments_start)
+        if call_end < 0:
+            return None
+        try:
+            arguments = json.loads(raw[arguments_start:call_end])
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(arguments, dict):
+            return None
+        call = _parse_call(
+            json.dumps({"name": name, "arguments": arguments}),
+            declared,
+            occurrence + len(calls),
+        )
+        if call is None:
+            return None
+        calls.append(call)
+        position = call_end + len(_KIMI_CALL_END)
+    return calls or None
+
+
+@dataclass
+class KimiK2StreamRescuer:
+    """Incremental parser for standalone Kimi K2 tool-call sections."""
+
+    tools: list[dict[str, Any]] | None
+    already_has_call: bool = False
+    _buffer: str = ""
+    _candidate: bool = False
+    _call_count: int = 0
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        """Consume one text fragment and return the events it releases."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        return self._parse(final=False)
+
+    def finish(self) -> list[dict[str, Any]]:
+        """Release a final complete section, or all incomplete marker text."""
+        if self.already_has_call or not _declared_names(self.tools):
+            return self.abort()
+        return self._parse(final=True)
+
+    def abort(self) -> list[dict[str, Any]]:
+        """Release buffered text verbatim when a structured call takes over."""
+        if not self._buffer:
+            return []
+        out = [_text_event(self._buffer)]
+        self._buffer = ""
+        self._candidate = False
+        return out
+
+    def _parse(self, *, final: bool) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        while self._buffer:
+            if self._candidate:
+                status = self._parse_section(final=final)
+                if status == "wait":
+                    break
+                events.extend(status)
+                continue
+            marker = self._buffer.find(_KIMI_SECTION_BEGIN)
+            if marker < 0:
+                hold = 0 if final else _kimi_partial_marker_suffix(self._buffer)
+                end = len(self._buffer) - hold
+                if end:
+                    text, self._buffer = self._buffer[:end], self._buffer[end:]
+                    if _kimi_marker_detected(text):
+                        _report_unparsed("Kimi K2")
+                    events.append(_text_event(text))
+                if final and self._buffer:
+                    text, self._buffer = self._buffer, ""
+                    if _kimi_marker_detected(text):
+                        _report_unparsed("Kimi K2")
+                    events.append(_text_event(text))
+                break
+            line_start = self._buffer.rfind("\n", 0, marker) + 1
+            prefix = self._buffer[line_start:marker]
+            if prefix.strip(" \t\r"):
+                end = marker + len(_KIMI_SECTION_BEGIN)
+                text, self._buffer = self._buffer[:end], self._buffer[end:]
+                _report_unparsed("Kimi K2")
+                events.append(_text_event(text))
+                continue
+            if line_start:
+                events.append(_text_event(self._buffer[:line_start]))
+                self._buffer = self._buffer[line_start:]
+            self._candidate = True
+        return events
+
+    def _parse_section(self, *, final: bool) -> Literal["wait"] | list[dict[str, Any]]:
+        close = self._buffer.find(_KIMI_SECTION_END, len(_KIMI_SECTION_BEGIN))
+        if close < 0:
+            if not final:
+                return "wait"
+            return self._invalid_section()
+        close_end = close + len(_KIMI_SECTION_END)
+        newline = self._buffer.find("\n", close_end)
+        if newline < 0 and not final:
+            return "wait"
+        block_end = len(self._buffer) if newline < 0 else newline + 1
+        if self._buffer[close_end:block_end].strip(" \t\r\n"):
+            return self._invalid_section(block_end)
+        block, self._buffer = self._buffer[:block_end], self._buffer[block_end:]
+        self._candidate = False
+        calls = _parse_kimi_section(
+            block, _declared_names(self.tools), self._call_count
+        )
+        if calls is None:
+            _report_unparsed("Kimi K2")
+            return [_text_event(block)]
+        self._call_count += len(calls)
+        return [event for call in calls for event in _call_events(call)]
+
+    def _invalid_section(self, end: int | None = None) -> list[dict[str, Any]]:
+        if end is None:
+            end = len(self._buffer)
+        block, self._buffer = self._buffer[:end], self._buffer[end:]
+        self._candidate = False
+        _report_unparsed("Kimi K2")
+        return [_text_event(block)]
+
+
+def rescue_kimi_k2_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete Kimi K2 calls from standalone assistant-text sections."""
+    if already_has_call or not _declared_names(tools):
+        return RescueResult(text)
+    rescuer = KimiK2StreamRescuer(tools)
     events = rescuer.push(text) + rescuer.finish()
     surviving = "".join(
         event["text"] for event in events if event["type"] == "text_delta"

@@ -47,10 +47,12 @@ from llm_rosetta.ir.passes import (
 )
 from llm_rosetta.ir.passes.tool_call_rescue import (
     HermesStreamRescuer,
+    KimiK2StreamRescuer,
     Llama3StreamRescuer,
     MistralStreamRescuer,
     Qwen3StreamRescuer,
     rescue_hermes_text,
+    rescue_kimi_k2_text,
     rescue_llama3_text,
     rescue_mistral_text,
     rescue_qwen3_text,
@@ -111,6 +113,7 @@ class ResponseState:
     request_tools: tuple[dict[str, Any], ...] = ()
     rescue_stream: (
         HermesStreamRescuer
+        | KimiK2StreamRescuer
         | MistralStreamRescuer
         | Llama3StreamRescuer
         | Qwen3StreamRescuer
@@ -169,12 +172,20 @@ def _restore_mcp(ir_response: dict[str, Any], state: ResponseState) -> None:
 def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
     """Turn a declared text dialect into tool-call parts on the body path."""
     if (
-        state.rescue_dialect not in ("hermes", "mistral", "llama3_json", "qwen3_xml")
+        state.rescue_dialect
+        not in (
+            "hermes",
+            "mistral",
+            "llama3_json",
+            "qwen3_xml",
+            "kimi_k2",
+        )
         or not state.request_tools
     ):
         return
     rescue = {
         "hermes": rescue_hermes_text,
+        "kimi_k2": rescue_kimi_k2_text,
         "mistral": rescue_mistral_text,
         "llama3_json": rescue_llama3_text,
         "qwen3_xml": rescue_qwen3_text,
@@ -224,13 +235,21 @@ def _rescue_events(
 ) -> list[dict[str, Any]]:
     """Run the stateful text-dialect parser over one chunk's IR events."""
     if (
-        state.rescue_dialect not in ("hermes", "mistral", "llama3_json", "qwen3_xml")
+        state.rescue_dialect
+        not in (
+            "hermes",
+            "mistral",
+            "llama3_json",
+            "qwen3_xml",
+            "kimi_k2",
+        )
         or not state.request_tools
     ):
         return events
     if state.rescue_stream is None:
         cls = {
             "hermes": HermesStreamRescuer,
+            "kimi_k2": KimiK2StreamRescuer,
             "mistral": MistralStreamRescuer,
             "llama3_json": Llama3StreamRescuer,
             "qwen3_xml": Qwen3StreamRescuer,
