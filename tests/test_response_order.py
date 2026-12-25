@@ -142,7 +142,16 @@ class TestMistralRescueStage:
             "<tool_call>\n<function=read>\n<parameter=path>\nx\n"
             "</parameter>\n</function>\n</tool_call>\n"
         )
+        kimi = (
+            "<|tool_calls_section_begin|>\n"
+            "<|tool_call_begin|>functions.read:0<|tool_call_argument_begin|>"
+            '{"path":"x"}<|tool_call_end|>\n'
+            "<|tool_calls_section_end|>"
+        )
         for dialect, text, rescued in (
+            ("kimi_k2", kimi, True),
+            ("kimi_k2", hermes, False),
+            ("hermes", kimi, False),
             ("mistral", mistral, True),
             ("mistral", hermes, False),
             ("mistral", llama3, False),

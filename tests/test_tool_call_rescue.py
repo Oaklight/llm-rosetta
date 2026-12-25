@@ -108,6 +108,20 @@ class TestStreamRescue:
 
 
 class TestPipelineIntegration:
+    _block = staticmethod(_block)
+
+    @staticmethod
+    def _surviving_text():
+        return "I will read.\n\n"
+
+    @staticmethod
+    def _stream_chunks():
+        return [
+            "I will read.\n<tool_",
+            'call>{"name":"read","arguments":{"path":"x"}}</tool_',
+            "call>",
+        ]
+
     @staticmethod
     def _shim():
         from llm_rosetta.contracts.shim import ProviderShim, ToolsConfig
@@ -157,7 +171,7 @@ class TestPipelineIntegration:
                     "index": 0,
                     "message": {
                         "role": "assistant",
-                        "content": "I will read.\n" + _block(path="x"),
+                        "content": "I will read.\n" + self._block(path="x"),
                     },
                     "finish_reason": "stop",
                 }
@@ -168,7 +182,7 @@ class TestPipelineIntegration:
 
         content = out["content"]
         assert content[0]["type"] == "text"
-        assert content[0]["text"] == "I will read.\n\n"
+        assert content[0]["text"] == self._surviving_text()
         assert content[1]["type"] == "tool_use"
         assert content[1]["name"] == "read"
         assert content[1]["input"] == {"path": "x"}
@@ -193,7 +207,7 @@ class TestPipelineIntegration:
                     "index": 0,
                     "message": {
                         "role": "assistant",
-                        "content": _block("delete", path="x"),
+                        "content": self._block("delete", path="x"),
                     },
                     "finish_reason": "stop",
                 }
@@ -204,7 +218,7 @@ class TestPipelineIntegration:
 
         content = out["content"]
         assert content[0]["type"] == "text"
-        assert content[0]["text"] == _block("delete", path="x")
+        assert content[0]["text"] == self._block("delete", path="x")
 
     def test_stream_response_becomes_a_tool_use_block(self):
         from llm_rosetta import ConversionPipeline
@@ -226,40 +240,12 @@ class TestPipelineIntegration:
                 "choices": [
                     {
                         "index": 0,
-                        "delta": {
-                            "role": "assistant",
-                            "content": "I will read.\n<tool_",
-                        },
+                        "delta": {"content": fragment},
+                        **({"finish_reason": "stop"} if i == 2 else {}),
                     }
                 ],
-            },
-            {
-                "id": "x",
-                "object": "chat.completion.chunk",
-                "created": 1,
-                "model": "m",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {
-                            "content": 'call>{"name":"read","arguments":{"path":"x"}}</tool_'
-                        },
-                    }
-                ],
-            },
-            {
-                "id": "x",
-                "object": "chat.completion.chunk",
-                "created": 1,
-                "model": "m",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {"content": "call>"},
-                        "finish_reason": "stop",
-                    }
-                ],
-            },
+            }
+            for i, fragment in enumerate(self._stream_chunks())
         ]
 
         events = []
@@ -297,7 +283,7 @@ class TestPipelineIntegration:
             upstream_model="m",
         )
         pipeline.convert_request(self._request())
-        text = _block(path="x")
+        text = self._block(path="x")
         upstream = {
             "id": "x",
             "object": "chat.completion",
@@ -698,3 +684,166 @@ class TestQwen3StreamParity:
             {"type": "text_delta", "text": "a <tool_call>"}
         ]
         assert rescuer.finish() == []
+
+
+def _kimi_call(name="read", index=0, **arguments):
+    return (
+        f"<|tool_call_begin|>functions.{name}:{index}"
+        f"<|tool_call_argument_begin|>{json.dumps(arguments)}<|tool_call_end|>"
+    )
+
+
+def _kimi_section(*calls):
+    return (
+        "<|tool_calls_section_begin|>\n"
+        + "\n".join(calls)
+        + "\n<|tool_calls_section_end|>"
+    )
+
+
+def _kimi_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import KimiK2StreamRescuer
+
+    rescuer = KimiK2StreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+class TestKimiK2BodyRescue:
+    def test_multiple_calls_and_sections_leave_surrounding_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_kimi_k2_text
+
+        text = (
+            "before\n"
+            + _kimi_section(
+                _kimi_call(path="/tmp/x"), _kimi_call("grep", 1, pattern="y")
+            )
+            + "\nbetween\n"
+            + _kimi_section(_kimi_call("read", 2, path="/tmp/z"))
+            + "\nafter"
+        )
+        out = rescue_kimi_k2_text(text, TOOLS)
+        assert out.text == "before\nbetween\nafter"
+        assert [(call["tool_name"], call["tool_input"]) for call in out.calls] == [
+            ("read", {"path": "/tmp/x"}),
+            ("grep", {"pattern": "y"}),
+            ("read", {"path": "/tmp/z"}),
+        ]
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_kimi_k2_text
+
+        complete = _kimi_section(_kimi_call(path="x"))
+        examples = [
+            _kimi_section(_kimi_call("delete", path="x")),
+            _kimi_section(_kimi_call(path="x")[:-5]),
+            _kimi_section(_kimi_call(path="x").replace('{"path": "x"}', "[]")),
+            _kimi_section(),
+            _kimi_section(_kimi_call(path="x").replace("functions.read:0", "read")),
+            "use " + complete + " inline",
+            "<|tool_calls_section_begin|>\n<|tool_call_begin|>",
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_kimi_k2_text(text, TOOLS)
+            assert out.text == text and out.calls == [], text
+        assert rescue_kimi_k2_text(complete, []).text == complete
+        assert (
+            rescue_kimi_k2_text(complete, TOOLS, already_has_call=True).text == complete
+        )
+        assert losses and all("Kimi K2" in str(loss) for loss in losses)
+
+
+class TestKimiK2StreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_kimi_k2_text
+
+        examples = [
+            "before\n" + _kimi_section(_kimi_call(path="/tmp/x")) + "\nafter",
+            "before\n" + _kimi_section(_kimi_call(path="/tmp/x")),
+            _kimi_section(_kimi_call(path="/tmp/x")) + "\n",
+            _kimi_section(
+                _kimi_call(path="/tmp/x"),
+                _kimi_call("grep", 1, pattern="y", nested={"lines": [1, 2]}),
+            ),
+            _kimi_section(_kimi_call(path="a"))
+            + "\n"
+            + _kimi_section(_kimi_call("grep", 1, pattern="b")),
+            _kimi_section(_kimi_call("delete", path="x")),
+            "use " + _kimi_section(_kimi_call(path="x")) + " inline",
+            "<|tool_calls_section_begin|>\n<|tool_call_begin|>functions.read:0",
+            "before\n<|tool_calls_section_be",
+            _kimi_section(_kimi_call(path="x").replace('{"path": "x"}', "[]")),
+        ]
+        for text in examples:
+            body = rescue_kimi_k2_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _kimi_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_kimi_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_invalid_markers_report_a_loss_at_every_split(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+
+        examples = [
+            _kimi_section(_kimi_call("delete", path="x")),
+            "use " + _kimi_section(_kimi_call(path="x")) + " inline",
+            "before\n<|tool_calls_section_be",
+            "<|tool_calls_section_begin|>\n<|tool_call_begin|>",
+        ]
+        for text in examples:
+            for split in range(len(text) + 1):
+                losses = []
+                monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+                events = _kimi_stream([text[:split], text[split:]])
+                assert _mistral_stream_result(events)[0] == text
+                assert not [e for e in events if e["type"] == "tool_call_start"]
+                assert losses, (text, split)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import KimiK2StreamRescuer
+
+        rescuer = KimiK2StreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a <|tool_calls_section_begin|>") == [
+            {"type": "text_delta", "text": "a <|tool_calls_section_begin|>"}
+        ]
+        assert rescuer.finish() == []
+
+
+class TestKimiK2PipelineIntegration(TestPipelineIntegration):
+    @staticmethod
+    def _surviving_text():
+        return "I will read.\n"
+
+    _block = staticmethod(
+        lambda name="read", **args: _kimi_section(_kimi_call(name, **args))
+    )
+
+    @staticmethod
+    def _stream_chunks():
+        section = TestKimiK2PipelineIntegration._block(path="x")
+        return [section[:17], section[17:63], section[63:]]
+
+    @staticmethod
+    def _shim():
+        from dataclasses import replace
+
+        return replace(
+            TestPipelineIntegration._shim(),
+            tools=replace(
+                TestPipelineIntegration._shim().tools, tool_call_parser="kimi_k2"
+            ),
+        )
