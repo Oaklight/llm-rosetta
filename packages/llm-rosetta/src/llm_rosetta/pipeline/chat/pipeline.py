@@ -43,6 +43,7 @@ from llm_rosetta.contracts.resolver import (
     resolve_format,
     resolve_shim,
 )
+from llm_rosetta.ir.passes.tool_call_render import render_tool_calls
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
 from .errors import ConversionError
 from .introspection import PipelineIntrospection
@@ -314,6 +315,11 @@ class ConversionPipeline(PipelineIntrospection):
         )
         self._target_tool_call_parser = (
             resolved_target_for_prefix.tools.tool_call_parser
+            if resolved_target_for_prefix
+            else None
+        )
+        self._target_tool_call_renderer = (
+            resolved_target_for_prefix.tools.tool_call_renderer
             if resolved_target_for_prefix
             else None
         )
@@ -868,6 +874,13 @@ class ConversionPipeline(PipelineIntrospection):
 
         self._ir_request = ir_request
 
+        # Phase 2b: request-leg reverse prompt rendering.  A shim whose model
+        # writes tool calls into text declares the dialect here; its historical
+        # assistant tool calls (and dialect-required tool results) are written
+        # as text markup before the target converter sees the request.  The
+        # original IR stays untouched for response restoration and name maps.
+        render_request = self._render_tool_calls_for_target(ir_request)
+
         # A target that cannot state an ``allowed_tools`` restriction warns
         # from its own tool-choice writer, where the widening happens, so the
         # warning names the format and travels with the loss.
@@ -877,7 +890,7 @@ class ConversionPipeline(PipelineIntrospection):
         try:
             with recording_to(ctx.warnings):
                 target_body, _ = self._target_converter.request_to_provider(
-                    ir_request, context=ctx
+                    render_request, context=ctx
                 )
         except Exception as exc:
             raise ConversionError(
@@ -902,6 +915,14 @@ class ConversionPipeline(PipelineIntrospection):
             (time.perf_counter() - t_total) * 1000, 2
         )
         return target_body
+
+    def _render_tool_calls_for_target(
+        self, ir_request: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Apply the target shim's reverse prompt renderer, if declared."""
+        if self._target_tool_call_renderer is None:
+            return ir_request
+        return render_tool_calls(ir_request, self._target_tool_call_renderer)
 
     def _write_search_hits(
         self, ir_request: dict[str, Any], ctx: ConversionContext

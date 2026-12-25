@@ -29,7 +29,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable, Collection
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from llm_rosetta import retired_names
 from llm_rosetta.contracts.resolver import get_providers_dir_loader
@@ -83,6 +83,9 @@ ToolCallParser = Literal[
     "xml_invoke",
     "json_fence",
 ]
+
+#: A request-side renderer for the same text-dialect family.
+ToolCallRenderer = ToolCallParser
 
 
 @dataclass(frozen=True)
@@ -646,6 +649,27 @@ class ToolsConfig:
     text untouched.  A declared parser runs only when the request declared
     tools and the turn carries no structured call.
     """
+
+    tool_call_renderer: ToolCallRenderer | None = None
+    """The text dialect this provider expects historical tool calls in on the
+    request leg.  ``None`` (the default) leaves the request IR untouched.  A
+    declared renderer rewrites historical assistant tool-call parts (and, for
+    dialects whose markup defines it, tool results) into that dialect's text
+    markup before upstream conversion.  Independent of :attr:`tool_call_parser`
+    so response-only opt-ins do not silently alter requests.
+    """
+
+    def __post_init__(self) -> None:
+        """Refuse an unknown request-side renderer dialect."""
+        if (
+            self.tool_call_renderer is not None
+            and self.tool_call_renderer not in get_args(ToolCallRenderer)
+        ):
+            raise ValueError(
+                "tools.tool_call_renderer must be one of "
+                + ", ".join(repr(name) for name in get_args(ToolCallRenderer))
+                + f"; got {self.tool_call_renderer!r}"
+            )
 
 
 #: Constructor keywords an earlier release accepted, and what replaced each.

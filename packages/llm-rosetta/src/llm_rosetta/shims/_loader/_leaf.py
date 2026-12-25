@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 from llm_rosetta._vendor.yaml import load as yaml_load
 
@@ -18,6 +18,7 @@ from llm_rosetta.contracts.shim import (
     ReasoningCapability,
     SoftErrorPattern,
     ToolCallParser,
+    ToolCallRenderer,
     ToolsConfig,
     VendorManifest,
 )
@@ -127,6 +128,20 @@ def _tool_call_parser(value: Any, path: Path) -> ToolCallParser | None:
             f"got {value!r}"
         )
     return cast(ToolCallParser, value)
+
+
+def _tool_call_renderer(value: Any, path: Path) -> ToolCallRenderer | None:
+    """Read ``tools.tool_call_renderer``; an unknown dialect is refused."""
+    if value is None:
+        return None
+    valid = get_args(ToolCallRenderer)
+    if value not in valid:
+        raise ValueError(
+            f"{path}: tools.tool_call_renderer must be "
+            + ", ".join(repr(name) for name in valid)
+            + f"; got {value!r}"
+        )
+    return cast(ToolCallRenderer, value)
 
 
 def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
@@ -361,6 +376,9 @@ def _load_single_provider(
             intrinsic_tools=tuple(tools_raw.get("intrinsic_tools") or ()),
             tool_call_parser=_tool_call_parser(
                 tools_raw.get("tool_call_parser"), yaml_path
+            ),
+            tool_call_renderer=_tool_call_renderer(
+                tools_raw.get("tool_call_renderer"), yaml_path
             ),
         )
     else:
