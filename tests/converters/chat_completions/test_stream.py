@@ -26,6 +26,37 @@ class TestStreamResponseFromProvider:
     def setup_method(self):
         self.converter = ChatCompletionsConverter()
 
+    def test_error_frame_without_context(self):
+        """A stand-alone error must survive conversion without lifecycle events."""
+        error = {"code": "bad_response_status_code", "message": "Gateway timeout"}
+        assert self.converter.stream_response_from_provider({"error": error}) == [
+            {
+                "type": "finish",
+                "finish_reason": {"reason": "error"},
+                "provider_metadata": {"chat_completions_error": error},
+            }
+        ]
+
+    def test_error_after_partial_output(self):
+        """An error terminates the stream exactly once, even on an EOF flush."""
+        context = StreamContext()
+        self.converter.stream_response_from_provider(
+            {
+                "id": "chatcmpl-1",
+                "model": "test",
+                "choices": [{"index": 0, "delta": {"content": "partial"}}],
+            },
+            context,
+        )
+        events = self.converter.stream_response_from_provider(
+            {"error": {"message": "timeout"}}, context
+        )
+        assert [event["type"] for event in events] == ["finish", "stream_end"]
+        assert events[0]["type"] == "finish"
+        assert events[0]["finish_reason"]["reason"] == "error"
+        assert context.is_ended
+        assert self.converter.stream_response_from_provider(None, context) == []
+
     # --- Text delta ---
 
     def test_text_delta(self):
