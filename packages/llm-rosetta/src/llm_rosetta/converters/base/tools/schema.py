@@ -9,6 +9,7 @@ Used by all provider tool-definition converters to clean parameter schemas
 before sending them upstream.
 """
 
+import copy
 import json
 import math
 import re
@@ -44,6 +45,22 @@ UNSUPPORTED_SCHEMA_KEYS: set[str] = {
 
 # Keys that hold definition maps (consumed for $ref resolution, then removed).
 _DEFS_KEYS: set[str] = {"$defs", "definitions"}
+
+# Keywords whose value maps a caller-chosen name to a subschema (or, for
+# ``dependentRequired``, to a list of names).  Those names are data: a property
+# called ``ref`` or ``title`` must not be read as the keyword.
+_NAME_MAP_KEYS: frozenset[str] = frozenset(
+    {
+        "properties",
+        "patternProperties",
+        "dependentSchemas",
+        "dependentRequired",
+        "dependencies",
+    }
+)
+
+# Keywords whose value is instance data, not a schema, so it is kept as written.
+_LITERAL_KEYS: frozenset[str] = frozenset({"default", "enum", "const", "examples"})
 
 # Schema keywords whose value is a count — a non-negative integer.
 _INTEGER_CONSTRAINT_KEYWORDS: frozenset[str] = frozenset(
@@ -183,10 +200,18 @@ def normalize_numeric_constraints(
         result: dict[str, Any] = {}
         for key, value in schema.items():
             child_path = f"{path}.{key}" if path else key
+            if key in _LITERAL_KEYS:
+                result[key] = value
+                continue
             if _is_constraint_keyword(key):
                 value, read = _normalized_entry(key, value, child_path, issues)
                 changed = changed or read
-            child = normalize_numeric_constraints(value, path=child_path, issues=issues)
+            if key in _NAME_MAP_KEYS and isinstance(value, dict):
+                child = _normalized_name_map(value, child_path, issues)
+            else:
+                child = normalize_numeric_constraints(
+                    value, path=child_path, issues=issues
+                )
             if child is not value:
                 changed = True
             result[key] = child
@@ -203,6 +228,21 @@ def normalize_numeric_constraints(
             items.append(child)
         return items if changed else schema
     return schema
+
+
+def _normalized_name_map(
+    entries: dict[str, Any], path: str, issues: list[str] | None
+) -> dict[str, Any]:
+    """Apply :func:`normalize_numeric_constraints` to each value of a name map.
+
+    Returns *entries* itself when nothing needed reading.
+    """
+    result = {
+        name: normalize_numeric_constraints(value, path=f"{path}.{name}", issues=issues)
+        for name, value in entries.items()
+    }
+    changed = any(result[name] is not entries[name] for name in entries)
+    return result if changed else entries
 
 
 def _deep_merge_schema(base: dict[str, Any], overlay: dict[str, Any]) -> None:
@@ -383,7 +423,16 @@ def _sanitize_schema_impl(
     for key, value in schema.items():
         if key in strip_keys or key in _DEFS_KEYS or key == "$ref":
             continue
-        result[key] = _sanitize_value(value, defs, extra_strip_keys, _active_refs)
+        if key in _LITERAL_KEYS:
+            # Copied so the cached result shares nothing with the caller.
+            result[key] = copy.deepcopy(value)
+        elif key in _NAME_MAP_KEYS and isinstance(value, dict):
+            result[key] = {
+                name: _sanitize_value(sub, defs, extra_strip_keys, _active_refs)
+                for name, sub in value.items()
+            }
+        else:
+            result[key] = _sanitize_value(value, defs, extra_strip_keys, _active_refs)
 
     # Flatten combination keywords (anyOf/oneOf/allOf) into simple types.
     if result.keys() & {"anyOf", "oneOf", "allOf"}:
@@ -558,6 +607,18 @@ def _inject_null_type(result: dict[str, Any]) -> None:
                 break
 
 
+def _nullable_value(value: Any) -> Any:
+    """Apply :func:`_nullable_to_type_array` to one value of a schema node."""
+    if isinstance(value, dict):
+        return _nullable_to_type_array(value)
+    if isinstance(value, list):
+        return [
+            _nullable_to_type_array(item) if isinstance(item, dict) else item
+            for item in value
+        ]
+    return value
+
+
 def _nullable_to_type_array(schema: dict[str, Any]) -> dict[str, Any]:
     """Recursively convert ``"nullable": true`` to standard JSON Schema type arrays.
 
@@ -570,15 +631,12 @@ def _nullable_to_type_array(schema: dict[str, Any]) -> dict[str, Any]:
     for key, value in schema.items():
         if key == "nullable":
             continue
-        if isinstance(value, dict):
-            result[key] = _nullable_to_type_array(value)
-        elif isinstance(value, list):
-            result[key] = [
-                _nullable_to_type_array(item) if isinstance(item, dict) else item
-                for item in value
-            ]
+        if key in _LITERAL_KEYS:
+            result[key] = copy.deepcopy(value)
+        elif key in _NAME_MAP_KEYS and isinstance(value, dict):
+            result[key] = {name: _nullable_value(sub) for name, sub in value.items()}
         else:
-            result[key] = value
+            result[key] = _nullable_value(value)
 
     if schema.get("nullable") is True:
         _inject_null_type(result)
