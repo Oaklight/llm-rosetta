@@ -316,3 +316,152 @@ class TestPipelineIntegration:
 
         assert out["content"][0]["type"] == "text"
         assert out["content"][0]["text"] == text
+
+
+class TestMistralBodyRescue:
+    @staticmethod
+    def _block(*calls):
+        return "\n[TOOL_CALLS]" + json.dumps(list(calls)) + "\n"
+
+    def test_declared_calls_become_tool_calls_and_leave_text(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_mistral_text
+
+        block = self._block(
+            {"name": "read", "arguments": {"path": "x"}},
+            {"name": "grep", "arguments": {"pattern": "y"}},
+        )
+        out = rescue_mistral_text(f"I will look.{block}", TOOLS)
+        assert out.text == "I will look.\n"
+        assert [call["tool_name"] for call in out.calls] == ["read", "grep"]
+        assert out.calls[0]["tool_input"] == {"path": "x"}
+
+    def test_nested_array_arguments_and_split_json_lines(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_mistral_text
+
+        text = (
+            '[TOOL_CALLS][\n{"name":"read","arguments":{"path":"x","lines":[1,2]}}\n]\n'
+        )
+        # A call occupies one physical line, as on the streaming path.
+        assert rescue_mistral_text(text, TOOLS).calls == []
+        one_line = (
+            '[TOOL_CALLS][{"name":"read","arguments":{"path":"x","lines":[1,2]}}]\n'
+        )
+        out = rescue_mistral_text(one_line, TOOLS)
+        assert out.calls[0]["tool_input"]["lines"] == [1, 2]
+
+    def test_safety_gates_leave_text_and_report_a_loss(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_mistral_text
+
+        examples = [
+            self._block({"name": "delete", "arguments": {}}),
+            "[TOOL_CALLS][{]\n",
+            "[TOOL_CALLS][]\n",
+            '[TOOL_CALLS][{"name":"read","arguments":[]\n',
+            'Use [TOOL_CALLS][{"name":"read","arguments":{}}] inline\n',
+            "[TOOL_CALLS]",
+        ]
+        losses = []
+        monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+        for text in examples:
+            out = rescue_mistral_text(text, TOOLS)
+            assert out.text == text and out.calls == []
+        assert (
+            rescue_mistral_text(
+                self._block({"name": "read", "arguments": {}}), []
+            ).calls
+            == []
+        )
+        assert (
+            rescue_mistral_text(
+                self._block({"name": "read", "arguments": {}}),
+                TOOLS,
+                already_has_call=True,
+            ).calls
+            == []
+        )
+        assert losses and all("Mistral" in str(loss) for loss in losses)
+
+
+def _mistral_stream(chunks):
+    from llm_rosetta.ir.passes.tool_call_rescue import MistralStreamRescuer
+
+    rescuer = MistralStreamRescuer(TOOLS)
+    events = []
+    for chunk in chunks:
+        events.extend(rescuer.push(chunk))
+    events.extend(rescuer.finish())
+    return events
+
+
+def _mistral_stream_result(events):
+    text = "".join(e["text"] for e in events if e["type"] == "text_delta")
+    calls = [
+        (e["tool_name"], e["tool_call_id"])
+        for e in events
+        if e["type"] == "tool_call_start"
+    ]
+    arguments = [
+        json.loads(e["arguments_delta"])
+        for e in events
+        if e["type"] == "tool_call_delta"
+    ]
+    return text, calls, arguments
+
+
+class TestMistralStreamParity:
+    def test_every_split_point_agrees_with_the_body(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import rescue_mistral_text
+
+        examples = [
+            'before\n[TOOL_CALLS][{"name":"read","arguments":{"path":"x"}}]\nafter',
+            'before\n[TOOL_CALLS][{"name":"read","arguments":{"path":"x"}}]',
+            '[TOOL_CALLS][{"name":"read","arguments":{"path":"x"}}]\n',
+            'before\n[TOOL_CALLS][{"name":"delete","arguments":{}}]\nafter',
+            'before\n[TOOL_CALLS][{"name":"read","arguments":\nafter',
+            'use [TOOL_CALLS][{"name":"read","arguments":{}}] inline',
+            "before\n[TOOL_CAL",
+            'before\n[TOOL_CALLS][{"name":"read","arguments":{"path":"x","a":[1,2]}}]\nafter',
+        ]
+        for text in examples:
+            body = rescue_mistral_text(text, TOOLS)
+            expected = (
+                body.text,
+                [(call["tool_name"], call["tool_call_id"]) for call in body.calls],
+                [call["tool_input"] for call in body.calls],
+            )
+            for split in range(len(text) + 1):
+                actual = _mistral_stream_result(
+                    _mistral_stream([text[:split], text[split:]])
+                )
+                assert actual == expected, (text, split, actual, expected)
+            actual = _mistral_stream_result(_mistral_stream(list(text)))
+            assert actual == expected, (text, actual, expected)
+
+    def test_invalid_markers_report_a_loss_at_every_split(self, monkeypatch):
+        import llm_rosetta.ir.passes.tool_call_rescue as rescue_module
+
+        examples = [
+            'use [TOOL_CALLS][{"name":"read","arguments":{}}] inline',
+            '[TOOL_CALLS][{"name":"delete","arguments":{}}]\n',
+            "[TOOL_CALLS][{]\n",
+            "before\n[TOOL_CAL",
+            "before\n[TOOL_CAL\nafter",
+        ]
+        for text in examples:
+            for split in range(len(text) + 1):
+                losses = []
+                monkeypatch.setattr(rescue_module, "report_loss", losses.append)
+                events = _mistral_stream([text[:split], text[split:]])
+                assert _mistral_stream_result(events)[0] == text
+                assert not [e for e in events if e["type"] == "tool_call_start"]
+                assert losses, (text, split)
+
+    def test_a_structured_call_bypasses_the_stream_parser(self):
+        from llm_rosetta.ir.passes.tool_call_rescue import MistralStreamRescuer
+
+        rescuer = MistralStreamRescuer(TOOLS, already_has_call=True)
+        assert rescuer.push("a [TOOL_CALLS]") == [
+            {"type": "text_delta", "text": "a [TOOL_CALLS]"}
+        ]
+        assert rescuer.finish() == []

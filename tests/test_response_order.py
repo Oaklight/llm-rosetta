@@ -120,3 +120,40 @@ class TestTheStreamPath:
         # The body-only MCP stage was skipped, not emulated: no writer renders
         # an MCP call from a stream event, so the mark would be invisible.
         assert "tool_type" not in out[1]
+
+
+class TestMistralRescueStage:
+    @staticmethod
+    def _state(dialect: str) -> ResponseState:
+        state = _state()
+        state.rescue_dialect = dialect
+        state.request_tools = ({"name": "read"},)
+        return state
+
+    @staticmethod
+    def _response(text: str) -> dict[str, Any]:
+        return {"choices": [{"message": {"content": [{"type": "text", "text": text}]}}]}
+
+    def test_body_and_stream_choose_the_declared_dialect(self):
+        mistral = '[TOOL_CALLS][{"name":"read","arguments":{"path":"x"}}]\n'
+        hermes = '<tool_call>{"name":"read","arguments":{"path":"x"}}</tool_call>\n'
+        for dialect, text, rescued in (
+            ("mistral", mistral, True),
+            ("mistral", hermes, False),
+            ("hermes", hermes, True),
+            ("hermes", mistral, False),
+        ):
+            body = self._response(text)
+            apply_body_stages(body, self._state(dialect))
+            parts = body["choices"][0]["message"]["content"]
+            assert any(part["type"] == "tool_call" for part in parts) is rescued
+
+            state = self._state(dialect)
+            events = apply_event_stages([{"type": "text_delta", "text": text}], state)
+            from llm_rosetta.pipeline.chat.response_order import flush_rescue
+
+            events.extend(flush_rescue(state))
+            assert any(e["type"] == "tool_call_start" for e in events) is rescued
+            assert "".join(e["text"] for e in events if e["type"] == "text_delta") == (
+                "" if rescued else text
+            )

@@ -1,9 +1,10 @@
 """Rescue a tool call a model wrote into assistant text.
 
 Some chat templates have no structured tool-call field: the model writes the
-call into its text.  This module holds the format-agnostic Hermes dialect
-(``<tool_call>{"name": ..., "arguments": {...}}</tool_call>``) and the safety
-gates around it.
+call into its text.  This module holds the Hermes dialect
+(``<tool_call>{"name": ..., "arguments": {...}}</tool_call>``), the Mistral
+dialect (``[TOOL_CALLS][{"name": ..., "arguments": {...}}]``), and the safety
+gates around them.
 
 A call is rescued only when it is complete, occupies a line of its own, its
 name was declared by the request, and the assistant turn did not already carry
@@ -31,6 +32,7 @@ _COMPLETE = re.compile(
     re.M | re.S,
 )
 _LINE = re.compile(r"[ \t]*<tool_call>\s*(\{.*?\})\s*</tool_call>[ \t]*", re.S)
+_MISTRAL_OPEN = "[TOOL_CALLS]"
 
 
 @dataclass
@@ -79,9 +81,9 @@ def _parse_call(
     }
 
 
-def _report_unparsed() -> None:
+def _report_unparsed(dialect: str) -> None:
     report_loss(
-        "a Hermes tool-call marker was present but not a complete "
+        f"a {dialect} tool-call marker was present but not a complete "
         "call to a declared tool; it stayed text"
     )
 
@@ -111,7 +113,7 @@ def rescue_hermes_text(
     def replace(match: re.Match[str]) -> str:
         call = _parse_call(match.group(1), declared, len(calls))
         if call is None:
-            _report_unparsed()
+            _report_unparsed("Hermes")
             return match.group(0)
         calls.append(call)
         return ""
@@ -140,12 +142,12 @@ def _call_events(call: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _line_could_be_marker(prefix: str) -> bool:
+def _line_could_be_marker(prefix: str, opening: str = _OPEN) -> bool:
     """Whether a newline-less line prefix may still become a marker line."""
     rest = prefix.lstrip(" \t")
     if not rest:
         return True
-    return _OPEN.startswith(rest) or rest.startswith(_OPEN)
+    return opening.startswith(rest) or rest.startswith(opening)
 
 
 @dataclass
@@ -234,7 +236,128 @@ class HermesStreamRescuer:
             match.group(1), _declared_names(self.tools), self._call_count
         )
         if call is None:
-            _report_unparsed()
+            _report_unparsed("Hermes")
             return [_text_event(line)]
         self._call_count += 1
         return _call_events(call)
+
+
+_MISTRAL_LINE = re.compile(r"[ \t]*\[TOOL_CALLS\][ \t]*(.*?)[ \t]*")
+
+
+def _mistral_marker_detected(text: str, *, minimum: int = 2) -> bool:
+    if _MISTRAL_OPEN in text:
+        return True
+    return any(
+        len(text) - start >= minimum and _MISTRAL_OPEN.startswith(text[start:])
+        for start, char in enumerate(text)
+        if char == "["
+    )
+
+
+def _parse_mistral_calls(
+    raw: str, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, list) or not value:
+        return None
+    calls: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        call = _parse_call(json.dumps(item), declared, occurrence + len(calls))
+        if call is None:
+            return None
+        calls.append(call)
+    return calls
+
+
+def _parse_mistral_line(
+    line: str, declared: set[str], occurrence: int = 0
+) -> list[dict[str, Any]] | None:
+    match = _MISTRAL_LINE.fullmatch(line)
+    if match is None:
+        return None
+    return _parse_mistral_calls(match.group(1), declared, occurrence)
+
+
+def rescue_mistral_text(
+    text: str,
+    tools: list[dict[str, Any]] | None,
+    *,
+    already_has_call: bool = False,
+) -> RescueResult:
+    """Rescue complete, line-isolated Mistral call arrays from assistant text."""
+    declared = _declared_names(tools)
+    if already_has_call or not declared or not _mistral_marker_detected(text):
+        return RescueResult(text)
+    calls: list[dict[str, Any]] = []
+    surviving: list[str] = []
+    for line in text.splitlines(keepends=True):
+        body = line.removesuffix("\n").removesuffix("\r")
+        if not body.lstrip(" \t").startswith(_MISTRAL_OPEN):
+            if _mistral_marker_detected(body):
+                _report_unparsed("Mistral")
+            surviving.append(line)
+            continue
+        parsed = _parse_mistral_line(body, declared, len(calls))
+        if parsed is None:
+            _report_unparsed("Mistral")
+            surviving.append(line)
+            continue
+        calls.extend(parsed)
+    return RescueResult("".join(surviving), calls)
+
+
+@dataclass
+class MistralStreamRescuer(HermesStreamRescuer):
+    """Line-aware prefix state for Mistral markers split across chunks."""
+
+    def push(self, fragment: str) -> list[dict[str, Any]]:
+        if self.already_has_call:
+            return [_text_event(fragment)]
+        self._buffer += fragment
+        events: list[dict[str, Any]] = []
+        while True:
+            if "\n" not in self._buffer:
+                break
+            line, self._buffer = self._buffer.split("\n", 1)
+            line += "\n"
+            if line.lstrip(" \t").startswith(_MISTRAL_OPEN):
+                events.extend(self._consume_marker_line(line))
+            else:
+                if _mistral_marker_detected(line.rstrip("\r\n")):
+                    _report_unparsed("Mistral")
+                events.append(_text_event(line))
+        could_be_marker = _line_could_be_marker(
+            self._buffer, _MISTRAL_OPEN
+        ) or _mistral_marker_detected(self._buffer, minimum=1)
+        if self._buffer and not could_be_marker:
+            if _mistral_marker_detected(self._buffer):
+                _report_unparsed("Mistral")
+            events.append(_text_event(self._buffer))
+            self._buffer = ""
+        return events
+
+    def finish(self) -> list[dict[str, Any]]:
+        if not self._buffer:
+            return []
+        line, self._buffer = self._buffer, ""
+        self._candidate = False
+        if line.lstrip(" \t").startswith(_MISTRAL_OPEN):
+            return self._consume_marker_line(line)
+        if _mistral_marker_detected(line):
+            _report_unparsed("Mistral")
+        return [_text_event(line)]
+
+    def _consume_marker_line(self, line: str) -> list[dict[str, Any]]:
+        body = line.removesuffix("\n").removesuffix("\r")
+        calls = _parse_mistral_line(body, _declared_names(self.tools), self._call_count)
+        if calls is None:
+            _report_unparsed("Mistral")
+            return [_text_event(line)]
+        self._call_count += len(calls)
+        return [event for call in calls for event in _call_events(call)]

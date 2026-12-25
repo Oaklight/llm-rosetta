@@ -111,11 +111,12 @@ def _tool_call_parser(value: Any, path: Path) -> ToolCallParser | None:
     """Read ``tools.tool_call_parser``; an unknown dialect is refused."""
     if value is None:
         return None
-    if not isinstance(value, str) or value != "hermes":
+    if value not in ("hermes", "mistral"):
         raise ValueError(
-            f"{path}: tools.tool_call_parser must be 'hermes'; got {value!r}"
+            f"{path}: tools.tool_call_parser must be 'hermes' or 'mistral'; "
+            f"got {value!r}"
         )
-    return "hermes"
+    return cast(ToolCallParser, value)
 
 
 def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
