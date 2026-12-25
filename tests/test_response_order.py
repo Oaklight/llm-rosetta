@@ -28,6 +28,7 @@ class TestTheTable:
             "restore-custom-tool-calls",
             "restore-client-tool-names",
             "restore-mcp-calls",
+            "rescue-text-tool-calls",
         ]
 
     def test_the_leg_order_names_the_ir_slice(self):

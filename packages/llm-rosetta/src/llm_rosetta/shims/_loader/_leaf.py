@@ -17,6 +17,7 @@ from llm_rosetta.contracts.shim import (
     QuotaDeclaration,
     ReasoningCapability,
     SoftErrorPattern,
+    ToolCallParser,
     ToolsConfig,
     VendorManifest,
 )
@@ -104,6 +105,17 @@ def _mcp_support(value: Any, path: Path) -> McpSupport:
             f"{path}: tools.mcp must be one of none, native, approval; got {value!r}"
         )
     return cast(McpSupport, value)
+
+
+def _tool_call_parser(value: Any, path: Path) -> ToolCallParser | None:
+    """Read ``tools.tool_call_parser``; an unknown dialect is refused."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value != "hermes":
+        raise ValueError(
+            f"{path}: tools.tool_call_parser must be 'hermes'; got {value!r}"
+        )
+    return "hermes"
 
 
 def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
@@ -336,6 +348,9 @@ def _load_single_provider(
             tool_groups=tools_raw.get("tool_groups", False),
             mcp=_mcp_support(tools_raw.get("mcp"), yaml_path),
             intrinsic_tools=tuple(tools_raw.get("intrinsic_tools") or ()),
+            tool_call_parser=_tool_call_parser(
+                tools_raw.get("tool_call_parser"), yaml_path
+            ),
         )
     else:
         tools = ToolsConfig()

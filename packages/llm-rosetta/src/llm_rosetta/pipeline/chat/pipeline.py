@@ -312,6 +312,11 @@ class ConversionPipeline(PipelineIntrospection):
             if resolved_target_for_prefix
             else False
         )
+        self._target_tool_call_parser = (
+            resolved_target_for_prefix.tools.tool_call_parser
+            if resolved_target_for_prefix
+            else None
+        )
         resolved_source_for_prefix = resolved_source or resolve_shim(source_provider)
         self._source_search_self_namespace = bool(
             resolved_source_for_prefix
@@ -1129,6 +1134,8 @@ class ConversionPipeline(PipelineIntrospection):
                 ),
                 name_map=self._name_map,
                 mcp_expanded=frozenset(self._mcp_expanded),
+                rescue_dialect=self._target_tool_call_parser,
+                request_tools=tuple((self._ir_request or {}).get("tools") or ()),
             ),
         )
 
@@ -1269,5 +1276,7 @@ class ConversionPipeline(PipelineIntrospection):
             post_ir_transforms=self._source_post_ir_transforms,
             custom_tool_names=custom_names,
             name_map=self._name_map,
+            rescue_dialect=self._target_tool_call_parser,
+            request_tools=tuple((self._ir_request or {}).get("tools") or ()),
             on_ir_event=on_ir_event,
         )
