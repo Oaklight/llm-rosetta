@@ -106,6 +106,17 @@ def _mcp_support(value: Any, path: Path) -> McpSupport:
     return cast(McpSupport, value)
 
 
+def _tool_call_parser(value: Any, path: Path) -> str | None:
+    """Read ``tools.tool_call_parser``; an unknown dialect is refused."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value != "hermes":
+        raise ValueError(
+            f"{path}: tools.tool_call_parser must be 'hermes'; got {value!r}"
+        )
+    return value
+
+
 def _needs(cfg: dict, path: object) -> tuple[str, ...] | None:
     """Read ``needs:``: ``None`` when absent, else a tuple of distinct names."""
     raw = cfg.get("needs")
@@ -336,6 +347,9 @@ def _load_single_provider(
             tool_groups=tools_raw.get("tool_groups", False),
             mcp=_mcp_support(tools_raw.get("mcp"), yaml_path),
             intrinsic_tools=tuple(tools_raw.get("intrinsic_tools") or ()),
+            tool_call_parser=_tool_call_parser(
+                tools_raw.get("tool_call_parser"), yaml_path
+            ),
         )
     else:
         tools = ToolsConfig()

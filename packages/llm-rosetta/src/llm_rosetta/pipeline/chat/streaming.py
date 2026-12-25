@@ -7,7 +7,7 @@ from typing import Any, Protocol, runtime_checkable
 from llm_rosetta.ir.context import add_usage
 from llm_rosetta.ir.passes import ToolNameMap
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
-from .response_order import ResponseState, apply_event_stages
+from .response_order import ResponseState, apply_event_stages, flush_rescue
 from llm_rosetta.conversion_warnings import recording_to
 from llm_rosetta.contracts.usage.reader import read_usage_any, read_usage_google
 from llm_rosetta.ir.primitives.body import Transform, apply_transforms
@@ -225,6 +225,8 @@ class StreamProcessor:
             function by :func:`~llm_rosetta.pipeline.enforcement.enforce_custom_tools`.
         name_map: Bidirectional map for tools renamed on the request leg
             (namespace flattening, collision qualification).
+        rescue_dialect: The target shim's text tool-call dialect, or ``None``.
+        request_tools: The request's declared tools, for the declared-name gate.
         on_ir_event: Optional callback for each IR event.
     """
 
@@ -240,6 +242,8 @@ class StreamProcessor:
         post_ir_transforms: tuple[Transform, ...] = (),
         custom_tool_names: frozenset[str] = frozenset(),
         name_map: ToolNameMap | None = None,
+        rescue_dialect: str | None = None,
+        request_tools: tuple[dict[str, Any], ...] = (),
         on_ir_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._target_converter = target_converter
@@ -251,6 +255,14 @@ class StreamProcessor:
         self._post_ir_transforms = post_ir_transforms
         self._custom_tools = CustomToolRestorer(custom_tool_names, context=from_ctx)
         self._name_map = name_map or ToolNameMap()
+        self._rescue_dialect = rescue_dialect
+        self._request_tools = request_tools
+        self._response_state = ResponseState(
+            custom_tools=self._custom_tools,
+            name_map=self._name_map,
+            rescue_dialect=self._rescue_dialect,
+            request_tools=self._request_tools,
+        )
         self._on_ir_event = on_ir_event
         self._usage: dict[str, int] | None = None
 
@@ -295,6 +307,9 @@ class StreamProcessor:
                 None, context=self._from_ctx
             )
         self._from_ctx.bridge_block_tool_calls(self._to_ctx)
+        # Deferred terminal events are outside the ordinary stage flow; only
+        # the rescue parser has buffered text that still needs releasing.
+        ir_events.extend(flush_rescue(self._response_state))
         result: list[dict[str, Any]] = []
         for ir_event in ir_events:
             if self._on_ir_event is not None:
@@ -358,14 +373,8 @@ class StreamProcessor:
         # forms.  A stage with no stream form is skipped, not emulated; the
         # table records why.  The restorer is the processor's one instance,
         # so its per-call buffers survive across chunks.
-        ir_events = apply_event_stages(
-            ir_events,
-            ResponseState(
-                custom_tools=self._custom_tools,
-                name_map=self._name_map,
-                mcp_expanded=frozenset(),
-            ),
-        )
+        self._response_state.mcp_expanded = frozenset()
+        ir_events = apply_event_stages(ir_events, self._response_state)
 
         # IR → Source events
         result: list[dict[str, Any]] = []

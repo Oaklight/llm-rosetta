@@ -553,6 +553,36 @@ class TestLoadProviders:
         assert shims["grouped_off"].tools.tool_groups is False
         assert shims["opted_in"].tools.tool_groups is True
 
+    def test_tool_call_parser_from_yaml(self, tmp_path: Path):
+        """The response-side text parser is opt-in per shim."""
+        hermes = tmp_path / "hermes"
+        hermes.mkdir()
+        (hermes / "provider.yaml").write_text(
+            "name: hermes\nformat: chat_completions\nmodel_type: llm\n"
+            "tools:\n  tool_call_parser: hermes\n"
+        )
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        (plain / "provider.yaml").write_text(
+            "name: plain\nformat: chat_completions\nmodel_type: llm\n"
+        )
+        shims = {s.name: s for s in load_providers_from_dir(tmp_path)}
+        assert shims["hermes"].tools.tool_call_parser == "hermes"
+        assert shims["plain"].tools.tool_call_parser is None
+
+    @pytest.mark.parametrize("value", ["hermes-extra", "", 3])
+    def test_an_unknown_tool_call_parser_is_refused(
+        self, tmp_path: Path, value: object
+    ):
+        d = tmp_path / "bad_parser"
+        d.mkdir()
+        (d / "provider.yaml").write_text(
+            "name: bad_parser\nformat: chat_completions\nmodel_type: llm\n"
+            f"tools:\n  tool_call_parser: {value!r}\n"
+        )
+        with pytest.raises(ValueError, match="tool_call_parser"):
+            load_providers_from_dir(tmp_path, on_error="raise")
+
     def test_multimodal_result_false_from_yaml(self, tmp_path: Path):
         """tools.multimodal_result: false is parsed as False, not None."""
         d = tmp_path / "nomm"

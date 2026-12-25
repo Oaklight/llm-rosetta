@@ -73,6 +73,9 @@ ToolSearchMode = Literal["disabled", "native", "bridge"]
 #: How a provider takes a remote MCP server declaration.
 McpSupport = Literal["none", "native", "approval"]
 
+#: A response-side parser for tool calls a model wrote into text.
+ToolCallParser = Literal["hermes"]
+
 
 @dataclass(frozen=True)
 class ModelLimits:
@@ -628,6 +631,13 @@ class ToolsConfig:
 
     search_self_namespace: bool = False
     """Whether a discovered top-level function is called in its own namespace."""
+
+    tool_call_parser: ToolCallParser | None = None
+    """The text dialect this provider writes tool calls in, when it has no
+    structured tool-call field.  ``None`` (the default) leaves the response
+    text untouched.  A declared parser runs only when the request declared
+    tools and the turn carries no structured call.
+    """
 
 
 #: Constructor keywords an earlier release accepted, and what replaced each.

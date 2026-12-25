@@ -45,6 +45,10 @@ from llm_rosetta.ir.passes import (
     restore_client_tool_names,
     restore_mcp_calls,
 )
+from llm_rosetta.ir.passes.tool_call_rescue import (
+    HermesStreamRescuer,
+    rescue_hermes_text,
+)
 from llm_rosetta.pipeline.enforcement import CustomToolRestorer
 
 __all__ = [
@@ -54,6 +58,7 @@ __all__ = [
     "ResponseState",
     "apply_body_stages",
     "apply_event_stages",
+    "flush_rescue",
 ]
 
 #: The whole response leg, named in order.  Both the body path and the
@@ -83,11 +88,23 @@ class ResponseState:
         name_map: The rename map the request leg built.
         mcp_expanded: The MCP servers the request leg expanded into function
             members.
+        rescue_dialect: The text tool-call dialect the target shim declares,
+            or ``None``.  Inactive unless the request also declared tools.
+        request_tools: The request's tool definitions, for the declared-name
+            gate.
+        rescue_stream: Per-stream parser state; one per processor, never per
+            chunk, so a marker split across chunks is reassembled.
+        rescue_active: Set once this stream has seen a structured tool call.
+            The parser then stops rewriting text for the rest of the turn.
     """
 
     custom_tools: CustomToolRestorer
     name_map: ToolNameMap
     mcp_expanded: frozenset[str] = frozenset()
+    rescue_dialect: str | None = None
+    request_tools: tuple[dict[str, Any], ...] = ()
+    rescue_stream: HermesStreamRescuer | None = None
+    rescue_active: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +154,76 @@ def _restore_mcp(ir_response: dict[str, Any], state: ResponseState) -> None:
     restore_mcp_calls(ir_response, set(state.mcp_expanded))
 
 
+def _rescue_text(ir_response: dict[str, Any], state: ResponseState) -> None:
+    """Turn declared Hermes text into tool-call parts on the body path."""
+    if state.rescue_dialect != "hermes" or not state.request_tools:
+        return
+    for choice in ir_response.get("choices") or []:
+        message = choice.get("message") if isinstance(choice, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        has_call = any(
+            isinstance(part, dict) and part.get("type") == "tool_call"
+            for part in content
+        )
+        rewritten: list[dict[str, Any]] = []
+        for part in content:
+            if not isinstance(part, dict) or part.get("type") != "text":
+                rewritten.append(part)
+                continue
+            text = part.get("text")
+            if not isinstance(text, str):
+                rewritten.append(part)
+                continue
+            result = rescue_hermes_text(
+                text, list(state.request_tools), already_has_call=has_call
+            )
+            if result.text:
+                rewritten.append({**part, "text": result.text})
+            rewritten.extend(result.calls)
+        message["content"] = rewritten
+
+
+def flush_rescue(state: ResponseState) -> list[dict[str, Any]]:
+    """Release text a stream ended before its marker was complete."""
+    if state.rescue_stream is None:
+        return []
+    out = (
+        state.rescue_stream.abort()
+        if state.rescue_active
+        else state.rescue_stream.finish()
+    )
+    state.rescue_stream = None
+    return out
+
+
+def _rescue_events(
+    events: list[dict[str, Any]], state: ResponseState
+) -> list[dict[str, Any]]:
+    """Run the stateful Hermes parser over one chunk's IR events."""
+    if state.rescue_dialect != "hermes" or not state.request_tools:
+        return events
+    if state.rescue_stream is None:
+        state.rescue_stream = HermesStreamRescuer(list(state.request_tools))
+    out: list[dict[str, Any]] = []
+    for event in events:
+        if event.get("type") == "text_delta":
+            if state.rescue_active:
+                out.append(event)
+            else:
+                out.extend(state.rescue_stream.push(str(event.get("text", ""))))
+            continue
+        if event.get("type") == "tool_call_start":
+            if state.rescue_stream is not None:
+                out.extend(state.rescue_stream.abort())
+            state.rescue_active = True
+        if event.get("type") in ("finish", "stream_end"):
+            out.extend(flush_rescue(state))
+        out.append(event)
+    return out
+
+
 #: The IR stages of the response leg, in the order they run on both paths.
 RESPONSE_STAGES: tuple[ResponseStage, ...] = (
     ResponseStage(
@@ -159,6 +246,11 @@ RESPONSE_STAGES: tuple[ResponseStage, ...] = (
             "client sees; a client that asked for one body still gets the "
             "mark, because that path folds the events back into a body first."
         ),
+    ),
+    ResponseStage(
+        name="rescue-text-tool-calls",
+        body=_rescue_text,
+        events=_rescue_events,
     ),
 )
 
