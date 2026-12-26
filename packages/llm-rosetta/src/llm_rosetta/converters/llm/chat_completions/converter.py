@@ -745,6 +745,24 @@ class ChatCompletionsConverter(BaseConverter):
         if context is not None and not context.is_started:
             self._handle_p_stream_start_to_ir(chunk, context, events)
 
+        # A provider can fail after committing the HTTP response. An error
+        # frame has no choices, just like a trailing usage-only chunk.
+        error = chunk.get("error")
+        if error is not None:
+            events.append(
+                FinishEvent(
+                    type="finish",
+                    finish_reason={"reason": "error"},
+                    provider_metadata={"chat_completions_error": error},
+                )
+            )
+            if context is not None and not context.is_ended:
+                context._stream_end_deferred = False
+                context.mark_ended()
+                self._clear_provider_tool_index_map(context)
+                events.append(StreamEndEvent(type="stream_end"))
+            return events
+
         choices = chunk.get("choices", [])
         for p_choice in choices:
             if p_choice is None:
