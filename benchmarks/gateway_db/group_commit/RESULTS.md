@@ -1,6 +1,8 @@
 > **Superseded in part.** This note records the write-behind prototype (candidate A, not durable) and the verdict
 > reached at the time. The durable acknowledged group commit it called for was built afterwards and merged as
-> #2176; its matched results are in `../EVIDENCE.md` and `../results/phase3-durable-gc-build02-matrix1-VALID.jsonl`.
+> #2176; its matched results are in `../EVIDENCE.md` and `../results/phase3-durable-gc-build02-matrix1-VALID.jsonl`,
+> and the merged head was re-validated on lambda10 (with the x1-x5 onset) on 2026-12-26 in
+> `../results/phase3-durable-gc-merged-lambda10-README.md`.
 > Paths to the prototype's tests (`tests/gateway/test_request_log_group_commit.py`) refer to the unmerged branch
 > `perf/gdb-a-group-commit`; the prototype source is archived as `../prototypes/A-write-behind-log-queue.patch`.
 
@@ -41,4 +43,7 @@ Base and master return hundreds of 503s per rep at x5 (the mock injects about 2%
 ## Final verdict (after the 503 attribution and the raised-limit pair)
 The x5 gap between base/master and the prototype was an artifact: the gateway and the load generator both run with a 1024-descriptor limit, about 500 concurrent requests exhaust it, the resulting 502s are counted as capacity refusals, and three of them disable a model's lane for 60 s (the 503s). With the limit raised, master and the prototype succeed identically (98.4% HTTP 200, 0 timeouts, errors equal to the injected ones). The prototype lowers commits per request (2.8 to 0.4) and the worst commit stall (3.1 s to 0.47 s), and in extreme overload (about 3,000 in flight, 40-50 s latencies) it lowers the median and first-token time, but its non-stream p95 is worse. No success or throughput gain; production peak is about 96 in flight. Group commit is not justified for the next release.
 
-Separate issues found (not part of A): (1) a local `EMFILE` on connect is counted as an upstream capacity refusal and can disable a lane for a minute; (2) the deployment's descriptor limit should be checked against about two descriptors per in-flight request; (3) at x5 the gateway is bound by its single event loop (loop lag p99 over 130 ms), not by the database. One open, unmeasured point: where between x1 and x5 the latency effect of the DB write-lock stalls begins; it was not run.
+Separate issues found (not part of A): (1) a local `EMFILE` on connect is counted as an upstream capacity refusal and can disable a lane for a minute; (2) the deployment's descriptor limit should be checked against about two descriptors per in-flight request; (3) at x5 the gateway is bound by its single event loop (loop lag p99 over 130 ms), not by the database. One open, unmeasured point at the time: where between x1 and x5 the latency effect of the DB write-lock stalls begins;
+it was not run then. Measured on lambda10 2026-12-26 (merged-head durable-GC re-validation): base all p50 1.79 s
+(x1) -> 2.53 s (x2) -> 13.95 s (x3) -> 36.15 s (x4) -> 54.03 s (x5); the effect is visible by x3 and severe at x4.
+See `../EVIDENCE.md` and `../results/phase3-durable-gc-merged-lambda10-README.md`.
