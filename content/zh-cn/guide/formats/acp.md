@@ -9,5 +9,7 @@ ACP 是面向 agent 的会话协议，不是 HTTP 模型 API。Rosetta 的 `AcpC
 **Fetch Models** 通过一次不带 prompt 的一次性 `session/new` 读取 agent 自己的模型
 目录：来源是会话的 `model` 配置选项，而不是 `/v1/models` URL；成功公布过的列表会缓存
 五分钟。添加另一个 ACP agent 只需要一个 shim 树以及 `connection.transport: acp` 和
-`connection.acp_argv`；agent 契约、必须实现的方法与当前限制见
-[Antigravity / ACP 提供方指南](../providers/antigravity/)。
+`connection.acp_argv`；agent 契约、必须实现的方法、模型切换语义与限制见
+[Antigravity / ACP 提供方指南](../providers/antigravity/)。该通道在需要认证的
+`GET /admin/api/capacity`（`lanes.acp`）上报告进程与会话容量；存在 ACP 通道时，
+公开的 `GET /health` 也会以不含名称的聚合形式报告 `acp_capacity`。
