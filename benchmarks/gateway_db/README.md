@@ -30,7 +30,7 @@ VARIANTS=base,opt OUT_NAME=open.jsonl python suite.py ROOT open3 3
 VARIANTS=base,opt OUT_NAME=prod.jsonl python suite.py ROOT prod 3 --template-db ROOT/synth2
 python analyze.py results/<file>.jsonl
 ```
-Results files: `c6-*` are the final-code confirmation run quoted in the PR; `final-*`, `c4-*`, `open-*`, `prod-*` are earlier candidate commits kept as history (`prod-lambda10.jsonl` records the write-lock starvation regression that `0fdd4af1` fixed). `baseline-x1.jsonl` is not committed (x1 desktop, not comparable).
+Results files: `c6-*` are the final-code confirmation run quoted in the PR; `final-*`, `c4-*`, `c5-*`, `open-*`, `prod-*` and the partial `open3-partial-opt2-*` are earlier candidate commits kept as history (`prod-lambda10.jsonl` records the write-lock starvation regression that `0fdd4af1` fixed). `baseline-x1.jsonl` is not committed (x1 desktop, not comparable).
 
 ## Final results (c6; baseline `9bbfdf29` -> `bb572194`; medians of 3, columns: rps, p50 ms, p99 ms, TTFT p99 ms, SQL calls/req, commits/req, event-loop lag p99 ms, RSS MB, WAL MB, errors+timeouts)
 

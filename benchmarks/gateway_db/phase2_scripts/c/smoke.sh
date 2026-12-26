@@ -1,0 +1,2 @@
+export PYTHONNOUSERSITE=1 TMPDIR=$PWD PYTHONPATH=$PWD/trees/pol16/packages/llm-rosetta/src:$PWD/trees/pol16/packages/llm-rosetta-gateway/src:/tmp/gwbench-phase2/lib
+flock ../disk.lock python3 prodmix/benchmarks/gateway_db/prodmix/run.py --template tpl --scratch $PWD/scratch --gw-cpus 30-32 --aux-cpus 33-35 --limit --keep --label smoke-pol16 --out smoke.jsonl --profile prod --duration 60 --warmup 15

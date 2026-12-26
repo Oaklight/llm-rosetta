@@ -17,6 +17,7 @@ report cites them).
 | `prototypes/` | One `.patch` per rejected candidate. **Inert text**, labelled PROTOTYPE, NOT MERGED. B adds a table (a schema change) and is kept only as evidence |
 | `results/phase2-*` | Sanitized raw results of phase 2, per candidate |
 | `results/phase3-durable-gc-build02-matrix1-VALID.jsonl` | Raw cells of the final durable group commit matrix |
+| `phase2_scripts/` | Sanitized orchestration launchers recovered from the lambda10 phase-2 work dirs (A, B, C, D, h); inert evidence, not a runnable suite without the trees |
 
 Sanitizing: user names, home paths and fully qualified host names were replaced (`/tmp/gwbench-phase2`, `USER`, `build02`). The short names of the benchmark hosts (`lambda10`, `anl-build01`, `anl-build02`) and the lock names are kept on purpose, because the reports compare cells by host.
 Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payloads or credentials. The binary cProfile
@@ -61,3 +62,33 @@ gateway is bound elsewhere (event loop CPU). Accounting is identical per level: 
 error dumps equal error rows. Calm shows no low-load penalty. Durability evidence (SIGKILL tests with a negative control,
 mutation checks, full test suite) is in the #2176 description; it proves process-kill durability, not power-loss fsync
 durability, which is unchanged (WAL, `synchronous=NORMAL`).
+
+## Recovered gaps (2026-12-26)
+
+A recovery pass over the lambda10 work dirs (`/tmp/gwbench-phase2`, `/tmp/gwbench`) reconciled the original
+`perf/gateway-db-scale` branch and the sanitized archive above. These small inert files were present on lambda10 but
+absent from the archive; they are added here under sanitized paths (`/tmp/gwbench-phase2`, no user names). Raw logs,
+operational logs and the generated database/tree copies stay outside git.
+
+- `results/phase2-a-l10-constrained-44rps-DIAG.jsonl` (`DIAG-prefix-immediate-wake-phase2-a-constrained-44rps.jsonl`):
+  candidate A immediate-wake constrained 44 rps diagnostic cells (10 records, no accounting block).
+- `results/phase2-a-l10-prodmix-smoke-DIAG.jsonl` (`DIAG-prefix-immediate-wake-phase2-a-prodmix-smoke.jsonl`): A
+  immediate-wake prodmix smoke pair; accounting gate passed, diagnostic only.
+- `results/phase2-a-l10-x1-mixed-DIAG.jsonl` (`archive-phase2-a-prodmix-prod-mixed.jsonl`): an early mixed-order base/gc5
+  x1 run. Base cells duplicate the archived x1 base run; gc5 cells differ from the archived gate run and lost 5-7 error
+  dumps (`dumps_new` 25-27 vs `rows_err_new` 32), so it stays DIAG and is not a replacement for the archived gate cells.
+- `results/phase2-c-lambda10-smoke-DIAG.jsonl` (`c/smoke.jsonl`): candidate C pol16 smoke cell, accounting gate passed.
+- `results/phase2-h-lambda10-base-prodmix-DIAG.jsonl` and `...-stale-conn-DIAG.jsonl` (`h/h-base-prodmix*.jsonl`): the h
+  baseline/artifact runs on lambda10 (12-14/15-17 CPUs, pre-FD-limit harness). The x5 cells show the stale-connection /
+  lost-dump artifact that led to the prodmix stale-connection retry commit; diagnostic only, not matched A/B cells.
+- `results/phase2-h-lambda10-sem-base-smoke.jsonl` and `phase2-h-lambda10-sem-base-rows.jsonl`: baseline semantic-check
+  summary (`unmatched_rows` 0, 1019 rows) and its raw per-request rows, used to set the semantic tolerance.
+- `results/c5-open3-lambda10.jsonl` and `open3-partial-opt2-lambda10.jsonl`: earlier phase-1 candidate history next to
+  `c4-*` and `c6-*` (`c5` is the run between them; `open3-partial-opt2` is a partial opt/opt2 run).
+- `phase2_scripts/`: the A `cells*.sh`, B `matrix.sh`, C `ab_c*.sh`/`smoke.sh`, D `ab.sh`/`stall.sh` and h `go*.sh`
+  launchers recovered from the work dirs. They record the exact commands, CPU blocks, locks and labels; paths are
+  sanitized and the source trees/databases they name are not archived.
+
+Not archived by intent: the binary `.pstats` of candidate E (the text profile is in `phase2-e-lambda10-profile-c64.jsonl`),
+candidate tree/venv copies, the ~1-2 GiB generated `gateway.db` fixtures, and raw operational logs (`gw.log`,
+`cells-*.log`, `phase2-b-run.log`, `coord*.log`, gateway stdout); those remain on lambda10 preserved read-only.
