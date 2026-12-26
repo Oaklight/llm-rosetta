@@ -321,6 +321,29 @@ _GOOGLE_GENERATE_ROWS: tuple[IntrinsicRow, ...] = (
         call_payload=("code", "language"),
         result_type="codeExecutionResult",
     ),
+    # Measured live 2026-12-26 against generativelanguage.googleapis.com:
+    # ``{"url_context": {}}`` answers 200 with a candidate
+    # ``urlContextMetadata`` whose retrieval status is URL_RETRIEVAL_STATUS_SUCCESS
+    # and a ``groundingMetadata`` web chunk; ``{"google_maps": {}}`` answers 200
+    # with a ``maps`` chunk carrying ``placeId`` / ``text``.  Neither surfaces a
+    # content part, so like ``google_search`` both are declaration-only: their
+    # sources arrive as ``groundingMetadata`` and are read as citations.
+    IntrinsicRow(
+        kind="url_context",
+        fmt="google_generate",
+        declaration={"url_context": {}},
+        declared_types=("url_context", "urlContext"),
+        cross_call=False,
+        cross_result=False,
+    ),
+    IntrinsicRow(
+        kind="google_maps",
+        fmt="google_generate",
+        declaration={"google_maps": {}},
+        declared_types=("google_maps", "googleMaps"),
+        cross_call=False,
+        cross_result=False,
+    ),
 )
 
 # ---------------------------------------------------------------------------

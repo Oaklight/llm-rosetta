@@ -140,6 +140,11 @@ class TestTargetEmission:
         )
         assert out == {"code_execution": {}}
 
+    @pytest.mark.parametrize("kind", ["url_context", "google_maps"])
+    def test_google_context_tools(self, kind):
+        out = GoogleGenerateConverter().tool_ops.ir_tool_definition_to_p(self._ir(kind))
+        assert out == {kind: {}}
+
     def test_gi(self):
         out = GoogleInteractionsConverter().tool_ops.ir_tool_definition_to_p(
             self._ir("google_search")
@@ -384,14 +389,54 @@ class TestPipeline:
         assert {"type": "web_search_20250305", "name": "web_search"} in body["tools"]
         assert pipe.warnings == []
 
-    def test_ark_lane_drops_and_reports_web_search(self):
-        """The same request against the undeclared lane loses the tool loudly."""
+    def test_minimax_open_responses_lane_keeps_and_emits_web_search(self):
+        """The Responses lane declares web_search and emits it as-is.
+
+        Measured live 2026-12-26 against api.minimaxi.com/v1/responses: the
+        lane returns a real ``web_search_call`` on every model it serves.
+        """
+        pipe = ConversionPipeline(
+            "messages", "open_responses", target_shim="minimax--open_responses"
+        )
+        body = pipe.convert_request(
+            {
+                "model": "m",
+                "max_tokens": 10,
+                "messages": [{"role": "user", "content": "hi"}],
+                "tools": [{"type": "web_search_20250305", "name": "web_search"}],
+            }
+        )
+
+        assert {"type": "web_search"} in body["tools"]
+        assert pipe.warnings == []
+
+    def test_google_generate_lane_keeps_context_tools(self):
+        """Google generate keeps the declaration-only url_context and maps."""
+        for kind in ("url_context", "google_maps"):
+            pipe = ConversionPipeline(
+                "google_interactions",
+                "google_generate",
+                target_shim="google--google_generate",
+            )
+            body = pipe.convert_request(
+                {
+                    "model": "m",
+                    "input": "hi",
+                    "tools": [{"type": kind}],
+                }
+            )
+
+            assert {kind: {}} in body["tools"]
+            assert pipe.warnings == []
+
+    def test_opencode_lane_drops_and_reports_web_search(self):
+        """The same request against an undeclared lane loses the tool loudly."""
         # Source and target must differ: a same-format conversion keeps its own
         # native declarations untouched, which would hide the gate.
         pipe = ConversionPipeline(
             "messages",
             "open_responses",
-            target_shim="volcengine--open_responses",
+            target_shim="opencode--open_responses",
         )
         body = pipe.convert_request(
             {
@@ -540,23 +585,63 @@ class TestShimEmitConsistency:
         assert declared == {"web_search"}
         assert declared <= set(_ANTHROPIC_INTRINSIC_TOOLS)
 
-    def test_volcengine_declares_none(self):
-        """The ARK account gate, not the wire shape, decides this one.
+    def test_minimax_open_responses(self):
+        """MiniMax's Responses lane runs web_search on every live model.
 
-        Measured live 2026-10-23: the declaration is accepted, but a request
-        that invokes the tool answers 404 `ToolNotOpen` until web search is
-        activated on the account.
+        Measured live 2026-12-26 against api.minimaxi.com/v1/responses:
+        MiniMax-M4, M4-Highspeed, M3.1-Flash, M3 and DeepSeek-Flash each
+        returned a ``web_search_call`` with its query.  ``code_interpreter``
+        and ``image_generation`` are accepted but never called, so only
+        ``web_search`` is declared.
         """
-        assert self._shim_kinds("volcengine--open_responses") == set()
+        from llm_rosetta.converters.llm.open_responses.tool_ops import (
+            _RESPONSES_INTRINSIC_TOOLS,
+        )
+
+        declared = self._shim_kinds("minimax--open_responses")
+        assert declared == {"web_search"}
+        assert declared <= set(_RESPONSES_INTRINSIC_TOOLS)
+
+    def test_volcengine_open_responses(self):
+        """ARK's Responses lane runs web_search on account-activated models.
+
+        Measured live 2026-12-26: `deepseek-v4-1-flash-261214`,
+        `deepseek-v4-pro-ga-260813`, `doubao-seed-2-1-pro-260915`,
+        `doubao-seed-2-1-lite-260915` and `glm-5-2-260617` return a real
+        `web_search_call` item; unopened models answer 404 `ModelNotOpen` and
+        `code_interpreter` / `image_generation` answer 400 unknown tool type.
+        """
+        from llm_rosetta.converters.llm.open_responses.tool_ops import (
+            _RESPONSES_INTRINSIC_TOOLS,
+        )
+
+        declared = self._shim_kinds("volcengine--open_responses")
+        assert declared == {"web_search"}
+        assert declared <= set(_RESPONSES_INTRINSIC_TOOLS)
 
     def test_google(self):
+        """Exactly the four kinds generateContent was measured to execute.
+
+        Measured live 2026-12-26 against generativelanguage.googleapis.com:
+        ``url_context`` and ``google_maps`` answer 200 and run on
+        gemini-3.5-flash, 3.5-flash-lite, 3.6-flash, 3.7-flash and
+        3.8-flash — ``url_context`` through ``urlContextMetadata``
+        (URL_RETRIEVAL_STATUS_SUCCESS) and a grounding web chunk, and
+        ``google_maps`` through a grounding ``maps`` chunk with its placeId.
+        Pinned as an equality so re-adding a refused kind fails here.
+        """
         from llm_rosetta.converters.llm.google_generate.tool_ops import (
             _INTRINSIC_TOOL_KEYS,
         )
 
-        assert self._shim_kinds("google--google_generate") <= set(
-            _INTRINSIC_TOOL_KEYS.values()
-        )
+        declared = self._shim_kinds("google--google_generate")
+        assert declared == {
+            "code_execution",
+            "google_search",
+            "url_context",
+            "google_maps",
+        }
+        assert declared <= set(_INTRINSIC_TOOL_KEYS.values())
 
     def test_google_interactions(self):
         """Exactly the four kinds the Gemini API was measured to execute.

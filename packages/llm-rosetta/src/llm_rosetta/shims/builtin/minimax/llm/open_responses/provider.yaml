@@ -15,6 +15,17 @@ hint_msg:
 connection:
   base_url: https://api.minimaxi.com/v1
 
+tools:
+  # Measured live 2026-12-26 against api.minimaxi.com/v1/responses: declaring
+  # `{"type": "web_search"}` returns a real `web_search_call` item with a
+  # search action query (and url_citation annotations) on MiniMax-M4,
+  # M4-Highspeed, M3.1-Flash, M3 and DeepSeek-Flash; the streaming lane emits
+  # `response.web_search_call.*` and an output_item.done web_search_call too.
+  # `code_interpreter` and `image_generation` are accepted but never called
+  # (only reasoning + message come back), so they stay undeclared.
+  intrinsic_tools:
+    - web_search
+
 reasoning:
   effort_field: reasoning.effort
   effort_range: [low, max]

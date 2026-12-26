@@ -1,0 +1,96 @@
+{
+ "source": "generativelanguage.googleapis.com/v1beta/models/{model}:generateContent, repo .env, captured 2026-12-26; same shapes returned by gemini-3.5-flash, gemini-3.5-flash-lite, gemini-3.6-flash, gemini-3.7-flash and gemini-3.8-flash",
+ "url_context": {
+  "prompt": "Fetch https://www.iana.org/domains/reserved and give its exact page heading.",
+  "tool": {
+   "url_context": {}
+  },
+  "status": 200,
+  "candidate": {
+   "content": {
+    "role": "model",
+    "parts": [
+     {
+      "text": "The exact page heading for https://www.iana.org/domains/reserved is:\n\n**IANA-managed Reserved Domains**"
+     }
+    ]
+   },
+   "finishReason": "STOP",
+   "index": 0,
+   "groundingMetadata": {
+    "groundingChunks": [
+     {
+      "web": {
+       "uri": "https://www.iana.org/domains/reserved",
+       "title": "IANA-managed Reserved Domains"
+      }
+     }
+    ]
+   },
+   "urlContextMetadata": {
+    "urlMetadata": [
+     {
+      "retrievedUrl": "https://www.iana.org/domains/reserved",
+      "urlRetrievalStatus": "URL_RETRIEVAL_STATUS_SUCCESS"
+     }
+    ]
+   }
+  }
+ },
+ "google_maps": {
+  "prompt": "Find the official address and current rating of the Eiffel Tower in Paris.",
+  "tool": {
+   "google_maps": {}
+  },
+  "status": 200,
+  "candidate": {
+   "content": {
+    "role": "model",
+    "parts": [
+     {
+      "text": "The details for the Eiffel Tower in Paris are as follows:\n\n* **Official Address:** Av. Gustave Eiffel, 75007 Paris, France\n* **Rating:** 4.7 out of 5 stars"
+     }
+    ]
+   },
+   "finishReason": "STOP",
+   "index": 0,
+   "groundingMetadata": {
+    "groundingChunks": [
+     {
+      "maps": {
+       "uri": "https://maps.google.com/maps?cid=10222232094831998944",
+       "title": "Eiffel Tower - Google Maps",
+       "text": "**Title:** Eiffel Tower\n\n**Address:** Av. Gustave Eiffel, 75007 Paris, France\n**Location:** 48.858370, 2.294481\n**Rating:** 4.7 (502504 reviews)",
+       "placeId": "ChIJLU7jZClu5kcR4PcOOO6p3I0"
+      }
+     }
+    ],
+    "groundingSupports": [
+     {
+      "segment": {
+       "startIndex": 87,
+       "endIndex": 122,
+       "text": "Gustave Eiffel, 75007 Paris, France"
+      },
+      "groundingChunkIndices": [
+       0
+      ]
+     },
+     {
+      "segment": {
+       "startIndex": 125,
+       "endIndex": 194,
+       "text": "**Rating:** 4.7 out of 5 stars"
+      },
+      "groundingChunkIndices": [
+       0
+      ]
+     }
+    ],
+    "webSearchQueries": [
+     "Eiffel Tower, Paris"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,71 @@
+{
+ "source": "api.minimaxi.com/v1/responses, repo .env, captured 2026-12-26; MiniMax-M4 (the same web_search_call shape on M4-Highspeed, M3.1-Flash, M3 and DeepSeek-Flash)",
+ "request": {
+  "model": "MiniMax-M4",
+  "input": "What is the current population of Iceland? Answer with one number.",
+  "tools": [
+   {
+    "type": "web_search"
+   }
+  ]
+ },
+ "response": {
+  "id": "077f5ed92b64c91294c6c05588faf45b",
+  "object": "response",
+  "created_at": 1798319065,
+  "model": "MiniMax-M4",
+  "status": "completed",
+  "output": [
+   {
+    "id": "077f5ed92b64c91294c6c05588faf45b_rs",
+    "type": "reasoning",
+    "status": "completed",
+    "summary": [],
+    "content": [
+     {
+      "type": "reasoning_text",
+      "text": "Need current population; search the web."
+     }
+    ]
+   },
+   {
+    "id": "call_ffee619df3e3a5d3d41541f4",
+    "type": "web_search_call",
+    "status": "completed",
+    "action": {
+     "type": "search",
+     "query": "Iceland current population Statistics Iceland latest 2026"
+    }
+   },
+   {
+    "id": "077f5ed92b64c91294c6c05588faf45b_msg",
+    "type": "message",
+    "status": "completed",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "396,500",
+      "annotations": [
+       {
+        "type": "url_citation",
+        "title": "The population grew by 520 in the first quarter",
+        "url": "https://www.statice.is/publications/news-archive/inhabitants/population-in-the-1st-quarter-2026/",
+        "start_index": 0,
+        "end_index": 0
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "input_tokens": 100,
+   "output_tokens": 50,
+   "total_tokens": 150,
+   "output_tokens_details": {
+    "reasoning_tokens": 20
+   }
+  }
+ }
+}

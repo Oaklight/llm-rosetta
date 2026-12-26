@@ -1,9 +1,9 @@
 """A Tool entry's keys the reader does not take are said, not dropped (#1862).
 
 One generateContent ``Tool`` entry is read as one kind of tool.  The reader
-used to drop any other key without a word: a ``urlContext`` or ``googleMaps``
-the API accepts, and a typo the API would have refused.  Every key it does not
-take is now reported by name (``DROPPED``).
+used to drop any other key without a word: a ``fileSearch`` the API accepts,
+and a typo the API would have refused.  Every key it does not take is now
+reported by name (``DROPPED``).
 
 What the API accepts comes from a live probe
 (``tests/fixtures/google_generate_tool_keys_live.json``).
@@ -74,9 +74,7 @@ class TestAnUnknownKey:
 
 
 class TestAKeyTheApiAccepts:
-    @pytest.mark.parametrize(
-        "name", ["urlContext", "googleMaps", "fileSearch", "computerUse"]
-    )
+    @pytest.mark.parametrize("name", ["fileSearch", "computerUse"])
     def test_an_accepted_tool_without_a_form_is_reported(self, name):
         assert _CASES[name]["status"] == 200
 
@@ -86,7 +84,7 @@ class TestAKeyTheApiAccepts:
         assert _subjects(sink) == [(DROPPED, name)]
         assert "no form for" in str(sink[0])
 
-    @pytest.mark.parametrize("key", ["url_context", "google_maps", "computer_use"])
+    @pytest.mark.parametrize("key", ["file_search", "computer_use"])
     def test_the_snake_case_spelling_is_reported_the_same_way(self, key):
         _, sink = _read([{key: {}}])
 
@@ -142,7 +140,7 @@ class TestThroughThePipeline:
         pipe = ConversionPipeline("google_generate", target, baseline=False)
 
         pipe.convert_request(
-            {"model": "m", "contents": [_USER], "tools": [{"urlContext": {}}]}
+            {"model": "m", "contents": [_USER], "tools": [{"fileSearch": {}}]}
         )
 
-        assert [(w.code, w.subject) for w in pipe.warnings] == [(DROPPED, "urlContext")]
+        assert [(w.code, w.subject) for w in pipe.warnings] == [(DROPPED, "fileSearch")]

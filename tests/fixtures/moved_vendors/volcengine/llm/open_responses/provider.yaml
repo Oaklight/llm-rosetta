@@ -1,7 +1,6 @@
 name: volcengine--open_responses
 model_type: llm
 format: open_responses
-logo: https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/volcengine.svg
 
 # Domestic (China mainland) endpoint; international: ark.ap-southeast.bytepluses.com/api/v3
 reasoning:
@@ -13,12 +12,20 @@ reasoning:
   effort_range: [minimal, max]
 tools:
   tool_groups: true
-  # No `intrinsic_tools` on purpose.  Measured live 2026-10-23: the wire
-  # *accepts* `{"type": "web_search"}`, but a request that actually invokes it
-  # answers 404 `ToolNotOpen` ("Your account has not activated web search",
-  # https://console.volcengine.com/common-buy/CC_content_plugin).  Declaring a
-  # kind would make the pipeline keep a server tool whose use fails upstream,
-  # so ARK exposes none until the capability is account-level.
+  # `web_search` measured live 2026-12-26 against
+  # https://ark.cn-beijing.volces.com/api/v3/responses: on account-activated
+  # models (deepseek-v4-1-flash-261214, deepseek-v4-pro-ga-260813,
+  # doubao-seed-2-1-pro-260915, doubao-seed-2-1-lite-260915 and
+  # glm-5-2-260617) declaring `{"type": "web_search"}` returns a real
+  # `web_search_call` item with its search query and `usage.tool_usage.web_search`
+  # (streaming emits `response.web_search_call.in_progress/searching/completed`
+  # and the done `web_search_call` item).  Models or capabilities the account
+  # has not activated answer 404 `ModelNotOpen` / `InvalidEndpointOrModel.NotFound`
+  # (the 2026-10-23 `ToolNotOpen` gate still applies until web search is opened
+  # on the account).  `code_interpreter` and `image_generation` answer 400
+  # `unknown tool type`, so they stay undeclared.
+  intrinsic_tools:
+    - web_search
 # Volcengine returns "resp_"-prefixed response ids, so the prefix is stripped
 # on the way in and re-added on the way out.  Verified live 2026-10-12 (#899).
 response_id_prefix: "resp_"
