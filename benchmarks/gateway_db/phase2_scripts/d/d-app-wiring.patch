@@ -1,0 +1,10 @@
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/app/admin_services.py
+@@ -139,6 +139,7 @@ async def _init_persistence(
+         dump_max=dump_max,
+         ops_info_max=ops_info_max,
+         ops_warn_max=ops_warn_max,
++        split_dumps=os.environ.get("LLM_ROSETTA_SPLIT_DUMPS") == "1",
+     )
+ 
+     saved_metrics = await persistence.load_metrics()
