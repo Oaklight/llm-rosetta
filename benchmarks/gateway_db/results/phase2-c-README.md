@@ -39,7 +39,9 @@ error_dumps, 2631 dump_bodies, 861675520 bytes; sha256 `421c9920...`).
 Gateway pinned to CPUs 30-32 (aux 33-35), systemd user scope `MemoryMax=4G`, `MemorySwapMax=0`, plus `taskset -c 30-32`
 inside the scope (the local harness diff is in `phase2_scripts/c/harness-run-local.diff`). On lambda10 the user manager
 delegates the memory controller but not cpu/cpuset, so `CPUQuota`/`AllowedCPUs` are silently ineffective; the earlier
-locked cells did not verify CPU pinning. FD soft/hard limit 65536/65536 in every new cell (recorded as `nofile`).
+locked cells did not verify CPU pinning. FD soft/hard limit 65536/65536 in the x1/x5/noise cells (recorded as `nofile`);
+the held-reader DIAG cells ran at the host default soft limit 1024/1048576 (recorded as `nofile`, matching the archived
+locked x1 baseline).
 Completed-cell scope verification: `memory.max` 4294967296, `memory.swap.max` 0, `Cpus_allowed_list` 30-32, OOM 0 in
 completed cells. Per-cell load/IO PSI (`io_psi`) and `nofile` are recorded in the JSONLs; the host is shared, so `load_end`
 and scope-memory boundaries are noted below.
