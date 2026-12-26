@@ -30,7 +30,7 @@ Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payl
 |---|---|---|---|
 | A | Write-behind request-log queue | Not durable; its x5 gain came from file-descriptor exhaustion (1024 limit), not from batching. Rejected | `group_commit/RESULTS.md`, `AUDIT.md`, `results/phase2-a-*` |
 | B | Hourly usage rollup (new table) | Negative result, not for merge | `preagg/`, `results/phase2-b-*` |
-| C | WAL checkpoint policy | No end-to-end gain, WAL footprint 4-27x | `results/phase2-c-README.md` |
+| C | WAL checkpoint policy | No end-to-end gain, WAL footprint 4-27x (follow-up 2026-12-26: x1 4.3-5.9x pol16 / 26-28x off, x5 20-46x pol16 / 71x off, commit tail no separation with large n; x10 OOM under 4 GiB + FD 65536) | `results/phase2-c-README.md` |
 | D | `dump_bodies` split into `dumps.db` | No difference between variants (1-2 s stalls hit both) | `dumpsplit/README.md` |
 | E | Multi-process workers | Worse (throughput -10..16%, p99 2-3x), 9 invariants break | `multiproc/REPORT.md` |
 | Durable group commit | Leader/follower batch, no timer, ack after COMMIT | Merged as #2176 (see below) | `results/phase3-*` |

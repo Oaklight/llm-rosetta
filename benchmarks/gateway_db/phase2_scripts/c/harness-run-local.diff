@@ -1,0 +1,58 @@
+--- a/benchmarks/gateway_db/prodmix/run.py
++++ b/benchmarks/gateway_db/prodmix/run.py
+@@ -179,7 +179,11 @@
+         )
+         prefix = ts(a.gw_cpus)
+         if a.limit:
+-            n = _ncpu(a.gw_cpus) if a.gw_cpus else 3
++            # Local harness patch (not upstream): lambda10's user systemd manager
++            # delegates the memory controller but not cpu/cpuset, so CPUQuota and
++            # AllowedCPUs are silently ineffective.  Pin the gateway inside the
++            # scope with taskset for the isolated 3-CPU / 4-GiB envelope; the
++            # MemoryMax/MemorySwapMax cgroup limits are enforced and verified.
+             prefix = [
+                 "systemd-run",
+                 "--user",
+@@ -189,9 +193,7 @@
+                 "MemoryMax=4G",
+                 "-p",
+                 "MemorySwapMax=0",
+-                "-p",
+-                f"CPUQuota={n * 100}%",
+-            ] + (["-p", f"AllowedCPUs={a.gw_cpus}"] if a.gw_cpus else [])
++            ] + (["taskset", "-c", a.gw_cpus] if a.gw_cpus else [])
+         load0 = open("/proc/loadavg").read().split()[:3]
+         t_launch = time.time()
+         gw = subprocess.Popen(
+@@ -258,9 +260,29 @@
+         out, _ = lg.communicate()
+         cpu1 = _cpu(gw.pid)
+         os.kill(gw.pid, signal.SIGUSR1)
+-        time.sleep(0.5)
++        # Local harness robustness fix (not upstream): under the 4 GiB scope the
++        # SIGUSR1 snapshot's sorts can take longer than the original fixed 0.5 s;
++        # wait up to 30 s for a parseable stats.json before failing.
++        stats_file = os.path.join(scratch, "stats.json")
++        st = None
++        deadline = time.time() + 30.0
++        while time.time() < deadline:
++            try:
++                if os.path.exists(stats_file) and os.path.getsize(stats_file) > 0:
++                    st = json.load(open(stats_file))
++                    break
++            except (ValueError, OSError):
++                pass
++            time.sleep(0.05)
++        if st is None:
++            gw_log = os.path.join(scratch, "gw.log")
++            tail = ""
++            if os.path.exists(gw_log):
++                tail = open(gw_log).read()[-2000:]
++            raise SystemExit(
++                f"gateway stats.json not written within 30s (gw poll={gw.poll()}):\n{tail}"
++            )
+         res = json.loads(out.strip().splitlines()[-1])
+-        st = json.load(open(os.path.join(scratch, "stats.json")))
+         # graceful shutdown timing
+         t0 = time.time()
+         gw.send_signal(signal.SIGTERM)
