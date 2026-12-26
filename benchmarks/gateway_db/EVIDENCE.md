@@ -5,7 +5,8 @@ gateway request-log performance research. It changes no runtime code and no sche
 
 Labels used in file names and below: **VALID** (matched, accounting gate passed), **DIAG** / **DIAGNOSTIC**
 (diagnostic only, a known confound or a partial run; not for comparison), **FAILED** / **DISCARDED** (kept only where a
-report cites them).
+report cites them). The phase-2 acceptance criteria are reconstructed from the harness method and verdicts in
+[ACCEPTANCE.md](ACCEPTANCE.md) (no original written specification was found).
 
 ## Layout
 
@@ -18,6 +19,7 @@ report cites them).
 | `results/phase2-*` | Sanitized raw results of phase 2, per candidate |
 | `results/phase3-durable-gc-build02-matrix1-VALID.jsonl` | Raw cells of the final durable group commit matrix |
 | `phase2_scripts/` | Sanitized orchestration launchers recovered from the lambda10 phase-2 work dirs (A, B, C, D, h); inert evidence, not a runnable suite without the trees |
+| `phase3_scripts/merged-gc/` | Sanitized launchers, harness diff, tree reconstruction, hashes and analysis for the 2026-12-26 merged-head durable-GC re-validation |
 
 Sanitizing: user names, home paths and fully qualified host names were replaced (`/tmp/gwbench-phase2`, `USER`, `build02`). The short names of the benchmark hosts (`lambda10`, `anl-build01`, `anl-build02`) and the lock names are kept on purpose, because the reports compare cells by host.
 Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payloads or credentials. The binary cProfile
@@ -33,7 +35,7 @@ Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payl
 | C | WAL checkpoint policy | No end-to-end gain, WAL footprint 4-27x (follow-up 2026-12-26: x1 4.3-5.9x pol16 / 26-28x off, x5 20-46x pol16 / 71x off, commit tail no separation with large n; x10 OOM under 4 GiB + FD 65536) | `results/phase2-c-README.md` |
 | D | `dump_bodies` split into `dumps.db` | Historical microbench never enabled split in the measured run (both arms baseline); active prodmix x1 re-test (2026-12-26, lambda10 3 CPU/4 GiB): no latency/TTFT gain, accounting/semantic clean, gateway.db -90% + dumps.db; rejected. Abandoned | `dumpsplit/README.md`, `results/phase2-d-lambda10-prodmix-x1-VALID.jsonl` |
 | E | Multi-process workers | Worse (throughput -10..16%, p99 2-3x), 9 invariants break | `multiproc/REPORT.md` |
-| Durable group commit | Leader/follower batch, no timer, ack after COMMIT | Merged as #2176 (see below) | `results/phase3-*` |
+| Durable group commit | Leader/follower batch, no timer, ack after COMMIT | Merged as #2176 (see below); merged-head lambda10 re-validation 2026-12-26 confirms fewer commits/stalls, no latency gain, onset by x3 (see below) | `results/phase3-*` |
 
 ## Final result: durable acknowledged group commit (merged, #2176)
 
@@ -62,6 +64,41 @@ gateway is bound elsewhere (event loop CPU). Accounting is identical per level: 
 error dumps equal error rows. Calm shows no low-load penalty. Durability evidence (SIGKILL tests with a negative control,
 mutation checks, full test suite) is in the #2176 description; it proves process-kill durability, not power-loss fsync
 durability, which is unchanged (WAL, `synchronous=NORMAL`).
+
+## Merged-head re-validation and x1-x5 onset (2026-12-26)
+
+The build02 matrix above ran a tree from before the final review fixes on another host without semantic/FD/affinity
+verification and was never re-run on the merged head; `group_commit/RESULTS.md` also left the x1-x5 write-lock onset
+unmeasured. Both were closed on lambda10 in an isolated 3 CPU / 4 GiB scope (verified `taskset 30-32`, `memory.max
+4294967296`, swap 0, `nofile 65536/65536`, 2310 scope-watch samples), with matched `base` = merged head `84ae4ed8`
+with the 5 group-commit source files reverted to `14c3df2e^` and `gc` = `84ae4ed8`. All 25 completed cells passed
+accounting/semantic/scope gates (`rows_missing 0`, null tokens/TTFT 0, dumps == error rows, `unmatched_rows 0`,
+identical status counts, x1 semantic_diff token/status/keyset diffs 0 and timing p50 deltas < 1 ms). Medians
+(milliseconds; x1 240 s + 20 s, 3 alternating reps; calm 120 s + 10 s, 2 reps; x2-x4 120 s + 20 s, 2 reps each):
+
+| level | variant | all p50 | ns p50/p95 | stream p50 | TTFT p50 | commits/req | commit p99/max | >200 ms (sum) | WAL max MB |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| x1 | base | 1790 | 429/3434 | 2225 | 2049 | 2.098 | 46.2/180.7 | 0 | 4.31 |
+| x1 | gc | 1835 | 435/4129 | 2257 | 2086 | 1.609 | 30.5/113.8 | 0 | 4.94 |
+| x2 | base | 2527 | 565/9145 | 3051 | 2791 | 2.080 | 63.1/343.4 | 4 | 4.56 |
+| x2 | gc | 2514 | 564/9649 | 3054 | 2810 | 1.168 | 29.7/204.1 | 1 | 5.15 |
+| x3 | base | 13952 | 7084/21934 | 16611 | 9578 | 2.075 | 83.6/337.4 | 19 | 5.19 |
+| x3 | gc | 14334 | 9310/23887 | 17004 | 10485 | 0.762 | 36.7/141.8 | 0 | 4.84 |
+| x4 | base | 36152 | 32374/43229 | 37445 | 32824 | 2.076 | 90.3/713.2 | 62 | 5.30 |
+| x4 | gc | 35481 | 30762/42175 | 36769 | 31770 | 0.544 | 44.8/277.1 | 2 | 5.34 |
+| calm | base/gc | 1393/1391 | 273/272 | 2173/2171 | 2048/2045 | 3.410/3.397 | 11.9/12.2 (max 28.8/28.9) | 0/0 | 4.12/4.14 |
+
+Reading: merged-head confirms #2176 at production peak — commits/req 2.098 -> 1.609, commit p99 46 -> 31 ms,
+commit max 181 -> 114 ms, >50 ms 86 -> 28, CPU 79.1 -> 76.4 s, no low-load penalty — and **no latency gain**
+(all p50 +2.5%, all p99 unchanged, stream p50 +1.4%, TTFT p50 +1.8%, non-stream p95 +20% in 3/3 reps; build02 x1 also
+had ns p95 +4.7%). Onset: base all p50 1.79 s (x1) -> 2.53 s (x2) -> 13.95 s (x3) -> 36.15 s (x4) -> 54.03 s (x5);
+the effect is clearly visible by x3 and severe at x4, while gc keeps cutting commits/stalls (x4 commits/req 0.54,
+commit >200 ms 2 vs 62) without lowering latency. x5 overload memory (tracked separately): cgroup current reached
+4.12-4.28 GB against `memory.max` 4 GiB, and one of four cells (`gc-x5-r1`) was SIGKILLed (`gw poll=-9`,
+`memory.events max=127`); the 3 completed x5 rows are archived as DIAG, not acceptance. Full cells, scope/load/PSI,
+limitations: `results/phase3-durable-gc-merged-lambda10-README.md`; raw cells
+`results/phase3-durable-gc-merged-lambda10-{matrix1-VALID,x5-DIAG}.jsonl`; semantic diff
+`results/phase3-durable-gc-merged-lambda10-semdiff-x1.json`.
 
 ## Candidate D active re-test (2026-12-26)
 

@@ -64,6 +64,13 @@ Results files: `c6-*` are the final-code confirmation run quoted in the PR; `fin
  --conc 256 --spread --noise | 1/1 | 124.9→235.6 | 2387.1→1054.6 | 2990.3→2013.6 | 2990.3→2013.6 | 6.1→4.7 | 2.0→2.0 | 1865.0→2.0 | 50.9→2.5 | 76.4→78.5 | 103.3→113.5 | 0.0→0.0 
  --conc 64 --stream --spread --noise | 1/1 | 62.2→95.9 | 635.4→678.6 | 5756.1→828.9 | 4133.1→361.7 | 13.4→11.4 | 5.0→5.0 | 1075.5→5.2 | 18.5→3.0 | 74.1→76.7 | 103.3→113.5 | 0.0→0.0 
 
+## Merged-head durable group-commit re-validation (2026-12-26)
+
+The merged durable group commit (#2176) was re-validated on the merged head `84ae4ed8` against a matched pre-GC base
+on lambda10 in an isolated verified 3 CPU / 4 GiB scope (FD 65536, taskset 30-32, semantic check), including an
+x1-x5 onset sweep. Full method, tables and limitations are in `EVIDENCE.md` and
+`results/phase3-durable-gc-merged-lambda10-README.md`; the reconstructed acceptance criteria are in `ACCEPTANCE.md`.
+
 ## Reading the results
 - Low and mid concurrency: ~3x throughput and a p99 that is 2-12x lower; per-request SQL calls fall from 6-7 to ~4.1 and queue wait per request from tens or hundreds of ms to under 1 ms.
 - The gateway appears CPU-bound at roughly 250 rps in this setup (inference from per-request CPU and the control run, not a profile of the loop) (a control with the request-log write disabled reached ~370 rps in `final-open-lambda10.jsonl`), so at 256 connections the gain is mostly tail latency.
