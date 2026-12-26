@@ -41,6 +41,8 @@ def test_kind_of_reads_declarations_calls_and_results():
         ("messages", "code_execution"),
         ("google_generate", "code_execution"),
         ("google_generate", "google_search"),
+        ("google_generate", "url_context"),
+        ("google_generate", "google_maps"),
         ("google_interactions", "file_search"),
     ],
 )
@@ -147,6 +149,15 @@ def test_renderable_reads_the_complete_results_requirement():
 def test_a_declaration_only_row_writes_no_call():
     assert not CATALOGUE.renderable("open_responses", "image_generation")
     assert not CATALOGUE.renderable("google_generate", "google_search")
+
+
+@pytest.mark.parametrize("kind", ["url_context", "google_maps"])
+def test_google_generate_context_rows_are_declaration_only(kind):
+    row = CATALOGUE.row("google_generate", kind)
+    assert row is not None
+    assert row.declaration == {kind: {}}
+    assert not row.cross_call and not row.cross_result
+    assert not CATALOGUE.renderable("google_generate", kind)
 
 
 def test_an_unknown_pair_is_not_renderable():

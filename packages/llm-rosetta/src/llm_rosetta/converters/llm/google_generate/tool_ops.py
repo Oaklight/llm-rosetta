@@ -69,10 +69,6 @@ _INTRINSIC_TOOL_KEYS: dict[str, str] = {
 #: ``400 Unknown name``.
 _UNMODELLED_TOOL_FIELDS = frozenset(
     {
-        "urlContext",
-        "url_context",
-        "googleMaps",
-        "google_maps",
         "fileSearch",
         "file_search",
         "computerUse",
