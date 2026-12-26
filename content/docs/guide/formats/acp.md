@@ -11,5 +11,8 @@ admin panel, **Fetch Models** reads the agent's own catalogue from a throwaway
 source, not a `/v1/models` URL, and a successful advertised list is cached for
 five minutes. Adding another ACP agent needs only a shim tree and
 `connection.transport: acp` with `connection.acp_argv`; the agent contract,
-method requirements and remaining limits are documented in the
-[Antigravity / ACP provider guide](../providers/antigravity/).
+method requirements, model-switch semantics and limits are documented in the
+[Antigravity / ACP provider guide](../providers/antigravity/). The lane reports
+process and session capacity on authenticated `GET /admin/api/capacity`
+(`lanes.acp`) and, as a name-free aggregate, under `acp_capacity` on public
+`GET /health` when an ACP lane is configured.
