@@ -1,0 +1,212 @@
+--- a/benchmarks/gateway_db/prodmix/run.py
++++ b/benchmarks/gateway_db/prodmix/run.py
+@@ -9,8 +9,10 @@
+ from __future__ import annotations
+ 
+ import argparse
++import glob
+ import json
+ import os
++import re
+ import platform
+ import shutil
+ import signal
+@@ -59,6 +61,57 @@
+         return None
+ 
+ 
++def _scope_of(pid):
++    """Cgroup scope and affinity of *pid* (evidence only)."""
++    out = {"pid": pid}
++    try:
++        cg = open(f"/proc/{pid}/cgroup").read().strip()
++        out["cgroup"] = cg
++        m = re.search(r"0::(\S+)", cg)
++        if m:
++            base = "/sys/fs/cgroup" + m.group(1)
++            for k, fn in (
++                ("memory_max", "memory.max"),
++                ("memory_swap_max", "memory.swap.max"),
++                ("memory_current", "memory.current"),
++                ("memory_peak", "memory.peak"),
++                ("memory_events", "memory.events"),
++                ("cpu_max", "cpu.max"),
++                ("cpuset_effective", "cpuset.cpus.effective"),
++            ):
++                try:
++                    out[k] = open(os.path.join(base, fn)).read().strip()
++                except OSError:
++                    out[k] = None
++        st = open(f"/proc/{pid}/status").read().splitlines()
++        out["cpus_allowed_list"] = next(
++            (ln.split(":", 1)[1].strip() for ln in st if ln.startswith("Cpus_allowed_list:")),
++            None,
++        )
++        out["nofile"] = _nofile(pid)
++    except OSError as exc:
++        out["error"] = str(exc)
++    return out
++
++
++def _find_server_pids(scratch):
++    """PIDs of server.py processes started for *scratch*."""
++    out = []
++    for d in glob.glob("/proc/[0-9]*"):
++        try:
++            cmd = (
++                open(d + "/cmdline", "rb")
++                .read()
++                .replace(b"\0", b" ")
++                .decode("utf-8", "replace")
++            )
++        except OSError:
++            continue
++        if "server.py" in cmd and "--config" in cmd and scratch in cmd:
++            out.append(int(d.rsplit("/", 1)[1]))
++    return sorted(out)
++
++
+ def _semantic(a, data, scratch, since):
+     """Join persisted rows to the mock spec (``--semantic-check``); ``None`` when off."""
+     if not a.semantic_check:
+@@ -127,7 +180,7 @@
+     data = os.path.join(scratch, "data")
+     os.makedirs(data)
+     for f in os.listdir(a.template):
+-        if f.startswith(("gateway.db", "keys.db")) and not f.endswith(("-wal", "-shm")):
++        if f.startswith(("gateway.db", "keys.db", "dumps.db")) and not f.endswith(("-wal", "-shm")):
+             subprocess.run(
+                 ["cp", "--reflink=auto", os.path.join(a.template, f), data], check=True
+             )
+@@ -179,7 +232,11 @@
+         )
+         prefix = ts(a.gw_cpus)
+         if a.limit:
+-            n = _ncpu(a.gw_cpus) if a.gw_cpus else 3
++            # Local harness patch (not upstream): lambda10's user systemd manager
++            # delegates the memory controller but not cpu/cpuset, so CPUQuota and
++            # AllowedCPUs are silently ineffective.  Pin the gateway inside the
++            # scope with taskset for the isolated 3-CPU / 4-GiB envelope; the
++            # MemoryMax/MemorySwapMax cgroup limits are enforced and verified.
+             prefix = [
+                 "systemd-run",
+                 "--user",
+@@ -189,9 +246,7 @@
+                 "MemoryMax=4G",
+                 "-p",
+                 "MemorySwapMax=0",
+-                "-p",
+-                f"CPUQuota={n * 100}%",
+-            ] + (["-p", f"AllowedCPUs={a.gw_cpus}"] if a.gw_cpus else [])
++            ] + (["taskset", "-c", a.gw_cpus] if a.gw_cpus else [])
+         load0 = open("/proc/loadavg").read().split()[:3]
+         t_launch = time.time()
+         gw = subprocess.Popen(
+@@ -213,6 +268,11 @@
+             raise SystemExit("gateway did not start; see " + scratch + "/gw.log")
+         startup_s = round(time.time() - t_launch, 2)
+         time.sleep(1.0)
++        srv_start = _find_server_pids(scratch)
++        scope_start = _scope_of(gw.pid)
++        if srv_start:
++            scope_start["server_pid"] = srv_start[0]
++            scope_start["server"] = _scope_of(srv_start[0])
+         psi0 = _psi()
+         t_load = time.time()
+         lg = subprocess.Popen(
+@@ -258,9 +318,34 @@
+         out, _ = lg.communicate()
+         cpu1 = _cpu(gw.pid)
+         os.kill(gw.pid, signal.SIGUSR1)
+-        time.sleep(0.5)
++        # Local harness robustness fix (not upstream): under the 4 GiB scope the
++        # SIGUSR1 snapshot's sorts can take longer than the original fixed 0.5 s;
++        # wait up to 30 s for a parseable stats.json before failing.
++        stats_file = os.path.join(scratch, "stats.json")
++        st = None
++        deadline = time.time() + 30.0
++        while time.time() < deadline:
++            try:
++                if os.path.exists(stats_file) and os.path.getsize(stats_file) > 0:
++                    st = json.load(open(stats_file))
++                    break
++            except (ValueError, OSError):
++                pass
++            time.sleep(0.05)
++        if st is None:
++            gw_log = os.path.join(scratch, "gw.log")
++            tail = ""
++            if os.path.exists(gw_log):
++                tail = open(gw_log).read()[-2000:]
++            raise SystemExit(
++                f"gateway stats.json not written within 30s (gw poll={gw.poll()}):\n{tail}"
++            )
++        srv_live = _find_server_pids(scratch)
++        scope_live = _scope_of(gw.pid)
++        if srv_live:
++            scope_live["server_pid"] = srv_live[0]
++            scope_live["server"] = _scope_of(srv_live[0])
+         res = json.loads(out.strip().splitlines()[-1])
+-        st = json.load(open(os.path.join(scratch, "stats.json")))
+         # graceful shutdown timing
+         t0 = time.time()
+         gw.send_signal(signal.SIGTERM)
+@@ -299,6 +384,44 @@
+             if os.path.exists(f"{data}/gateway.db-wal")
+             else 0,
+         }
++        # Local harness extension (not upstream): record both DB files and verify
++        # that new error dumps' body hashes exist in the active body store.
++        db_files = {
++            f: os.path.getsize(os.path.join(data, f))
++            for f in sorted(os.listdir(data))
++            if f.endswith((".db", "-wal"))
++        }
++        dumps_db = os.path.join(data, "dumps.db")
++        body_store = dumps_db if os.path.exists(dumps_db) else f"{data}/gateway.db"
++        refs = [
++            r[0]
++            for r in db.execute(
++                "SELECT body_hash FROM error_dumps WHERE timestamp>=? AND body_hash IS NOT NULL",
++                (since,),
++            )
++        ]
++        try:
++            bdb = sqlite3.connect(f"file:{body_store}?mode=ro", uri=True)
++            found = sum(
++                1
++                for h in refs
++                if bdb.execute("SELECT 1 FROM dump_bodies WHERE hash=?", (h,)).fetchone()
++            )
++            body_store_rows = bdb.execute(
++                "SELECT COUNT(*) FROM dump_bodies"
++            ).fetchone()[0]
++            bdb.close()
++        except Exception as exc:  # noqa: BLE001
++            found = None
++            body_store_rows = None
++            acct["body_store_error"] = str(exc)
++        acct["db_files"] = db_files
++        acct["body_store"] = os.path.basename(body_store)
++        acct["new_err_dump_body_refs"] = len(refs)
++        acct["new_err_dump_bodies_found"] = found
++        acct["body_store_rows"] = body_store_rows
++        acct["dumps_db_bytes"] = db_files.get("dumps.db", 0)
++        acct["dumps_wal_bytes_final"] = db_files.get("dumps.db-wal", 0)
+         db.close()
+         semantic = _semantic(a, data, scratch, since)
+         # accounting covers the whole run (warm-up included): compare with scheduled_total / responded_total
+@@ -324,6 +447,13 @@
+             },
+             gw_cpu_s=round(cpu1 - cpu0, 2),
+             measure_s=round(a.duration, 1),
++            scope={
++                "start": scope_start,
++                "live": scope_live,
++                "server_pids_start": srv_start,
++                "server_pids_live": srv_live,
++                "wrapper_pid": gw.pid,
++            },
+             host={
+                 "node": platform.node(),
+                 "python": platform.python_version(),

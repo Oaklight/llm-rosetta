@@ -31,7 +31,7 @@ Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payl
 | A | Write-behind request-log queue | Not durable; its x5 gain came from file-descriptor exhaustion (1024 limit), not from batching. Rejected | `group_commit/RESULTS.md`, `AUDIT.md`, `results/phase2-a-*` |
 | B | Hourly usage rollup (new table) | Negative result, not for merge | `preagg/`, `results/phase2-b-*` |
 | C | WAL checkpoint policy | No end-to-end gain, WAL footprint 4-27x (follow-up 2026-12-26: x1 4.3-5.9x pol16 / 26-28x off, x5 20-46x pol16 / 71x off, commit tail no separation with large n; x10 OOM under 4 GiB + FD 65536) | `results/phase2-c-README.md` |
-| D | `dump_bodies` split into `dumps.db` | No difference between variants (1-2 s stalls hit both) | `dumpsplit/README.md` |
+| D | `dump_bodies` split into `dumps.db` | Historical microbench never enabled split in the measured run (both arms baseline); active prodmix x1 re-test (2026-12-26, lambda10 3 CPU/4 GiB): no latency/TTFT gain, accounting/semantic clean, gateway.db -90% + dumps.db; rejected. Abandoned | `dumpsplit/README.md`, `results/phase2-d-lambda10-prodmix-x1-VALID.jsonl` |
 | E | Multi-process workers | Worse (throughput -10..16%, p99 2-3x), 9 invariants break | `multiproc/REPORT.md` |
 | Durable group commit | Leader/follower batch, no timer, ack after COMMIT | Merged as #2176 (see below) | `results/phase3-*` |
 
@@ -62,6 +62,19 @@ gateway is bound elsewhere (event loop CPU). Accounting is identical per level: 
 error dumps equal error rows. Calm shows no low-load penalty. Durability evidence (SIGKILL tests with a negative control,
 mutation checks, full test suite) is in the #2176 description; it proves process-kill durability, not power-loss fsync
 durability, which is unchanged (WAL, `synchronous=NORMAL`).
+
+## Candidate D active re-test (2026-12-26)
+
+The historical candidate-D microbenchmark did not enable the split in its measured `run()` cells (`split_dumps` passed
+only in `prefill`; both arms ran the baseline path), so its "no difference" result was invalid evidence. Candidate D was
+re-run active on the prodmix harness on lambda10 (isolated 3 CPU / 4 GiB, FD 65536, 240 s + 20 s, 3 alternating reps,
+semantic check): all accounting/semantic gates clean and 32/32 new dump bodies landed in dumps.db; gateway.db fell
+880 MB -> 91 MB (+784 MB dumps.db), but request latency/TTFT did not improve (all p50 +3.4%, stream p50 +2.1%, TTFT
+p50 +1.8%, p99 identical; non-stream p50 -0.8%); commit max median 338 -> 238 ms and gateway WAL max 4.71 -> 3.99 MB
+over 3 reps, not resolved end-to-end. Verdict unchanged: rejected/abandoned (no gain; prototype still lacks wiring,
+migration and tests). Details and limitations: `dumpsplit/README.md`; raw cells sanitized in
+`results/phase2-d-lambda10-prodmix-x1-VALID.jsonl`; launchers/diffs in `phase2_scripts/d/`. Cause of the 1-2 s stalls
+remains unconfirmed.
 
 ## Recovered gaps (2026-12-26)
 
