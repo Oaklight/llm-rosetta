@@ -1,0 +1,58 @@
+HOST lambda10 DATE 2026-12-27T03:29:22Z
+UNAME Linux lambda10 5.15.0-177-generic #187-Ubuntu SMP Sat Apr 11 22:54:33 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+LSB Ubuntu 22.04.5 LTS
+PYTHON Python 3.10.12
+PYTHON_PLATFORM Linux-5.15.0-177-generic-x86_64-with-glibc2.35
+SQLITE 3.37.2
+SYSTEMD systemd 249 (249.11-0ubuntu3.23)
+GIT git version 2.34.1
+NPROC 48
+MEM                total        used        free      shared  buff/cache   available
+Mem:           251Gi        53Gi        34Gi       734Mi       163Gi       195Gi
+DF /dev/md126p2    1.7T  148G  1.5T  10% /
+ULIMIT_NOFILE 1024 1048576
+LOAD 6.66 6.90 6.75 6/1559 257114
+PSI_IO some avg10=0.00 avg60=0.24 avg300=0.61 total=743528064883
+PSI_CPU some avg10=2.15 avg60=2.30 avg300=1.72 total=54430098152
+SYSTEMD_USER_DELEGATES
+cgroup.controllers
+cgroup.events
+cgroup.freeze
+cgroup.kill
+cgroup.max.depth
+cgroup.max.descendants
+cgroup.procs
+cgroup.stat
+cgroup.subtree_control
+cgroup.threads
+cgroup.type
+cpu.pressure
+cpu.stat
+io.pressure
+memory.current
+memory.events
+memory.events.local
+memory.high
+memory.low
+memory.max
+memory.min
+memory.numa_stat
+memory.oom.group
+memory.pressure
+memory.stat
+memory.swap.current
+memory.swap.events
+memory.swap.high
+memory.swap.max
+pids.current
+pids.events
+pids.max
+PRESERVED_SIZES
+2.6G	/tmp/USER-gwbench-phase2
+2.2G	/tmp/USER-gwbench
+7.4G	/tmp/USER-gwbench-c3-2026-12-26
+1.7G	/tmp/USER-gwbench-db-accept-2026-12-26
+918M	/tmp/USER-gwbench-db-remaining-2026-12-26
+416M	/tmp/USER-rosetta-2230-p1p2-2026-12-26
+412M	/tmp/USER-rosetta-2230-perf
+92M	/tmp/rosetta-p1-profile

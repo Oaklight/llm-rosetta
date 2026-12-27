@@ -1,0 +1,169 @@
+{
+  "mode": "d_sweep_crash_race",
+  "n_orphans": 30000,
+  "n_refs": 100,
+  "trials": [
+    {
+      "trial": 0,
+      "delay_s": 0.107,
+      "killed": true,
+      "child_rc": -9,
+      "before_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 30100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 30000,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      },
+      "resume_removed": 30000,
+      "resume_s": 0.978,
+      "after_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 0,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      }
+    },
+    {
+      "trial": 1,
+      "delay_s": 0.322,
+      "killed": true,
+      "child_rc": -9,
+      "before_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 30100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 30000,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      },
+      "resume_removed": 30000,
+      "resume_s": 1.067,
+      "after_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 0,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      }
+    },
+    {
+      "trial": 2,
+      "delay_s": 0.536,
+      "killed": true,
+      "child_rc": -9,
+      "before_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 30100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 30000,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      },
+      "resume_removed": 30000,
+      "resume_s": 1.018,
+      "after_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 0,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      }
+    },
+    {
+      "trial": 3,
+      "delay_s": 0.751,
+      "killed": true,
+      "child_rc": -9,
+      "before_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 0,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      },
+      "resume_removed": 0,
+      "resume_s": 0.011,
+      "after_resume": {
+        "dumps": 100,
+        "refs": 100,
+        "bodies": 100,
+        "referenced_bodies_present": 100,
+        "dangling_refs": 0,
+        "orphans": 0,
+        "integrity_gateway": "ok",
+        "integrity_dumps": "ok"
+      }
+    }
+  ],
+  "calibration": {
+    "removed": 30000,
+    "elapsed_s": 1.0722,
+    "state": {
+      "dumps": 100,
+      "refs": 100,
+      "bodies": 100,
+      "referenced_bodies_present": 100,
+      "dangling_refs": 0,
+      "orphans": 0,
+      "integrity_gateway": "ok",
+      "integrity_dumps": "ok"
+    }
+  },
+  "delays": [
+    0.107,
+    0.322,
+    0.536,
+    0.751
+  ],
+  "race_ordered": {
+    "mode": "ordered_safe",
+    "sweep_removed": 0,
+    "body_present_after_sweep": true,
+    "state": {
+      "dumps": 1,
+      "refs": 1,
+      "bodies": 1,
+      "referenced_bodies_present": 1,
+      "dangling_refs": 0,
+      "orphans": 0,
+      "integrity_gateway": "ok",
+      "integrity_dumps": "ok"
+    }
+  },
+  "race_interleaved": {
+    "mode": "interleaved_race",
+    "sweep_removed": 1,
+    "body_present_after_sweep": false,
+    "state": {
+      "dumps": 1,
+      "refs": 1,
+      "bodies": 0,
+      "referenced_bodies_present": 0,
+      "dangling_refs": 1,
+      "orphans": 0,
+      "integrity_gateway": "ok",
+      "integrity_dumps": "ok"
+    }
+  }
+}

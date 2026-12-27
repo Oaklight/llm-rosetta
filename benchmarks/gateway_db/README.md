@@ -71,6 +71,14 @@ on lambda10 in an isolated verified 3 CPU / 4 GiB scope (FD 65536, taskset 30-32
 x1-x5 onset sweep. Full method, tables and limitations are in `EVIDENCE.md` and
 `results/phase3-durable-gc-merged-lambda10-README.md`; the reconstructed acceptance criteria are in `ACCEPTANCE.md`.
 
+## Phase-4 remaining-gap experiments (2026-12-27)
+
+A clean attribution arms (characterization; A remains rejected), B missing x1–x4/x5 valid load/semantic cells, D
+failure-recovery prototype tests and E prodmix feasibility were completed on lambda10 in a new isolated 3 CPU /
+4 GiB scope. Verdicts are unchanged: A rejected, B negative, D rejected/abandoned (prototype race/WAL/backup defects),
+E abandoned (x1 feasible, x10 infeasible). Combined candidates were explicitly skipped. See `EVIDENCE.md`,
+`results/phase4-lambda10-gaps-README.md`, `results/phase4-*` and `phase4_scripts/gaps/`.
+
 ## Reading the results
 - Low and mid concurrency: ~3x throughput and a p99 that is 2-12x lower; per-request SQL calls fall from 6-7 to ~4.1 and queue wait per request from tens or hundreds of ms to under 1 ms.
 - The gateway appears CPU-bound at roughly 250 rps in this setup (inference from per-request CPU and the control run, not a profile of the loop) (a control with the request-log write disabled reached ~370 rps in `final-open-lambda10.jsonl`), so at 256 connections the gain is mostly tail latency.

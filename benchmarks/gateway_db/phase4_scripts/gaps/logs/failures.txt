@@ -1,0 +1,4 @@
+FAILED cand-b-x5-r2 rc=1
+FAILED base-b-x5-r2 rc=1
+FAILED e-w2-e-x1-r1 rc=1
+FAILED base-e-x10-r1 rc=1

@@ -20,6 +20,8 @@ report cites them). The phase-2 acceptance criteria are reconstructed from the h
 | `results/phase3-durable-gc-build02-matrix1-VALID.jsonl` | Raw cells of the final durable group commit matrix |
 | `phase2_scripts/` | Sanitized orchestration launchers recovered from the lambda10 phase-2 work dirs (A, B, C, D, h); inert evidence, not a runnable suite without the trees |
 | `phase3_scripts/merged-gc/` | Sanitized launchers, harness diff, tree reconstruction, hashes and analysis for the 2026-12-26 merged-head durable-GC re-validation |
+| `results/phase4-*` | Sanitized raw results, semantic diffs and README of the 2026-12-27 remaining-gap experiments (A attribution, B coverage, D failure recovery, E prodmix feasibility) |
+| `phase4_scripts/gaps/` | Sanitized launchers, analysis prototypes, generator, patches, harness, logs and provenance hashes for the 2026-12-27 remaining-gap experiments |
 
 Sanitizing: user names, home paths and fully qualified host names were replaced (`/tmp/gwbench-phase2`, `USER`, `build02`). The short names of the benchmark hosts (`lambda10`, `anl-build01`, `anl-build02`) and the lock names are kept on purpose, because the reports compare cells by host.
 Data is synthetic (mock upstream, generated DB, `sk-bench-*` keys); no real payloads or credentials. The binary cProfile
@@ -142,3 +144,19 @@ operational logs and the generated database/tree copies stay outside git.
 Not archived by intent: the binary `.pstats` of candidate E (the text profile is in `phase2-e-lambda10-profile-c64.jsonl`),
 candidate tree/venv copies, the ~1-2 GiB generated `gateway.db` fixtures, and raw operational logs (`gw.log`,
 `cells-*.log`, `phase2-b-run.log`, `coord*.log`, gateway stdout); those remain on lambda10 preserved read-only.
+
+## Phase-4 remaining gaps (2026-12-27)
+
+The 2026-12-26 acceptance audit left four candidate gaps; all were closed or explicitly bounded on lambda10 in a new
+isolated 3 CPU / 4 GiB scope (taskset 30-32 inside systemd memory scope, aux 33-35, FD 65536, semantic check and
+scope/body-store accounting, verified 3339 A/B scope samples). Inert benchmark evidence only; synthetic mock
+upstream, synthetic keys and generated templates. Full report: local `reports/db-phase2-gaps-2026-12-27.md`;
+detail: `results/phase4-lambda10-gaps-README.md`; scripts/hashes: `phase4_scripts/gaps/`.
+
+| Gap | Cells | Outcome |
+|---|---|---|
+| A clean attribution (base, py1, py64, sql1, sql64) | 15 CHARACTERIZATION, prod x1 120 s + 20 s, 3 balanced reps, all gates pass | **A remains REJECTED (durability FAIL decisive).** Small latency/TTFT/ns-p95 attenuation comes from write-behind acknowledgement/coalescing, already present at batch 1 (sql1 vs base −2.31 commits/req on the same SQL profile path); batch 64 lowers commits/req ≈ 0.65 further with mixed latency deltas and no lower commit p99/max; SQL `json_set` vs Python flush shows no consistent separation. Prototype bug found: original batch=1 returns before creating the flusher task (`phase4_scripts/gaps/patches/a-batch1-fix.diff` fixes it). |
+| B missing valid load/semantic cells | 24 VALID (x1 quiet 180 s + 20 s 3 reps; x1 noise 120 s + 20 s 2 reps; x2–x4 120 s + 20 s 2 reps each) + 2 x5 DIAG rows | **B negative unchanged.** x1 quiet all p50 +1.3%, ns p50 +4.7%, TTFT −0.4%, CPU +3.7%; noise only dashboard CPU −5.6%; x2 flat; x3/x4 single-pair shared-host swings (x4 paired signs mixed, commits/req unchanged); x5 1 rep flat. Both x5 r2 cells OOMed/SIGKILLed at 4 GiB (`stats.json not written`; memory.current 4.2947/4.2949 GB vs max 4.294967 GB); x5 rows DIAG only. FD/scope/semantic gates clean. |
+| D failure recovery (prototype only) | crash/SIGKILL 7 trials, sweep crash+race, WAL sample, at-cap prune 1×/5×, backup 1× | **Not merge-ready; rejected/abandoned.** No missing acknowledged rows/bodies/dumps on SIGKILL; sweep resume clean; but **interleaved orphan-sweep race leaves dangling_refs=1**, `wal_checkpoint()` leaves dumps WAL (4.194 MB) untruncated, backup misses dumps.db (88.1 MB stored of 768 MB dumps), 5× backup not run; no wiring/migration/backfill. |
+| E prodmix feasibility | 9 xfailed invariants; x1 workers 1/2/4 (1 rep each); x10 base + w2 probes | **E abandoned.** Invariants confirmed 2 passed / 9 xfailed. x1 multi-worker cells feasible/clean at 3 CPU/4 GiB + FD 65536 (balanced calls; CPU +23%/+38%; cgroup current 2.08/3.01 GB for w2/w4) but x10 base failed at 4 GiB before stats and x10 w2 overloaded/OOMed (6660 timeouts, 391 null tokens, oom 2 / oom_kill 1). No multi-process serving proposal; cancelled matrix not resurrected. |
+| Combined candidates | none | **Explicitly skipped** — no combination cells exist and no candidate qualifies (A rejected, B negative, C not merge-worthy, D rejected, E abandoned). |

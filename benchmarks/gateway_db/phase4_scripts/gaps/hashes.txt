@@ -1,0 +1,30 @@
+# Provenance hashes — DB phase-2 remaining gaps (2026-12-27, lambda10)
+# Base tree: git archive 0f7437b1 (631 .py files under packages/, source hash computed as
+# `find packages -name '*.py' | sort | xargs sha256sum | sha256sum` inside each tree).
+# Inert prototype patches are the archived files in benchmarks/gateway_db/prototypes/.
+base             source d5c1e0f5984d11d14fcd71b16d80e041ab2611f7dc5a8b3b721e734c229656ef (631 files)
+a_tag            source a21c5c87859c62ff56ea6f9d61c553e274a1364dd600e7e3542d2e8a5bb53e58 (632 files)  git tag archive/perf-gdb-a-group-commit = 0e31763c96d8585aa9f387e7a3f85c522afc6a15
+a_sql            source 8e12f3d48bf07d7c0f07017a39f9ab27d8af0c8f1d9ebb20baba513693f439e2 (a_tag + a-sql-profile.diff)
+a_b1             source 77a81b428f6245ac44050de80fe40c94c3c8caee61966e1f0bfc8ac92dec1efe (a_tag + a-batch1-fix.diff)
+a_sql_b1         source 6948e981744046cbb5a6f5352cca0b81b7756dd6dd8b89493c245b76b9f242c1 (a_sql + a-batch1-fix.diff)
+b_tag            source ccbea6ee06c98b59325aebf4ef0f134c99c791109fbd829ef23b0d94eb7881b5 (632 files)  git tag archive/perf-gdb-b-preagg = 5308d78da72279cd7d46ffdeaee4a329a9f763ce
+d                source 31188b9c9c186d24eb31a39b97084f55d93165934878d72143b2f6b2abdd15f2 (base + D-dumps-split.patch)
+e                source 62b0c7a33c6a58a328b5dcd8dc25e7fe0b62cfb4591617dd171e70bbb978c7a9 (base + E-multiprocess-workers.patch)
+# Patch hashes
+7eae3ddad64e260124815b8cb8497e047c54c6773d53d1c77a03af9309884667  A-write-behind-log-queue.patch
+3c415d982f3b9db4b4dc0b282462b1d807a2e8f74b43e3d0d4b3ede0d519bedd  B-usage-rollup.patch
+371a3c12d9f3c298b85204c89449e0ddfc75ef953cc0fc646535934300517085  D-dumps-split.patch
+1dd06e90e8747eef8ae90e20253505fbd0587f2718179a9b8d4b602eaee68c9d  E-multiprocess-workers.patch
+935239f473c2d52fe4bfaa50728c5974239611f357645126cc7fde356224d01a  a-sql-profile.diff
+700fd00fb2b4c2b1e817e5130d5cba30d64249eee0a17a0788c1c8d5c04ae8e3  a-batch1-fix.diff
+# Templates
+eb66fd08e01cbfededa07bbea54b2b42527b01af8fbcdf6501b37c3aa1b514e8  tpl_base/gateway.db (861675520 B; schema v20, 181341 request_log, 2400 error_dumps, 2631 dump_bodies, 11000 ops_log)
+5a3b70de6f35f79f1e57ed4043db4ed0336aaf2a2817a9c0863e431e67f47459  tpl_base/keys.db
+edca66179b51052193a06aa381e645ff01fd163533882b73819cef35294de443  tpl_split/gateway.db (88125440 B)
+eece4665c328cbaff0420f1a233a31aa5b25a544de4f6a4dd847e32fd4af26a8  tpl_split/dumps.db (767983616 B)
+# Harness (patched local copy of harness/benchmarks/gateway_db/prodmix)
+bc67eea830faa4af20e94ba395adb0def918bf56efcb8ed55fdf9d1c3a37cea2  harness/benchmarks/gateway_db/prodmix/run.py
+a521b034a8c986646b1ffb53aeeda5b8bd37186a1c233b6b4b9fc8f1529de2cc  harness/benchmarks/gateway_db/prodmix/loadgen.py
+132b6814fc64b8dba75b5415c5aca515a79953b5a88d7f390163c1e66f05f077  harness/benchmarks/gateway_db/bench_server.py
+e278556c2f31fbcca98cbd124e8dd23cbf920eb770efd73af9afa292997f9bb9  harness/benchmarks/gateway_db/prodmix/semantic.py
+4040ca1a1ecbee00d1385c12a93084d1c5bd46f0b774f07e5ae7e91c4f55e696  lib/typing_extensions.py
