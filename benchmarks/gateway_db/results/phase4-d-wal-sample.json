@@ -1,0 +1,175 @@
+{
+  "mode": "d_wal_sample",
+  "results": {
+    "split": {
+      "mode": "split",
+      "n_rows": 500,
+      "body_bytes": 65536,
+      "sample_count": 57,
+      "gateway_wal": {
+        "n": 57,
+        "min": 593312,
+        "p50": 4152992,
+        "p95": 4165352,
+        "max": 4165352
+      },
+      "dumps_wal": {
+        "n": 57,
+        "min": 12392,
+        "p50": 4194192,
+        "p95": 4194192,
+        "max": 4194192
+      },
+      "dumps_wal_max_sample": {
+        "t": 0.4448,
+        "gateway_wal": 4152992,
+        "dumps_wal": 4194192,
+        "gateway_db": 274432,
+        "dumps_db": 3514368
+      },
+      "pre_checkpoint": {
+        "gateway_wal": 4165352,
+        "dumps_wal": 4194192
+      },
+      "wal_checkpoint_result": {
+        "ok": true,
+        "wal_before": 4165352,
+        "wal_after": 0,
+        "log_frames": 0,
+        "checkpointed": 0
+      },
+      "post_checkpoint": {
+        "gateway_wal": 0,
+        "dumps_wal": 4194192
+      },
+      "final": {
+        "gateway_wal": 0,
+        "dumps_wal": 0,
+        "gateway_db": 475136,
+        "dumps_db": 16551936
+      },
+      "samples_tail": [
+        {
+          "t": 1.0532,
+          "gateway_wal": 4152992,
+          "dumps_wal": 4194192,
+          "gateway_db": 397312,
+          "dumps_db": 13840384
+        },
+        {
+          "t": 1.0735,
+          "gateway_wal": 4165352,
+          "dumps_wal": 4194192,
+          "gateway_db": 397312,
+          "dumps_db": 13840384
+        },
+        {
+          "t": 1.0938,
+          "gateway_wal": 4165352,
+          "dumps_wal": 4194192,
+          "gateway_db": 430080,
+          "dumps_db": 13840384
+        },
+        {
+          "t": 1.1141,
+          "gateway_wal": 4165352,
+          "dumps_wal": 4194192,
+          "gateway_db": 430080,
+          "dumps_db": 13840384
+        },
+        {
+          "t": 1.1343,
+          "gateway_wal": 4165352,
+          "dumps_wal": 4194192,
+          "gateway_db": 430080,
+          "dumps_db": 13840384
+        }
+      ]
+    },
+    "base": {
+      "mode": "base",
+      "n_rows": 500,
+      "body_bytes": 65536,
+      "sample_count": 59,
+      "gateway_wal": {
+        "n": 59,
+        "min": 593312,
+        "p50": 4148872,
+        "p95": 4194192,
+        "max": 4194192
+      },
+      "dumps_wal": {
+        "n": 59,
+        "min": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "dumps_wal_max_sample": {
+        "t": 0.0001,
+        "gateway_wal": 593312,
+        "dumps_wal": 0,
+        "gateway_db": 4096,
+        "dumps_db": 0
+      },
+      "pre_checkpoint": {
+        "gateway_wal": 4194192,
+        "dumps_wal": 0
+      },
+      "wal_checkpoint_result": {
+        "ok": true,
+        "wal_before": 4194192,
+        "wal_after": 0,
+        "log_frames": 0,
+        "checkpointed": 0
+      },
+      "post_checkpoint": {
+        "gateway_wal": 0,
+        "dumps_wal": 0
+      },
+      "final": {
+        "gateway_wal": 0,
+        "dumps_wal": 0,
+        "gateway_db": 17014784,
+        "dumps_db": 0
+      },
+      "samples_tail": [
+        {
+          "t": 1.093,
+          "gateway_wal": 4194192,
+          "dumps_wal": 0,
+          "gateway_db": 15245312,
+          "dumps_db": 0
+        },
+        {
+          "t": 1.1132,
+          "gateway_wal": 4194192,
+          "dumps_wal": 0,
+          "gateway_db": 15245312,
+          "dumps_db": 0
+        },
+        {
+          "t": 1.1335,
+          "gateway_wal": 4194192,
+          "dumps_wal": 0,
+          "gateway_db": 15245312,
+          "dumps_db": 0
+        },
+        {
+          "t": 1.1538,
+          "gateway_wal": 4194192,
+          "dumps_wal": 0,
+          "gateway_db": 16453632,
+          "dumps_db": 0
+        },
+        {
+          "t": 1.174,
+          "gateway_wal": 4194192,
+          "dumps_wal": 0,
+          "gateway_db": 16453632,
+          "dumps_db": 0
+        }
+      ]
+    }
+  }
+}

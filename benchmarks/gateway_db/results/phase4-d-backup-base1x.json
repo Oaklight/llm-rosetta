@@ -1,0 +1,20 @@
+{
+  "label": "base1x",
+  "split": false,
+  "source_sizes": {
+    "gateway.db": 861675520,
+    "keys.db": 28672
+  },
+  "backup_elapsed_s": 4.962,
+  "backup_files": [
+    {
+      "name": "gateway-20261227-054741.db",
+      "bytes": 861675520,
+      "dump_bodies_rows": 2631,
+      "integrity": "ok"
+    }
+  ],
+  "dumps_db_backed_up": false,
+  "total_source_bytes": 861704192,
+  "total_backup_bytes": 861675520
+}

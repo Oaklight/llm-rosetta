@@ -1,0 +1,35 @@
+{
+  "mode": "d_prune_bench",
+  "results": [
+    {
+      "mode": "unique",
+      "split": false,
+      "cap": 50000,
+      "inserts": 50,
+      "fill_s": 50.395,
+      "below_cap_p50_ms": 0.438,
+      "below_cap_p99_ms": 19.753,
+      "at_cap_p50_ms": 272.753,
+      "at_cap_p99_ms": 371.753,
+      "at_cap_max_ms": 371.753,
+      "rows_after": 50000,
+      "bodies_after": 49999,
+      "gateway_db_bodies_after": 49999
+    },
+    {
+      "mode": "unique",
+      "split": true,
+      "cap": 50000,
+      "inserts": 50,
+      "fill_s": 49.685,
+      "below_cap_p50_ms": 0.421,
+      "below_cap_p99_ms": 17.041,
+      "at_cap_p50_ms": 238.556,
+      "at_cap_p99_ms": 359.542,
+      "at_cap_max_ms": 359.542,
+      "rows_after": 50000,
+      "bodies_after": 49999,
+      "gateway_db_bodies_after": 0
+    }
+  ]
+}

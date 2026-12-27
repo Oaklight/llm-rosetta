@@ -1,0 +1,43 @@
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
+@@ -294,6 +294,40 @@
+     async def _update_profile_nocommit(
+         self, entry_id: str, profile_update: dict[str, Any]
+     ) -> None:
++        """Merge profile JSON inside SQLite (baseline ``update_entry_profile`` path).
++
++        Scratch attribution arm: same SQL ``json_set`` statement as the
++        unbatched baseline, without the per-call commit (the flush commits).
++        """
++        dumped = {
++            k: json.dumps(v, ensure_ascii=False) for k, v in profile_update.items()
++        }
++        if any("\\" in str(k) or '"' in str(k) for k in dumped) or any(
++            "NaN" in v or "Infinity" in v for v in dumped.values()
++        ):
++            await self._update_profile_nocommit_python(entry_id, profile_update)
++            return
++        sets = ", ".join("?, json(?)" for _ in profile_update)
++        params: list[Any] = []
++        for key, text in dumped.items():
++            path = '$."' + str(key).replace('"', '\\"') + '"'
++            params.append(path)
++            params.append(text)
++        try:
++            await self._conn.execute(
++                "UPDATE request_log SET profile = json_set("
++                "CASE WHEN json_valid(profile) AND json_type(profile) = 'object' "
++                f"THEN profile ELSE '{{}}' END, {sets}) WHERE id = ?",
++                (*params, entry_id),
++            )
++        except Exception as exc:  # noqa: BLE001
++            if "json" not in str(exc).lower():
++                raise
++            await self._update_profile_nocommit_python(entry_id, profile_update)
++
++    async def _update_profile_nocommit_python(
++        self, entry_id: str, profile_update: dict[str, Any]
++    ) -> None:
+         row = await self._conn.execute_fetchone(
+             "SELECT profile FROM request_log WHERE id = ?", (entry_id,)
+         )

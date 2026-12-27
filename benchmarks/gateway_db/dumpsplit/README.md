@@ -73,3 +73,29 @@ Baseline-only traced cells (`phase2-d-stall-traces/ev_*.json`, `phase2-d-lambda1
 Historical persistence-layer microbenchmark (invalid for split as noted): not the prodmix harness; single host; cgroup+taskset affinity mismatch (39-41 vs 36-38) applied equally to both variants; backup size/time, 5-10x scale and the at-cap prune scan were not measured; earlier lambda10 cells (`DIAGNOSTIC`) had no sync after fixture copy; the 309-test persistence subset passed locally on x1 before the remote-only pytest rule, no remote full-suite run. The 2026-12-26 prodmix re-test is 3 reps at x1 on lambda10 with a fresh template; pytest could not run on lambda10 (no pytest module) and the prototype has no tests.
 
 The prototype patch is archived as `../prototypes/D-dumps-split.patch` (inert, rejected; original commit bfbaac5c). Launchers and local harness/wiring diffs for the prodmix re-test are in `../phase2_scripts/d/`.
+
+## Failure-recovery prototype tests (2026-12-27, lambda10 isolated 3 CPU / 4 GiB)
+
+Bounded persistence/prototype-level failure-recovery experiments (scratch only, no runtime changes; raw JSONs
+`../results/phase4-d-*.json`, scripts `../phase4_scripts/gaps/`):
+
+- **SIGKILL during active split writes** (`phase4-d-crash-recovery.json`): 5 split + 2 base trials killed after 60+
+  ack lines (delay 0–0.2 s); every trial integrity ok, missing acked rows/prof/ttft/usage/bodies/dumps 0, dangling
+  refs 0, orphan bodies 0; unacked in-flight row present in 2 split trials (expected).
+- **Orphan sweep crash/race** (`phase4-d-sweep-crash-race.json`): resume after SIGKILL removes 30,000 orphans in
+  ~1.0–1.1 s leaving 100 referenced bodies, dangling 0. **Interleaved race failure:** with the dumps lock held,
+  a sweep that reads the keep set before another manager inserts a dump body+row deletes the new body
+  (`sweep_removed=1`, `body_present_after_sweep=false`, `dangling_refs=1`); the ordered-safe test removes 0 and is
+  clean. The cross-file sweep is **not atomic** with concurrent dump insertion.
+- **WAL sampling** (`phase4-d-wal-sample.json`): split gateway WAL max 4.165 MB, dumps WAL max 4.194 MB;
+  `wal_checkpoint()` truncates gateway WAL to 0 but **leaves dumps.db-wal at 4.194 MB** (never checkpointed);
+  close zeroes both.
+- **At-cap prune** (`phase4-d-prune-{1x,5x}.json`): cap 10,000 unique below/at-cap p50 0.395/41.04 ms split vs
+  0.444/33.09 ms base; 5× cap 50,000 238.56 vs 272.75 ms; no blow-up, rows/bodies preserved, gateway bodies 0 for
+  split.
+- **Backup** (`phase4-d-backup-{base1x,split1x}.json`): base 861.7 MB backed up in 4.962 s; split stores only
+  gateway DB (88.1 MB, 0 bodies) in 0.689 s and **`dumps_db_backed_up=false` — 768 MB dumps.db unbacked**. 5× backup
+  not run.
+
+Verdict unchanged: rejected/abandoned, not merge-ready (no wiring/migration/backfill; sweep race, dumps WAL
+checkpoint and backup omission are prototype defects).

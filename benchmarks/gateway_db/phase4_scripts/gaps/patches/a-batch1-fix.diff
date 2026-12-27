@@ -1,0 +1,18 @@
+--- a/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
++++ b/packages/llm-rosetta-gateway/src/llm_rosetta_gateway/observability/persistence/log_queue.py
+@@ -146,12 +146,12 @@
+             # Backpressure: block this producer on a flush (see module doc).
+             await self.flush_log_queue()
+             return
+-        if depth >= self._lq_max_rows:
+-            self._wake()
+-            return
+         if self._lq_task is None or self._lq_task.done():
+             self._lq_wake = asyncio.Event()
+             self._lq_task = asyncio.get_running_loop().create_task(self._lq_run())
++        if depth >= self._lq_max_rows:
++            self._wake()
++            return
+ 
+     def _wake(self) -> None:
+         if self._lq_wake is not None:
