@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.8.3"
+# version = "0.9.0"
 # deps = []
 # tier = "subsystem"
 # category = "network"
@@ -1578,6 +1578,23 @@ class _SyncConnectionPool:
             self._pool.clear()
 
 
+def _async_pool_key(
+    host: str,
+    port: int,
+    is_https: bool,
+    verify: bool,
+    resolve_to: tuple[str, ...] | None,
+    uds: str | None,
+) -> tuple[Any, ...]:
+    """Return the async pool key for one connection target.
+
+    The Unix socket path is appended only when set, so keys for ordinary TCP
+    connections keep their original shape.
+    """
+    key: tuple[Any, ...] = (host, port, is_https, verify, resolve_to)
+    return key if uds is None else (*key, uds)
+
+
 class _AsyncConnectionPool:
     """Async connection pool for async HTTP connections.
 
@@ -1604,7 +1621,7 @@ class _AsyncConnectionPool:
         idle_timeout: float = DEFAULT_POOL_IDLE_TIMEOUT,
     ) -> None:
         self._pool: dict[
-            tuple[str, int, bool, bool, tuple[str, ...] | None],
+            tuple[Any, ...],
             list[
                 tuple[
                     asyncio.StreamReader,
@@ -1626,6 +1643,7 @@ class _AsyncConnectionPool:
         timeout: float,
         verify: bool,
         resolve_to: tuple[str, ...] | None = None,
+        uds: str | None = None,
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
         """Acquire a connection from the pool if available.
 
@@ -1638,11 +1656,13 @@ class _AsyncConnectionPool:
             resolve_to: The pinned address list, if any.  It is part of the
                 key so a pinned connection is never handed to an unpinned
                 request, or to a request pinned elsewhere.
+            uds: The Unix socket path, if any.  Part of the key so a Unix
+                socket connection is never handed to a TCP request.
 
         Returns:
             A (reader, writer) tuple or None.
         """
-        key = (host, port, is_https, verify, resolve_to)
+        key = _async_pool_key(host, port, is_https, verify, resolve_to, uds)
         now = time.monotonic()
         async with self._lock:
             conns = self._pool.get(key, [])
@@ -1676,6 +1696,7 @@ class _AsyncConnectionPool:
         *,
         verify: bool = True,
         resolve_to: tuple[str, ...] | None = None,
+        uds: str | None = None,
     ) -> None:
         """Return a connection to the pool.
 
@@ -1690,8 +1711,10 @@ class _AsyncConnectionPool:
                 a verifying request.
             resolve_to: The pinned address list, if any.  Part of the key for
                 the same reason.
+            uds: The Unix socket path, if any.  Part of the key for the same
+                reason.
         """
-        key = (host, port, is_https, verify, resolve_to)
+        key = _async_pool_key(host, port, is_https, verify, resolve_to, uds)
         async with self._lock:
             conns = self._pool.setdefault(key, [])
             if len(conns) < self._pool_size:
@@ -2326,6 +2349,21 @@ def _reject_proxy_with_resolve_to(resolve_to: object, proxy: str | None) -> None
             "the destination host, so the client cannot enforce the pinned "
             "address"
         )
+
+
+def _reject_proxy_with_uds(uds: object, proxy: str | None) -> None:
+    """Reject a Unix socket combined with a proxy.
+
+    Args:
+        uds: The caller's ``uds`` value.
+        proxy: The configured proxy URL, or ``None``.
+
+    Raises:
+        ValueError: If both are set.  A request goes to the socket or to the
+            proxy, never both, so this fails closed.
+    """
+    if uds is not None and proxy is not None:
+        raise ValueError("uds cannot be combined with proxy")
 
 
 def _redact_pinned(text: str, addresses: Sequence[str] | None, host: str) -> str:
@@ -3700,6 +3738,7 @@ async def _async_acquire_connection(
     req_headers: dict[str, str],
     url: str,
     resolve_to: tuple[str, ...] | None = None,
+    uds: str | None = None,
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, str, bool]:
     """Acquire an async connection via proxy, pool, or direct creation.
 
@@ -3717,6 +3756,8 @@ async def _async_acquire_connection(
         req_headers: Request headers, updated for keep-alive.
         url: Full request URL, used for proxied requests.
         resolve_to: Pinned addresses, or ``None``.
+        uds: Unix socket path to connect through instead of TCP, or ``None``.
+            The URL still provides ``Host`` and the request path.
 
     Returns:
         (reader, writer, request_path, reused) -- *reused* is True when the
@@ -3728,6 +3769,7 @@ async def _async_acquire_connection(
     try:
         if proxy:
             _reject_proxy_with_resolve_to(resolve_to, proxy)
+            _reject_proxy_with_uds(uds, proxy)
             if _is_socks_proxy(proxy):
                 reader, writer = await _async_connect_via_socks5(
                     host, port, timeout, verify, is_https, proxy
@@ -3751,7 +3793,7 @@ async def _async_acquire_connection(
 
         if _pool:
             result = await _pool.acquire(
-                host, port, is_https, timeout, verify, resolve_to
+                host, port, is_https, timeout, verify, resolve_to, uds
             )
             if result is not None:
                 reader, writer = result
@@ -3760,7 +3802,16 @@ async def _async_acquire_connection(
 
         # Direct connection
         ctx = _make_ssl_context(verify) if is_https else None
-        if resolve_to is not None:
+        if uds is not None:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(
+                    uds,
+                    ssl=ctx,
+                    server_hostname=host if ctx is not None else None,
+                ),
+                timeout=timeout,
+            )
+        elif resolve_to is not None:
             reader, writer = await _async_open_pinned(
                 resolve_to, port, timeout, ctx, host
             )
@@ -3771,12 +3822,14 @@ async def _async_acquire_connection(
             )
         return reader, writer, path, False
     except asyncio.TimeoutError:
-        msg = f"Connection to {host}:{port} timed out after {timeout}s"
+        where = f"unix socket {uds}" if uds is not None else f"{host}:{port}"
+        msg = f"Connection to {where} timed out after {timeout}s"
         raise HttpTimeoutError(msg, url=url, timeout=timeout)
     except OSError as exc:
         detail = _redact_pinned(str(exc), resolve_to, host)
+        target = f"unix socket {uds}" if uds is not None else f"{host}:{port}"
         raise HttpConnectionError(
-            f"Connection to {host}:{port} failed: {detail}",
+            f"Connection to {target} failed: {detail}",
             host=host,
             port=port,
         ) from exc
@@ -3917,6 +3970,7 @@ async def _async_release_or_close(
     verify: bool = True,
     resp_version: int | None = None,
     resolve_to: tuple[str, ...] | None = None,
+    uds: str | None = None,
 ) -> None:
     """Release an async connection back to the pool or close it.
 
@@ -3938,7 +3992,14 @@ async def _async_release_or_close(
         and _response_is_persistent(resp_headers, resp_version)
     ):
         await _pool.release(
-            host, port, is_https, reader, writer, verify=verify, resolve_to=resolve_to
+            host,
+            port,
+            is_https,
+            reader,
+            writer,
+            verify=verify,
+            resolve_to=resolve_to,
+            uds=uds,
         )
     else:
         writer.close()
@@ -4066,12 +4127,18 @@ async def _async_request(
     auth: tuple[str, str] | Auth | None = None,
     proxy: str | None = None,
     resolve_to: ResolveTo = None,
+    uds: str | None = None,
     cookies: dict[str, str] | None = None,
     on_timing: TimingHook | None = None,
     max_response_size: int | None = None,
     _pool: _AsyncConnectionPool | None = None,
 ) -> Response | StreamingResponse:
     """Perform an asynchronous HTTP request using asyncio streams.
+
+    ``uds`` connects through the Unix domain socket at that path instead of
+    TCP, like ``curl --unix-socket``; the URL still provides ``Host`` and the
+    request path.  It cannot be combined with ``proxy``.  A redirect that
+    changes scheme, host or port drops it for the rest of the chain.
 
     ``resolve_to`` connects to the caller-supplied IP address (or addresses,
     in order) while the URL host still provides ``Host``, TLS SNI and
@@ -4104,9 +4171,10 @@ async def _async_request(
     )
 
     _reject_proxy_with_resolve_to(resolve_to, proxy)
+    _reject_proxy_with_uds(uds, proxy)
     pinned = _normalize_resolve_to(resolve_to)
     pinned_origin: tuple[str, str, int] | None = None
-    if pinned is not None:
+    if pinned is not None or uds is not None:
         scheme0, host0, port0, _, _ = _parse_url(url)
         pinned_origin = (scheme0, host0, port0)
 
@@ -4122,8 +4190,9 @@ async def _async_request(
         # A redirect that changes origin must not pin the new host to the
         # address validated for the old one.  Stay dropped for the chain,
         # like the credential rule.
-        if pinned is not None and (scheme, host, port) != pinned_origin:
+        if pinned_origin is not None and (scheme, host, port) != pinned_origin:
             pinned = None
+            uds = None
 
         reader, writer, request_path, reused = await _async_acquire_connection(
             host,
@@ -4137,6 +4206,7 @@ async def _async_request(
             req_headers,
             url,
             pinned,
+            uds,
         )
         if pool and not proxy:
             req_headers.setdefault("Connection", "keep-alive")
@@ -4307,6 +4377,7 @@ async def _async_request(
                     verify,
                     resp_version,
                     pinned,
+                    uds,
                 )
             elif close_writer:
                 # The body was not fully read; close the transport now
@@ -4770,6 +4841,11 @@ class AsyncClient:
     rather than being resolved.  It cannot be combined with ``proxy``: that
     raises ``ValueError`` at construction.
 
+    ``uds`` sends every request through the Unix domain socket at that path
+    instead of TCP, like ``curl --unix-socket``; the URL still provides
+    ``Host`` and the path.  It cannot be combined with ``proxy``: that raises
+    ``ValueError`` at construction.
+
     Usage::
 
         async with AsyncClient(headers={"Authorization": "Bearer token"}) as c:
@@ -4792,6 +4868,7 @@ class AsyncClient:
         max_total_connections: int = DEFAULT_MAX_TOTAL_CONNECTIONS,
         pool_idle_timeout: float = DEFAULT_POOL_IDLE_TIMEOUT,
         max_response_size: int | None = None,
+        uds: str | None = None,
     ) -> None:
         self._base_headers = headers or {}
         self._cookies: dict[str, str] = dict(cookies) if cookies else {}
@@ -4803,6 +4880,8 @@ class AsyncClient:
         self._proxy = proxy
         _reject_proxy_with_resolve_to(resolve_to, proxy)
         self._resolve_to = _normalize_resolve_to(resolve_to)
+        _reject_proxy_with_uds(uds, proxy)
+        self._uds = uds
         _validate_max_response_size(max_response_size)
         self._max_response_size = max_response_size
         self._pool = _AsyncConnectionPool(
@@ -4828,6 +4907,7 @@ class AsyncClient:
         kwargs.setdefault("auth", self._auth)
         kwargs.setdefault("proxy", self._proxy)
         kwargs.setdefault("resolve_to", self._resolve_to)
+        kwargs.setdefault("uds", self._uds)
         kwargs.setdefault("max_response_size", self._max_response_size)
         kwargs["_pool"] = self._pool
         kwargs["headers"] = _merge_headers(self._base_headers, kwargs.get("headers"))
