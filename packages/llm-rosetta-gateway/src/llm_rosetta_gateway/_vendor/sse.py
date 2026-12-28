@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.4.2"
+# version = "0.4.3"
 # deps = ["httpclient"]
 # tier = "subsystem"
 # category = "network"
@@ -63,6 +63,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import importlib
+import importlib.util
 import os
 import sys
 import time
@@ -94,19 +96,55 @@ __all__ = [
 ]
 
 
-def _ensure_sibling_path(name: str) -> str:
-    """Add sibling module paths to ``sys.path`` for flat and nested layouts."""
+def _preload_sibling(name: str) -> None:
+    """Make sibling module *name* importable without touching ``sys.path``.
+
+    Does nothing when *name* is already imported or importable.  Otherwise
+    it loads the package-relative, flat or nested copy next to this file and
+    registers it in ``sys.modules``.  A missing sibling is left to the caller's
+    import statement, which also lets bundles rewrite that statement.
+    """
+    if name in sys.modules:
+        return
+    if __package__:
+        try:
+            module = importlib.import_module(f"{__package__}.{name}")
+        except ModuleNotFoundError as exc:
+            if exc.name != f"{__package__}.{name}":
+                raise
+        else:
+            sys.modules[name] = module
+            return
+    try:
+        found = importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        found = None
+    if found is not None and found.origin is not None:
+        return
     base = os.path.dirname(os.path.abspath(__file__))
-    for candidate in [base, os.path.normpath(os.path.join(base, "..", name))]:
-        if candidate not in sys.path:
-            sys.path.insert(0, candidate)
-    return base
+    for path in (
+        os.path.join(base, f"{name}.py"),
+        os.path.normpath(os.path.join(base, "..", name, f"{name}.py")),
+    ):
+        if not os.path.isfile(path):
+            continue
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+        return
 
 
 # ── Sibling httpclient import (guarded) ──
 
 try:
-    _ensure_sibling_path("httpclient")
+    _preload_sibling("httpclient")
     from httpclient import HttpConnectionError as _HttpConnectionError
     from httpclient import HttpTimeoutError as _HttpTimeoutError
     from httpclient import async_get as _http_async_get

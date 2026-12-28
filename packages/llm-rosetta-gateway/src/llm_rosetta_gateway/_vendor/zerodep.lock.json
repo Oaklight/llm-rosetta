@@ -1,5 +1,5 @@
 {
-  "generated_by": "zerodep 2026.12.13",
+  "generated_by": "zerodep 2026.12.24",
   "lock_version": 1,
   "modules": {
     "acp": {
@@ -20,11 +20,11 @@
     },
     "httpclient": {
       "files": {
-        "httpclient.py": "cf32ef215821dd58fa881d806debe0a3a21db64230ece060bf180b2dc0b37145"
+        "httpclient.py": "e01907f2a6c161dfe554e0a4ffafcab9dcd800e3167cfe5cfd8d7c39993be39e"
       },
       "requested": true,
-      "upstream_hash": "d4717a888cfc2ffd9f047308888146e7fd5f49bb5505bfc42ca28baf5431d538",
-      "version": "0.8.3"
+      "upstream_hash": "3c0090f45870879ed7b5eeeb0e554cc28d13d7819b607a27d41e1cb6ce3da325",
+      "version": "0.9.0"
     },
     "httpserver": {
       "files": {
@@ -52,11 +52,11 @@
     },
     "mcp": {
       "files": {
-        "mcp.py": "196d4afe9e4a74a0331c34390e1338f004400c60fa7399301c4226dfb2787c86"
+        "mcp.py": "2de8dd420fda006218b7f88a1925d8f7570d5af6435c891c27e33932d8aed5f1"
       },
       "requested": true,
-      "upstream_hash": "6f67d29c93a6685d6fd97010a47838966a6394dcec60414944a8ab538eaa916f",
-      "version": "0.4.4"
+      "upstream_hash": "80bc2de3168e744897ff092ca062c8f9aa5e7699c0a8ecff5f5bd48420f7db00",
+      "version": "0.5.0"
     },
     "ratelimit": {
       "files": {
@@ -68,11 +68,11 @@
     },
     "sse": {
       "files": {
-        "sse.py": "7f65b5746dd6322558025538139283372a3cbf255b6e941c5be74598bfed7021"
+        "sse.py": "a70f0e056693d30e5f3829153766cd8489a76ef84177130b8892626f8c4cf7d9"
       },
-      "requested": false,
-      "upstream_hash": "e2ce1fac23e3ed473c4496ffc2352ca9eb6add9fc8f242808a1b7c16eadd973f",
-      "version": "0.4.2"
+      "requested": true,
+      "upstream_hash": "2a97c60ee1a471803ccb0f6acce6830c5485f4167571b68b26e26ee7f8c6a07c",
+      "version": "0.4.3"
     },
     "yaml": {
       "files": {
@@ -84,7 +84,7 @@
     }
   },
   "source": {
-    "ref": "v2026.12.24",
+    "ref": "v2026.12.25",
     "repo": "Oaklight/zerodep"
   }
 }
