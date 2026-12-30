@@ -51,7 +51,12 @@ def _build_preflight_body(
         gc["max_output_tokens"] = 1
         body["generation_config"] = gc
     elif target_provider == "open_responses":
-        body["max_output_tokens"] = 1
+        # The Responses API rejects ``max_output_tokens`` below 16
+        # (``integer_below_min_value``), so a probe at 1 can never count the
+        # prompt — it comes back as an error and the real turn reports no
+        # input tokens.  16 is the smallest value every Responses upstream
+        # accepts (see ``OpenResponsesConverter.request_constraints``).
+        body["max_output_tokens"] = 16
     else:
         body["max_tokens"] = 1
 

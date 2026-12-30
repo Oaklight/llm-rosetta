@@ -107,6 +107,11 @@ _VALUES: dict[tuple[str, str], Any] = {
     ("open_responses", "reasoning"): {"effort": "high"},
     ("open_responses", "tool_choice"): "auto",
     ("open_responses", "stream_options"): {"include_usage": True},
+    # The Responses API refuses ``max_output_tokens`` below 16 and the
+    # converter clamps to that floor, so a sampled 1 would not round-trip.
+    # 16 is the smallest value the target accepts; the clamp itself is
+    # covered by tests/converters/open_responses/test_request_constraints.py.
+    ("open_responses", "max_output_tokens"): 16,
     ("messages", "thinking"): {"type": "enabled", "budget_tokens": 1024},
     ("messages", "output_config"): {"effort": "high"},
     ("messages", "tool_choice"): {"type": "auto"},

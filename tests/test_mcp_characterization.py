@@ -54,7 +54,7 @@ _REQUESTS: dict[str, dict[str, Any]] = {
     "chat_completions": {"model": "m", "messages": [{"role": "user", "content": "hi"}]},
     "messages": {
         "model": "m",
-        "max_tokens": 10,
+        "max_tokens": 16,
         "messages": [{"role": "user", "content": "hi"}],
     },
     "google_interactions": {"model": "m", "input": "hi"},
@@ -447,7 +447,7 @@ _MCP_RESULT = {
 def _messages_history() -> dict[str, Any]:
     return {
         "model": "m",
-        "max_tokens": 10,
+        "max_tokens": 16,
         "messages": [
             {"role": "user", "content": "hi"},
             {
@@ -476,7 +476,7 @@ class TestMessagesRequest:
             dst,
             {
                 "model": "m",
-                "max_tokens": 10,
+                "max_tokens": 16,
                 "mcp_servers": [_SERVER],
                 "messages": [{"role": "user", "content": "hi"}],
             },
@@ -499,7 +499,7 @@ class TestMessagesRequest:
             dst,
             {
                 "model": "m",
-                "max_tokens": 10,
+                "max_tokens": 16,
                 "mcp_servers": [_SERVER],
                 "tools": [_TOOLSET, _FUNCTION],
                 "messages": [{"role": "user", "content": "hi"}],

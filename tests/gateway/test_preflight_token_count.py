@@ -88,7 +88,9 @@ class TestBuildPreflightBody:
             "reasoning": {"effort": "medium"},
         }
         result = _build_preflight_body(body, "open_responses")
-        assert result["max_output_tokens"] == 1
+        # The Responses API rejects max_output_tokens below 16, so the probe
+        # must use the floor or it can never count the prompt.
+        assert result["max_output_tokens"] == 16
         assert "stream" not in result
         assert "reasoning" not in result
 

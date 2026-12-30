@@ -16,6 +16,7 @@ from llm_rosetta.ir.model import (
     TextPart,
     is_text_part,
 )
+from llm_rosetta.ir.model.constraints import Range, RequestConstraints
 from llm_rosetta.ir.model.passthrough import ProviderPassthroughItem
 from llm_rosetta.ir.model.request import IRRequest
 from llm_rosetta.ir.model.response import IRResponse
@@ -129,6 +130,20 @@ class OpenResponsesConverter(
     _PASSTHROUGH_RESTORE_KEY = "output"
     # The spec publishes ``^[a-zA-Z0-9_-]{1,64}$`` for a function name.
     _TOOL_NAME_PATTERN = STRICT_TOOL_NAME_PATTERN
+
+    # The Responses API refuses ``max_output_tokens`` below 16: measured on
+    # OpenAI (gpt-4o, gpt-4.1-nano, gpt-5-nano), the Codex plan backend and
+    # Argo's OpenAI lanes, each answers 400 ``integer_below_min_value``
+    # ("Expected a value >= 16, but got 1 instead").  Clients send such values
+    # on purpose — Claude Code's connectivity probe sends ``max_tokens: 1`` and
+    # pi counts a prompt's tokens that way — and the Messages source maps that
+    # value straight through, so the request died upstream with a 400 the
+    # client cannot act on.  Clamp at the dialect's floor and report it; a
+    # vendor that accepts a smaller value declares its own range for the same
+    # IR path in its shim's ``request:`` section, which replaces this one.
+    request_constraints = RequestConstraints(
+        ranges={"generation.max_tokens": Range(16, None, "clamp")},
+    )
 
     # Preserve-mode echo fields and required response defaults.  These are the
     # spec-level defaults (no OpenAI-only lifecycle fields, no forced

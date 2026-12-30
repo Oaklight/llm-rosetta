@@ -21,7 +21,9 @@ CHAT = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
 RESPONSES = {"model": "m", "input": "hi"}
 MESSAGES = {
     "model": "m",
-    "max_tokens": 5,
+    # 16 is the Responses API's floor for ``max_output_tokens``; a smaller
+    # value would add the clamp's downgrade warning to every assertion here.
+    "max_tokens": 16,
     "messages": [{"role": "user", "content": "hi"}],
 }
 
