@@ -52,11 +52,11 @@
     },
     "mcp": {
       "files": {
-        "mcp.py": "2de8dd420fda006218b7f88a1925d8f7570d5af6435c891c27e33932d8aed5f1"
+        "mcp.py": "d093ca3b9cab07aa8b80ba81d145bdf4f9db49f8502cfbd63ac67d052bd08076"
       },
       "requested": true,
-      "upstream_hash": "80bc2de3168e744897ff092ca062c8f9aa5e7699c0a8ecff5f5bd48420f7db00",
-      "version": "0.5.0"
+      "upstream_hash": "932eaf2cdbf58fbcf4bc61eea693aaf9a829b6d95c42b4dec1bbd4af0632211c",
+      "version": "0.5.1"
     },
     "ratelimit": {
       "files": {
@@ -84,7 +84,7 @@
     }
   },
   "source": {
-    "ref": "v2026.12.25",
+    "ref": "a0d5127ffb31e8c5bb68fe86d58fa08cc16dc6c1",
     "repo": "Oaklight/zerodep"
   }
 }

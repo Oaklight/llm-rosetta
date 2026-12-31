@@ -1,5 +1,5 @@
 # /// zerodep
-# version = "0.5.0"
+# version = "0.5.1"
 # deps = ["jsonrpc", "httpclient", "sse"]
 # tier = "subsystem"
 # category = "protocol"
@@ -69,7 +69,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import unquote, urljoin, urlparse, urlunparse
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 logger = logging.getLogger("mcp")
 
@@ -4657,6 +4657,8 @@ class StreamableHTTPTransport:
         background, self._background = self._background, set()
         for task in background:
             task.cancel()
+        if background:
+            await asyncio.gather(*background, return_exceptions=True)
         try:
             if self._legacy is not None:
                 await self._legacy.close()

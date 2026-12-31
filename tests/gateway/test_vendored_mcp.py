@@ -5,11 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from llm_rosetta_gateway._vendor import httpclient, mcp
+
+
+def test_runtime_version_matches_the_lock() -> None:
+    """The imported module and lock must describe the same mcp release."""
+    lock_path = Path(mcp.__file__).with_name("zerodep.lock.json")
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+
+    assert mcp.__version__ == "0.5.1"
+    assert lock["modules"]["mcp"]["version"] == mcp.__version__
 
 
 class _AcceptedResponse(mcp.StreamingResponse):
@@ -32,6 +42,7 @@ class _FakePostServer:
         self.methods: list[str] = []
         self.urls: list[str] = []
         self.started = asyncio.Event()
+        self.reply_finished = asyncio.Event()
         self.release = asyncio.Event()
         self.block = False
 
@@ -43,9 +54,12 @@ class _FakePostServer:
         self.urls.append(url)
         self.messages.append(json.loads(kwargs["data"]))
         self.started.set()
-        if self.block:
-            await self.release.wait()
-        return _AcceptedResponse()
+        try:
+            if self.block:
+                await self.release.wait()
+            return _AcceptedResponse()
+        finally:
+            self.reply_finished.set()
 
 
 @pytest.fixture
@@ -125,24 +139,29 @@ async def test_ordinary_notification_reaches_the_message_handler(
 
 async def test_close_cancels_a_tracked_pending_reply(
     harness: tuple[mcp.StreamableHTTPTransport, _FakePostServer, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Closing the transport cancels a reply POST that is still pending."""
+    """Close reaps a pending reply before closing the HTTP client."""
     transport, server, _ = harness
+
+    async def aclose() -> None:
+        assert server.reply_finished.is_set(), (
+            "HTTP client closed before the reply task finished"
+        )
+
+    monkeypatch.setattr(transport._client, "aclose", aclose)
     server.block = True
     transport._dispatch_incoming({"jsonrpc": "2.0", "id": 9, "method": "ping"})
     (task,) = tuple(transport._background)
     await asyncio.wait_for(server.started.wait(), timeout=1)
 
-    await transport.close()
     try:
-        # Shield the task so a timeout cannot make a broken close look successful.
-        await asyncio.wait_for(asyncio.shield(task), timeout=1)
-    except asyncio.CancelledError:
-        pass
+        await asyncio.wait_for(transport.close(), timeout=1)
     finally:
-        # Release a broken implementation's task instead of leaking it.
+        # Clean up a broken implementation after its ordering check has run.
         server.release.set()
         await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
+    assert server.reply_finished.is_set()
     assert transport._background == set()
