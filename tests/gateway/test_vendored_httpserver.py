@@ -84,7 +84,7 @@ def test_vendored_httpserver_matches_the_lock():
 
     # The release the bundle was last fetched from; the hashes below are what
     # actually moved.
-    assert lock["source"]["ref"] == "v2026.12.25"
+    assert lock["source"]["ref"] == "a0d5127ffb31e8c5bb68fe86d58fa08cc16dc6c1"
     assert lock["modules"]["httpserver"]["version"] == "0.10.2"
     for filename, expected in lock["modules"]["httpserver"]["files"].items():
         actual = hashlib.sha256((_VENDOR / filename).read_bytes()).hexdigest()
