@@ -1672,12 +1672,14 @@ class TestRequestConstraintDeclarations:
                 }
             )
 
-    def test_only_the_glm_lanes_declare_constraints_today(self):
-        """Two lanes of one model family; every other shim is untouched.
+    def test_only_measured_lanes_declare_constraints_today(self):
+        """Only lanes with live evidence carry a value-range declaration.
 
         Z.ai is Zhipu's international deployment of the same GLM API, so it
-        carries the same temperature range.  No other vendored lane has been
-        measured, and an unmeasured declaration is worse than none.
+        carries the same temperature range. MiniMax's Open Responses lane
+        accepts output budgets below the dialect's floor (live probe:
+        max_output_tokens=10 answers HTTP 200), so it overrides that floor.
+        An unmeasured declaration is worse than none.
         """
 
         declared = {
@@ -1688,6 +1690,7 @@ class TestRequestConstraintDeclarations:
         assert set(declared) == {
             "zhipu--chat_completions",
             "zai--chat_completions",
+            "minimax--open_responses",
         }, sorted(declared)
 
 

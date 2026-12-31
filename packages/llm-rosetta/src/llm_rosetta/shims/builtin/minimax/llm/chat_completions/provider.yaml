@@ -12,6 +12,13 @@ hint_msg:
 # not a separate wire format, so the shim declares no second lane for it.
 connection:
   base_url: https://api.minimaxi.com/v1
+
+# The M Plan quota endpoint is derived from this lane's base_url host
+# (api.minimax.io, api.minimax.cn, api.minimaxi.com, api-us.minimax.io).
+quota:
+  probe: minimax_m_plan
+  interval: 300
+
 reasoning:
   thinking_modes:
     auto: adaptive

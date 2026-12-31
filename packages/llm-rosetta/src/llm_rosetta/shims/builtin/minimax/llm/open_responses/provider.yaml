@@ -15,6 +15,16 @@ hint_msg:
 connection:
   base_url: https://api.minimaxi.com/v1
 
+# MiniMax accepts small output budgets; the generic Open Responses floor of
+# 16 does not apply here. Probed live 2026-12-30 with MiniMax-M3.1-Flash on
+# api.minimax.io: max_output_tokens=10 answers HTTP 200 (incomplete when the
+# budget is spent), not the API-floor 400 seen on OpenAI and Codex.
+request:
+  ranges:
+    generation.max_tokens:
+      min: 1
+      on_out_of_range: clamp
+
 tools:
   # Measured live 2026-12-26 against api.minimaxi.com/v1/responses: declaring
   # `{"type": "web_search"}` returns a real `web_search_call` item with a
@@ -25,6 +35,12 @@ tools:
   # (only reasoning + message come back), so they stay undeclared.
   intrinsic_tools:
     - web_search
+
+# The M Plan quota endpoint is derived from this lane's base_url host
+# (api.minimax.io, api.minimax.cn, api.minimaxi.com, api-us.minimax.io).
+quota:
+  probe: minimax_m_plan
+  interval: 300
 
 reasoning:
   effort_field: reasoning.effort
