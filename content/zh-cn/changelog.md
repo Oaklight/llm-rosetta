@@ -8,6 +8,20 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 
 ## [未发布]
 
+## v0.14.5.dev1 — 2026-12-31
+
+### 新增
+- **MiniMax M Plan 配额探测**（[#2266](https://github.com/Oaklight/llm-rosetta/pull/2266)）：官方 MiniMax LLM shim 增加 M Plan 账户额度探测，使配额感知的凭据轮换和路由可以使用实测剩余额度。
+
+### 变更
+- **Zerodep 传输依赖**（[#2265](https://github.com/Oaklight/llm-rosetta/pull/2265)）：将 vendored `httpclient` 更新至 0.9.0、`mcp` 更新至 0.5.1、`sse` 更新至 0.4.3。`httpclient` 和 `mcp` 提供可选的异步 UDS 能力，但网关未启用。MCP 现在应答服务端发起的请求，同级模块导入不再修改 `sys.path`。客户端可控的 MCP fetch 继续校验公网地址并固定连接地址，拒绝 proxy 和 redirect。
+
+### 修复
+- **Open Responses 输出 token 下限**（[ed0b6ffd](https://github.com/Oaklight/llm-rosetta/commit/ed0b6ffd6cac782aafc2d47b09fb28e1f8334a01)）：低于 16 的 `max_output_tokens` 提升至 API 最低值并记录调整。gateway preflight token 计数探测也改用 16，避免上游拒绝值为 1 的请求；vendor-specific shim 可以覆盖该下限。
+- **MCP 回复任务关闭清理**（[#2265](https://github.com/Oaklight/llm-rosetta/pull/2265)、[zerodep#390](https://github.com/Oaklight/zerodep/pull/390)）：`StreamableHTTPTransport.close()` 现在在旧版会话清理或 `AsyncClient.aclose()` 前回收已取消的回复任务，避免回复 POST 的生命周期超出 HTTP 客户端。回归测试固定该顺序，并在 `mcp` 0.5.0 上按预期失败。
+
+## v0.14.4 — 2026-12-27
+
 ### 新增
 - **文本工具调用救援与请求侧渲染**（[#2060](https://github.com/Oaklight/llm-rosetta/issues/2060)、[#2233](https://github.com/Oaklight/llm-rosetta/pull/2233)、[#2235](https://github.com/Oaklight/llm-rosetta/pull/2235)、[#2236](https://github.com/Oaklight/llm-rosetta/pull/2236)、[#2238](https://github.com/Oaklight/llm-rosetta/pull/2238)、[#2239](https://github.com/Oaklight/llm-rosetta/pull/2239)、[#2241](https://github.com/Oaklight/llm-rosetta/pull/2241)、[#2245](https://github.com/Oaklight/llm-rosetta/pull/2245)、[#2246](https://github.com/Oaklight/llm-rosetta/pull/2246)）：shim 可以选择 `hermes`、`mistral`、`llama3_json`、`qwen3_xml`、`kimi_k2`、`xml_invoke` 和 `json_fence` 文本方言。响应侧的 `tools.tool_call_parser` 在该轮没有结构化调用时，救援完整、独占行且工具名已声明的调用；请求侧的 `tools.tool_call_renderer`（独立于解析器）把历史 assistant 工具调用和方言所需的工具结果渲染成 prompt 标记。主体与流式路径共用解析器和安全门禁；畸形、不完整、行内或未声明的标记保留为文本并产生转换警告；加载器和发布的 schema 拒绝未知方言 id。
 - **提供方分组全量获取**（[#2009](https://github.com/Oaklight/llm-rosetta/issues/2009)、[#2247](https://github.com/Oaklight/llm-rosetta/pull/2247)）：账号卡片可以并行获取每个已启用渠道的模型列表，显示每个渠道的成功或错误（失败渠道不参与合并但保持可见），把成功目录合并成可按渠道通道、可编辑别名和勾选状态审核的行，再通过 `POST /admin/api/config/provider-groups/<group>/models/apply` 仅应用审核后的子集。服务端在写入前校验所有行和渠道，保留已有模型和通道，跳过已存在的通道，拒绝已禁用的渠道，并在一无所改时返回 `409`；部分失败会先要求确认，绝不应用失败渠道。单渠道获取、手动编辑和显式共享别名流程保持不变。
@@ -16,11 +30,7 @@ All notable changes to LLM-Rosetta are documented here. This project follows [Ke
 - **ACP 容量报告与模型切换语义**（[#1604](https://github.com/Oaklight/llm-rosetta/issues/1604)、[#2255](https://github.com/Oaklight/llm-rosetta/pull/2255)）：ACP transport 通过只读的 `AcpTransport.capacity_snapshot()` 报告每个提供方的进程槽位、活跃进程、台账会话（上限、活跃、存活、空闲 TTL）与挂起的工具轮次；认证的 `GET /admin/api/capacity` 在 `lanes.acp` 下返回该快照，公开的 `GET /health` 仅在存在 ACP 通道时增加不含名称的 `acp_capacity` 聚合（`providers`、`processes`、`sessions`）。模型切换语义也已写入文档：延展中的会话原地切换，成功时更新台账（采用 agent 报告的模型），拒绝时保留并报告旧模型且后续请求重试，历史分叉或新会话切换被拒时报告会话模型，观察到 `config_option_update` 会移动台账模型，但已开始或挂起的轮次保持自己的模型。
 - **转换前缀缓存与回放未命中分类**（[#1274](https://github.com/Oaklight/llm-rosetta/issues/1274)、[#2199](https://github.com/Oaklight/llm-rosetta/pull/2199)、[#2206](https://github.com/Oaklight/llm-rosetta/pull/2206)、[#2212](https://github.com/Oaklight/llm-rosetta/pull/2212)、[#2248](https://github.com/Oaklight/llm-rosetta/pull/2248)）：按需开启的 `server.prefix_cache` 转换缓存（默认关闭）在逐字节校验后复用声明会话已转换的 Messages → Chat Completions 前缀，受 `max_bytes`（默认 64 MiB）与 `idle_ttl`（默认 1800 秒）约束，并在 `/admin/api/metrics` 的 `prefix_cache` 下暴露计数。回放工具现在把未命中分类为 `warm_up`、`seed`、`context_change`、`compaction`、`tool_change`、`metadata_change`、`history_rewrite` 或 `other`。已提交的证据覆盖合成负载与推导出的连续轮次；生产环境当时未开启该缓存，因此不声称线上命中率。
 
-### 变更
-- **Zerodep 传输依赖**（[#2265](https://github.com/Oaklight/llm-rosetta/pull/2265)）：将 vendored `httpclient` 更新至 0.9.0、`mcp` 更新至 0.5.1、`sse` 更新至 0.4.3。`httpclient` 和 `mcp` 提供可选的异步 UDS 能力，但网关未启用。MCP 现在应答服务端发起的请求，同级模块导入不再修改 `sys.path`。客户端可控的 MCP fetch 继续校验公网地址并固定连接地址，拒绝 proxy 和 redirect。
-
 ### 修复
-- **MCP 回复任务关闭清理**（[#2265](https://github.com/Oaklight/llm-rosetta/pull/2265)、[zerodep#390](https://github.com/Oaklight/zerodep/pull/390)）：`StreamableHTTPTransport.close()` 现在在旧版会话清理或 `AsyncClient.aclose()` 前回收已取消的回复任务，避免回复 POST 的生命周期超出 HTTP 客户端。回归测试固定该顺序，并在 `mcp` 0.5.0 上按预期失败。
 - **ACP 启动握手、stderr 与模型切换**（[#1604](https://github.com/Oaklight/llm-rosetta/issues/1604)、[#2254](https://github.com/Oaklight/llm-rosetta/pull/2254)、[#2255](https://github.com/Oaklight/llm-rosetta/pull/2255)）：`initialize` 现在与轮次共用截止时间，永不回答的进程会被停止、不进入池中并报告 `503`；子进程 stderr 按有界块排空并以 debug 级别记录；登录 `503` 文案会指明配置的 agent，只有命令为 `agy` 时才显示 Antigravity/Google 登录提示。被拒绝的模型切换不再覆盖报告或台账模型，观察到的配置选项更新会移动台账模型但不会改写已开始或挂起的轮次。
 - **Argo Gemini 工具调用 id**（[#2224](https://github.com/Oaklight/llm-rosetta/issues/2224)、[#2231](https://github.com/Oaklight/llm-rosetta/pull/2231)）：缩短超长 `call_g_` id 时把前缀改写为 `call_x_`，截断后的尾部不会再被当作 Gemini thought signature 回放；`call_g_1` 这类短 id 保持不变。
 - **Open Responses 推理项顺序**（[#2234](https://github.com/Oaklight/llm-rosetta/issues/2234)、[#2237](https://github.com/Oaklight/llm-rosetta/pull/2237)）：流式响应中的推理项会在下一个输出项开始前关闭，推理增量保留自己的 item id，使加密内容仍绑定到对应项。
