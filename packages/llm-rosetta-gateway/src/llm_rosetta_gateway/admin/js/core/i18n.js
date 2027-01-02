@@ -242,7 +242,7 @@ export const I18N = {
     'stat.unknownProvider':'Unknown provider',
     'hint.stat.unknownProvider':'Requests that ended before a target provider was recorded (for example an early refusal or conversion error), plus historical rows with no provider name. They cannot be attributed to one provider.', 'stat.errorRate':'Error Rate',
     'stat.activeStreams':'Active Streams', 'stat.uptime':'Uptime', 'stat.totalTokens':'Total Tokens', 'stat.tokens24h':'Tokens (24h)', 'stat.cacheRead':'Cache↓', 'stat.cacheWrite':'Cache↑', 'stat.reasoning':'Reasoning',
-    'token.cacheRead':'Cache read tokens', 'token.reasoning':'Reasoning tokens',
+    'token.cacheRead':'Cache read tokens', 'token.cacheWrite':'Cache write tokens', 'token.reasoning':'Reasoning tokens',
     'tokenUsage.title':'Token Usage Details', 'tokenUsage.details':'details →',
     'tokenUsage.range1d':'1 day', 'tokenUsage.range7d':'7 days', 'tokenUsage.range30d':'30 days',
     'tokenUsage.col.date':'Date', 'tokenUsage.col.requests':'Requests', 'tokenUsage.col.input':'Input', 'tokenUsage.col.output':'Output', 'tokenUsage.col.cacheRead':'Cache↓', 'tokenUsage.col.cacheWrite':'Cache↑', 'tokenUsage.col.reasoning':'Reasoning', 'tokenUsage.col.total':'Total',
@@ -989,7 +989,7 @@ export const I18N = {
 
     'stat.totalRequests':'\u603b\u8bf7\u6c42\u6570', 'stat.unknownProvider':'\u672a\u77e5\u63d0\u4f9b\u65b9', 'hint.stat.unknownProvider':'\u5728\u8bb0\u5f55\u76ee\u6807\u63d0\u4f9b\u65b9\u4e4b\u524d\u5c31\u7ed3\u675f\u7684\u8bf7\u6c42\uff08\u4f8b\u5982\u65e9\u671f\u62d2\u7edd\u6216\u8f6c\u6362\u9519\u8bef\uff09\uff0c\u4ee5\u53ca\u65e7\u6570\u636e\u4e2d\u6ca1\u6709\u63d0\u4f9b\u65b9\u540d\u79f0\u7684\u8bb0\u5f55\uff1b\u8fd9\u4e9b\u8bf7\u6c42\u65e0\u6cd5\u5f52\u5230\u67d0\u4e2a\u63d0\u4f9b\u65b9\u3002', 'stat.errorRate':'\u9519\u8bef\u7387',
     'stat.activeStreams':'\u6d3b\u8dc3\u6d41', 'stat.uptime':'\u8fd0\u884c\u65f6\u95f4', 'stat.totalTokens':'总词元', 'stat.tokens24h':'词元（24h）', 'stat.cacheRead':'\u7f13\u5b58\u2193', 'stat.cacheWrite':'\u7f13\u5b58\u2191', 'stat.reasoning':'\u63a8\u7406',
-    'token.cacheRead':'缓存读取词元', 'token.reasoning':'推理词元',
+    'token.cacheRead':'缓存读取词元', 'token.cacheWrite':'缓存写入词元', 'token.reasoning':'推理词元',
     'tokenUsage.title':'词元用量详情', 'tokenUsage.details':'\u8be6\u60c5 \u2192',
     'tokenUsage.range1d':'1 \u5929', 'tokenUsage.range7d':'7 \u5929', 'tokenUsage.range30d':'30 \u5929',
     'tokenUsage.col.date':'\u65e5\u671f', 'tokenUsage.col.requests':'\u8bf7\u6c42\u6570', 'tokenUsage.col.input':'\u8f93\u5165', 'tokenUsage.col.output':'\u8f93\u51fa', 'tokenUsage.col.cacheRead':'\u7f13\u5b58\u2193', 'tokenUsage.col.cacheWrite':'\u7f13\u5b58\u2191', 'tokenUsage.col.reasoning':'\u63a8\u7406', 'tokenUsage.col.total':'\u603b\u8ba1',
