@@ -25,6 +25,7 @@ from ..config import GatewayConfig
 from .google_versions import google_route_paths
 from ..routing import SelectionContext, declared_session
 from ..proxy.failover import admit_route
+from ..proxy.prepare import google_model_name
 from ..proxy.lifecycle import current_lifecycle, instrumented_handler
 from ..transport import (
     MissingLaneTransport,
@@ -294,6 +295,24 @@ def _model_rules(config: Any, model: str) -> tuple[Any, ...]:
     return getattr(getattr(route, "routing", None), "rules", ())
 
 
+def _missing_request_field(source: ProviderType, body: dict[str, Any]) -> str | None:
+    if source == "chat_completions" and "messages" not in body:
+        return "messages"
+    # A stored prompt or an upstream conversation can provide the input.
+    if source == "open_responses" and not any(
+        key in body
+        for key in (
+            "input",
+            "prompt",
+            "previous_response_id",
+            "conversation",
+            "instructions",
+        )
+    ):
+        return "input"
+    return None
+
+
 def _entry_capabilities(config: Any, model: str) -> bool:
     """Whether capability routing is active for *model*.
 
@@ -512,7 +531,7 @@ async def _handle_llm(
         return resp
 
     # If model came from URL (Google), inject it into body for the converter
-    if model_override and "model" not in body:
+    if model_override:
         body["model"] = model_override
 
     # Who the request is, read once and carried on the selection context:
@@ -544,6 +563,14 @@ async def _handle_llm(
     )
     if isinstance(selection, Response):
         return selection
+    missing = _missing_request_field(source_provider, body)
+    if missing:
+        return error_response_for_source(
+            source_provider,
+            400,
+            f"Missing '{missing}' in request body",
+            error_code="missing_required_parameter",
+        )
     selection.with_client(_kctx.key_hash if _kctx else None)
     # The conversation identity is read from the request as the client sent
     # it: a carrier header, a body metadata field, or — failing both — the
@@ -712,20 +739,23 @@ async def handle_open_responses(request: Any) -> Response | StreamingResponse:
 async def handle_google_generate(
     request: Any, model_path: str = ""
 ) -> Response | StreamingResponse:
-    if model_path.endswith(":streamGenerateContent"):
-        model = model_path.removesuffix(":streamGenerateContent")
+    resource, separator, action = model_path.rpartition(":")
+    model = google_model_name(resource)
+    if not separator or not model or not action:
+        return error_response_for_source(
+            "google_generate", 400, "Expected a model and action in the request path"
+        )
+    if action in ("generateContent", "streamGenerateContent"):
         return await _proxy_handler(
             request,
             source_provider="google_generate",
             model_override=model,
-            force_stream=True,
+            force_stream=(
+                action == "streamGenerateContent"
+                or "sse" in request.query_params.get("alt", [])
+            ),
         )
-    elif model_path.endswith(":generateContent"):
-        model = model_path.removesuffix(":generateContent")
-        return await _proxy_handler(
-            request, source_provider="google_generate", model_override=model
-        )
-    elif model_path.endswith(":batchGenerateContent"):
+    elif action == "batchGenerateContent":
         # Same-dialect batch relay (#1509 B3): this shares the chat route's
         # path pattern and method, so it is dispatched here rather than
         # registered a second time; it gets the chat route's own
@@ -733,7 +763,6 @@ async def handle_google_generate(
         # (routes_batch._wrap), which is for routes with no model in the URL.
         from .routes_batch import gemini_batch_create
 
-        model = model_path.removesuffix(":batchGenerateContent")
         config = request.app.gateway_config
         assert config is not None
 

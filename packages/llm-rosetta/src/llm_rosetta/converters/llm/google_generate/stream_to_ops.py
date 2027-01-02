@@ -126,6 +126,12 @@ class GoogleGenerateStreamToOps:
         if not event["text"]:
             return {}
         choice_index = event.get("choice_index", 0)
+        if context is not None and (event.get("provider_metadata") or {}).get(
+            "google_with_finish"
+        ):
+            pending = context.metadata.setdefault("_google_pending_text", {})
+            pending[choice_index] = pending.get(choice_index, "") + event["text"]
+            return {}
         return self._inject_stream_metadata(
             {
                 "candidates": [
@@ -465,9 +471,11 @@ class GoogleGenerateStreamToOps:
         # parts array, matching Google's native format where a single
         # candidate carries content parts alongside finishReason.
         parts: list[dict[str, Any]] = []
-        if context is not None and context.pending_text is not None:
-            parts.append({"text": context.pending_text})
-            context.pending_text = None
+        if context is not None:
+            pending = context.metadata.get("_google_pending_text", {})
+            pending_text = pending.pop(choice_index, None)
+            if pending_text is not None:
+                parts.append({"text": pending_text})
 
         # A refusal whose words arrived only on the finish event has no part
         # yet.  Google carries it as text, so write it as one: a reader then

@@ -229,6 +229,15 @@ def test_a_cross_format_stream_round_trip_keeps_the_turn(
     )
 
 
+@pytest.mark.parametrize("dialect", ["chat_completions", "messages"])
+def test_a_google_detour_preserves_the_refusal_words_as_text(dialect: str) -> None:
+    first = drive(dialect, _events("refusal_with_words"))
+    words = _view_of_events(first).refusal
+    assert words
+    returned = drive(dialect, drive("google_generate", first))
+    assert _view_of_events(returned).text == words
+
+
 def test_every_baseline_entry_says_why() -> None:
     """An entry without a reason hides a defect nobody decided to accept."""
     for entry in _baseline()["cross"]:

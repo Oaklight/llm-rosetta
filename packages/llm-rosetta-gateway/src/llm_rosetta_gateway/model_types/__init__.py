@@ -259,6 +259,10 @@ def _register_builtins() -> None:
                 RouteSpec(spec.route_path, source_format=spec.format)
                 for spec in FORMAT_SPECS
                 if spec.model_type == "llm" and spec.route_path
+            ]
+            + [
+                RouteSpec("/chat/completions", source_format="chat_completions"),
+                RouteSpec("/responses", source_format="open_responses"),
             ],
             formats=formats_of("llm"),
             pipeline=None,
@@ -279,7 +283,10 @@ def _register_builtins() -> None:
     register_model_type(
         ModelTypeDescriptor(
             name="embeddings",
-            routes=[RouteSpec(_catalog_default_path("embeddings"))],
+            routes=[
+                RouteSpec(_catalog_default_path("embeddings")),
+                RouteSpec("/embeddings"),
+            ],
             formats=formats_of("embeddings"),
             supports_streaming=False,
             badge_class="cap-badge-embedding",
