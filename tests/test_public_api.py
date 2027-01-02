@@ -322,6 +322,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
         "items": [
             "AUTH_EXCHANGE",
             "AUTH_MODULE",
+            "INFERENCE_ERROR",
             "IR_TRANSFORMS",
             "IR_VERSION",
             "MODEL_LIST_TRANSFORM",
@@ -333,7 +334,7 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "SURFACE_VERSION",
             "TRANSFORMS_MODULE",
         ],
-        "max_count": 12,
+        "max_count": 13,
     },
     "llm_rosetta.testing": {
         "items": ["RegistrySnapshot", "restore_registry", "snapshot_registry"],
@@ -361,6 +362,8 @@ EXPECTED_EXPORTS: dict[str, _ModuleSpec] = {
             "ConnectionConfig",
             "ErrorClassRule",
             "GroupChannelPreset",
+            "InferenceError",
+            "InferenceErrorDetector",
             "McpSupport",
             "ProviderGroupPreset",
             "ProviderShim",

@@ -313,3 +313,40 @@ def test_the_stream_bridge_reports_a_refusal_in_the_clients_terms():
     message = json.loads(response.body)["error"]["message"]
     assert "the client's tool 'send'" in message
     assert "tools[1].input_schema.properties.count" in message
+
+
+def test_buffered_refusal_discards_earlier_content(monkeypatch):
+    from llm_rosetta.contracts.shim import InferenceError
+
+    monkeypatch.setitem(_CHAT_STREAM[-1], "refusal", True)
+    route = ResolvedRoute(
+        "messages",
+        "chat_completions",
+        "stub",
+        inference_error=lambda body: (
+            InferenceError(503, "unavailable", 9) if body.get("refusal") else None
+        ),
+    )
+    response, _ = asyncio.run(
+        _non_streaming_from_stream(
+            route=route,
+            provider_info=build_provider_info(
+                "chat_completions",
+                {"api_key": "fixture", "base_url": "http://upstream.invalid"},
+            ),
+            pipeline=_chat_pipeline(),
+            target_body={"model": "m"},
+            body={"model": "m"},
+            model="m",
+            transport=_Transport(),
+            metadata_store=None,
+            extra_headers=None,
+            persistence=None,
+            capture_state=None,
+            entry_id=None,
+            profile={},
+        )
+    )
+    assert response.status_code == 503 and response.headers["Retry-After"] == "9"
+    assert json.loads(response.body)["error"]["message"] == "unavailable"
+    assert b"hello" not in response.body

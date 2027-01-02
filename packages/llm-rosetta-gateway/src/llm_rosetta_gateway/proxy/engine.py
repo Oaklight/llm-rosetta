@@ -48,6 +48,8 @@ from .errors import (
     connection_refusal_decision,
     decide_on_refusal,
     error_response_for_source,
+    inference_attempt_result,
+    inference_error_response,
 )
 from .stream_reads import (
     buffered_chunks,
@@ -382,6 +384,11 @@ async def _buffer_response(
     envelope = _stream_envelope(route)
     try:
         async for chunk in chunks:
+            embedded = inference_error_response(
+                route, chunk, getattr(stream, "retry_after", None)
+            )
+            if embedded is not None:
+                return embedded
             stream_error = await _detect_stream_chunk_error(
                 chunk,
                 soft_error_patterns=route.soft_error_patterns,
@@ -481,6 +488,7 @@ async def _non_streaming_from_stream(  # noqa: C901 - one branch per refusal kin
                     extra_headers=extra_headers,
                 ),
                 profile=profile,
+                inference_error=route.inference_error,
                 budget_ms=budget.first_event_ms,
                 target_body=target_body,
             )
@@ -1091,6 +1099,7 @@ async def _non_streaming_step(  # noqa: C901
     # reactively refresh the token and retry once.
     upstream_url = provider_info.upstream_url(model)
     resp = None
+    embedded = None
     attempt = attempt_upstream(
         config,
         provider_info,
@@ -1134,7 +1143,8 @@ async def _non_streaming_step(  # noqa: C901
             )
         profile["upstream_ms"] = round((time.perf_counter() - t_upstream) * 1000, 2)
 
-        if not resp.is_error:
+        status, error_text, embedded = inference_attempt_result(route, resp, resp.body)
+        if status < 400:
             from ..quota.service import clear_upstream_rate_limit
 
             clear_upstream_rate_limit(provider_info)
@@ -1143,11 +1153,11 @@ async def _non_streaming_step(  # noqa: C901
 
         # One decision for a refused attempt: answer the client, retry the
         # same upstream, or hand the request to another provider.
-        finish_attempt(resp.status_code)
+        finish_attempt(status)
         decision = await decide_on_refusal(
             provider_info,
-            resp.status_code,
-            resp.error_text,
+            status,
+            error_text,
             route.source_provider,
             rate_limit=attempt.rate_limit,
             lane=attempt.lane,
@@ -1182,6 +1192,8 @@ async def _non_streaming_step(  # noqa: C901
                 return failed_over
         break
 
+    if embedded is not None:
+        return embedded, profile
     assert resp is not None
     if resp.meta:
         # What the transport alone knows (a CLI lane's native usage, cost and

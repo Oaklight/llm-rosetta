@@ -22,7 +22,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-from llm_rosetta.contracts.shim import ErrorClassRule, SoftErrorPattern
+from llm_rosetta.contracts.shim import (
+    ErrorClassRule,
+    InferenceErrorDetector,
+    SoftErrorPattern,
+)
 
 # Canonical provider/format names.  A retired spelling (``openai_chat``,
 # ``anthropic``, ``google``, ...) is not accepted: it fails with the
@@ -79,6 +83,7 @@ class ResolvedRoute:
     max_tool_description_length: int | None = None
     soft_error_patterns: tuple[SoftErrorPattern, ...] = ()
     error_class_rules: tuple[ErrorClassRule, ...] = ()
+    inference_error: InferenceErrorDetector | None = None
 
 
 class Router(Protocol):

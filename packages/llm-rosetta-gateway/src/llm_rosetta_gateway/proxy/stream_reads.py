@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from llm_rosetta.contracts.routing import ResolvedRoute
+from llm_rosetta.contracts.shim import InferenceErrorDetector
 
 from .._vendor.httpserver import Response
 from ..observability.logging import get_logger
@@ -74,6 +75,7 @@ async def open_stream(
     opening: Awaitable[Any],
     *,
     profile: dict[str, Any],
+    inference_error: InferenceErrorDetector | None = None,
     budget_ms: int | None = None,
     target_body: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any] | None, AsyncIterator[dict[str, Any]] | None, str]:
@@ -87,6 +89,20 @@ async def open_stream(
             connected_at = time.perf_counter()
             if stream.is_error:
                 return stream, None, None, await stream.read_error()
+            # Some shims get a JSON refusal even when they requested SSE.
+            # Feed the object to the same detector as the first SSE frame.
+            if (
+                inference_error is not None
+                and getattr(stream, "content_type", None) == "application/json"
+                and callable(getattr(stream, "read_json_body", None))
+            ):
+                chunk = await stream.read_json_body()
+                if not isinstance(chunk, dict) or inference_error(chunk) is None:
+                    raise UpstreamConnectionError(
+                        "Expected an event stream but received JSON"
+                    )
+                # A recognized refusal is terminal; no SSE iterator was opened.
+                return stream, chunk, None, ""
             iterator = aiter(stream)
             return stream, await anext(iterator, None), iterator, ""
     except FirstEventExpired:

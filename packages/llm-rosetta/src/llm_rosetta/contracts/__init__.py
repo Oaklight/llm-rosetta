@@ -75,6 +75,8 @@ POST_IR_TRANSFORMS = "post_ir_transforms"
 IR_TRANSFORMS = "ir_transforms"
 #: ``transforms.py``: body transforms applied to the upstream response body.
 RESPONSE_BODY_TRANSFORMS = "response_body_transforms"
+#: ``transforms.py``: detect a structured inference failure before decoding.
+INFERENCE_ERROR = "inference_error"
 #: ``transforms.py``: the callable that rewrites the upstream model listing.
 MODEL_LIST_TRANSFORM = "model_list_transform"
 #: ``quota.py``: the probes the shim ships (a tuple, or a mapping of id to probe).
@@ -85,6 +87,7 @@ AUTH_EXCHANGE = "EXCHANGE"
 __all__ = [
     "AUTH_EXCHANGE",
     "AUTH_MODULE",
+    "INFERENCE_ERROR",
     "IR_TRANSFORMS",
     "IR_VERSION",
     "MODEL_LIST_TRANSFORM",
