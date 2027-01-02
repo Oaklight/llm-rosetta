@@ -163,10 +163,11 @@ class TestResolvedRouteCapabilities:
         route, _ = resolve(config, ctx)
 
         # The deepseek shim declares no default_capabilities (measured
-        # 2026-12-01: still 0/30 builtin shims), so this is the format
-        # baseline, not an empty set — the shim-priority behavior itself is
-        # covered directly against a shim with a real default below.
-        assert set(route.model_capabilities) == {"text", "vision", "tools", "reasoning"}
+        # 2026-12-01: still 0/30 builtin shims), so this is the built-in
+        # text-first vendor default (vision is not implied), not an empty
+        # set — the shim-priority behavior itself is covered directly
+        # against a shim with a real default below.
+        assert set(route.model_capabilities) == {"text", "tools", "reasoning"}
 
 
 class TestTheModelsListing:
