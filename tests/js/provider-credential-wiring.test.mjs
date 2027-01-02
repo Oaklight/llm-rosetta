@@ -564,3 +564,17 @@ test('a shim-declared key_label names the key box and a sign-in goes above it', 
   assert.match(source, /_orderCredentialPanels\(ui\)/);
   assert.match(html, /id="provKeyLabelText"/);
 });
+
+test('the install-record box is pre-filled and explained by the exchange', () => {
+  // A record exchange can declare a template to edit in place and the
+  // instructions for producing it; the panel reads both from the credential GET.
+  assert.match(source, /data\.record_template/);
+  assert.match(source, /data\.record_help/);
+  assert.match(source, /shimHintText\(data\.record_help, S\.currentLang\)/);
+  assert.match(html, /id="provCredentialHelp"/);
+  const toggle = source.slice(
+    source.indexOf('function toggleProviderCredentialBox('),
+    source.indexOf('async function installProviderCredential('),
+  );
+  assert.match(toggle, /ta\.value = ta\.dataset\.template \|\| ''/);
+});

@@ -428,6 +428,103 @@ class TestGet:
 
         assert payload["fields"] == []
 
+    def test_the_exchange_record_template_and_help_reach_the_panel(self):
+        """A single-record exchange can pre-fill the box and explain itself."""
+
+        class _Hinted(_Exchange):
+            def record_template(self):
+                return '{\n  "session_cookie": "..."\n}'
+
+            def record_help(self):
+                return {"en": "Copy the cookie.", "zh": "复制 cookie。"}
+
+        payload = json.loads(
+            _call(get_provider_credential, _Request(_config(exchange=_Hinted()))).body
+        )
+
+        assert payload["record_template"] == '{\n  "session_cookie": "..."\n}'
+        assert payload["record_help"] == {
+            "en": "Copy the cookie.",
+            "zh": "复制 cookie。",
+        }
+
+    def test_a_plain_string_record_help_is_stored_under_english(self):
+        class _Hinted(_Exchange):
+            def record_help(self):
+                return "  Copy the cookie.  "
+
+        payload = json.loads(
+            _call(get_provider_credential, _Request(_config(exchange=_Hinted()))).body
+        )
+
+        assert payload["record_help"] == {"en": "Copy the cookie."}
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "not json",
+            "[1, 2]",  # not a record object
+            "[]",
+            "{}".replace("{}", '{"a": '),  # broken JSON
+            123,
+            {"session_cookie": "..."},
+        ],
+    )
+    def test_a_record_template_that_is_not_json_object_text_is_dropped(self, template):
+        class _Bad(_Exchange):
+            def record_template(self):
+                return template
+
+        payload = json.loads(
+            _call(get_provider_credential, _Request(_config(exchange=_Bad()))).body
+        )
+
+        assert "record_template" not in payload
+
+    @pytest.mark.parametrize(
+        "help_value",
+        [
+            "",
+            "   ",
+            {"not a language!": "x"},
+            {"en": {"nested": "object"}},
+            ["x"],
+            42,
+        ],
+    )
+    def test_a_record_help_that_carries_nothing_readable_is_dropped(self, help_value):
+        class _Bad(_Exchange):
+            def record_help(self):
+                return help_value
+
+        payload = json.loads(
+            _call(get_provider_credential, _Request(_config(exchange=_Bad()))).body
+        )
+
+        assert "record_help" not in payload
+
+    def test_broken_record_hint_methods_are_not_a_500(self):
+        class _Broken(_Exchange):
+            def record_template(self):
+                raise RuntimeError("boom")
+
+            def record_help(self):
+                raise RuntimeError("boom")
+
+        response = _call(get_provider_credential, _Request(_config(exchange=_Broken())))
+
+        assert response.status_code == 200
+        payload = json.loads(response.body)
+        assert "record_template" not in payload
+        assert "record_help" not in payload
+
+    def test_the_base_exchange_declares_no_record_hints(self):
+        from llm_rosetta.contracts.auth import BaseAuthExchange
+
+        base = BaseAuthExchange()
+        assert base.record_template() == ""
+        assert base.record_help() == ""
+
     @pytest.mark.parametrize(
         "declared",
         [

@@ -150,6 +150,15 @@ class AuthExchange(Protocol):
     the provider otherwise, because a lane that expects a gateway token has no
     token to send.  A provider entry may not add ``token_command`` either: that
     would mint a gateway token again, so the builder refuses it too.
+
+    An exchange whose :meth:`install` takes a single JSON record may also
+    describe that record to the admin panel.  Both members are optional and
+    read with ``getattr``, so an exchange that omits them keeps the generic
+    textarea: ``record_template()`` returns a JSON object text that the panel
+    pre-fills in the install box for the operator to edit, and
+    ``record_help()`` returns the instructions shown beside that box (a
+    string, or a mapping of language code to string like ``hint_msg``).
+    Neither is a credential: the operator still supplies the real values.
     """
 
     kind: str
@@ -374,6 +383,14 @@ class BaseAuthExchange:
     def fields(self) -> tuple[Mapping[str, Any], ...]:
         """Return ``()``; override when :meth:`install` takes named inputs."""
         return ()
+
+    def record_template(self) -> str:
+        """Return ``""``; override with a JSON template for the record box."""
+        return ""
+
+    def record_help(self) -> str | Mapping[str, str]:
+        """Return ``""``; override with instructions for the record box."""
+        return ""
 
     def install(
         self, ctx: AuthContext, record: Mapping[str, Any]

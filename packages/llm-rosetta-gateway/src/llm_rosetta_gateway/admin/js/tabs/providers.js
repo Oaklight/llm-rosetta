@@ -1538,6 +1538,35 @@ async function completeProviderBrowserLogin() {
   }
 }
 
+/**
+ * Paint the install-record box from the exchange's declared template and help.
+ *
+ * The template is pre-filled so the operator edits the record's own keys
+ * instead of retyping them; the help is the exchange's instructions for
+ * producing the record where a browser is.  Both come from the credential
+ * GET, and neither carries a credential.  The generic placeholder lives in the
+ * HTML and is remembered on first paint, so a template never replaces it for
+ * good when the editor moves to an exchange that declares none.
+ */
+function _paintCredentialBox() {
+  const ta = document.getElementById('provCredentialRecord');
+  const help = document.getElementById('provCredentialHelp');
+  const data = _credentialData || {};
+  const template = typeof data.record_template === 'string' ? data.record_template : '';
+  if (ta) {
+    if (!ta.dataset.defaultPlaceholder) {
+      ta.dataset.defaultPlaceholder = ta.getAttribute('placeholder') || '';
+    }
+    ta.dataset.template = template;
+    ta.placeholder = template || ta.dataset.defaultPlaceholder;
+  }
+  if (help) {
+    const text = shimHintText(data.record_help, S.currentLang);
+    help.textContent = text;
+    help.hidden = !text;
+  }
+}
+
 /** Close the paste box and forget what was in it. */
 function _resetCredentialBox() {
   const box = document.getElementById('provCredentialBox');
@@ -1545,6 +1574,7 @@ function _resetCredentialBox() {
   if (ta) ta.value = '';
   if (box) box.style.display = 'none';
   _setCredentialError('');
+  _paintCredentialBox();
 }
 
 function toggleProviderCredentialBox(show) {
@@ -1553,9 +1583,10 @@ function toggleProviderCredentialBox(show) {
   const open = show === undefined ? box.style.display === 'none' : show;
   box.style.display = open ? '' : 'none';
   _setCredentialError('');
+  _paintCredentialBox();
   if (open) {
     const ta = document.getElementById('provCredentialRecord');
-    if (ta) { ta.value = ''; ta.focus(); }
+    if (ta) { ta.value = ta.dataset.template || ''; ta.focus(); }
   }
 }
 
