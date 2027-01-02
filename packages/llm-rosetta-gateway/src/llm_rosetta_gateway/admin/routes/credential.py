@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+from collections.abc import Mapping
 from typing import Any
 
 from llm_rosetta_gateway._vendor.httpserver import JSONResponse, Response
@@ -113,6 +115,78 @@ def exchange_can_revoke(exchange: Any) -> bool:
     revoke = getattr(exchange, "revoke", None)
     can_revoke = getattr(exchange, "can_revoke", None)
     return revoke is not None and (can_revoke() if callable(can_revoke) else True)
+
+
+#: The longest pre-filled record template the panel accepts.  A template is a
+#: short JSON skeleton, never a credential; the limit only stops a shim from
+#: turning the textarea into a wall of text.
+_RECORD_TEMPLATE_LIMIT = 4000
+
+#: The longest help text the panel renders for the record box.
+_RECORD_HELP_LIMIT = 4000
+
+#: A language code as the panel uses it (``en``, ``zh``, ``pt-BR``).
+_LANG_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,15}$")
+
+
+def exchange_record_template(exchange: Any) -> str | None:
+    """The JSON text pre-filled in the panel's install-record box.
+
+    Optional, like ``fields()``: an exchange whose ``install()`` takes one
+    record may return a skeleton here (the record's shape with placeholder
+    values) so the operator edits it in place instead of typing the keys.
+    Non-strings, invalid JSON, JSON that is not an object, and blank text are
+    dropped — the box falls back to its generic placeholder.  The template is
+    never a credential; the operator replaces the placeholders.
+    """
+    reader = getattr(exchange, "record_template", None)
+    if reader is None:
+        return None
+    try:
+        value = reader()
+    except Exception:  # noqa: BLE001 - a broken hint is not a 500
+        return None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > _RECORD_TEMPLATE_LIMIT:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return text
+
+
+def exchange_record_help(exchange: Any) -> dict[str, str] | None:
+    """The instructions shown beside the install-record box, per language.
+
+    The exchange may return a string (stored under ``en``, the single-language
+    form) or a mapping of language code to text, like a shim's ``hint_msg``.
+    Blank entries and entries whose key is not a language code are dropped;
+    nothing readable means no help line.
+    """
+    reader = getattr(exchange, "record_help", None)
+    if reader is None:
+        return None
+    try:
+        value = reader()
+    except Exception:  # noqa: BLE001 - a broken hint is not a 500
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        return {"en": text[:_RECORD_HELP_LIMIT]} if text else None
+    if isinstance(value, Mapping):
+        helps: dict[str, str] = {}
+        for lang, text in value.items():
+            if not isinstance(lang, str) or not _LANG_CODE_RE.match(lang):
+                continue
+            if isinstance(text, str) and text.strip():
+                helps[lang] = text.strip()[:_RECORD_HELP_LIMIT]
+        return helps or None
+    return None
 
 
 async def _off_loop(func: Any, *args: Any) -> Any:
@@ -233,36 +307,44 @@ async def get_provider_credential(request: Any, name: str) -> Response:
         state = "connected"
     else:
         state = "needs_setup"
-    return JSONResponse(
-        {
-            "provider": name,
-            "kind": getattr(exchange, "kind", "exchange"),
-            "vendor_managed": bool(getattr(exchange, "vendor_managed", False)),
-            "source": pinfo.credential_source,
-            "installed": summary is not None,
-            "state": state,
-            "needs_interactive_setup": bool(exchange.needs_interactive_setup(ctx)),
-            # The hash, not the subject: the gateway names an account by
-            # digest everywhere else, and a raw subject would be one surface
-            # that can be correlated across providers.  ``summary`` is where
-            # the exchange may say which account this is, in its own words.
-            "account": catalogue().account_token_for(exchange.account_id(ctx)),
-            "summary": summary,
-            "credential": pinfo.credential_token,
-            "refresh_interval": pinfo.token_refresh_interval,
-            "token_status": status,
-            "refresher_enabled": status.get("enabled", True) is not False,
-            # The panel renders install/sign-out only when the action would
-            # not come back 501.  The exchange owns both answers.
-            "can_install": exchange_can_install(exchange),
-            "can_revoke": exchange_can_revoke(exchange),
-            "can_begin_login": exchange_can_begin_login(exchange),
-            "can_complete_login": exchange_can_complete_login(exchange),
-            # The inputs install() takes.  Non-empty means the panel renders a
-            # form; empty keeps the record-textarea path.
-            "fields": exchange_fields(exchange),
-        }
-    )
+    payload: dict[str, Any] = {
+        "provider": name,
+        "kind": getattr(exchange, "kind", "exchange"),
+        "vendor_managed": bool(getattr(exchange, "vendor_managed", False)),
+        "source": pinfo.credential_source,
+        "installed": summary is not None,
+        "state": state,
+        "needs_interactive_setup": bool(exchange.needs_interactive_setup(ctx)),
+        # The hash, not the subject: the gateway names an account by digest
+        # everywhere else, and a raw subject would be one surface that can be
+        # correlated across providers.  ``summary`` is where the exchange may
+        # say which account this is, in its own words.
+        "account": catalogue().account_token_for(exchange.account_id(ctx)),
+        "summary": summary,
+        "credential": pinfo.credential_token,
+        "refresh_interval": pinfo.token_refresh_interval,
+        "token_status": status,
+        "refresher_enabled": status.get("enabled", True) is not False,
+        # The panel renders install/sign-out only when the action would not
+        # come back 501.  The exchange owns both answers.
+        "can_install": exchange_can_install(exchange),
+        "can_revoke": exchange_can_revoke(exchange),
+        "can_begin_login": exchange_can_begin_login(exchange),
+        "can_complete_login": exchange_can_complete_login(exchange),
+        # The inputs install() takes.  Non-empty means the panel renders a
+        # form; empty keeps the record-textarea path.
+        "fields": exchange_fields(exchange),
+    }
+    # Optional record-box guidance from the exchange: a JSON skeleton to
+    # pre-fill and instructions to show beside the box.  Absent keys keep the
+    # panel's generic placeholder and no help line.
+    template = exchange_record_template(exchange)
+    if template is not None:
+        payload["record_template"] = template
+    help_text = exchange_record_help(exchange)
+    if help_text is not None:
+        payload["record_help"] = help_text
+    return JSONResponse(payload)
 
 
 async def begin_provider_login(request: Any, name: str) -> Response:
