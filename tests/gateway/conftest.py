@@ -35,6 +35,16 @@ def _isolated_root(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _clean_model_capability_cache():
+    """The measured-capability cache is process-wide; never leak across tests."""
+    from llm_rosetta_gateway.config.model_capabilities import reset_cache
+
+    reset_cache()
+    yield
+    reset_cache()
+
+
+@pytest.fixture(autouse=True)
 def _no_leaked_extensions_dir():
     """The gateway points core's extensions directory at its data directory.
 

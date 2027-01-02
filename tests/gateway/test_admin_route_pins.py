@@ -900,6 +900,11 @@ async def test_fetch_upstream_models_asks_the_lane(fake_upstream) -> None:
         "api_standard": "chat_completions",
         # The route sorts a listing no shim hook ordered, as it does for HTTP.
         "models": ["m-a", "m-b"],
+        # The Anthropic vendor default, since the listing states no modality.
+        "capabilities": {
+            "m-a": ["text", "vision", "tools", "reasoning"],
+            "m-b": ["text", "vision", "tools", "reasoning"],
+        },
     }
     assert lane.calls == [("claude", "/models", 10.0)]
     assert fake_upstream.calls == [], "the HTTP transport was not asked"
