@@ -187,7 +187,27 @@ function renderLogs(entries, total) {
         ? ` tabindex="0" aria-expanded="${isExpanded}" aria-controls="${detailId}" onkeydown="rowToggleKey(event,this)"`
         : '';
       const totalTokenText = e.total_tokens != null ? fmtTokens(e.total_tokens) : '—';
-      const tokenCell = `${esc(totalTokenText)}${e.cache_read_tokens ? ` <span class="log-token-sub is-cache" title="${esc(t('token.cacheRead'))}">C↓ ${esc(fmtTokens(e.cache_read_tokens))}</span>` : ''}${e.reasoning_tokens ? ` <span class="log-token-sub is-reasoning" title="${esc(t('token.reasoning'))}">R ${esc(fmtTokens(e.reasoning_tokens))}</span>` : ''}`;
+      // One compact chip instead of raw cache/reasoning counts: the hit rate
+      // is what an operator scans for; the exact counts live in the tooltip.
+      // Messages-format usage reports cache tokens beside the input count,
+      // every other format counts them inside it.
+      const cacheRead = e.cache_read_tokens || 0;
+      const cacheWrite = e.cache_creation_tokens || 0;
+      const promptTokens = e.target_provider === 'messages'
+        ? (e.input_tokens || 0) + cacheRead + cacheWrite
+        : (e.input_tokens || 0);
+      let hitChip = '';
+      if (e.input_tokens != null && promptTokens > 0) {
+        const pct = Math.min(100, Math.round(cacheRead * 100 / promptTokens));
+        const tier = 'is-h' + (pct >= 90 ? 9 : Math.floor(pct / 10) >= 7 ? Math.floor(pct / 10) : pct >= 50 ? 5 : pct >= 30 ? 3 : pct >= 10 ? 1 : 0);
+        const tip = [
+          `${t('token.cacheRead')}: ${fmtTokens(cacheRead)} / ${fmtTokens(promptTokens)}`,
+          cacheWrite ? `${t('token.cacheWrite')}: ${fmtTokens(cacheWrite)}` : '',
+          e.reasoning_tokens ? `${t('token.reasoning')}: ${fmtTokens(e.reasoning_tokens)}` : '',
+        ].filter(Boolean).join('\n');
+        hitChip = ` <span class="log-token-sub log-hit ${tier}" title="${esc(tip)}">${pct}%</span>`;
+      }
+      const tokenCell = `${esc(totalTokenText)}${hitChip}`;
       let rows = `<tr data-log-id="${esc(e.id)}" role="row"${styleAttr}${rowClick}${rowKeyboard}${expandHint}>
         <td class="log-time" role="cell" aria-labelledby="thLogTime">${time}</td>
         <td class="log-model" role="cell" aria-labelledby="thLogModel"><code>${esc(e.model)}</code></td>
