@@ -907,6 +907,31 @@ def _connectivity_refusal(
     )
 
 
+def _start_capability_prefetch(app: Any, config: Any) -> asyncio.Task[None] | None:
+    """Warm each vendor's measured capabilities from its models listing.
+
+    Routing and enforcement read the process-wide capability cache, so the
+    reading starts at boot instead of waiting for a client to call /models.
+    """
+    if config is None:
+        return None
+    from ..transport import resolver_for_app
+    from .models_capabilities import prefetch_capabilities
+
+    return asyncio.create_task(prefetch_capabilities(config, resolver_for_app(app)))
+
+
+async def _stop_capability_prefetch(task: asyncio.Task[None] | None) -> None:
+    """Cancel an in-flight capability prefetch and wait for it to end."""
+    if task is None:
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
 async def run_gateway(
     app: App,
     host: str,
@@ -952,6 +977,8 @@ async def run_gateway(
     # Start background refresh loops for providers that do NOT mint their own
     # credential (those are handled by DeferredStartup.seed_tokens).
     from ..transport.token_refresh import start_token_refreshers
+
+    capability_task = _start_capability_prefetch(app, config)
 
     static_providers = {
         name: pinfo
@@ -1000,6 +1027,7 @@ async def run_gateway(
         all_refresh = refresh_tasks + getattr(app, "_token_refresh_tasks", [])
         for task in all_refresh:
             task.cancel()
+        await _stop_capability_prefetch(capability_task)
         flush_task.cancel()
         cleanup_task.cancel()
         batch_cleanup_task.cancel()

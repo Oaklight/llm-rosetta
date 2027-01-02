@@ -324,6 +324,23 @@ class GatewayAdminContext(_AppStateMembers):
         if deferred is not None:
             await deferred.apply_config_reload(new_config)
 
+        # Warm the new config's capability readings without holding the
+        # reload open: a vendor listing is a fact routing and enforcement
+        # read, and an unreachable upstream must not block the swap.
+        if getattr(app, "transport", None) is not None:
+            from ..transport import resolver_for_app
+            from .models_capabilities import prefetch_capabilities
+
+            task = asyncio.create_task(
+                prefetch_capabilities(new_config, resolver_for_app(app))
+            )
+            pending = getattr(app, "_capability_prefetch_tasks", None)
+            if pending is None:
+                pending = set()
+                setattr(app, "_capability_prefetch_tasks", pending)
+            pending.add(task)
+            task.add_done_callback(pending.discard)
+
         return new_config
 
     # -- connectivity -------------------------------------------------------

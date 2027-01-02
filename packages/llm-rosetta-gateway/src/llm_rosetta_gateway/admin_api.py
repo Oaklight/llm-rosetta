@@ -129,6 +129,32 @@ class AdminRegistries(Protocol):
         """The capability names a ``models`` entry may declare."""
         ...
 
+    def model_capabilities(self, payload: Any) -> dict[str, list[str]]:
+        """Capabilities measured from an upstream models listing body.
+
+        Reads the vendor-specific input-modality spellings into the gateway
+        vocabulary, keyed by bare upstream model id.  An entry that states no
+        modality is left out.
+        """
+        ...
+
+    def record_model_capabilities(
+        self, provider_name: str, info: Any, measured: Mapping[str, Any]
+    ) -> None:
+        """Record a listing reading in the provider capability cache."""
+        ...
+
+    def vendor_model_capabilities(
+        self,
+        *,
+        shim_name: str | None,
+        provider_type: str | None,
+        provider_name: str | None,
+        model: str,
+    ) -> list[str] | None:
+        """The built-in vendor/family capability default for *model*."""
+        ...
+
     def declared_model_type(self, entry: Any, where: str | None = None) -> str:
         """The model type a ``models`` entry declares.
 
