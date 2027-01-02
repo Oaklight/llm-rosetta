@@ -110,7 +110,7 @@ def _read_output(entry: dict[str, Any]) -> int | None:
     return None
 
 
-def _model_id(entry: dict[str, Any]) -> str:
+def listing_model_id(entry: dict[str, Any]) -> str:
     for key in _ID_KEYS:
         value = entry.get(key)
         if isinstance(value, str) and value:
@@ -120,7 +120,7 @@ def _model_id(entry: dict[str, Any]) -> str:
     return ""
 
 
-def _entries(payload: Any) -> list[dict[str, Any]]:
+def listing_entries(payload: Any) -> list[dict[str, Any]]:
     """The model entries of a listing, whichever list key it uses."""
     if isinstance(payload, dict):
         for key in ("data", "models", "result"):
@@ -145,8 +145,8 @@ def normalize_limits(payload: Any) -> dict[str, dict[str, int]]:
         out, and a figure an entry does not state is absent from its mapping.
     """
     limits: dict[str, dict[str, int]] = {}
-    for entry in _entries(payload):
-        model_id = _model_id(entry)
+    for entry in listing_entries(payload):
+        model_id = listing_model_id(entry)
         if not model_id:
             continue
         window = _read_context(entry)

@@ -24,6 +24,7 @@ from .providers import BASE_FORMATS
 from ..transport.provider_readiness import ProviderNotReady
 from ..transport import ProviderInfo
 from .errors import RetiredConfigName
+from .model_capabilities import apply_measured, lookup, vendor_capabilities
 from .schema import ProviderIdentity
 from .typed import resolve_endpoint_shim
 
@@ -316,6 +317,53 @@ def selection_context(
     return ctx
 
 
+def _model_capabilities(
+    config: Any,
+    *,
+    provider_name: str,
+    provider_type: str,
+    shim_name: str | None,
+    shim: Any,
+    model: str,
+    upstream_model: str | None,
+) -> list[str]:
+    """A model's resolved capabilities for one chosen lane.
+
+    An explicit declaration wins outright; otherwise the built-in
+    vendor/family default sets the line-up when the shim declared none, the
+    vendor's listing measurement then adjusts ``vision``, and the remaining
+    capabilities fall through to the shim/format baseline.
+    """
+    from llm_rosetta.api import resolve_capabilities, resolve_format
+
+    declared = (
+        config.model_capabilities.get(model)
+        if model in config.declared_capability_models
+        else None
+    )
+    caps = list(
+        resolve_capabilities(
+            declared=declared, shim=shim, format=resolve_format(provider_type)
+        ).items
+    )
+    if declared is not None:
+        return caps
+    measured_id = upstream_model or model
+    if shim is None or not shim.default_capabilities:
+        vendor_caps = vendor_capabilities(
+            shim_name=shim_name,
+            provider_type=provider_type,
+            provider_name=provider_name,
+            model=measured_id,
+        )
+        if vendor_caps is not None:
+            caps = list(vendor_caps)
+    measured = lookup(provider_name, config.providers[provider_name], measured_id)
+    if measured is not None:
+        caps = apply_measured(caps, measured)
+    return caps
+
+
 def resolve(
     config: GatewayConfig, ctx: SelectionContext
 ) -> tuple[ResolvedRoute, ProviderInfo]:
@@ -364,7 +412,6 @@ def resolve(
     reasoning = config.model_reasoning_overrides.get(model)
     flatten_system = config.model_flatten_system.get(model, False)
     from llm_rosetta.api import (
-        resolve_capabilities,
         resolve_format,
         resolve_shim,
         spec_for,
@@ -381,15 +428,14 @@ def resolve(
     # nothing for an undeclared one, so ``declared_capability_models`` is
     # what actually tells the two apart here, the same set routing already
     # reads for eligibility.
-    declared = (
-        config.model_capabilities.get(model)
-        if model in config.declared_capability_models
-        else None
-    )
-    caps = list(
-        resolve_capabilities(
-            declared=declared, shim=_shim, format=resolve_format(provider_type)
-        ).items
+    caps = _model_capabilities(
+        config,
+        provider_name=provider_name,
+        provider_type=provider_type,
+        shim_name=shim_name,
+        shim=_shim,
+        model=model,
+        upstream_model=upstream_model,
     )
     if ctx.capability_probe:
         # A probe asks the upstream, not the declaration: every strip pass

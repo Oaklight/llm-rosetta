@@ -412,6 +412,7 @@ def _listing_success(
     provider_name: str,
     ptype: str,
     target: _ListingTarget,
+    face_info: Any = None,
 ) -> tuple[dict[str, Any], int]:
     """Decode a successful response and apply the face's model-id transform."""
     try:
@@ -430,6 +431,12 @@ def _listing_success(
     model_ids, upstream_map = _extract_model_ids(
         body, target.extract_type, target.shim_name, id_field
     )
+    # A vendor's listing may publish input modalities; record them for the
+    # capability cache and hand them to the admin panel so adding these
+    # models can preload the `vision` capability (#capabilities).
+    measured = catalogue().model_capabilities(body)
+    if face_info is not None:
+        catalogue().record_model_capabilities(provider_name, face_info, measured)
     result: dict[str, Any] = {
         "provider": provider_name,
         "api_standard": ptype,
@@ -437,6 +444,21 @@ def _listing_success(
     }
     if upstream_map:
         result["upstream_map"] = upstream_map
+    capabilities: dict[str, list[str]] = {}
+    for model_id in model_ids:
+        raw = upstream_map.get(model_id, model_id)
+        found = measured.get(raw)
+        if found is None:
+            found = catalogue().vendor_model_capabilities(
+                shim_name=target.shim_name,
+                provider_type=ptype,
+                provider_name=provider_name,
+                model=raw,
+            )
+        if found is not None:
+            capabilities[model_id] = found
+    if capabilities:
+        result["capabilities"] = capabilities
     return result, 200
 
 
@@ -511,7 +533,7 @@ async def discover_upstream_models(
     error = _listing_error(resp, provider_name)
     if error is not None:
         return error
-    return _listing_success(resp, provider_name, ptype, target)
+    return _listing_success(resp, provider_name, ptype, target, face_info)
 
 
 async def fetch_upstream_models(

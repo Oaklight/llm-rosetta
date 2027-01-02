@@ -17,6 +17,8 @@ from ..observability.logging import get_logger
 from ..model_types import retired_type_message
 from ..transport import TransportResolver, resolver_for_app
 from ..transport.credential_schemes import has_credential_header
+from ..config.model_capabilities import apply_measured, vendor_capabilities
+from .models_capabilities import advertised_capabilities
 from .models_limits import advertised_limits
 
 
@@ -50,15 +52,20 @@ def _input_modalities(capabilities: list[str]) -> list[str]:
     return modalities
 
 
-def _advertised_capabilities(config: Any, name: str, api_standard: str) -> list[str]:
-    """What the listing shows for *name*: declared, or the one resolved default.
+def _advertised_capabilities(
+    config: Any,
+    name: str,
+    api_standard: str,
+    measured: frozenset[str] | None = None,
+) -> list[str]:
+    """What the listing shows for *name*: declared, measured, or the default.
 
     A model's own ``capabilities`` (or its shim's ``default_capabilities``)
-    wins outright.  An undeclared model is not advertised as the old
-    hardcoded ``["text"]``: it resolves through the same function routing
-    and the proxy use — the target shim's own declaration, then the wire
-    format's baseline — so the listing, routing and enforcement agree on one
-    answer (#1908).
+    wins outright.  Otherwise a vendor's own models listing, when it
+    publishes input modalities, sets ``vision``; the remaining capabilities
+    fall through to the one resolved default — the built-in vendor/family
+    default (or the shim's own declaration), then the wire format's baseline
+    — so the listing, routing and enforcement agree on one answer (#1908).
     """
     from llm_rosetta.api import resolve_capabilities, resolve_shim
 
@@ -70,9 +77,32 @@ def _advertised_capabilities(config: Any, name: str, api_standard: str) -> list[
     if declared is not None:
         return declared
     model_route = config.models[name]
-    shim_name = config.provider_shim_names.get(model_route.providers[0].name)
+    lane = model_route.providers[0]
+    provider_name = lane.name
+    shim_name = config.provider_shim_names.get(provider_name)
     shim = resolve_shim(shim_name) if shim_name else None
-    return list(resolve_capabilities(shim=shim, format=api_standard).items)
+    upstream = (
+        getattr(lane, "upstream_model", None)
+        or config.model_upstream_names.get(name)
+        or name
+    )
+    vendor_caps = None
+    if shim is None or not shim.default_capabilities:
+        vendor_caps = vendor_capabilities(
+            shim_name=shim_name,
+            provider_type=api_standard,
+            provider_name=provider_name,
+            model=upstream,
+        )
+    if vendor_caps is not None:
+        base = list(vendor_caps)
+    else:
+        resolved = resolve_capabilities(shim=shim, format=api_standard).items
+        order = ("text", "vision", "tools", "reasoning")
+        base = [cap for cap in order if cap in resolved] + sorted(resolved - set(order))
+    if measured is not None:
+        base = apply_measured(base, measured)
+    return base
 
 
 def _type_filter(request: Any) -> tuple[str | None, Response | None]:
@@ -162,11 +192,14 @@ async def handle_list_models(request: Any) -> Response:
     if type_filter is None or type_filter == "llm":
         names = _visible(sorted(config.models.keys()))
         windows, outputs = await advertised_limits(config, names, resolver)
+        measured_caps = await advertised_capabilities(config, names, resolver)
         for name in names:
             model_route = config.models[name]
             provider_name = model_route.providers[0].name
             api_standard = config.provider_types.get(provider_name, "unknown")
-            capabilities = _advertised_capabilities(config, name, api_standard)
+            capabilities = _advertised_capabilities(
+                config, name, api_standard, measured_caps.get(name)
+            )
             entry: dict[str, Any] = {
                 "id": name,
                 "object": "model",

@@ -43,6 +43,47 @@ class GatewayCatalogue:
 
         return ENTRY_CAPABILITIES
 
+    def model_capabilities(self, payload: Any) -> dict[str, list[str]]:
+        """Capabilities measured from an upstream models listing body."""
+        from ..transport.http.model_capabilities import normalize_capabilities
+
+        order = ("text", "vision", "tools", "reasoning")
+        return {
+            model_id: [cap for cap in order if cap in caps]
+            for model_id, caps in normalize_capabilities(payload).items()
+        }
+
+    def record_model_capabilities(
+        self, provider_name: str, info: Any, measured: Mapping[str, Any]
+    ) -> None:
+        """Record a listing reading in the provider capability cache."""
+        from ..config.model_capabilities import record
+
+        record(
+            provider_name,
+            info,
+            {model: frozenset(caps) for model, caps in measured.items()},
+        )
+
+    def vendor_model_capabilities(
+        self,
+        *,
+        shim_name: str | None,
+        provider_type: str | None,
+        provider_name: str | None,
+        model: str,
+    ) -> list[str] | None:
+        """The built-in vendor/family capability default for *model*."""
+        from ..config.model_capabilities import vendor_capabilities
+
+        found = vendor_capabilities(
+            shim_name=shim_name,
+            provider_type=provider_type,
+            provider_name=provider_name,
+            model=model,
+        )
+        return list(found) if found is not None else None
+
     def declared_model_type(self, entry: Any, where: str | None = None) -> str:
         """The model type a ``models`` entry declares."""
         from ..admin_api import RetiredNameError

@@ -202,6 +202,7 @@ function openFetchModelsModal(presetProvider) {
   _clearFetchSelection();
   S._fetchedModels = [];
   S._fetchUpstreamMap = {};
+  S._fetchCapabilities = {};
   S._fetchRowMeta = {};
   S._fetchProvider = '';
   _fetchExpanded = null;
@@ -411,6 +412,7 @@ async function doFetchModels() {
     }
     S._fetchedModels = data.models || [];
     S._fetchUpstreamMap = data.upstream_map || {};
+    S._fetchCapabilities = data.capabilities || {};
     if (S._fetchedModels.length === 0) {
       document.getElementById('fetchModelsError').textContent = t('fetch.noModels');
       document.getElementById('fetchModelsError').style.display = 'block';
@@ -492,10 +494,19 @@ function _fetchRowType(meta) {
   return meta.type || _getFetchModelType();
 }
 
-function _fetchRowCaps(meta, rowType) {
+function _fetchRowCaps(meta, rowType, modelId) {
   if (Array.isArray(meta.capabilities)) return meta.capabilities;
   if (rowType !== 'llm') return [rowType];
-  return _getFetchModelType() === 'llm' ? _getFetchCapabilities() : ['text'];
+  const base = _getFetchModelType() === 'llm' ? _getFetchCapabilities() : ['text'];
+  // The vendor's own listing may report input modalities; preload `vision`
+  // and leave the other capabilities at the dialog's defaults.
+  const measured = S._fetchCapabilities && S._fetchCapabilities[modelId];
+  if (Array.isArray(measured)) {
+    const caps = base.filter((cap) => cap !== 'vision');
+    if (measured.includes('vision')) caps.push('vision');
+    return caps;
+  }
+  return base;
 }
 
 function _fetchRowTypeHtml(modelId, currentType) {
@@ -689,7 +700,7 @@ function renderFetchedModels() {
       ? displayName
       : (meta.aliasEdited ? (meta.alias || '') : displayName);
     const rowType = _fetchRowType(meta);
-    const caps = _fetchRowCaps(meta, rowType);
+    const caps = _fetchRowCaps(meta, rowType, m);
     const locked = exists || (canAddProvider && choice === 'append');
     const expanded = _fetchExpanded === m;
     const custom = !!(meta.typeEdited || meta.capsEdited || meta.aliasEdited || meta.mode);
