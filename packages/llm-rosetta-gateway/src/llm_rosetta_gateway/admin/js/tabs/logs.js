@@ -199,15 +199,15 @@ function renderLogs(entries, total) {
       let hitChip = '';
       if (e.input_tokens != null && promptTokens > 0) {
         const pct = Math.min(100, Math.round(cacheRead * 100 / promptTokens));
-        const tier = 'is-h' + (pct >= 90 ? 9 : Math.floor(pct / 10) >= 7 ? Math.floor(pct / 10) : pct >= 50 ? 5 : pct >= 30 ? 3 : pct >= 10 ? 1 : 0);
+        const step = pct >= 90 ? 9 : Math.floor(pct / 10) >= 7 ? Math.floor(pct / 10) : pct >= 50 ? 5 : pct >= 30 ? 3 : pct >= 10 ? 1 : 0;
         const tip = [
-          `${t('token.cacheRead')}: ${fmtTokens(cacheRead)} / ${fmtTokens(promptTokens)}`,
-          cacheWrite ? `${t('token.cacheWrite')}: ${fmtTokens(cacheWrite)}` : '',
-          e.reasoning_tokens ? `${t('token.reasoning')}: ${fmtTokens(e.reasoning_tokens)}` : '',
+          t('token.cacheRead') + ': ' + fmtTokens(cacheRead) + ' / ' + fmtTokens(promptTokens),
+          cacheWrite ? t('token.cacheWrite') + ': ' + fmtTokens(cacheWrite) : '',
+          e.reasoning_tokens ? t('token.reasoning') + ': ' + fmtTokens(e.reasoning_tokens) : '',
         ].filter(Boolean).join('\n');
-        hitChip = ` <span class="log-token-sub log-hit ${tier}" title="${esc(tip)}">${pct}%</span>`;
+        hitChip = ' <span class="log-token-sub log-hit is-h' + esc(step) + '" title="' + esc(tip) + '">' + esc(pct) + '%</span>';
       }
-      const tokenCell = `${esc(totalTokenText)}${hitChip}`;
+      const tokenCell = esc(totalTokenText) + hitChip;
       let rows = `<tr data-log-id="${esc(e.id)}" role="row"${styleAttr}${rowClick}${rowKeyboard}${expandHint}>
         <td class="log-time" role="cell" aria-labelledby="thLogTime">${time}</td>
         <td class="log-model" role="cell" aria-labelledby="thLogModel"><code>${esc(e.model)}</code></td>
